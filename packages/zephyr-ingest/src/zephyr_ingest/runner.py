@@ -30,6 +30,7 @@ from zephyr_ingest._internal.artifacts import dump_partition_artifacts
 from zephyr_ingest._internal.delivery_dlq import write_delivery_dlq
 from zephyr_ingest._internal.package_manifest import write_package_manifest_for_run
 from zephyr_ingest._internal.retry_policy import is_retryable_exception
+from zephyr_ingest._internal.run_index import refresh_run_index_for_run
 from zephyr_ingest._internal.utils import sha256_file
 from zephyr_ingest.config.snapshot_v1 import ConfigSnapshotV1
 from zephyr_ingest.destinations.base import DeliveryReceipt, Destination
@@ -383,6 +384,7 @@ def process_task(
                 meta=meta,
                 result=res,
             )
+            refresh_run_index_for_run(out_root=resolved_out_root, run_id=ctx.run_id)
 
             log_event(
                 logger,
@@ -426,6 +428,7 @@ def process_task(
                 cfg=cfg,
                 task=task,
             )
+            refresh_run_index_for_run(out_root=resolved_out_root, run_id=ctx.run_id)
 
             dlq_written = False
             delivery_retryable: bool | None = None

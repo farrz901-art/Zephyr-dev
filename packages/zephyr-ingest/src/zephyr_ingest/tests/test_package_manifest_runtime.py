@@ -252,7 +252,9 @@ def test_runner_refreshes_package_manifest_with_profile_and_source_identity(tmp_
     )
 
     assert stats.success == 1
-    out_dirs = [path for path in (tmp_path / "out").iterdir() if path.is_dir()]
+    out_dirs = [
+        path for path in (tmp_path / "out").iterdir() if path.is_dir() and path.name != "_runs"
+    ]
     assert len(out_dirs) == 1
     manifest = validate_package_manifest_v1(
         cast(

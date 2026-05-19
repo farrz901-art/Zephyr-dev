@@ -11,6 +11,7 @@ from zephyr_core.contracts.v2.delivery_payload import (
     DELIVERY_PAYLOAD_SCHEMA_VERSION,
     ArtifactsPathsV1,
     DeliveryContentEvidenceV1,
+    DeliveryPackageSummaryV1,
     DeliveryPayloadV1,
 )
 from zephyr_ingest._internal.artifacts import dump_partition_artifacts
@@ -18,6 +19,7 @@ from zephyr_ingest._internal.package_manifest import (
     PACKAGE_MANIFEST_FILENAME,
     load_package_manifest_if_available,
 )
+from zephyr_ingest._internal.run_index import load_package_summary_for_run
 
 DELIVERY_NORMALIZED_TEXT_PREVIEW_MAX_CHARS = 16 * 1024
 DELIVERY_RECORDS_PREVIEW_MAX_RECORDS = 10
@@ -261,6 +263,9 @@ def build_delivery_content_evidence_v1(
         manifest_payload = load_package_manifest_if_available(Path(manifest_path_raw))
         if manifest_payload is not None:
             evidence["package_manifest_available"] = True
+            package_id_obj = manifest_payload.get("package_id")
+            if isinstance(package_id_obj, str):
+                evidence["package_id"] = package_id_obj
             artifacts_obj = manifest_payload.get("artifacts")
             if isinstance(artifacts_obj, list):
                 manifest_artifacts = cast("list[object]", artifacts_obj)
@@ -284,6 +289,103 @@ def build_delivery_content_evidence_v1(
             evidence["package_manifest_available"] = False
 
     return evidence
+
+
+def _manifest_primary_artifact_kinds(manifest_payload: dict[str, Any]) -> list[str]:
+    artifacts_obj = manifest_payload.get("artifacts")
+    if not isinstance(artifacts_obj, list):
+        return []
+    preferred_roles = (
+        "metadata",
+        "primary_structured_output",
+        "primary_text_output",
+        "structured_records",
+    )
+    kinds: list[str] = []
+    for role_name in preferred_roles:
+        for item_obj in cast("list[object]", artifacts_obj):
+            if not isinstance(item_obj, dict):
+                continue
+            item = cast("dict[str, object]", item_obj)
+            role = item.get("role")
+            artifact_kind = item.get("artifact_kind")
+            if role == role_name and isinstance(artifact_kind, str) and artifact_kind not in kinds:
+                kinds.append(artifact_kind)
+    return kinds
+
+
+def _manifest_primary_outputs(manifest_payload: dict[str, Any]) -> list[str]:
+    artifacts_obj = manifest_payload.get("artifacts")
+    if not isinstance(artifacts_obj, list):
+        return []
+    preferred_roles = (
+        "primary_structured_output",
+        "primary_text_output",
+        "structured_records",
+    )
+    outputs: list[str] = []
+    for role_name in preferred_roles:
+        for item_obj in cast("list[object]", artifacts_obj):
+            if not isinstance(item_obj, dict):
+                continue
+            item = cast("dict[str, object]", item_obj)
+            role = item.get("role")
+            relative_path = item.get("relative_path")
+            if role == role_name and isinstance(relative_path, str):
+                outputs.append(relative_path)
+    return outputs
+
+
+def build_delivery_package_summary_v1(
+    *,
+    out_root: Path,
+    artifacts: ArtifactsPathsV1,
+    run_meta: dict[str, Any],
+) -> DeliveryPackageSummaryV1 | None:
+    manifest_path_raw = artifacts.get("package_manifest_path")
+    if not isinstance(manifest_path_raw, str):
+        return None
+    manifest_payload = load_package_manifest_if_available(Path(manifest_path_raw))
+    if manifest_payload is None:
+        return None
+    package_id = manifest_payload.get("package_id")
+    source_sha256 = manifest_payload.get("source_sha256")
+    manifest_sha256 = manifest_payload.get("manifest_sha256")
+    if not isinstance(package_id, str) or not isinstance(source_sha256, str):
+        return None
+    package_summary: DeliveryPackageSummaryV1 = {
+        "package_id": package_id,
+        "source_sha256": source_sha256,
+        "artifact_count": len(cast("list[object]", manifest_payload.get("artifacts", [])))
+        if isinstance(manifest_payload.get("artifacts"), list)
+        else 0,
+        "primary_artifact_kinds": _manifest_primary_artifact_kinds(manifest_payload),
+        "primary_outputs": _manifest_primary_outputs(manifest_payload),
+        "package_manifest_path": manifest_path_raw,
+    }
+    if isinstance(manifest_sha256, str):
+        package_summary["manifest_sha256"] = manifest_sha256
+    metadata_obj = manifest_payload.get("metadata")
+    source_filename: str | None = None
+    if isinstance(metadata_obj, dict):
+        typed_metadata = cast("dict[str, object]", metadata_obj)
+        filename_obj = typed_metadata.get("document_filename")
+        if isinstance(filename_obj, str) and filename_obj.strip() != "":
+            source_filename = filename_obj
+            package_summary["source_filename"] = filename_obj
+    package_entry = load_package_summary_for_run(
+        out_root=out_root,
+        run_id=run_meta.get("run_id") if isinstance(run_meta.get("run_id"), str) else None,
+        package_id=package_id,
+    )
+    if package_entry is not None:
+        package_summary["display_name"] = package_entry["display_name"]
+        package_summary["safe_package_name"] = package_entry["safe_package_name"]
+        if source_filename is None and package_entry["source_filename"] is not None:
+            package_summary["source_filename"] = package_entry["source_filename"]
+        if package_entry["human_view_path"] is not None:
+            package_summary["human_view_path"] = package_entry["human_view_path"]
+    return package_summary
 
 
 def build_delivery_payload_v1(
@@ -317,6 +419,13 @@ def build_delivery_payload_v1(
             result=result,
         ),
     }
+    package_summary = build_delivery_package_summary_v1(
+        out_root=out_root,
+        artifacts=artifacts,
+        run_meta=run_meta,
+    )
+    if package_summary is not None:
+        payload["package"] = package_summary
     return payload
 
 
@@ -338,4 +447,11 @@ def build_delivery_payload_v1_from_run_meta_dict(
         "artifacts": artifacts,
         "content_evidence": build_delivery_content_evidence_v1(artifacts=artifacts),
     }
+    package_summary = build_delivery_package_summary_v1(
+        out_root=out_root,
+        artifacts=artifacts,
+        run_meta=run_meta,
+    )
+    if package_summary is not None:
+        payload["package"] = package_summary
     return payload

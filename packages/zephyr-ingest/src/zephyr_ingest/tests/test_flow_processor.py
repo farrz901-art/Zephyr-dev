@@ -1811,7 +1811,7 @@ def test_it_http_source_and_sqlite_destination_integrate_through_runner(
     assert stats.total == 1
     assert stats.success == 1
 
-    output_subdirs = [path for path in out_root.iterdir() if path.is_dir()]
+    output_subdirs = [path for path in out_root.iterdir() if path.is_dir() and path.name != "_runs"]
     assert len(output_subdirs) == 1
     out_dir = output_subdirs[0]
     assert out_dir.name == expected_sha
@@ -1966,7 +1966,7 @@ def test_uns_http_source_and_sqlite_destination_integrate_through_runner(
     assert stats.total == 1
     assert stats.success == 1
 
-    output_subdirs = [path for path in out_root.iterdir() if path.is_dir()]
+    output_subdirs = [path for path in out_root.iterdir() if path.is_dir() and path.name != "_runs"]
     assert len(output_subdirs) == 1
     out_dir = output_subdirs[0]
     assert out_dir.name == expected_sha

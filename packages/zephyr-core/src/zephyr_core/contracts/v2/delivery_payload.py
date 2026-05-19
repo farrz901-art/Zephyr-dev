@@ -36,6 +36,20 @@ class DeliveryContentEvidenceV1(TypedDict, total=False):
     package_id: str
 
 
+class DeliveryPackageSummaryV1(TypedDict, total=False):
+    package_id: str
+    source_filename: str
+    display_name: str
+    safe_package_name: str
+    source_sha256: str
+    manifest_sha256: str
+    package_manifest_path: str
+    artifact_count: int
+    primary_artifact_kinds: list[str]
+    primary_outputs: list[str]
+    human_view_path: str
+
+
 class DeliveryPayloadV1(TypedDict):
     """
     Stable delivery payload sent to destinations (webhook/kafka/weaviate...).
@@ -50,3 +64,4 @@ class DeliveryPayloadV1(TypedDict):
     run_meta: dict[str, Any]
     artifacts: ArtifactsPathsV1
     content_evidence: NotRequired[DeliveryContentEvidenceV1]
+    package: NotRequired[DeliveryPackageSummaryV1]
