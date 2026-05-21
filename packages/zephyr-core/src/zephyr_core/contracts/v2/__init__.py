@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+from zephyr_core.contracts.v2.artifact_contracts import (
+    ARTIFACT_CONTRACT_SCHEMA_VERSION,
+    ARTIFACT_KIND_VALUES_V1,
+    ArtifactContractV1,
+    ArtifactKindV1,
+    default_artifact_contract_registry_v1,
+    validate_artifact_contract_v1,
+)
 from zephyr_core.contracts.v2.batch_report import (
     BATCH_REPORT_SCHEMA_VERSION,
     BatchReportV1,
@@ -8,6 +16,12 @@ from zephyr_core.contracts.v2.config_snapshot import (
     CONFIG_SNAPSHOT_SCHEMA_VERSION,
     ConfigSnapshotV1,
 )
+from zephyr_core.contracts.v2.contract_diagnostics import (
+    CONTRACT_MISMATCH_DIAGNOSTIC_SCHEMA_VERSION,
+    ContractMismatchDiagnosticV1,
+    diagnose_destination_contract_v1,
+    required_modules_for_transition_v1,
+)
 from zephyr_core.contracts.v2.delivery_payload import (
     DELIVERY_PAYLOAD_SCHEMA_VERSION,
     ArtifactsPathsV1,
@@ -15,12 +29,24 @@ from zephyr_core.contracts.v2.delivery_payload import (
     DeliveryPayloadV1,
 )
 from zephyr_core.contracts.v2.delivery_receipt import DeliveryReceiptV1
+from zephyr_core.contracts.v2.destination_contracts import (
+    DESTINATION_CONTRACT_SCHEMA_VERSION,
+    DestinationInputContractV1,
+    default_destination_input_contract_registry_v1,
+    validate_destination_input_contract_v1,
+)
 from zephyr_core.contracts.v2.healthz import (
     HealthCheckKind,
     HealthCheckProvider,
     HealthCheckResult,
 )
 from zephyr_core.contracts.v2.lifecycle import Lifecycle, WorkerPhase
+from zephyr_core.contracts.v2.module_contracts import (
+    MODULE_CONTRACT_SCHEMA_VERSION,
+    ModuleIOContractV1,
+    default_module_contract_registry_v1,
+    validate_module_io_contract_v1,
+)
 from zephyr_core.contracts.v2.package_delivery_policy import (
     PACKAGE_DELIVERY_POLICY_SCHEMA_VERSION,
     PackageDeliveryPolicyV1,
@@ -60,9 +86,41 @@ from zephyr_core.contracts.v2.run_index import (
     validate_package_view_v1,
     validate_run_index_v1,
 )
+from zephyr_core.contracts.v2.source_artifact_contracts import (
+    SOURCE_ARTIFACT_CONTRACT_SCHEMA_VERSION,
+    SOURCE_ARTIFACT_KIND_VALUES_V1,
+    SourceArtifactContractV1,
+    SourceArtifactKindV1,
+    default_source_artifact_contract_registry_v1,
+    validate_source_artifact_contract_v1,
+)
 from zephyr_core.contracts.v2.spec import ConnectorSpecV1, SpecFieldTypeV1, SpecFieldV1
 
 __all__ = [
+    "ARTIFACT_CONTRACT_SCHEMA_VERSION",
+    "ArtifactKindV1",
+    "ARTIFACT_KIND_VALUES_V1",
+    "ArtifactContractV1",
+    "validate_artifact_contract_v1",
+    "default_artifact_contract_registry_v1",
+    "SOURCE_ARTIFACT_CONTRACT_SCHEMA_VERSION",
+    "SourceArtifactKindV1",
+    "SOURCE_ARTIFACT_KIND_VALUES_V1",
+    "SourceArtifactContractV1",
+    "validate_source_artifact_contract_v1",
+    "default_source_artifact_contract_registry_v1",
+    "MODULE_CONTRACT_SCHEMA_VERSION",
+    "ModuleIOContractV1",
+    "validate_module_io_contract_v1",
+    "default_module_contract_registry_v1",
+    "DESTINATION_CONTRACT_SCHEMA_VERSION",
+    "DestinationInputContractV1",
+    "validate_destination_input_contract_v1",
+    "default_destination_input_contract_registry_v1",
+    "CONTRACT_MISMATCH_DIAGNOSTIC_SCHEMA_VERSION",
+    "ContractMismatchDiagnosticV1",
+    "required_modules_for_transition_v1",
+    "diagnose_destination_contract_v1",
     "DELIVERY_PAYLOAD_SCHEMA_VERSION",
     "ArtifactsPathsV1",
     "DeliveryPackageSummaryV1",
