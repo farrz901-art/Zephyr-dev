@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard, cast
 
 MODULE_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
 ModuleFamilyV1 = Literal[
@@ -28,6 +28,21 @@ class ModuleIOContractV1(TypedDict):
     currently_implemented: bool
     auto_insertable_future: bool
     notes: NotRequired[dict[str, Any]]
+
+
+def _is_module_family_v1(value: object) -> TypeGuard[ModuleFamilyV1]:
+    return value in (
+        "source",
+        "partition",
+        "ocr",
+        "transform",
+        "enrich",
+        "chunk",
+        "embed",
+        "stage",
+        "delivery",
+        "destination",
+    )
 
 
 def _module_contract(
@@ -242,18 +257,7 @@ def validate_module_io_contract_v1(payload: Mapping[str, object]) -> ModuleIOCon
     if not isinstance(display_name, str):
         raise TypeError("Module IO contract display_name must be a string")
     module_family = payload.get("module_family")
-    if module_family not in (
-        "source",
-        "partition",
-        "ocr",
-        "transform",
-        "enrich",
-        "chunk",
-        "embed",
-        "stage",
-        "delivery",
-        "destination",
-    ):
+    if not _is_module_family_v1(module_family):
         raise ValueError("Module IO contract module_family must be a known family")
 
     def _require_str_list(key: str) -> list[str]:

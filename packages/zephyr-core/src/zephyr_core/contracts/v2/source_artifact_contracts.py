@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard, cast
 
 SOURCE_ARTIFACT_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
 SourceArtifactKindV1 = Literal[
@@ -36,6 +36,10 @@ class SourceArtifactContractV1(TypedDict):
     description: str
     currently_landed: bool
     notes: NotRequired[dict[str, Any]]
+
+
+def _is_source_artifact_kind_v1(value: object) -> TypeGuard[SourceArtifactKindV1]:
+    return isinstance(value, str) and value in SOURCE_ARTIFACT_KIND_VALUES_V1
 
 
 def _source_artifact_contract(
@@ -136,7 +140,7 @@ def validate_source_artifact_contract_v1(
     if schema_version != SOURCE_ARTIFACT_CONTRACT_SCHEMA_VERSION:
         raise ValueError("Source artifact contract schema_version must be 1")
     source_kind = payload.get("source_kind")
-    if source_kind not in SOURCE_ARTIFACT_KIND_VALUES_V1:
+    if not _is_source_artifact_kind_v1(source_kind):
         raise ValueError("Source artifact contract source_kind must be a known source kind")
     produces_artifact_kind = payload.get("produces_artifact_kind")
     if not isinstance(produces_artifact_kind, str):
