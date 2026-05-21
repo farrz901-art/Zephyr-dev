@@ -73,6 +73,17 @@ from zephyr_core.contracts.v2.package_manifest import (
     validate_package_manifest_v1,
     validate_package_run_meta_v1,
 )
+from zephyr_core.contracts.v2.planning_contracts import (
+    PLANNING_CONTRACT_SCHEMA_VERSION,
+    PlanningDiagnosticV1,
+    PlanningInputV1,
+    PlanningStepStatusV1,
+    PlanningStepV1,
+    validate_planning_diagnostic_v1,
+    validate_planning_input_v1,
+    validate_planning_step_v1,
+)
+from zephyr_core.contracts.v2.planning_dry_run import dry_run_plan_v1
 from zephyr_core.contracts.v2.run_index import (
     PACKAGE_INDEX_ENTRY_SCHEMA_VERSION,
     PACKAGE_VIEW_SCHEMA_VERSION,
@@ -140,6 +151,15 @@ __all__ = [
     "validate_artifact_descriptor_v1",
     "validate_package_run_meta_v1",
     "validate_package_manifest_v1",
+    "PLANNING_CONTRACT_SCHEMA_VERSION",
+    "PlanningInputV1",
+    "PlanningStepStatusV1",
+    "PlanningStepV1",
+    "PlanningDiagnosticV1",
+    "validate_planning_input_v1",
+    "validate_planning_step_v1",
+    "validate_planning_diagnostic_v1",
+    "dry_run_plan_v1",
     "RUN_INDEX_SCHEMA_VERSION",
     "PACKAGE_INDEX_ENTRY_SCHEMA_VERSION",
     "PACKAGE_VIEW_SCHEMA_VERSION",
