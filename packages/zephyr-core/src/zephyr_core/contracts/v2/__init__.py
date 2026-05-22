@@ -12,6 +12,20 @@ from zephyr_core.contracts.v2.batch_report import (
     BATCH_REPORT_SCHEMA_VERSION,
     BatchReportV1,
 )
+from zephyr_core.contracts.v2.chunk_contracts import (
+    CHUNK_CONTRACT_SCHEMA_VERSION,
+    ChunkingConfigV1,
+    ChunkingResultV1,
+    ChunkingStrategyV1,
+    ChunkManifestV1,
+    ChunkSourceRefV1,
+    ChunkV1,
+    validate_chunk_manifest_v1,
+    validate_chunk_source_ref_v1,
+    validate_chunk_v1,
+    validate_chunking_config_v1,
+    validate_chunking_result_v1,
+)
 from zephyr_core.contracts.v2.chunking_strategy_contracts import (
     CHUNKING_STRATEGY_CONTRACT_SCHEMA_VERSION,
     ChunkingStrategyPolicyV1,
@@ -119,6 +133,15 @@ from zephyr_core.contracts.v2.planning_contracts import (
     validate_planning_step_v1,
 )
 from zephyr_core.contracts.v2.planning_dry_run import dry_run_plan_v1
+from zephyr_core.contracts.v2.rule_based_chunker import (
+    build_chunk_id_v1,
+    default_chunking_config_v1,
+    read_chunk_manifest_v1,
+    read_chunks_jsonl_v1,
+    run_rule_based_chunker_v1,
+    write_chunk_manifest_v1,
+    write_chunks_jsonl_v1,
+)
 from zephyr_core.contracts.v2.run_index import (
     PACKAGE_INDEX_ENTRY_SCHEMA_VERSION,
     PACKAGE_VIEW_SCHEMA_VERSION,
@@ -265,6 +288,25 @@ __all__ = [
     "ChunkingStrategyPolicyV1",
     "validate_chunking_strategy_policy_v1",
     "default_chunking_strategy_policy_registry_v1",
+    "CHUNK_CONTRACT_SCHEMA_VERSION",
+    "ChunkingStrategyV1",
+    "ChunkSourceRefV1",
+    "ChunkV1",
+    "ChunkingConfigV1",
+    "ChunkManifestV1",
+    "ChunkingResultV1",
+    "validate_chunk_source_ref_v1",
+    "validate_chunk_v1",
+    "validate_chunking_config_v1",
+    "validate_chunk_manifest_v1",
+    "validate_chunking_result_v1",
+    "build_chunk_id_v1",
+    "default_chunking_config_v1",
+    "run_rule_based_chunker_v1",
+    "write_chunks_jsonl_v1",
+    "read_chunks_jsonl_v1",
+    "write_chunk_manifest_v1",
+    "read_chunk_manifest_v1",
     "HealthCheckKind",
     "HealthCheckResult",
     "HealthCheckProvider",

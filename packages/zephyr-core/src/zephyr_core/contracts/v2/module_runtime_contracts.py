@@ -387,15 +387,22 @@ _DEFAULT_MODULE_RUNTIME_CONTRACTS_V1: dict[str, ModuleRuntimeContractV1] = {
         module_family="chunk",
         accepts=["partition_elements", "cleaned_elements", "text_documents"],
         produces=["chunks"],
-        currently_implemented=False,
-        runtime_ready=False,
+        currently_implemented=True,
+        runtime_ready=True,
         side_effect_free=True,
         requires_model=False,
         requires_network=False,
         requires_external_service=False,
         requires_credentials=False,
         deterministic=True,
-        notes={"status": "declared_boundary_only", "next_phase": "UNS2-S2"},
+        notes={
+            "status": "implemented_rule_based_runtime",
+            "implemented_in": "UNS2-S2",
+            "runtime_entrypoint": (
+                "packages/zephyr-core/src/zephyr_core/contracts/v2/"
+                "rule_based_chunker.py::run_rule_based_chunker_v1"
+            ),
+        },
     ),
     "embedder": _runtime_contract(
         module_id="embedder",
@@ -683,13 +690,10 @@ def validate_module_runtime_contract_v1(payload: Mapping[str, object]) -> Module
         raise ValueError(
             "Module runtime contract runtime_ready=true requires currently_implemented=true"
         )
-    if (
-        contract["module_id"] in {"chunker", "embedder", "vector_stager"}
-        and contract["runtime_ready"]
-    ):
+    if contract["module_id"] in {"embedder", "vector_stager"} and contract["runtime_ready"]:
         raise ValueError(
             f"Module runtime contract {contract['module_id']} must not be "
-            "runtime_ready=true in UNS2-S0/S1"
+            "runtime_ready=true before its dedicated runtime phase lands"
         )
     if (
         contract["module_id"]
