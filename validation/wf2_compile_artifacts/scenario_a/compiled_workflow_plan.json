@@ -1,0 +1,152 @@
+{
+  "compile_id": "wfcompile_v1_bc58cbe44ca77e7898385cc2",
+  "compile_mode": "dry_run_static",
+  "compile_sha256": "bc58cbe44ca77e7898385cc241cca8c49617c318ab4c7b22c8dc1e44f9ab2e96",
+  "contract_path_reachable": true,
+  "created_at_utc": null,
+  "diagnostic": {
+    "graph_errors": [],
+    "hidden_compensation_allowed": false,
+    "lane_diagnostics": [
+      {
+        "contract_path_reachable": true,
+        "destination_accepted": true,
+        "destination_id": "kafka",
+        "final_output": "package_event",
+        "future_modules_required": [],
+        "graph_errors": [],
+        "lane_id": "lane_uns",
+        "lane_kind": "uns",
+        "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+        "ok": true,
+        "planning_diagnostic": {
+          "accepted_outputs": [
+            "package_event",
+            "evidence_event"
+          ],
+          "contract_path_reachable": true,
+          "destination_accepted": true,
+          "destination_id": "kafka",
+          "final_output": "package_event",
+          "future_modules_required": [],
+          "hidden_compensation_allowed": false,
+          "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+          "missing_artifact_kinds": [],
+          "missing_modules": [],
+          "ok": true,
+          "preferred_outputs": [
+            "package_event"
+          ],
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected_modules": [
+            "uns_partitioner",
+            "package_event_builder"
+          ],
+          "severity": "info",
+          "source_artifact_kind": "file_artifact",
+          "steps": [
+            {
+              "accepts": [
+                "file_artifact",
+                "downloaded_asset"
+              ],
+              "auto_insertable_future": false,
+              "currently_implemented": true,
+              "input_artifact_kind": "file_artifact",
+              "inserted_by_planner": false,
+              "module_id": "uns_partitioner",
+              "output_artifact_kind": "partition_elements",
+              "produces": [
+                "partition_elements"
+              ],
+              "schema_version": 1,
+              "selected_by_user": true,
+              "status": "selected_implemented"
+            },
+            {
+              "accepts": [
+                "partition_elements",
+                "structured_record",
+                "cleaned_elements",
+                "extracted_records",
+                "text_documents",
+                "chunks",
+                "embedded_chunks",
+                "vector_payload",
+                "staged_payload"
+              ],
+              "auto_insertable_future": false,
+              "currently_implemented": true,
+              "input_artifact_kind": "partition_elements",
+              "inserted_by_planner": false,
+              "module_id": "package_event_builder",
+              "output_artifact_kind": "package_event",
+              "produces": [
+                "package_event"
+              ],
+              "schema_version": 1,
+              "selected_by_user": true,
+              "status": "selected_implemented"
+            }
+          ],
+          "unimplemented_modules": []
+        },
+        "required": true,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected_modules": [
+          "uns_partitioner",
+          "package_event_builder"
+        ],
+        "severity": "info",
+        "source_artifact_kind": "file_artifact",
+        "unimplemented_modules": []
+      }
+    ],
+    "message": "All required lanes are contractually reachable and runtime-ready.",
+    "ok": true,
+    "optional_lane_count": 0,
+    "required_lane_count": 1,
+    "schema_version": 1,
+    "severity": "info",
+    "workflow_contract_path_reachable": true,
+    "workflow_id": "wf2_a",
+    "workflow_runtime_ready": true
+  },
+  "executable": false,
+  "future_modules_required": [],
+  "hidden_compensation_allowed": false,
+  "lane_compile_results": [
+    {
+      "compile_notes": [],
+      "contract_path_reachable": true,
+      "destination_id": "kafka",
+      "final_output": "package_event",
+      "future_modules_required": [],
+      "lane_id": "lane_uns",
+      "lane_kind": "uns",
+      "ok": true,
+      "required": true,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "selected_modules": [
+        "uns_partitioner",
+        "package_event_builder"
+      ],
+      "unimplemented_modules": []
+    }
+  ],
+  "ok": true,
+  "producer": "zephyr-core.workflow_compile.v1",
+  "required_modules": [
+    "package_event_builder",
+    "uns_partitioner"
+  ],
+  "runtime_ready": true,
+  "schema_version": 1,
+  "unimplemented_modules": [],
+  "workflow_id": "wf2_a",
+  "workflow_plan_id": "wfplan_v1_7cea34c276f649ea63297dfe",
+  "workflow_plan_sha256": "7cea34c276f649ea63297dfea43c235e42daf22f4cd8a0c0e09fc565d2679bd7"
+}
