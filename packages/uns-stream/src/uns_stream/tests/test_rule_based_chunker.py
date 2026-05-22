@@ -6,6 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from uns_stream.chunking import rule_based as chunker_mod
+from uns_stream.chunking.rule_based import (
+    default_chunking_config_v1,
+    read_chunk_manifest_v1,
+    read_chunks_jsonl_v1,
+    run_rule_based_chunker_v1,
+)
 from zephyr_core.contracts.v2 import (
     CompiledWorkflowPlanV1,
     DeliveryPayloadV1,
@@ -13,17 +20,12 @@ from zephyr_core.contracts.v2 import (
     RunIndexV1,
     WorkflowPlanInputV1,
     compile_workflow_plan_v1,
-    default_chunking_config_v1,
     default_chunking_strategy_policy_registry_v1,
     default_destination_input_contract_registry_v1,
     default_module_runtime_contract_registry_v1,
     dry_run_plan_v1,
-    read_chunk_manifest_v1,
-    read_chunks_jsonl_v1,
-    run_rule_based_chunker_v1,
     validate_chunk_manifest_v1,
 )
-from zephyr_core.contracts.v2 import rule_based_chunker as chunker_mod
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]

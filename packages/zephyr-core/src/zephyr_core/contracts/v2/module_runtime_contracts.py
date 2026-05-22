@@ -398,9 +398,10 @@ _DEFAULT_MODULE_RUNTIME_CONTRACTS_V1: dict[str, ModuleRuntimeContractV1] = {
         notes={
             "status": "implemented_rule_based_runtime",
             "implemented_in": "UNS2-S2",
+            "relocated_in": "UNS2-S2.5",
             "runtime_entrypoint": (
-                "packages/zephyr-core/src/zephyr_core/contracts/v2/"
-                "rule_based_chunker.py::run_rule_based_chunker_v1"
+                "packages/uns-stream/src/uns_stream/chunking/"
+                "rule_based.py::run_rule_based_chunker_v1"
             ),
         },
     ),

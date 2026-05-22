@@ -5,6 +5,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from uns_stream.chunking.rule_based import (
+    default_chunking_config_v1,
+    read_chunk_manifest_v1,
+    read_chunks_jsonl_v1,
+    run_rule_based_chunker_v1,
+)
 from zephyr_core.contracts.v2 import (
     ChunkingConfigV1,
     ChunkingResultV1,
@@ -15,14 +21,10 @@ from zephyr_core.contracts.v2 import (
     RunIndexV1,
     WorkflowPlanInputV1,
     compile_workflow_plan_v1,
-    default_chunking_config_v1,
     default_chunking_strategy_policy_registry_v1,
     default_destination_input_contract_registry_v1,
     default_module_runtime_contract_registry_v1,
     dry_run_plan_v1,
-    read_chunk_manifest_v1,
-    read_chunks_jsonl_v1,
-    run_rule_based_chunker_v1,
 )
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
 
