@@ -106,6 +106,24 @@ from zephyr_core.contracts.v2.source_artifact_contracts import (
     validate_source_artifact_contract_v1,
 )
 from zephyr_core.contracts.v2.spec import ConnectorSpecV1, SpecFieldTypeV1, SpecFieldV1
+from zephyr_core.contracts.v2.workflow_contracts import (
+    WORKFLOW_CONTRACT_SCHEMA_VERSION,
+    WorkflowEdgeV1,
+    WorkflowLaneDiagnosticV1,
+    WorkflowLaneKindV1,
+    WorkflowLaneV1,
+    WorkflowNodeTypeV1,
+    WorkflowNodeV1,
+    WorkflowPlanDiagnosticV1,
+    WorkflowPlanInputV1,
+    validate_workflow_edge_v1,
+    validate_workflow_lane_diagnostic_v1,
+    validate_workflow_lane_v1,
+    validate_workflow_node_v1,
+    validate_workflow_plan_diagnostic_v1,
+    validate_workflow_plan_input_v1,
+)
+from zephyr_core.contracts.v2.workflow_dry_run import dry_run_workflow_plan_v1
 
 __all__ = [
     "ARTIFACT_CONTRACT_SCHEMA_VERSION",
@@ -187,4 +205,20 @@ __all__ = [
     "SpecFieldTypeV1",
     "SpecFieldV1",
     "ConnectorSpecV1",
+    "WORKFLOW_CONTRACT_SCHEMA_VERSION",
+    "WorkflowNodeTypeV1",
+    "WorkflowLaneKindV1",
+    "WorkflowNodeV1",
+    "WorkflowEdgeV1",
+    "WorkflowLaneV1",
+    "WorkflowPlanInputV1",
+    "WorkflowLaneDiagnosticV1",
+    "WorkflowPlanDiagnosticV1",
+    "validate_workflow_node_v1",
+    "validate_workflow_edge_v1",
+    "validate_workflow_lane_v1",
+    "validate_workflow_plan_input_v1",
+    "validate_workflow_lane_diagnostic_v1",
+    "validate_workflow_plan_diagnostic_v1",
+    "dry_run_workflow_plan_v1",
 ]
