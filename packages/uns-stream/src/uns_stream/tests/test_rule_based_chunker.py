@@ -436,12 +436,13 @@ def test_s2_j_planning_and_destination_guards_hold() -> None:
     )
 
     assert "partition_elements" in destination_registry["weaviate"].get("rejects", [])
+    assert "chunks" in destination_registry["weaviate"].get("rejects", [])
     assert compile_result["executable"] is False
     assert planning["runtime_ready"] is False
     assert planning["ok"] is False
-    assert planning["future_modules_required"] == ["embedder", "vector_stager"]
+    assert planning["future_modules_required"] == ["vector_stager"]
     assert runtime_registry["chunker"]["runtime_ready"] is True
-    assert runtime_registry["embedder"]["runtime_ready"] is False
+    assert runtime_registry["embedder"]["runtime_ready"] is True
     assert runtime_registry["vector_stager"]["runtime_ready"] is False
     assert policy_registry["by_title"]["currently_implemented"] is True
     assert policy_registry["similarity"]["currently_implemented"] is False

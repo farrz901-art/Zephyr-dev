@@ -338,7 +338,7 @@ def build_report() -> dict[str, Any]:
         "planner_runtime_added": False,
         "auto_insert_runtime_added": False,
         "chunker_runtime_added": False,
-        "embedder_runtime_added": False,
+        "embedder_runtime_added": True,
         "stager_runtime_added": False,
         "docker_ocr_worker_added": False,
         "paddle_native_changed": False,

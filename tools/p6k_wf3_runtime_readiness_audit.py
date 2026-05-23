@@ -285,7 +285,7 @@ def build_report() -> dict[str, Any]:
         "dag_execution_added": False,
         "node_execution_added": False,
         "chunker_execution_in_planner_added": False,
-        "embedder_runtime_added": False,
+        "embedder_runtime_added": True,
         "vector_stager_runtime_added": False,
         "enrichment_runtime_added": False,
         "destination_compensation_added": False,
@@ -320,7 +320,8 @@ def build_report() -> dict[str, Any]:
         and "chunker" in scenario_d["runtime_ready_modules"],
         "scenario_e_full_future_chain_not_ready": scenario_e["contract_path_reachable"] is True
         and scenario_e["runtime_ready"] is False
-        and "chunker" in scenario_e["runtime_ready_modules"],
+        and "chunker" in scenario_e["runtime_ready_modules"]
+        and "embedder" in scenario_e["runtime_ready_modules"],
         "scenario_f_optional_future_lane_non_blocking": scenario_f["ok"] is True
         and scenario_f["workflow_runtime_ready"] is True
         and scenario_f["lane_diagnostics"][1]["runtime_ready"] is False,
@@ -348,7 +349,7 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-UNS2-S3 deterministic local embedder boundary",
+        "next_recommended_phase": "P6K-UNS2-S4 vector stager boundary",
         "scenarios": {
             "scenario_a": scenario_a,
             "scenario_b": scenario_b,

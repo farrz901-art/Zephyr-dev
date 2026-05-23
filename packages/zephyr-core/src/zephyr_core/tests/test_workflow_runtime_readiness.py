@@ -138,7 +138,7 @@ def test_required_future_vector_lane_blocks_workflow_runtime_readiness() -> None
     assert result["workflow_contract_path_reachable"] is True
     assert result["workflow_runtime_ready"] is False
     assert lane["runtime_ready"] is False
-    assert lane["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert lane["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
 
 
 def test_lane_runtime_readiness_is_exposed() -> None:

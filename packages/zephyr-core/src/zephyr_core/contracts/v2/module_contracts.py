@@ -153,8 +153,8 @@ _DEFAULT_MODULE_CONTRACTS_V1: dict[str, ModuleIOContractV1] = {
         module_family="embed",
         accepts=["chunks"],
         produces=["embedded_chunks"],
-        currently_implemented=False,
-        auto_insertable_future=True,
+        currently_implemented=True,
+        auto_insertable_future=False,
     ),
     "vector_stager": _module_contract(
         module_id="vector_stager",

@@ -18,7 +18,8 @@ def test_build_report_captures_required_wf3_scenarios() -> None:
     assert report["workflow_runtime_readiness_integrated"] is True
     assert report["compile_runtime_readiness_integrated"] is True
     assert report["chunker_runtime_ready_seen_by_planner"] is True
-    assert report["embedder_still_not_runtime_ready"] is True
+    assert report["embedder_runtime_added"] is True
+    assert report["embedder_still_not_runtime_ready"] is False
     assert report["vector_stager_still_not_runtime_ready"] is True
     assert report["scenario_a_uns_to_kafka_runtime_ready"] is True
     assert report["scenario_b_it_to_clickhouse_runtime_ready"] is True
@@ -26,6 +27,7 @@ def test_build_report_captures_required_wf3_scenarios() -> None:
     assert report["scenario_c_vector_auto_path_runtime_ready"] is False
     assert report["scenario_c_vector_auto_path_ok"] is False
     assert report["scenario_c_chunker_not_unimplemented"] is True
+    assert report["scenario_c_embedder_not_runtime_ready"] is False
     assert report["scenario_c_compiled_executable_false"] is True
     assert report["scenario_d_selected_chunker_no_vector_ready"] is True
     assert report["scenario_e_full_future_chain_not_ready"] is True

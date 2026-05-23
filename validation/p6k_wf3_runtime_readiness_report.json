@@ -9,11 +9,11 @@
   "dependency_changed": false,
   "destination_compensation_added": false,
   "docker_ocr_worker_added": false,
-  "embedder_runtime_added": false,
-  "embedder_still_not_runtime_ready": true,
+  "embedder_runtime_added": true,
+  "embedder_still_not_runtime_ready": false,
   "enrichment_runtime_added": false,
   "m2_m3_m4_m5_wf1_wf2_uns2_s0_s1_s2_s2_5_qa1_compatibility_preserved": true,
-  "next_recommended_phase": "P6K-UNS2-S3 deterministic local embedder boundary",
+  "next_recommended_phase": "P6K-UNS2-S4 vector stager boundary",
   "node_execution_added": false,
   "paddle_native_changed": false,
   "phase": "P6K-WF3",
@@ -27,7 +27,7 @@
   "scenario_b_it_to_clickhouse_runtime_ready": true,
   "scenario_c_chunker_not_unimplemented": true,
   "scenario_c_compiled_executable_false": true,
-  "scenario_c_embedder_not_runtime_ready": true,
+  "scenario_c_embedder_not_runtime_ready": false,
   "scenario_c_vector_auto_path_contract_reachable": true,
   "scenario_c_vector_auto_path_ok": false,
   "scenario_c_vector_auto_path_runtime_ready": false,
@@ -293,11 +293,10 @@
       "destination_id": "weaviate",
       "final_output": "vector_payload",
       "future_modules_required": [
-        "embedder",
         "vector_stager"
       ],
       "hidden_compensation_allowed": false,
-      "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: embedder, vector_stager.",
+      "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
@@ -311,7 +310,6 @@
         "contract_path_reachable": true,
         "errors": [],
         "future_modules_required": [
-          "embedder",
           "vector_stager"
         ],
         "missing_runtime_contracts": [],
@@ -367,22 +365,27 @@
           },
           {
             "contract_known": true,
-            "currently_implemented": false,
-            "deterministic": false,
+            "currently_implemented": true,
+            "deterministic": true,
             "inserted_by_planner": true,
-            "missing_reason": "module is declared but not implemented",
+            "missing_reason": null,
             "module_family": "embed",
             "module_id": "embedder",
             "notes": {
-              "status": "declared_boundary_only"
+              "implemented_in": "UNS2-S3",
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local",
+              "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+              "semantic_quality": "not_semantic_production_embedding",
+              "status": "implemented_deterministic_local_runtime"
             },
             "readiness_source": "module_runtime_registry",
             "required": true,
             "requires_credentials": false,
             "requires_external_service": false,
-            "requires_model": true,
+            "requires_model": false,
             "requires_network": false,
-            "runtime_ready": false,
+            "runtime_ready": true,
             "schema_version": 1,
             "selected": false,
             "side_effect_free": true
@@ -421,20 +424,21 @@
         "runtime_ready": false,
         "runtime_ready_modules": [
           "chunker",
+          "embedder",
           "uns_partitioner"
         ],
         "schema_version": 1,
         "unimplemented_modules": [
-          "embedder",
           "vector_stager"
         ],
         "warnings": [
-          "unimplemented modules: embedder, vector_stager"
+          "unimplemented modules: vector_stager"
         ]
       },
       "runtime_ready": false,
       "runtime_ready_modules": [
         "chunker",
+        "embedder",
         "uns_partitioner"
       ],
       "schema_version": 1,
@@ -485,8 +489,8 @@
           "accepts": [
             "chunks"
           ],
-          "auto_insertable_future": true,
-          "currently_implemented": false,
+          "auto_insertable_future": false,
+          "currently_implemented": true,
           "input_artifact_kind": "chunks",
           "inserted_by_planner": true,
           "module_id": "embedder",
@@ -496,7 +500,7 @@
           ],
           "schema_version": 1,
           "selected_by_user": false,
-          "status": "auto_inserted_future"
+          "status": "auto_inserted_implemented"
         },
         {
           "accepts": [
@@ -517,15 +521,14 @@
         }
       ],
       "unimplemented_modules": [
-        "embedder",
         "vector_stager"
       ]
     },
     "scenario_c_compile": {
       "compiled_plan": {
-        "compile_id": "wfcompile_v1_def02e9a917aea326de50d97",
+        "compile_id": "wfcompile_v1_f0ea77df14fed29a1b61e8b2",
         "compile_mode": "dry_run_static",
-        "compile_sha256": "def02e9a917aea326de50d97db6b3575ee625ff8df61976e6888059897de8efa",
+        "compile_sha256": "f0ea77df14fed29a1b61e8b2c98be414bd4a7c3a53dcd70e9856ac2dacd0a32e",
         "contract_path_reachable": true,
         "created_at_utc": null,
         "diagnostic": {
@@ -538,13 +541,12 @@
               "destination_id": "weaviate",
               "final_output": "vector_payload",
               "future_modules_required": [
-                "embedder",
                 "vector_stager"
               ],
               "graph_errors": [],
               "lane_id": "lane_vector",
               "lane_kind": "vector",
-              "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: embedder, vector_stager.",
+              "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
               "missing_runtime_contracts": [],
               "not_runtime_ready_modules": [],
               "ok": false,
@@ -558,11 +560,10 @@
                 "destination_id": "weaviate",
                 "final_output": "vector_payload",
                 "future_modules_required": [
-                  "embedder",
                   "vector_stager"
                 ],
                 "hidden_compensation_allowed": false,
-                "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: embedder, vector_stager.",
+                "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
                 "missing_artifact_kinds": [],
                 "missing_modules": [],
                 "missing_runtime_contracts": [],
@@ -576,7 +577,6 @@
                   "contract_path_reachable": true,
                   "errors": [],
                   "future_modules_required": [
-                    "embedder",
                     "vector_stager"
                   ],
                   "missing_runtime_contracts": [],
@@ -632,22 +632,27 @@
                     },
                     {
                       "contract_known": true,
-                      "currently_implemented": false,
-                      "deterministic": false,
+                      "currently_implemented": true,
+                      "deterministic": true,
                       "inserted_by_planner": true,
-                      "missing_reason": "module is declared but not implemented",
+                      "missing_reason": null,
                       "module_family": "embed",
                       "module_id": "embedder",
                       "notes": {
-                        "status": "declared_boundary_only"
+                        "implemented_in": "UNS2-S3",
+                        "model": "deterministic-hash-v1",
+                        "provider": "deterministic_local",
+                        "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                        "semantic_quality": "not_semantic_production_embedding",
+                        "status": "implemented_deterministic_local_runtime"
                       },
                       "readiness_source": "module_runtime_registry",
                       "required": true,
                       "requires_credentials": false,
                       "requires_external_service": false,
-                      "requires_model": true,
+                      "requires_model": false,
                       "requires_network": false,
-                      "runtime_ready": false,
+                      "runtime_ready": true,
                       "schema_version": 1,
                       "selected": false,
                       "side_effect_free": true
@@ -686,20 +691,21 @@
                   "runtime_ready": false,
                   "runtime_ready_modules": [
                     "chunker",
+                    "embedder",
                     "uns_partitioner"
                   ],
                   "schema_version": 1,
                   "unimplemented_modules": [
-                    "embedder",
                     "vector_stager"
                   ],
                   "warnings": [
-                    "unimplemented modules: embedder, vector_stager"
+                    "unimplemented modules: vector_stager"
                   ]
                 },
                 "runtime_ready": false,
                 "runtime_ready_modules": [
                   "chunker",
+                  "embedder",
                   "uns_partitioner"
                 ],
                 "schema_version": 1,
@@ -750,8 +756,8 @@
                     "accepts": [
                       "chunks"
                     ],
-                    "auto_insertable_future": true,
-                    "currently_implemented": false,
+                    "auto_insertable_future": false,
+                    "currently_implemented": true,
                     "input_artifact_kind": "chunks",
                     "inserted_by_planner": true,
                     "module_id": "embedder",
@@ -761,7 +767,7 @@
                     ],
                     "schema_version": 1,
                     "selected_by_user": false,
-                    "status": "auto_inserted_future"
+                    "status": "auto_inserted_implemented"
                   },
                   {
                     "accepts": [
@@ -782,7 +788,6 @@
                   }
                 ],
                 "unimplemented_modules": [
-                  "embedder",
                   "vector_stager"
                 ]
               },
@@ -791,7 +796,6 @@
                 "contract_path_reachable": true,
                 "errors": [],
                 "future_modules_required": [
-                  "embedder",
                   "vector_stager"
                 ],
                 "missing_runtime_contracts": [],
@@ -847,22 +851,27 @@
                   },
                   {
                     "contract_known": true,
-                    "currently_implemented": false,
-                    "deterministic": false,
+                    "currently_implemented": true,
+                    "deterministic": true,
                     "inserted_by_planner": true,
-                    "missing_reason": "module is declared but not implemented",
+                    "missing_reason": null,
                     "module_family": "embed",
                     "module_id": "embedder",
                     "notes": {
-                      "status": "declared_boundary_only"
+                      "implemented_in": "UNS2-S3",
+                      "model": "deterministic-hash-v1",
+                      "provider": "deterministic_local",
+                      "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                      "semantic_quality": "not_semantic_production_embedding",
+                      "status": "implemented_deterministic_local_runtime"
                     },
                     "readiness_source": "module_runtime_registry",
                     "required": true,
                     "requires_credentials": false,
                     "requires_external_service": false,
-                    "requires_model": true,
+                    "requires_model": false,
                     "requires_network": false,
-                    "runtime_ready": false,
+                    "runtime_ready": true,
                     "schema_version": 1,
                     "selected": false,
                     "side_effect_free": true
@@ -901,20 +910,21 @@
                 "runtime_ready": false,
                 "runtime_ready_modules": [
                   "chunker",
+                  "embedder",
                   "uns_partitioner"
                 ],
                 "schema_version": 1,
                 "unimplemented_modules": [
-                  "embedder",
                   "vector_stager"
                 ],
                 "warnings": [
-                  "unimplemented modules: embedder, vector_stager"
+                  "unimplemented modules: vector_stager"
                 ]
               },
               "runtime_ready": false,
               "runtime_ready_modules": [
                 "chunker",
+                "embedder",
                 "uns_partitioner"
               ],
               "schema_version": 1,
@@ -924,7 +934,6 @@
               "severity": "warning",
               "source_artifact_kind": "file_artifact",
               "unimplemented_modules": [
-                "embedder",
                 "vector_stager"
               ]
             }
@@ -937,7 +946,6 @@
             "contract_path_reachable": true,
             "errors": [],
             "future_modules_required": [
-              "embedder",
               "vector_stager"
             ],
             "missing_runtime_contracts": [],
@@ -993,22 +1001,27 @@
               },
               {
                 "contract_known": true,
-                "currently_implemented": false,
-                "deterministic": false,
+                "currently_implemented": true,
+                "deterministic": true,
                 "inserted_by_planner": true,
-                "missing_reason": "module is declared but not implemented",
+                "missing_reason": null,
                 "module_family": "embed",
                 "module_id": "embedder",
                 "notes": {
-                  "status": "declared_boundary_only"
+                  "implemented_in": "UNS2-S3",
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local",
+                  "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                  "semantic_quality": "not_semantic_production_embedding",
+                  "status": "implemented_deterministic_local_runtime"
                 },
                 "readiness_source": "module_runtime_registry",
                 "required": true,
                 "requires_credentials": false,
                 "requires_external_service": false,
-                "requires_model": true,
+                "requires_model": false,
                 "requires_network": false,
-                "runtime_ready": false,
+                "runtime_ready": true,
                 "schema_version": 1,
                 "selected": false,
                 "side_effect_free": true
@@ -1047,15 +1060,15 @@
             "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
+              "embedder",
               "uns_partitioner"
             ],
             "schema_version": 1,
             "unimplemented_modules": [
-              "embedder",
               "vector_stager"
             ],
             "warnings": [
-              "unimplemented modules: embedder, vector_stager"
+              "unimplemented modules: vector_stager"
             ]
           },
           "schema_version": 1,
@@ -1066,20 +1079,18 @@
         },
         "executable": false,
         "future_modules_required": [
-          "embedder",
           "vector_stager"
         ],
         "hidden_compensation_allowed": false,
         "lane_compile_results": [
           {
             "compile_notes": [
-              "Future modules required: embedder, vector_stager"
+              "Future modules required: vector_stager"
             ],
             "contract_path_reachable": true,
             "destination_id": "weaviate",
             "final_output": "vector_payload",
             "future_modules_required": [
-              "embedder",
               "vector_stager"
             ],
             "lane_id": "lane_vector",
@@ -1091,6 +1102,7 @@
             "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
+              "embedder",
               "uns_partitioner"
             ],
             "schema_version": 1,
@@ -1098,7 +1110,6 @@
               "uns_partitioner"
             ],
             "unimplemented_modules": [
-              "embedder",
               "vector_stager"
             ]
           }
@@ -1117,7 +1128,6 @@
           "contract_path_reachable": true,
           "errors": [],
           "future_modules_required": [
-            "embedder",
             "vector_stager"
           ],
           "missing_runtime_contracts": [],
@@ -1173,22 +1183,27 @@
             },
             {
               "contract_known": true,
-              "currently_implemented": false,
-              "deterministic": false,
+              "currently_implemented": true,
+              "deterministic": true,
               "inserted_by_planner": true,
-              "missing_reason": "module is declared but not implemented",
+              "missing_reason": null,
               "module_family": "embed",
               "module_id": "embedder",
               "notes": {
-                "status": "declared_boundary_only"
+                "implemented_in": "UNS2-S3",
+                "model": "deterministic-hash-v1",
+                "provider": "deterministic_local",
+                "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                "semantic_quality": "not_semantic_production_embedding",
+                "status": "implemented_deterministic_local_runtime"
               },
               "readiness_source": "module_runtime_registry",
               "required": true,
               "requires_credentials": false,
               "requires_external_service": false,
-              "requires_model": true,
+              "requires_model": false,
               "requires_network": false,
-              "runtime_ready": false,
+              "runtime_ready": true,
               "schema_version": 1,
               "selected": false,
               "side_effect_free": true
@@ -1227,25 +1242,25 @@
           "runtime_ready": false,
           "runtime_ready_modules": [
             "chunker",
+            "embedder",
             "uns_partitioner"
           ],
           "schema_version": 1,
           "unimplemented_modules": [
-            "embedder",
             "vector_stager"
           ],
           "warnings": [
-            "unimplemented modules: embedder, vector_stager"
+            "unimplemented modules: vector_stager"
           ]
         },
         "runtime_ready": false,
         "runtime_ready_modules": [
           "chunker",
+          "embedder",
           "uns_partitioner"
         ],
         "schema_version": 1,
         "unimplemented_modules": [
-          "embedder",
           "vector_stager"
         ],
         "workflow_id": "wf3_c",
@@ -1351,7 +1366,6 @@
       "destination_id": "weaviate",
       "final_output": "chunks",
       "future_modules_required": [
-        "embedder",
         "vector_stager"
       ],
       "hidden_compensation_allowed": false,
@@ -1376,7 +1390,6 @@
           "contract path is not reachable"
         ],
         "future_modules_required": [
-          "embedder",
           "vector_stager"
         ],
         "missing_runtime_contracts": [],
@@ -1432,22 +1445,27 @@
           },
           {
             "contract_known": true,
-            "currently_implemented": false,
-            "deterministic": false,
+            "currently_implemented": true,
+            "deterministic": true,
             "inserted_by_planner": false,
-            "missing_reason": "module is declared but not implemented",
+            "missing_reason": null,
             "module_family": "embed",
             "module_id": "embedder",
             "notes": {
-              "status": "declared_boundary_only"
+              "implemented_in": "UNS2-S3",
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local",
+              "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+              "semantic_quality": "not_semantic_production_embedding",
+              "status": "implemented_deterministic_local_runtime"
             },
             "readiness_source": "module_runtime_registry",
             "required": true,
             "requires_credentials": false,
             "requires_external_service": false,
-            "requires_model": true,
+            "requires_model": false,
             "requires_network": false,
-            "runtime_ready": false,
+            "runtime_ready": true,
             "schema_version": 1,
             "selected": false,
             "side_effect_free": true
@@ -1486,20 +1504,21 @@
         "runtime_ready": false,
         "runtime_ready_modules": [
           "chunker",
+          "embedder",
           "uns_partitioner"
         ],
         "schema_version": 1,
         "unimplemented_modules": [
-          "embedder",
           "vector_stager"
         ],
         "warnings": [
-          "unimplemented modules: embedder, vector_stager"
+          "unimplemented modules: vector_stager"
         ]
       },
       "runtime_ready": false,
       "runtime_ready_modules": [
         "chunker",
+        "embedder",
         "uns_partitioner"
       ],
       "schema_version": 1,
@@ -1549,7 +1568,6 @@
         }
       ],
       "unimplemented_modules": [
-        "embedder",
         "vector_stager"
       ]
     },
@@ -1563,11 +1581,10 @@
       "destination_id": "weaviate",
       "final_output": "vector_payload",
       "future_modules_required": [
-        "embedder",
         "vector_stager"
       ],
       "hidden_compensation_allowed": false,
-      "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: embedder, vector_stager.",
+      "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
@@ -1581,7 +1598,6 @@
         "contract_path_reachable": true,
         "errors": [],
         "future_modules_required": [
-          "embedder",
           "vector_stager"
         ],
         "missing_runtime_contracts": [],
@@ -1637,22 +1653,27 @@
           },
           {
             "contract_known": true,
-            "currently_implemented": false,
-            "deterministic": false,
+            "currently_implemented": true,
+            "deterministic": true,
             "inserted_by_planner": false,
-            "missing_reason": "module is declared but not implemented",
+            "missing_reason": null,
             "module_family": "embed",
             "module_id": "embedder",
             "notes": {
-              "status": "declared_boundary_only"
+              "implemented_in": "UNS2-S3",
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local",
+              "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+              "semantic_quality": "not_semantic_production_embedding",
+              "status": "implemented_deterministic_local_runtime"
             },
             "readiness_source": "module_runtime_registry",
             "required": true,
             "requires_credentials": false,
             "requires_external_service": false,
-            "requires_model": true,
+            "requires_model": false,
             "requires_network": false,
-            "runtime_ready": false,
+            "runtime_ready": true,
             "schema_version": 1,
             "selected": true,
             "side_effect_free": true
@@ -1691,20 +1712,21 @@
         "runtime_ready": false,
         "runtime_ready_modules": [
           "chunker",
+          "embedder",
           "uns_partitioner"
         ],
         "schema_version": 1,
         "unimplemented_modules": [
-          "embedder",
           "vector_stager"
         ],
         "warnings": [
-          "unimplemented modules: embedder, vector_stager"
+          "unimplemented modules: vector_stager"
         ]
       },
       "runtime_ready": false,
       "runtime_ready_modules": [
         "chunker",
+        "embedder",
         "uns_partitioner"
       ],
       "schema_version": 1,
@@ -1758,8 +1780,8 @@
           "accepts": [
             "chunks"
           ],
-          "auto_insertable_future": true,
-          "currently_implemented": false,
+          "auto_insertable_future": false,
+          "currently_implemented": true,
           "input_artifact_kind": "chunks",
           "inserted_by_planner": false,
           "module_id": "embedder",
@@ -1769,7 +1791,7 @@
           ],
           "schema_version": 1,
           "selected_by_user": true,
-          "status": "selected_unimplemented"
+          "status": "selected_implemented"
         },
         {
           "accepts": [
@@ -1790,7 +1812,6 @@
         }
       ],
       "unimplemented_modules": [
-        "embedder",
         "vector_stager"
       ]
     },
@@ -2047,13 +2068,12 @@
           "destination_id": "weaviate",
           "final_output": "vector_payload",
           "future_modules_required": [
-            "embedder",
             "vector_stager"
           ],
           "graph_errors": [],
           "lane_id": "lane_vector",
           "lane_kind": "vector",
-          "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: embedder, vector_stager.",
+          "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
           "missing_runtime_contracts": [],
           "not_runtime_ready_modules": [],
           "ok": false,
@@ -2067,11 +2087,10 @@
             "destination_id": "weaviate",
             "final_output": "vector_payload",
             "future_modules_required": [
-              "embedder",
               "vector_stager"
             ],
             "hidden_compensation_allowed": false,
-            "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: embedder, vector_stager.",
+            "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
             "missing_artifact_kinds": [],
             "missing_modules": [],
             "missing_runtime_contracts": [],
@@ -2085,7 +2104,6 @@
               "contract_path_reachable": true,
               "errors": [],
               "future_modules_required": [
-                "embedder",
                 "vector_stager"
               ],
               "missing_runtime_contracts": [],
@@ -2141,22 +2159,27 @@
                 },
                 {
                   "contract_known": true,
-                  "currently_implemented": false,
-                  "deterministic": false,
+                  "currently_implemented": true,
+                  "deterministic": true,
                   "inserted_by_planner": true,
-                  "missing_reason": "module is declared but not implemented",
+                  "missing_reason": null,
                   "module_family": "embed",
                   "module_id": "embedder",
                   "notes": {
-                    "status": "declared_boundary_only"
+                    "implemented_in": "UNS2-S3",
+                    "model": "deterministic-hash-v1",
+                    "provider": "deterministic_local",
+                    "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                    "semantic_quality": "not_semantic_production_embedding",
+                    "status": "implemented_deterministic_local_runtime"
                   },
                   "readiness_source": "module_runtime_registry",
                   "required": true,
                   "requires_credentials": false,
                   "requires_external_service": false,
-                  "requires_model": true,
+                  "requires_model": false,
                   "requires_network": false,
-                  "runtime_ready": false,
+                  "runtime_ready": true,
                   "schema_version": 1,
                   "selected": false,
                   "side_effect_free": true
@@ -2195,20 +2218,21 @@
               "runtime_ready": false,
               "runtime_ready_modules": [
                 "chunker",
+                "embedder",
                 "uns_partitioner"
               ],
               "schema_version": 1,
               "unimplemented_modules": [
-                "embedder",
                 "vector_stager"
               ],
               "warnings": [
-                "unimplemented modules: embedder, vector_stager"
+                "unimplemented modules: vector_stager"
               ]
             },
             "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
+              "embedder",
               "uns_partitioner"
             ],
             "schema_version": 1,
@@ -2259,8 +2283,8 @@
                 "accepts": [
                   "chunks"
                 ],
-                "auto_insertable_future": true,
-                "currently_implemented": false,
+                "auto_insertable_future": false,
+                "currently_implemented": true,
                 "input_artifact_kind": "chunks",
                 "inserted_by_planner": true,
                 "module_id": "embedder",
@@ -2270,7 +2294,7 @@
                 ],
                 "schema_version": 1,
                 "selected_by_user": false,
-                "status": "auto_inserted_future"
+                "status": "auto_inserted_implemented"
               },
               {
                 "accepts": [
@@ -2291,7 +2315,6 @@
               }
             ],
             "unimplemented_modules": [
-              "embedder",
               "vector_stager"
             ]
           },
@@ -2300,7 +2323,6 @@
             "contract_path_reachable": true,
             "errors": [],
             "future_modules_required": [
-              "embedder",
               "vector_stager"
             ],
             "missing_runtime_contracts": [],
@@ -2356,22 +2378,27 @@
               },
               {
                 "contract_known": true,
-                "currently_implemented": false,
-                "deterministic": false,
+                "currently_implemented": true,
+                "deterministic": true,
                 "inserted_by_planner": true,
-                "missing_reason": "module is declared but not implemented",
+                "missing_reason": null,
                 "module_family": "embed",
                 "module_id": "embedder",
                 "notes": {
-                  "status": "declared_boundary_only"
+                  "implemented_in": "UNS2-S3",
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local",
+                  "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                  "semantic_quality": "not_semantic_production_embedding",
+                  "status": "implemented_deterministic_local_runtime"
                 },
                 "readiness_source": "module_runtime_registry",
                 "required": true,
                 "requires_credentials": false,
                 "requires_external_service": false,
-                "requires_model": true,
+                "requires_model": false,
                 "requires_network": false,
-                "runtime_ready": false,
+                "runtime_ready": true,
                 "schema_version": 1,
                 "selected": false,
                 "side_effect_free": true
@@ -2410,20 +2437,21 @@
             "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
+              "embedder",
               "uns_partitioner"
             ],
             "schema_version": 1,
             "unimplemented_modules": [
-              "embedder",
               "vector_stager"
             ],
             "warnings": [
-              "unimplemented modules: embedder, vector_stager"
+              "unimplemented modules: vector_stager"
             ]
           },
           "runtime_ready": false,
           "runtime_ready_modules": [
             "chunker",
+            "embedder",
             "uns_partitioner"
           ],
           "schema_version": 1,
@@ -2433,7 +2461,6 @@
           "severity": "warning",
           "source_artifact_kind": "file_artifact",
           "unimplemented_modules": [
-            "embedder",
             "vector_stager"
           ]
         }

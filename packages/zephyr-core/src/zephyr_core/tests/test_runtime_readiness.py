@@ -25,7 +25,7 @@ def test_chunker_is_runtime_ready() -> None:
     assert readiness["readiness_source"] == "module_runtime_registry"
 
 
-@pytest.mark.parametrize("module_id", ["embedder", "vector_stager", "ner"])
+@pytest.mark.parametrize("module_id", ["vector_stager", "ner"])
 def test_future_modules_are_not_runtime_ready(module_id: str) -> None:
     readiness = resolve_module_runtime_readiness_v1(
         module_id=module_id,
@@ -36,6 +36,20 @@ def test_future_modules_are_not_runtime_ready(module_id: str) -> None:
 
     assert readiness["runtime_ready"] is False
     assert readiness["currently_implemented"] is False
+
+
+def test_embedder_is_runtime_ready_after_s3() -> None:
+    readiness = resolve_module_runtime_readiness_v1(
+        module_id="embedder",
+        selected=True,
+        inserted_by_planner=False,
+        required=True,
+    )
+
+    assert readiness["currently_implemented"] is True
+    assert readiness["runtime_ready"] is True
+    assert readiness["requires_model"] is False
+    assert readiness["readiness_source"] == "module_runtime_registry"
 
 
 def test_missing_runtime_contract_is_detected() -> None:
@@ -72,6 +86,6 @@ def test_vector_chain_uses_chunker_ready_truth() -> None:
 
     assert summary["contract_path_reachable"] is True
     assert summary["runtime_ready"] is False
-    assert summary["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
-    assert summary["unimplemented_modules"] == ["embedder", "vector_stager"]
-    assert summary["future_modules_required"] == ["embedder", "vector_stager"]
+    assert summary["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
+    assert summary["unimplemented_modules"] == ["vector_stager"]
+    assert summary["future_modules_required"] == ["vector_stager"]

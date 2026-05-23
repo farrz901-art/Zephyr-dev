@@ -378,7 +378,7 @@ def build_report(*, artifact_root: Path | None = None) -> dict[str, Any]:
         "base_changed": False,
         "commercial_logic_added": False,
         "next_recommended_phase": (
-            "P6K-UNS2-S3 deterministic local embedder boundary or "
+            "P6K-UNS2-S4 vector stager boundary or "
             "P6K-WF3 runtime-readiness integration"
         ),
     }

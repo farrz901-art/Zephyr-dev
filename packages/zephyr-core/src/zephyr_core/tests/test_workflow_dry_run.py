@@ -192,14 +192,15 @@ def test_scenario_wf1_c_vector_future_path_reachable_but_runtime_not_ready() -> 
     assert result["workflow_contract_path_reachable"] is True
     assert result["workflow_runtime_ready"] is False
     assert result["ok"] is False
-    assert lane["future_modules_required"] == ["embedder", "vector_stager"]
-    assert lane["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
-    assert lane["unimplemented_modules"] == ["embedder", "vector_stager"]
-    assert lane["runtime_readiness"]["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
-    assert lane["runtime_readiness"]["future_modules_required"] == [
+    assert lane["future_modules_required"] == ["vector_stager"]
+    assert lane["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
+    assert lane["unimplemented_modules"] == ["vector_stager"]
+    assert lane["runtime_readiness"]["runtime_ready_modules"] == [
+        "chunker",
         "embedder",
-        "vector_stager",
+        "uns_partitioner",
     ]
+    assert lane["runtime_readiness"]["future_modules_required"] == ["vector_stager"]
 
 
 def test_scenario_wf1_d_multilane_required_future_lane_blocks_workflow_ok() -> None:

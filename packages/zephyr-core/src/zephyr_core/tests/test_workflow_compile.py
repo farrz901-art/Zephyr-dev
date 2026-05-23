@@ -306,14 +306,15 @@ def test_scenario_wf2_c_vector_future_reachable_but_runtime_not_ready() -> None:
     assert compiled["contract_path_reachable"] is True
     assert compiled["runtime_ready"] is False
     assert compiled["executable"] is False
-    assert compiled["future_modules_required"] == ["embedder", "vector_stager"]
-    assert compiled["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
-    assert compiled["unimplemented_modules"] == ["embedder", "vector_stager"]
-    assert compiled["runtime_readiness"]["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
-    assert compiled["runtime_readiness"]["future_modules_required"] == [
+    assert compiled["future_modules_required"] == ["vector_stager"]
+    assert compiled["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
+    assert compiled["unimplemented_modules"] == ["vector_stager"]
+    assert compiled["runtime_readiness"]["runtime_ready_modules"] == [
+        "chunker",
         "embedder",
-        "vector_stager",
+        "uns_partitioner",
     ]
+    assert compiled["runtime_readiness"]["future_modules_required"] == ["vector_stager"]
     assert compiled["lane_compile_results"][0]["final_output"] == "vector_payload"
     assert result["severity"] == "warning"
 

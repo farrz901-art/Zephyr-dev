@@ -85,7 +85,7 @@ def test_module_contract_registry_marks_unlanded_runtime_modules_false() -> None
     assert registry["uns_partitioner"]["produces"] == ["partition_elements"]
     assert registry["uns_partitioner"]["currently_implemented"] is True
     assert registry["chunker"]["currently_implemented"] is True
-    assert registry["embedder"]["currently_implemented"] is False
+    assert registry["embedder"]["currently_implemented"] is True
     assert registry["vector_stager"]["currently_implemented"] is False
     assert registry["package_event_builder"]["currently_implemented"] is True
     assert all(contract["module_family"] != "destination" for contract in registry.values())
@@ -108,7 +108,7 @@ def test_destination_contract_registry_reflects_hidden_compensation_ban() -> Non
         "package_document",
     ]
     assert registry["weaviate"]["accepts"] == ["embedded_chunks", "vector_payload"]
-    assert registry["weaviate"].get("rejects") == ["partition_elements"]
+    assert registry["weaviate"].get("rejects") == ["partition_elements", "chunks"]
     assert registry["weaviate"]["hidden_compensation_allowed"] is False
 
     payload = json.loads(json.dumps(registry["weaviate"], ensure_ascii=False))

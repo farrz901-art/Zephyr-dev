@@ -134,8 +134,8 @@ def test_scenario_c_compile_guard_keeps_chunker_ready_but_workflow_not_ready() -
     assert compiled["runtime_ready"] is False
     assert compiled["ok"] is False
     assert compiled["executable"] is False
-    assert compiled["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
-    assert compiled["future_modules_required"] == ["embedder", "vector_stager"]
+    assert compiled["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
+    assert compiled["future_modules_required"] == ["vector_stager"]
 
 
 def test_compile_does_not_execute_chunker_runtime() -> None:

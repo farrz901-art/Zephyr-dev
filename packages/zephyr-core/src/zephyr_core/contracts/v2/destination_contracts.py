@@ -150,7 +150,7 @@ _DEFAULT_DESTINATION_INPUT_CONTRACTS_V1: dict[str, DestinationInputContractV1] =
         display_name="Weaviate Destination",
         accepts=["embedded_chunks", "vector_payload"],
         preferred=["vector_payload", "embedded_chunks"],
-        rejects=["partition_elements"],
+        rejects=["partition_elements", "chunks"],
         currently_implemented=True,
         current_runtime_notes=(
             "Current runtime still writes PartitionResult-derived objects directly; "

@@ -22,11 +22,12 @@ WF3 separates four related but different states:
 ## Current runtime truth
 
 - `chunker` is implemented and runtime-ready after UNS2-S2/S2.5.
-- `embedder` is still not runtime-ready.
+- `embedder` is now runtime-ready for the deterministic local boundary added in
+  `P6K-UNS2-S3`.
 - `vector_stager` is still not runtime-ready.
 - enrichment modules remain not runtime-ready.
-- planning and compile use registry truth only; they do not import or execute the UNS chunker
-  runtime.
+- planning and compile use registry truth only; they do not import or execute the UNS chunker or
+  embedder runtimes.
 
 ## Vector path examples
 
@@ -35,9 +36,10 @@ WF3 separates four related but different states:
   accepted by vector destinations.
 - `file_artifact -> uns_partitioner -> chunker -> weaviate`
   Result: still not ready. `chunker` is runtime-ready, but the destination still needs
-  `embedder` and `vector_stager`.
+  `embedder` and `vector_stager` when the output is only `chunks`.
 - `file_artifact -> uns_partitioner -> chunker -> embedder -> vector_stager -> weaviate`
-  Result: contract path reachable, runtime not ready, compiled plan still non-executable.
+  Result: contract path reachable, runtime still not ready until `vector_stager` lands, compiled
+  plan still non-executable.
 
 Destination-side hidden chunk/embed/stage compensation remains forbidden.
 
@@ -56,13 +58,20 @@ WF3 does not add:
 - workflow runtime
 - DAG execution
 - chunker execution in planning
-- embedder runtime
 - vector stager runtime
 - enrichment runtime
 - vector destination runtime integration
 
+## Post-S3 note
+
+After `P6K-UNS2-S3`, the vector auto path still blocks, but it now blocks only on
+`vector_stager`. That preserves the WF3 semantic split:
+
+- contract path can be reachable
+- required modules can still be not fully runtime-ready
+- compiled workflows still remain `executable=false`
+
 ## Next phase
 
-- `P6K-UNS2-S3 deterministic local embedder boundary`
-- then vector stager boundary
+- `P6K-UNS2-S4 vector stager boundary`
 - then vector destination integration
