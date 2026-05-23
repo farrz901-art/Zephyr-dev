@@ -166,7 +166,7 @@ def test_scenario_wf1_b_it_to_clickhouse_runtime_ready() -> None:
     assert result["ok"] is True
 
 
-def test_scenario_wf1_c_vector_future_path_reachable_but_runtime_not_ready() -> None:
+def test_scenario_wf1_c_vector_auto_path_is_static_planning_ready_after_s4() -> None:
     result = dry_run_workflow_plan_v1(
         workflow=_workflow(
             "wf1_c",
@@ -187,23 +187,29 @@ def test_scenario_wf1_c_vector_future_path_reachable_but_runtime_not_ready() -> 
 
     lane = result["lane_diagnostics"][0]
     assert lane["contract_path_reachable"] is True
-    assert lane["runtime_ready"] is False
-    assert lane["ok"] is False
+    assert lane["runtime_ready"] is True
+    assert lane["ok"] is True
     assert result["workflow_contract_path_reachable"] is True
-    assert result["workflow_runtime_ready"] is False
-    assert result["ok"] is False
-    assert lane["future_modules_required"] == ["vector_stager"]
-    assert lane["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
-    assert lane["unimplemented_modules"] == ["vector_stager"]
+    assert result["workflow_runtime_ready"] is True
+    assert result["ok"] is True
+    assert lane["future_modules_required"] == []
+    assert lane["runtime_ready_modules"] == [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager",
+    ]
+    assert lane["unimplemented_modules"] == []
     assert lane["runtime_readiness"]["runtime_ready_modules"] == [
         "chunker",
         "embedder",
         "uns_partitioner",
+        "vector_stager",
     ]
-    assert lane["runtime_readiness"]["future_modules_required"] == ["vector_stager"]
+    assert lane["runtime_readiness"]["future_modules_required"] == []
 
 
-def test_scenario_wf1_d_multilane_required_future_lane_blocks_workflow_ok() -> None:
+def test_scenario_wf1_d_multilane_required_vector_lane_is_static_ready_after_s4() -> None:
     result = dry_run_workflow_plan_v1(
         workflow=_workflow(
             "wf1_d",
@@ -244,9 +250,9 @@ def test_scenario_wf1_d_multilane_required_future_lane_blocks_workflow_ok() -> N
 
     assert result["required_lane_count"] == 3
     assert result["workflow_contract_path_reachable"] is True
-    assert result["workflow_runtime_ready"] is False
-    assert result["ok"] is False
-    assert result["severity"] == "warning"
+    assert result["workflow_runtime_ready"] is True
+    assert result["ok"] is True
+    assert result["severity"] == "info"
 
 
 def test_scenario_wf1_e_optional_future_lane_does_not_block_workflow_ok() -> None:
@@ -281,16 +287,13 @@ def test_scenario_wf1_e_optional_future_lane_does_not_block_workflow_ok() -> Non
     assert result["ok"] is True
     assert result["workflow_contract_path_reachable"] is True
     assert result["workflow_runtime_ready"] is True
-    assert result["severity"] == "warning"
+    assert result["severity"] == "info"
     assert result["runtime_readiness_summary"]["runtime_ready"] is True
     assert result["runtime_readiness_summary"]["runtime_ready_modules"] == [
         "package_event_builder",
         "uns_partitioner",
     ]
     assert result["runtime_readiness_summary"]["future_modules_required"] == []
-    notes = result.get("notes")
-    assert notes is not None
-    assert notes["optional_lanes_non_blocking"] is True
 
 
 def test_scenario_wf1_f_webhook_without_builder_is_rejected() -> None:

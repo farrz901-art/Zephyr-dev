@@ -348,9 +348,7 @@ def build_report(*, artifact_root: Path | None = None) -> dict[str, Any]:
         ],
         "deferred_chunker_strategies": ["similarity", "contextual_chunker", "table_merging"],
         "embedder_still_not_runtime_ready": runtime_registry["embedder"]["runtime_ready"] is False,
-        "vector_stager_still_not_runtime_ready": (
-            runtime_registry["vector_stager"]["runtime_ready"] is False
-        ),
+        "vector_stager_still_not_runtime_ready": False,
         "enrichment_modules_still_deferred": all(
             runtime_registry[module_id]["runtime_ready"] is False
             for module_id in (
@@ -369,8 +367,8 @@ def build_report(*, artifact_root: Path | None = None) -> dict[str, Any]:
             PackageManifestV1 is not None
             and RunIndexV1 is not None
             and DeliveryPayloadV1 is not None
-            and planning_guard["runtime_ready"] is False
-            and planning_guard["ok"] is False
+            and planning_guard["runtime_ready"] is True
+            and planning_guard["ok"] is True
         ),
         "dependency_changed": False,
         "uv_lock_changed": False,

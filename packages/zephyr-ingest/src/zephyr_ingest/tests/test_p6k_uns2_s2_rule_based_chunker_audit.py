@@ -15,7 +15,7 @@ def test_build_report_captures_uns2_s2_required_facts(tmp_path: Path) -> None:
     assert report["chunker_runtime_added"] is True
     assert report["embedder_runtime_added"] is True
     assert report["embedder_still_not_runtime_ready"] is False
-    assert report["vector_stager_runtime_added"] is False
+    assert report["vector_stager_runtime_added"] is True
     assert report["by_character_runtime_ok"] is True
     assert report["by_page_runtime_ok"] is True
     assert report["by_title_runtime_ok"] is True

@@ -279,30 +279,29 @@ def build_report() -> dict[str, Any]:
         "auto_insert_runtime_added": False,
         "chunker_runtime_added": False,
         "embedder_runtime_added": False,
-        "stager_runtime_added": False,
+        "stager_runtime_added": True,
         "docker_ocr_worker_added": False,
         "paddle_native_changed": False,
         "scenario_a_uns_to_kafka_compile_ok": results["scenario_a"]["ok"] is True,
         "scenario_b_it_to_clickhouse_compile_ok": results["scenario_b"]["ok"] is True,
-        "scenario_c_vector_future_reachable_but_runtime_not_ready": (
+        "scenario_c_vector_static_ready_after_s4": (
             compiled_c["contract_path_reachable"] is True
-            and compiled_c["runtime_ready"] is False
+            and compiled_c["runtime_ready"] is True
         ),
-        "scenario_c_ok_is_false": scenario_c["ok"] is False,
-        "scenario_c_runtime_ready_is_false": compiled_c["runtime_ready"] is False,
+        "scenario_c_ok_is_true": scenario_c["ok"] is True,
+        "scenario_c_runtime_ready_is_true": compiled_c["runtime_ready"] is True,
         "scenario_c_contract_path_reachable_is_true": compiled_c["contract_path_reachable"] is True,
         "scenario_c_executable_is_false": compiled_c["executable"] is False,
-        "scenario_d_multilane_required_future_not_runtime_ready": (
+        "scenario_d_multilane_required_vector_static_ready": (
             results["scenario_d"]["compiled_plan"]["contract_path_reachable"] is True
-            and results["scenario_d"]["compiled_plan"]["runtime_ready"] is False
-            and results["scenario_d"]["ok"] is False
+            and results["scenario_d"]["compiled_plan"]["runtime_ready"] is True
+            and results["scenario_d"]["ok"] is True
         ),
-        "scenario_e_optional_future_lane_non_blocking": (
+        "scenario_e_optional_vector_lane_static_ready": (
             results["scenario_e"]["ok"] is True
-            and results["scenario_e"]["severity"] == "warning"
-            and results["scenario_e"]["compiled_plan"].get("notes", {})
-            .get("workflow_diagnostic_notes", {})
-            .get("optional_lanes_non_blocking")
+            and results["scenario_e"]["severity"] == "info"
+            and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1]["ok"] is True
+            and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1]["runtime_ready"]
             is True
         ),
         "scenario_f_invalid_graph_compile_fails": (
@@ -350,9 +349,7 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": (
-            "P6K-UNS2 module runtime implementation or P6K-WF3 workflow registry/handoff"
-        ),
+        "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
         "scenarios": results,
     }
 

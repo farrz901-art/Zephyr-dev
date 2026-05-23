@@ -434,15 +434,21 @@ _DEFAULT_MODULE_RUNTIME_CONTRACTS_V1: dict[str, ModuleRuntimeContractV1] = {
         module_family="stage",
         accepts=["embedded_chunks"],
         produces=["vector_payload"],
-        currently_implemented=False,
-        runtime_ready=False,
+        currently_implemented=True,
+        runtime_ready=True,
         side_effect_free=True,
         requires_model=False,
         requires_network=False,
         requires_external_service=False,
         requires_credentials=False,
         deterministic=True,
-        notes={"status": "declared_boundary_only"},
+        notes={
+            "status": "implemented_generic_vector_payload_runtime",
+            "implemented_in": "UNS2-S4",
+            "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+            "payload_format": "generic_vector_payload_v1",
+            "vector_db_upload": "not_implemented",
+        },
     ),
     "extract": _runtime_contract(
         module_id="extract",
@@ -698,10 +704,20 @@ def validate_module_runtime_contract_v1(payload: Mapping[str, object]) -> Module
         raise ValueError(
             "Module runtime contract runtime_ready=true requires currently_implemented=true"
         )
-    if contract["module_id"] == "vector_stager" and contract["runtime_ready"]:
+    if (
+        contract["module_id"] == "vector_stager"
+        and contract["runtime_ready"]
+        and (
+            contract["requires_model"]
+            or contract["requires_network"]
+            or contract["requires_external_service"]
+            or contract["requires_credentials"]
+            or not contract["deterministic"]
+        )
+    ):
         raise ValueError(
-            f"Module runtime contract {contract['module_id']} must not be "
-            "runtime_ready=true before its dedicated runtime phase lands"
+            "Module runtime contract vector_stager runtime_ready=true currently requires the "
+            "deterministic local boundary without model/network/external dependencies"
         )
     if (
         contract["module_id"] == "embedder"

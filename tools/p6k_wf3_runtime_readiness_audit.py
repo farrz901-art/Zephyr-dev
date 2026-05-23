@@ -286,7 +286,7 @@ def build_report() -> dict[str, Any]:
         "node_execution_added": False,
         "chunker_execution_in_planner_added": False,
         "embedder_runtime_added": True,
-        "vector_stager_runtime_added": False,
+        "vector_stager_runtime_added": True,
         "enrichment_runtime_added": False,
         "destination_compensation_added": False,
         "docker_ocr_worker_added": False,
@@ -294,9 +294,8 @@ def build_report() -> dict[str, Any]:
         "chunker_runtime_ready_seen_by_planner": "chunker" in scenario_c["runtime_ready_modules"],
         "embedder_still_not_runtime_ready": "embedder" in scenario_c["unimplemented_modules"]
         or "embedder" in scenario_c["not_runtime_ready_modules"],
-        "vector_stager_still_not_runtime_ready": "vector_stager"
-        in scenario_c["unimplemented_modules"]
-        or "vector_stager" in scenario_c["not_runtime_ready_modules"],
+        "vector_stager_runtime_ready_seen_by_planner": "vector_stager"
+        in scenario_c["runtime_ready_modules"],
         "scenario_a_uns_to_kafka_runtime_ready": scenario_a["ok"] is True
         and scenario_a["runtime_ready"] is True,
         "scenario_b_it_to_clickhouse_runtime_ready": scenario_b["ok"] is True
@@ -308,29 +307,39 @@ def build_report() -> dict[str, Any]:
         "scenario_c_chunker_not_unimplemented": (
             "chunker" not in scenario_c["unimplemented_modules"]
         ),
-        "scenario_c_embedder_not_runtime_ready": "embedder" in scenario_c["unimplemented_modules"]
-        or "embedder" in scenario_c["not_runtime_ready_modules"],
-        "scenario_c_vector_stager_not_runtime_ready": "vector_stager"
-        in scenario_c["unimplemented_modules"]
-        or "vector_stager" in scenario_c["not_runtime_ready_modules"],
+        "scenario_c_embedder_runtime_ready": "embedder" in scenario_c["runtime_ready_modules"],
+        "scenario_c_vector_stager_runtime_ready": "vector_stager"
+        in scenario_c["runtime_ready_modules"],
         "scenario_c_compiled_executable_false": scenario_c_compile["compiled_plan"]["executable"]
         is False,
         "scenario_d_selected_chunker_no_vector_ready": scenario_d["ok"] is False
         and scenario_d["runtime_ready"] is False
         and "chunker" in scenario_d["runtime_ready_modules"],
-        "scenario_e_full_future_chain_not_ready": scenario_e["contract_path_reachable"] is True
-        and scenario_e["runtime_ready"] is False
+        "scenario_e_full_chain_static_ready": scenario_e["contract_path_reachable"] is True
+        and scenario_e["runtime_ready"] is True
+        and scenario_e["ok"] is True
         and "chunker" in scenario_e["runtime_ready_modules"]
-        and "embedder" in scenario_e["runtime_ready_modules"],
+        and "embedder" in scenario_e["runtime_ready_modules"]
+        and "vector_stager" in scenario_e["runtime_ready_modules"],
         "scenario_f_optional_future_lane_non_blocking": scenario_f["ok"] is True
         and scenario_f["workflow_runtime_ready"] is True
-        and scenario_f["lane_diagnostics"][1]["runtime_ready"] is False,
+        and scenario_f["lane_diagnostics"][1]["runtime_ready"] is True,
         "scenario_g_missing_runtime_contract_detected": scenario_g["ok"] is False
         and scenario_g["missing_runtime_contracts"] == ["fake_delivery_bridge"],
         "scenario_h_no_runtime_execution": _scenario_h_no_runtime_execution(),
         "vector_destination_still_rejects_partition_elements": vector_guard["destination_accepted"]
         is False
         and vector_guard["final_output"] == "partition_elements",
+        "vector_destination_still_rejects_chunks": scenario_d["destination_accepted"] is False
+        and scenario_d["final_output"] == "chunks",
+        "vector_destination_still_rejects_embedded_chunks_directly": dry_run_plan_v1(
+            source_artifact_kind="embedded_chunks",
+            selected_modules=[],
+            destination_id="weaviate",
+            allow_auto_insert=False,
+            allow_future_modules=False,
+        )["destination_accepted"]
+        is False,
         "wf2_compile_identity_deterministic": build_compile_sha256_v1(compile_identity_a)
         == build_compile_sha256_v1(compile_identity_b),
         "m2_m3_m4_m5_wf1_wf2_uns2_s0_s1_s2_s2_5_qa1_compatibility_preserved": all(
@@ -349,7 +358,7 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-UNS2-S4 vector stager boundary",
+        "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
         "scenarios": {
             "scenario_a": scenario_a,
             "scenario_b": scenario_b,

@@ -47,7 +47,7 @@ def test_scenario_b_partition_to_weaviate_without_auto_insert_is_rejected() -> N
     assert result["severity"] == "error"
 
 
-def test_scenario_c_future_path_reachable_but_runtime_not_ready() -> None:
+def test_scenario_c_vector_auto_path_is_static_planning_ready_after_s4() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner"],
@@ -57,25 +57,29 @@ def test_scenario_c_future_path_reachable_but_runtime_not_ready() -> None:
     )
 
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is False
-    assert result["ok"] is False
+    assert result["runtime_ready"] is True
+    assert result["ok"] is True
     assert result["final_output"] == "vector_payload"
     assert result["destination_accepted"] is True
-    assert result["future_modules_required"] == ["vector_stager"]
-    assert result["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
-    assert result["unimplemented_modules"] == ["vector_stager"]
-    assert "chunker" not in result["unimplemented_modules"]
-    assert "embedder" not in result["unimplemented_modules"]
-    assert result["runtime_readiness"]["runtime_ready"] is False
+    assert result["future_modules_required"] == []
+    assert result["runtime_ready_modules"] == [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager",
+    ]
+    assert result["unimplemented_modules"] == []
+    assert result["runtime_readiness"]["runtime_ready"] is True
     assert result["runtime_readiness"]["runtime_ready_modules"] == [
         "chunker",
         "embedder",
         "uns_partitioner",
+        "vector_stager",
     ]
-    assert result["runtime_readiness"]["future_modules_required"] == ["vector_stager"]
+    assert result["runtime_readiness"]["future_modules_required"] == []
     assert result["missing_modules"] == []
-    assert result["severity"] == "warning"
-    assert "Future contract path is reachable" in result["message"]
+    assert result["severity"] == "info"
+    assert "runtime is ready" in result["message"]
 
 
 def test_scenario_d_structured_record_to_clickhouse_runtime_ok() -> None:
@@ -194,7 +198,7 @@ def test_incompatible_selected_module_returns_not_run_step() -> None:
     assert "does not accept current artifact kind 'file_artifact'" in result["message"]
 
 
-def test_auto_insert_future_modules_must_be_explicitly_allowed() -> None:
+def test_auto_insert_vector_path_no_longer_requires_future_modules_after_s4() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner"],
@@ -203,12 +207,12 @@ def test_auto_insert_future_modules_must_be_explicitly_allowed() -> None:
         allow_future_modules=False,
     )
 
-    assert result["ok"] is False
-    assert result["contract_path_reachable"] is False
-    assert result["runtime_ready"] is False
-    assert result["future_modules_required"] == ["vector_stager"]
-    assert result["unimplemented_modules"] == ["vector_stager"]
-    assert result["missing_modules"] == ["chunker", "embedder", "vector_stager"]
+    assert result["ok"] is True
+    assert result["contract_path_reachable"] is True
+    assert result["runtime_ready"] is True
+    assert result["future_modules_required"] == []
+    assert result["unimplemented_modules"] == []
+    assert result["missing_modules"] == []
 
 
 def test_dry_run_uses_contract_registries_only() -> None:

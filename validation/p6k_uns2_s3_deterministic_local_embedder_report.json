@@ -19,7 +19,7 @@
   "m2_m3_m4_m5_wf1_wf2_wf3_uns2_s0_s1_s2_s2_5_qa1_compatibility_preserved": true,
   "model_download_added": false,
   "module_run_receipt_ok": true,
-  "next_recommended_phase": "P6K-UNS2-S4 vector stager boundary",
+  "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
   "phase": "P6K-UNS2-S3",
   "previous_head_sha": "b9954d12fd945bb28c74e92273a4d5244b5d7d86",
   "repository": "Zephyr-dev",
@@ -333,9 +333,9 @@
       "transformers": true
     },
     "s3_j_compiled": {
-      "compile_id": "wfcompile_v1_b2ee9fbffb53a7c82268a1a2",
+      "compile_id": "wfcompile_v1_5ffb1f4e6c14493ae23b563c",
       "compile_mode": "dry_run_static",
-      "compile_sha256": "b2ee9fbffb53a7c82268a1a24c7ba8d9cebbfc362c786e14eb69f03fe01cd75b",
+      "compile_sha256": "5ffb1f4e6c14493ae23b563c5cfbd45d9114695427b304952ebef343632e73d6",
       "contract_path_reachable": true,
       "created_at_utc": null,
       "diagnostic": {
@@ -347,45 +347,37 @@
             "destination_accepted": true,
             "destination_id": "weaviate",
             "final_output": "vector_payload",
-            "future_modules_required": [
-              "vector_stager"
-            ],
+            "future_modules_required": [],
             "graph_errors": [],
             "lane_id": "lane_vector",
             "lane_kind": "vector",
-            "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
+            "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
             "missing_runtime_contracts": [],
             "not_runtime_ready_modules": [],
-            "ok": false,
+            "ok": true,
             "planning_diagnostic": {
               "accepted_outputs": [
-                "embedded_chunks",
                 "vector_payload"
               ],
               "contract_path_reachable": true,
               "destination_accepted": true,
               "destination_id": "weaviate",
               "final_output": "vector_payload",
-              "future_modules_required": [
-                "vector_stager"
-              ],
+              "future_modules_required": [],
               "hidden_compensation_allowed": false,
-              "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
+              "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
               "missing_artifact_kinds": [],
               "missing_modules": [],
               "missing_runtime_contracts": [],
               "not_runtime_ready_modules": [],
-              "ok": false,
+              "ok": true,
               "preferred_outputs": [
-                "vector_payload",
-                "embedded_chunks"
+                "vector_payload"
               ],
               "runtime_readiness": {
                 "contract_path_reachable": true,
                 "errors": [],
-                "future_modules_required": [
-                  "vector_stager"
-                ],
+                "future_modules_required": [],
                 "missing_runtime_contracts": [],
                 "module_readiness": [
                   {
@@ -466,14 +458,18 @@
                   },
                   {
                     "contract_known": true,
-                    "currently_implemented": false,
+                    "currently_implemented": true,
                     "deterministic": true,
                     "inserted_by_planner": true,
-                    "missing_reason": "module is declared but not implemented",
+                    "missing_reason": null,
                     "module_family": "stage",
                     "module_id": "vector_stager",
                     "notes": {
-                      "status": "declared_boundary_only"
+                      "implemented_in": "UNS2-S4",
+                      "payload_format": "generic_vector_payload_v1",
+                      "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                      "status": "implemented_generic_vector_payload_runtime",
+                      "vector_db_upload": "not_implemented"
                     },
                     "readiness_source": "module_runtime_registry",
                     "required": true,
@@ -481,45 +477,43 @@
                     "requires_external_service": false,
                     "requires_model": false,
                     "requires_network": false,
-                    "runtime_ready": false,
+                    "runtime_ready": true,
                     "schema_version": 1,
                     "selected": false,
                     "side_effect_free": true
                   }
                 ],
                 "not_runtime_ready_modules": [],
-                "ok": false,
+                "ok": true,
                 "required_modules": [
                   "chunker",
                   "embedder",
                   "uns_partitioner",
                   "vector_stager"
                 ],
-                "runtime_ready": false,
+                "runtime_ready": true,
                 "runtime_ready_modules": [
                   "chunker",
                   "embedder",
-                  "uns_partitioner"
-                ],
-                "schema_version": 1,
-                "unimplemented_modules": [
+                  "uns_partitioner",
                   "vector_stager"
                 ],
-                "warnings": [
-                  "unimplemented modules: vector_stager"
-                ]
+                "schema_version": 1,
+                "unimplemented_modules": [],
+                "warnings": []
               },
-              "runtime_ready": false,
+              "runtime_ready": true,
               "runtime_ready_modules": [
                 "chunker",
                 "embedder",
-                "uns_partitioner"
+                "uns_partitioner",
+                "vector_stager"
               ],
               "schema_version": 1,
               "selected_modules": [
                 "uns_partitioner"
               ],
-              "severity": "warning",
+              "severity": "info",
               "source_artifact_kind": "file_artifact",
               "steps": [
                 {
@@ -580,8 +574,8 @@
                   "accepts": [
                     "embedded_chunks"
                   ],
-                  "auto_insertable_future": true,
-                  "currently_implemented": false,
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
                   "input_artifact_kind": "embedded_chunks",
                   "inserted_by_planner": true,
                   "module_id": "vector_stager",
@@ -591,20 +585,16 @@
                   ],
                   "schema_version": 1,
                   "selected_by_user": false,
-                  "status": "auto_inserted_future"
+                  "status": "auto_inserted_implemented"
                 }
               ],
-              "unimplemented_modules": [
-                "vector_stager"
-              ]
+              "unimplemented_modules": []
             },
             "required": true,
             "runtime_readiness": {
               "contract_path_reachable": true,
               "errors": [],
-              "future_modules_required": [
-                "vector_stager"
-              ],
+              "future_modules_required": [],
               "missing_runtime_contracts": [],
               "module_readiness": [
                 {
@@ -685,14 +675,18 @@
                 },
                 {
                   "contract_known": true,
-                  "currently_implemented": false,
+                  "currently_implemented": true,
                   "deterministic": true,
                   "inserted_by_planner": true,
-                  "missing_reason": "module is declared but not implemented",
+                  "missing_reason": null,
                   "module_family": "stage",
                   "module_id": "vector_stager",
                   "notes": {
-                    "status": "declared_boundary_only"
+                    "implemented_in": "UNS2-S4",
+                    "payload_format": "generic_vector_payload_v1",
+                    "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                    "status": "implemented_generic_vector_payload_runtime",
+                    "vector_db_upload": "not_implemented"
                   },
                   "readiness_source": "module_runtime_registry",
                   "required": true,
@@ -700,61 +694,55 @@
                   "requires_external_service": false,
                   "requires_model": false,
                   "requires_network": false,
-                  "runtime_ready": false,
+                  "runtime_ready": true,
                   "schema_version": 1,
                   "selected": false,
                   "side_effect_free": true
                 }
               ],
               "not_runtime_ready_modules": [],
-              "ok": false,
+              "ok": true,
               "required_modules": [
                 "chunker",
                 "embedder",
                 "uns_partitioner",
                 "vector_stager"
               ],
-              "runtime_ready": false,
+              "runtime_ready": true,
               "runtime_ready_modules": [
                 "chunker",
                 "embedder",
-                "uns_partitioner"
-              ],
-              "schema_version": 1,
-              "unimplemented_modules": [
+                "uns_partitioner",
                 "vector_stager"
               ],
-              "warnings": [
-                "unimplemented modules: vector_stager"
-              ]
+              "schema_version": 1,
+              "unimplemented_modules": [],
+              "warnings": []
             },
-            "runtime_ready": false,
+            "runtime_ready": true,
             "runtime_ready_modules": [
               "chunker",
               "embedder",
-              "uns_partitioner"
+              "uns_partitioner",
+              "vector_stager"
             ],
             "schema_version": 1,
             "selected_modules": [
               "uns_partitioner"
             ],
-            "severity": "warning",
+            "severity": "info",
             "source_artifact_kind": "file_artifact",
-            "unimplemented_modules": [
-              "vector_stager"
-            ]
+            "unimplemented_modules": []
           }
         ],
-        "message": "At least one required lane is future-reachable but runtime not ready: lane_vector.",
-        "ok": false,
+        "message": "All required lanes are contractually reachable and runtime-ready.",
+        "ok": true,
         "optional_lane_count": 0,
         "required_lane_count": 1,
         "runtime_readiness_summary": {
           "contract_path_reachable": true,
           "errors": [],
-          "future_modules_required": [
-            "vector_stager"
-          ],
+          "future_modules_required": [],
           "missing_runtime_contracts": [],
           "module_readiness": [
             {
@@ -835,14 +823,18 @@
             },
             {
               "contract_known": true,
-              "currently_implemented": false,
+              "currently_implemented": true,
               "deterministic": true,
               "inserted_by_planner": true,
-              "missing_reason": "module is declared but not implemented",
+              "missing_reason": null,
               "module_family": "stage",
               "module_id": "vector_stager",
               "notes": {
-                "status": "declared_boundary_only"
+                "implemented_in": "UNS2-S4",
+                "payload_format": "generic_vector_payload_v1",
+                "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                "status": "implemented_generic_vector_payload_runtime",
+                "vector_db_upload": "not_implemented"
               },
               "readiness_source": "module_runtime_registry",
               "required": true,
@@ -850,80 +842,70 @@
               "requires_external_service": false,
               "requires_model": false,
               "requires_network": false,
-              "runtime_ready": false,
+              "runtime_ready": true,
               "schema_version": 1,
               "selected": false,
               "side_effect_free": true
             }
           ],
           "not_runtime_ready_modules": [],
-          "ok": false,
+          "ok": true,
           "required_modules": [
             "chunker",
             "embedder",
             "uns_partitioner",
             "vector_stager"
           ],
-          "runtime_ready": false,
+          "runtime_ready": true,
           "runtime_ready_modules": [
             "chunker",
             "embedder",
-            "uns_partitioner"
-          ],
-          "schema_version": 1,
-          "unimplemented_modules": [
+            "uns_partitioner",
             "vector_stager"
           ],
-          "warnings": [
-            "unimplemented modules: vector_stager"
-          ]
+          "schema_version": 1,
+          "unimplemented_modules": [],
+          "warnings": []
         },
         "schema_version": 1,
-        "severity": "warning",
+        "severity": "info",
         "workflow_contract_path_reachable": true,
         "workflow_id": "wf_uns2_s3_vector_auto",
-        "workflow_runtime_ready": false
+        "workflow_runtime_ready": true
       },
       "executable": false,
-      "future_modules_required": [
-        "vector_stager"
-      ],
+      "future_modules_required": [],
       "hidden_compensation_allowed": false,
       "lane_compile_results": [
         {
-          "compile_notes": [
-            "Future modules required: vector_stager"
-          ],
+          "compile_notes": [],
           "contract_path_reachable": true,
           "destination_id": "weaviate",
           "final_output": "vector_payload",
-          "future_modules_required": [
-            "vector_stager"
-          ],
+          "future_modules_required": [],
           "lane_id": "lane_vector",
           "lane_kind": "vector",
           "missing_runtime_contracts": [],
           "not_runtime_ready_modules": [],
-          "ok": false,
+          "ok": true,
           "required": true,
-          "runtime_ready": false,
+          "runtime_ready": true,
           "runtime_ready_modules": [
             "chunker",
             "embedder",
-            "uns_partitioner"
+            "uns_partitioner",
+            "vector_stager"
           ],
           "schema_version": 1,
           "selected_modules": [
             "uns_partitioner"
           ],
-          "unimplemented_modules": [
-            "vector_stager"
-          ]
+          "unimplemented_modules": []
         }
       ],
       "missing_runtime_contracts": [],
       "not_runtime_ready_modules": [],
-      "ok": false,
+      "ok": true,
       "producer": "zephyr-core.workflow_compile.v1",
       "required_modules": [
         "chunker",
@@ -934,9 +916,7 @@
       "runtime_readiness": {
         "contract_path_reachable": true,
         "errors": [],
-        "future_modules_required": [
-          "vector_stager"
-        ],
+        "future_modules_required": [],
         "missing_runtime_contracts": [],
         "module_readiness": [
           {
@@ -1017,14 +997,18 @@
           },
           {
             "contract_known": true,
-            "currently_implemented": false,
+            "currently_implemented": true,
             "deterministic": true,
             "inserted_by_planner": true,
-            "missing_reason": "module is declared but not implemented",
+            "missing_reason": null,
             "module_family": "stage",
             "module_id": "vector_stager",
             "notes": {
-              "status": "declared_boundary_only"
+              "implemented_in": "UNS2-S4",
+              "payload_format": "generic_vector_payload_v1",
+              "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+              "status": "implemented_generic_vector_payload_runtime",
+              "vector_db_upload": "not_implemented"
             },
             "readiness_source": "module_runtime_registry",
             "required": true,
@@ -1032,77 +1016,67 @@
             "requires_external_service": false,
             "requires_model": false,
             "requires_network": false,
-            "runtime_ready": false,
+            "runtime_ready": true,
             "schema_version": 1,
             "selected": false,
             "side_effect_free": true
           }
         ],
         "not_runtime_ready_modules": [],
-        "ok": false,
+        "ok": true,
         "required_modules": [
           "chunker",
           "embedder",
           "uns_partitioner",
           "vector_stager"
         ],
-        "runtime_ready": false,
+        "runtime_ready": true,
         "runtime_ready_modules": [
           "chunker",
           "embedder",
-          "uns_partitioner"
-        ],
-        "schema_version": 1,
-        "unimplemented_modules": [
+          "uns_partitioner",
           "vector_stager"
         ],
-        "warnings": [
-          "unimplemented modules: vector_stager"
-        ]
+        "schema_version": 1,
+        "unimplemented_modules": [],
+        "warnings": []
       },
-      "runtime_ready": false,
+      "runtime_ready": true,
       "runtime_ready_modules": [
         "chunker",
         "embedder",
-        "uns_partitioner"
-      ],
-      "schema_version": 1,
-      "unimplemented_modules": [
+        "uns_partitioner",
         "vector_stager"
       ],
+      "schema_version": 1,
+      "unimplemented_modules": [],
       "workflow_id": "wf_uns2_s3_vector_auto",
       "workflow_plan_id": "wfplan_v1_c485d0b4418f15b3baf14ed6",
       "workflow_plan_sha256": "c485d0b4418f15b3baf14ed60cf9d79a179b2598a725069cb7df9b07a9f49891"
     },
     "s3_j_planning": {
       "accepted_outputs": [
-        "embedded_chunks",
         "vector_payload"
       ],
       "contract_path_reachable": true,
       "destination_accepted": true,
       "destination_id": "weaviate",
       "final_output": "vector_payload",
-      "future_modules_required": [
-        "vector_stager"
-      ],
+      "future_modules_required": [],
       "hidden_compensation_allowed": false,
-      "message": "Future contract path is reachable, but runtime is not ready because required modules are not runtime-ready: vector_stager.",
+      "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
       "not_runtime_ready_modules": [],
-      "ok": false,
+      "ok": true,
       "preferred_outputs": [
-        "vector_payload",
-        "embedded_chunks"
+        "vector_payload"
       ],
       "runtime_readiness": {
         "contract_path_reachable": true,
         "errors": [],
-        "future_modules_required": [
-          "vector_stager"
-        ],
+        "future_modules_required": [],
         "missing_runtime_contracts": [],
         "module_readiness": [
           {
@@ -1183,14 +1157,18 @@
           },
           {
             "contract_known": true,
-            "currently_implemented": false,
+            "currently_implemented": true,
             "deterministic": true,
             "inserted_by_planner": true,
-            "missing_reason": "module is declared but not implemented",
+            "missing_reason": null,
             "module_family": "stage",
             "module_id": "vector_stager",
             "notes": {
-              "status": "declared_boundary_only"
+              "implemented_in": "UNS2-S4",
+              "payload_format": "generic_vector_payload_v1",
+              "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+              "status": "implemented_generic_vector_payload_runtime",
+              "vector_db_upload": "not_implemented"
             },
             "readiness_source": "module_runtime_registry",
             "required": true,
@@ -1198,45 +1176,43 @@
             "requires_external_service": false,
             "requires_model": false,
             "requires_network": false,
-            "runtime_ready": false,
+            "runtime_ready": true,
             "schema_version": 1,
             "selected": false,
             "side_effect_free": true
           }
         ],
         "not_runtime_ready_modules": [],
-        "ok": false,
+        "ok": true,
         "required_modules": [
           "chunker",
           "embedder",
           "uns_partitioner",
           "vector_stager"
         ],
-        "runtime_ready": false,
+        "runtime_ready": true,
         "runtime_ready_modules": [
           "chunker",
           "embedder",
-          "uns_partitioner"
-        ],
-        "schema_version": 1,
-        "unimplemented_modules": [
+          "uns_partitioner",
           "vector_stager"
         ],
-        "warnings": [
-          "unimplemented modules: vector_stager"
-        ]
+        "schema_version": 1,
+        "unimplemented_modules": [],
+        "warnings": []
       },
-      "runtime_ready": false,
+      "runtime_ready": true,
       "runtime_ready_modules": [
         "chunker",
         "embedder",
-        "uns_partitioner"
+        "uns_partitioner",
+        "vector_stager"
       ],
       "schema_version": 1,
       "selected_modules": [
         "uns_partitioner"
       ],
-      "severity": "warning",
+      "severity": "info",
       "source_artifact_kind": "file_artifact",
       "steps": [
         {
@@ -1297,8 +1273,8 @@
           "accepts": [
             "embedded_chunks"
           ],
-          "auto_insertable_future": true,
-          "currently_implemented": false,
+          "auto_insertable_future": false,
+          "currently_implemented": true,
           "input_artifact_kind": "embedded_chunks",
           "inserted_by_planner": true,
           "module_id": "vector_stager",
@@ -1308,12 +1284,10 @@
           ],
           "schema_version": 1,
           "selected_by_user": false,
-          "status": "auto_inserted_future"
+          "status": "auto_inserted_implemented"
         }
       ],
-      "unimplemented_modules": [
-        "vector_stager"
-      ]
+      "unimplemented_modules": []
     }
   },
   "semantic_embedding_provider_added": false,
@@ -1323,10 +1297,10 @@
   "uv_lock_changed": false,
   "vector_destination_runtime_added": false,
   "vector_destination_still_rejects_chunks": true,
+  "vector_destination_still_rejects_embedded_chunks_directly": true,
   "vector_destination_still_rejects_partition_elements": true,
-  "vector_stager_runtime_added": false,
-  "vector_stager_still_not_runtime_ready": true,
+  "vector_stager_runtime_added": true,
   "wf2_compiled_plan_executable_false": true,
-  "wf3_vector_path_now_blocks_only_on_vector_stager": true,
+  "wf3_vector_path_static_planning_ready_after_s4": true,
   "workflow_runtime_added": false
 }

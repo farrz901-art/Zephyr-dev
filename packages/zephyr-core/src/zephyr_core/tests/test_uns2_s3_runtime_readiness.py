@@ -73,7 +73,7 @@ def _workflow_vector_auto() -> WorkflowPlanInputV1:
     }
 
 
-def test_embedder_registry_is_runtime_ready_after_s3() -> None:
+def test_embedder_and_vector_stager_registries_are_runtime_ready_after_s4() -> None:
     registry = default_module_runtime_contract_registry_v1()
 
     assert registry["embedder"]["currently_implemented"] is True
@@ -83,11 +83,11 @@ def test_embedder_registry_is_runtime_ready_after_s3() -> None:
     assert registry["embedder"]["requires_network"] is False
     assert registry["embedder"]["requires_external_service"] is False
     assert registry["embedder"]["requires_credentials"] is False
-    assert registry["vector_stager"]["runtime_ready"] is False
+    assert registry["vector_stager"]["runtime_ready"] is True
     assert registry["ner"]["runtime_ready"] is False
 
 
-def test_vector_auto_path_now_blocks_only_on_vector_stager() -> None:
+def test_vector_auto_path_is_static_planning_ready_after_s4() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner"],
@@ -97,25 +97,35 @@ def test_vector_auto_path_now_blocks_only_on_vector_stager() -> None:
     )
 
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is False
-    assert result["ok"] is False
-    assert result["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
-    assert result["future_modules_required"] == ["vector_stager"]
-    assert result["unimplemented_modules"] == ["vector_stager"]
+    assert result["runtime_ready"] is True
+    assert result["ok"] is True
+    assert result["runtime_ready_modules"] == [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager",
+    ]
+    assert result["future_modules_required"] == []
+    assert result["unimplemented_modules"] == []
     assert "embedder" not in result["unimplemented_modules"]
     assert "embedder" not in result["not_runtime_ready_modules"]
 
 
-def test_compile_vector_auto_path_now_blocks_only_on_vector_stager() -> None:
+def test_compile_vector_auto_path_is_static_ready_but_non_executable() -> None:
     compiled = compile_workflow_plan_v1(plan=_workflow_vector_auto())["compiled_plan"]
 
     assert compiled["contract_path_reachable"] is True
-    assert compiled["runtime_ready"] is False
-    assert compiled["ok"] is False
+    assert compiled["runtime_ready"] is True
+    assert compiled["ok"] is True
     assert compiled["executable"] is False
-    assert compiled["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
-    assert compiled["future_modules_required"] == ["vector_stager"]
-    assert compiled["unimplemented_modules"] == ["vector_stager"]
+    assert compiled["runtime_ready_modules"] == [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager",
+    ]
+    assert compiled["future_modules_required"] == []
+    assert compiled["unimplemented_modules"] == []
 
 
 def test_planning_and_compile_do_not_import_embedder_runtime() -> None:
@@ -145,5 +155,5 @@ def test_planning_and_compile_do_not_import_embedder_runtime() -> None:
     finally:
         builtins.__import__ = original_import
 
-    assert planning["runtime_ready"] is False
+    assert planning["runtime_ready"] is True
     assert compiled["executable"] is False

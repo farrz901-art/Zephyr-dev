@@ -169,7 +169,8 @@ def test_runtime_registry_marks_future_modules_not_runtime_ready() -> None:
     assert registry["chunker"]["currently_implemented"] is True
     assert registry["embedder"]["runtime_ready"] is True
     assert registry["embedder"]["currently_implemented"] is True
-    assert registry["vector_stager"]["runtime_ready"] is False
+    assert registry["vector_stager"]["runtime_ready"] is True
+    assert registry["vector_stager"]["currently_implemented"] is True
     for module_id in (
         "ner",
         "generative_ocr",
@@ -189,6 +190,7 @@ def test_runtime_registry_marks_existing_boundaries_truthfully() -> None:
     assert registry["package_event_builder"]["runtime_ready"] is True
     assert registry["chunker"]["runtime_ready"] is True
     assert registry["embedder"]["runtime_ready"] is True
+    assert registry["vector_stager"]["runtime_ready"] is True
 
 
 def test_module_receipt_success_requires_output() -> None:

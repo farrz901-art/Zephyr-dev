@@ -57,9 +57,19 @@ def test_chunks_to_weaviate_reports_embedder_and_vector_stager() -> None:
     assert diagnostic["missing_modules"] == ["embedder", "vector_stager"]
 
 
-def test_embedded_chunks_to_weaviate_is_accepted() -> None:
+def test_embedded_chunks_to_weaviate_requires_vector_stager() -> None:
     diagnostic = diagnose_destination_contract_v1(
         current_output="embedded_chunks",
+        destination_id="weaviate",
+    )
+
+    assert diagnostic["ok"] is False
+    assert diagnostic["missing_modules"] == ["vector_stager"]
+
+
+def test_vector_payload_to_weaviate_is_accepted() -> None:
+    diagnostic = diagnose_destination_contract_v1(
+        current_output="vector_payload",
         destination_id="weaviate",
     )
 

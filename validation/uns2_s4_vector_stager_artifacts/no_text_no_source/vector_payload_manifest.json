@@ -1,0 +1,19 @@
+{
+  "compile_id": "wfcompile_v1_uns2s4",
+  "config_sha256": "40be37f18f5f058d22d810cff460357b68ed3e4d3efeb3989f3a277fff4ace3c",
+  "dimensions": 16,
+  "metadata": {
+    "intended_use": "destination_neutral_vector_payload_only",
+    "vector_db_upload": "not_implemented"
+  },
+  "module_id": "vector_stager",
+  "payload_format": "generic_vector_payload_v1",
+  "run_id": "run_uns2_s4_stage",
+  "schema_version": 1,
+  "source_artifact_id": "embedded_chunks_v1_demo",
+  "source_artifact_kind": "embedded_chunks",
+  "vector_count": 3,
+  "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\uns2_s4_vector_stager_artifacts\\no_text_no_source\\vector_payload.jsonl",
+  "vector_payload_sha256": "b8c7fbc11e18b391ed71e4b10939b732eabe760b0955e0081fa71f7461201a62",
+  "workflow_plan_id": "wfplan_v1_uns2s4"
+}

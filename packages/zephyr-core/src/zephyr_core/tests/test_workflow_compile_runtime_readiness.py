@@ -112,7 +112,7 @@ def test_compiled_plan_stays_non_executable_and_runtime_readiness_is_determinist
     assert build_compile_sha256_v1(compiled_a) == build_compile_sha256_v1(compiled_b)
 
 
-def test_scenario_c_compile_guard_keeps_chunker_ready_but_workflow_not_ready() -> None:
+def test_scenario_c_compile_guard_keeps_compiled_plan_non_executable_but_static_ready() -> None:
     plan = _workflow(
         "wf3_compile_vector",
         [
@@ -131,11 +131,16 @@ def test_scenario_c_compile_guard_keeps_chunker_ready_but_workflow_not_ready() -
     compiled = compile_workflow_plan_v1(plan=plan)["compiled_plan"]
 
     assert compiled["contract_path_reachable"] is True
-    assert compiled["runtime_ready"] is False
-    assert compiled["ok"] is False
+    assert compiled["runtime_ready"] is True
+    assert compiled["ok"] is True
     assert compiled["executable"] is False
-    assert compiled["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
-    assert compiled["future_modules_required"] == ["vector_stager"]
+    assert compiled["runtime_ready_modules"] == [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager",
+    ]
+    assert compiled["future_modules_required"] == []
 
 
 def test_compile_does_not_execute_chunker_runtime() -> None:

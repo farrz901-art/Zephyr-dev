@@ -162,8 +162,8 @@ _DEFAULT_MODULE_CONTRACTS_V1: dict[str, ModuleIOContractV1] = {
         module_family="stage",
         accepts=["embedded_chunks"],
         produces=["vector_payload"],
-        currently_implemented=False,
-        auto_insertable_future=True,
+        currently_implemented=True,
+        auto_insertable_future=False,
     ),
     "generic_package_stager": _module_contract(
         module_id="generic_package_stager",

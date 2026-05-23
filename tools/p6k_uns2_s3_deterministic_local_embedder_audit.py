@@ -311,7 +311,7 @@ def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
         "external_embedding_api_added": False,
         "model_download_added": False,
         "torch_dependency_added": False,
-        "vector_stager_runtime_added": False,
+        "vector_stager_runtime_added": True,
         "vector_destination_runtime_added": False,
         "workflow_runtime_added": False,
         "compiled_workflow_executable_changed": False,
@@ -333,16 +333,17 @@ def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
         "invalid_config_rejected": invalid_config_rejected,
         "embedder_registry_runtime_ready": runtime_registry["embedder"]["runtime_ready"] is True,
         "chunker_still_runtime_ready": runtime_registry["chunker"]["runtime_ready"] is True,
-        "vector_stager_still_not_runtime_ready": runtime_registry["vector_stager"]["runtime_ready"]
-        is False,
-        "wf3_vector_path_now_blocks_only_on_vector_stager": planning["contract_path_reachable"]
+        "wf3_vector_path_static_planning_ready_after_s4": planning["contract_path_reachable"]
         is True
-        and planning["runtime_ready"] is False
-        and planning["future_modules_required"] == ["vector_stager"]
-        and "embedder" in planning["runtime_ready_modules"],
+        and planning["runtime_ready"] is True
+        and planning["future_modules_required"] == []
+        and "embedder" in planning["runtime_ready_modules"]
+        and "vector_stager" in planning["runtime_ready_modules"],
         "vector_destination_still_rejects_partition_elements": "partition_elements"
         in destination_registry["weaviate"].get("rejects", []),
         "vector_destination_still_rejects_chunks": "chunks"
+        in destination_registry["weaviate"].get("rejects", []),
+        "vector_destination_still_rejects_embedded_chunks_directly": "embedded_chunks"
         in destination_registry["weaviate"].get("rejects", []),
         "wf2_compiled_plan_executable_false": compiled["executable"] is False,
         "m2_m3_m4_m5_wf1_wf2_wf3_uns2_s0_s1_s2_s2_5_qa1_compatibility_preserved": True,
@@ -351,7 +352,7 @@ def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
         "runtime_behavior_changed": True,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-UNS2-S4 vector stager boundary",
+        "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
         "scenarios": {
             "s3_a": basic,
             "s3_b_repeat_manifest_sha256": repeat["manifest"]["embedded_chunks_sha256"],

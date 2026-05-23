@@ -109,12 +109,12 @@ def test_optional_future_lane_is_non_blocking() -> None:
 
     assert result["ok"] is True
     assert result["workflow_runtime_ready"] is True
-    assert result["severity"] == "warning"
-    assert result["lane_diagnostics"][1]["runtime_ready"] is False
+    assert result["severity"] == "info"
+    assert result["lane_diagnostics"][1]["runtime_ready"] is True
     assert result["runtime_readiness_summary"]["future_modules_required"] == []
 
 
-def test_required_future_vector_lane_blocks_workflow_runtime_readiness() -> None:
+def test_required_vector_lane_is_runtime_ready_after_s4() -> None:
     result = dry_run_workflow_plan_v1(
         workflow=_workflow(
             "wf3_required",
@@ -134,11 +134,16 @@ def test_required_future_vector_lane_blocks_workflow_runtime_readiness() -> None
     )
 
     lane = result["lane_diagnostics"][0]
-    assert result["ok"] is False
+    assert result["ok"] is True
     assert result["workflow_contract_path_reachable"] is True
-    assert result["workflow_runtime_ready"] is False
-    assert lane["runtime_ready"] is False
-    assert lane["runtime_ready_modules"] == ["chunker", "embedder", "uns_partitioner"]
+    assert result["workflow_runtime_ready"] is True
+    assert lane["runtime_ready"] is True
+    assert lane["runtime_ready_modules"] == [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager",
+    ]
 
 
 def test_lane_runtime_readiness_is_exposed() -> None:

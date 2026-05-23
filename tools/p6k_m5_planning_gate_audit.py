@@ -100,7 +100,7 @@ def build_report() -> dict[str, Any]:
         "auto_insert_runtime_added": False,
         "chunker_runtime_added": False,
         "embedder_runtime_added": True,
-        "stager_runtime_added": False,
+        "stager_runtime_added": True,
         "docker_ocr_worker_added": False,
         "paddle_native_changed": False,
         "scenario_a_partition_to_kafka_runtime_ok": (
@@ -113,13 +113,13 @@ def build_report() -> dict[str, Any]:
             and scenarios["scenario_b"]["missing_modules"]
             == ["chunker", "embedder", "vector_stager"]
         ),
-        "scenario_c_future_path_reachable_but_runtime_not_ready": (
+        "scenario_c_vector_path_static_ready": (
             scenario_c["contract_path_reachable"] is True
-            and scenario_c["runtime_ready"] is False
+            and scenario_c["runtime_ready"] is True
             and scenario_c["destination_accepted"] is True
         ),
-        "scenario_c_ok_is_false": scenario_c["ok"] is False,
-        "scenario_c_runtime_ready_is_false": scenario_c["runtime_ready"] is False,
+        "scenario_c_ok_is_true": scenario_c["ok"] is True,
+        "scenario_c_runtime_ready_is_true": scenario_c["runtime_ready"] is True,
         "scenario_c_contract_path_reachable_is_true": (
             scenario_c["contract_path_reachable"] is True
         ),
@@ -127,14 +127,9 @@ def build_report() -> dict[str, Any]:
             "chunker" in scenario_c["runtime_ready_modules"]
             and "chunker" not in scenario_c["unimplemented_modules"]
         ),
-        "scenario_c_embedder_not_runtime_ready": (
-            "embedder" in scenario_c["unimplemented_modules"]
-            or "embedder" in scenario_c["not_runtime_ready_modules"]
-        ),
-        "scenario_c_vector_stager_not_runtime_ready": (
-            "vector_stager" in scenario_c["unimplemented_modules"]
-            or "vector_stager" in scenario_c["not_runtime_ready_modules"]
-        ),
+        "scenario_c_embedder_runtime_ready": "embedder" in scenario_c["runtime_ready_modules"],
+        "scenario_c_vector_stager_runtime_ready": "vector_stager"
+        in scenario_c["runtime_ready_modules"],
         "scenario_d_it_to_clickhouse_runtime_ok": (
             scenarios["scenario_d"]["ok"] is True
             and scenarios["scenario_d"]["runtime_ready"] is True
@@ -167,9 +162,7 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": (
-            "P6K-WF1 planning model or P6K-UNS2 module contract implementation"
-        ),
+        "next_recommended_phase": "P6K-WF1 planning model or P6K-VEC1 destination runtime",
         "scenarios": scenarios,
     }
     return report

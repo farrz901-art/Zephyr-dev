@@ -13,18 +13,18 @@ def test_build_report_captures_required_m5_scenarios() -> None:
 
     assert report["scenario_a_partition_to_kafka_runtime_ok"] is True
     assert report["scenario_b_partition_to_weaviate_rejected"] is True
-    assert report["scenario_c_future_path_reachable_but_runtime_not_ready"] is True
-    assert report["scenario_c_ok_is_false"] is True
-    assert report["scenario_c_runtime_ready_is_false"] is True
+    assert report["scenario_c_vector_path_static_ready"] is True
+    assert report["scenario_c_ok_is_true"] is True
+    assert report["scenario_c_runtime_ready_is_true"] is True
     assert report["scenario_c_contract_path_reachable_is_true"] is True
     assert report["scenario_c_chunker_runtime_ready_seen"] is True
     assert report["embedder_runtime_added"] is True
-    assert report["scenario_c_embedder_not_runtime_ready"] is False
-    assert report["scenario_c_vector_stager_not_runtime_ready"] is True
+    assert report["scenario_c_embedder_runtime_ready"] is True
+    assert report["scenario_c_vector_stager_runtime_ready"] is True
     assert report["scenario_f_partition_to_webhook_auto_insert_dry_run_ok"] is True
     assert report["selected_chunker_runtime_ready_for_chunk_accepting_destination"] is True
     assert report["m2_m3_m4_compatibility_preserved"] is True
-    assert scenarios["scenario_c"]["future_modules_required"] == ["vector_stager"]
+    assert scenarios["scenario_c"]["future_modules_required"] == []
 
 
 def test_audit_main_writes_json_report(

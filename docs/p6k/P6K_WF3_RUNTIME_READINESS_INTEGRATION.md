@@ -24,22 +24,23 @@ WF3 separates four related but different states:
 - `chunker` is implemented and runtime-ready after UNS2-S2/S2.5.
 - `embedder` is now runtime-ready for the deterministic local boundary added in
   `P6K-UNS2-S3`.
-- `vector_stager` is still not runtime-ready.
+- `vector_stager` is now runtime-ready for the generic vector payload boundary added in
+  `P6K-UNS2-S4`.
 - enrichment modules remain not runtime-ready.
 - planning and compile use registry truth only; they do not import or execute the UNS chunker or
-  embedder runtimes.
+  embedder/vector stager runtimes.
 
 ## Vector path examples
 
 - `file_artifact -> uns_partitioner -> weaviate`
-  Result: rejected unless future auto-insert is allowed. Raw `partition_elements` are still not
-  accepted by vector destinations.
+  Result: rejected unless auto-insert is allowed. Raw `partition_elements` are still not accepted
+  by vector destinations.
 - `file_artifact -> uns_partitioner -> chunker -> weaviate`
-  Result: still not ready. `chunker` is runtime-ready, but the destination still needs
-  `embedder` and `vector_stager` when the output is only `chunks`.
+  Result: still not accepted. `chunker` is runtime-ready, but the destination still requires the
+  staged `vector_payload` contract rather than raw `chunks`.
 - `file_artifact -> uns_partitioner -> chunker -> embedder -> vector_stager -> weaviate`
-  Result: contract path reachable, runtime still not ready until `vector_stager` lands, compiled
-  plan still non-executable.
+  Result: static planning-ready and destination-contract-ready, but still only as a dry-run fact.
+  The compiled plan remains non-executable and no vector DB write runtime exists yet.
 
 Destination-side hidden chunk/embed/stage compensation remains forbidden.
 
@@ -48,7 +49,7 @@ Destination-side hidden chunk/embed/stage compensation remains forbidden.
 WF1 optional-lane behavior is preserved:
 
 - required lanes determine workflow `ok` and workflow runtime-readiness
-- optional future vector lanes can remain visible as warnings without blocking required-lane
+- optional vector lanes remain visible without changing the rule that required lanes determine
   workflow readiness
 
 ## Non-goals
@@ -58,20 +59,20 @@ WF3 does not add:
 - workflow runtime
 - DAG execution
 - chunker execution in planning
-- vector stager runtime
 - enrichment runtime
 - vector destination runtime integration
 
-## Post-S3 note
+## Post-S4 note
 
-After `P6K-UNS2-S3`, the vector auto path still blocks, but it now blocks only on
-`vector_stager`. That preserves the WF3 semantic split:
+After `P6K-UNS2-S4`, the vector auto path is statically planning-ready because `chunker`,
+`embedder`, and `vector_stager` are all implemented. That still preserves the WF3 semantic split:
 
 - contract path can be reachable
-- required modules can still be not fully runtime-ready
+- required modules can be runtime-ready while destination runtime remains a separate concern
 - compiled workflows still remain `executable=false`
+- `ok=true` still does not mean workflow execution or vector DB upload is available
 
 ## Next phase
 
-- `P6K-UNS2-S4 vector stager boundary`
-- then vector destination integration
+- `P6K-VEC1 vector destination runtime boundary`
+- or `P6K-EMB1 semantic embedding provider adapter`

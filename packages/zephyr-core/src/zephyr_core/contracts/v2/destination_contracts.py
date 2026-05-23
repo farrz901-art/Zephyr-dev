@@ -148,13 +148,13 @@ _DEFAULT_DESTINATION_INPUT_CONTRACTS_V1: dict[str, DestinationInputContractV1] =
     "weaviate": _destination_contract(
         destination_id="weaviate",
         display_name="Weaviate Destination",
-        accepts=["embedded_chunks", "vector_payload"],
-        preferred=["vector_payload", "embedded_chunks"],
-        rejects=["partition_elements", "chunks"],
+        accepts=["vector_payload"],
+        preferred=["vector_payload"],
+        rejects=["partition_elements", "chunks", "embedded_chunks"],
         currently_implemented=True,
         current_runtime_notes=(
-            "Current runtime still writes PartitionResult-derived objects directly; "
-            "this M4 contract is a forward-alignment diagnostic surface and forbids hidden "
+            "Current runtime is still outside the S4 vector payload boundary; this contract is a "
+            "static diagnostic surface only and forbids hidden destination-side staging or other "
             "compensation."
         ),
         hidden_compensation_allowed=False,

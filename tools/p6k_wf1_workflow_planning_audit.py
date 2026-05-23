@@ -339,19 +339,19 @@ def build_report() -> dict[str, Any]:
         "auto_insert_runtime_added": False,
         "chunker_runtime_added": False,
         "embedder_runtime_added": True,
-        "stager_runtime_added": False,
+        "stager_runtime_added": True,
         "docker_ocr_worker_added": False,
         "paddle_native_changed": False,
         "scenario_a_uns_to_kafka_runtime_ok": scenarios["scenario_a"]["ok"] is True,
         "scenario_b_it_to_clickhouse_runtime_ok": scenarios["scenario_b"]["ok"] is True,
-        "scenario_c_vector_future_reachable_but_runtime_not_ready": (
+        "scenario_c_vector_path_static_ready": (
             scenario_c["workflow_contract_path_reachable"] is True
-            and scenario_c["workflow_runtime_ready"] is False
+            and scenario_c["workflow_runtime_ready"] is True
             and scenario_c_lane["contract_path_reachable"] is True
-            and scenario_c_lane["runtime_ready"] is False
+            and scenario_c_lane["runtime_ready"] is True
         ),
-        "scenario_c_ok_is_false": scenario_c["ok"] is False,
-        "scenario_c_runtime_ready_is_false": scenario_c["workflow_runtime_ready"] is False,
+        "scenario_c_ok_is_true": scenario_c["ok"] is True,
+        "scenario_c_runtime_ready_is_true": scenario_c["workflow_runtime_ready"] is True,
         "scenario_c_contract_path_reachable_is_true": (
             scenario_c["workflow_contract_path_reachable"] is True
         ),
@@ -359,24 +359,18 @@ def build_report() -> dict[str, Any]:
             "chunker" in scenario_c_lane["runtime_ready_modules"]
             and "chunker" not in scenario_c_lane["unimplemented_modules"]
         ),
-        "scenario_c_embedder_not_runtime_ready": (
-            "embedder" in scenario_c_lane["unimplemented_modules"]
-            or "embedder" in scenario_c_lane["not_runtime_ready_modules"]
-        ),
-        "scenario_c_vector_stager_not_runtime_ready": (
-            "vector_stager" in scenario_c_lane["unimplemented_modules"]
-            or "vector_stager" in scenario_c_lane["not_runtime_ready_modules"]
-        ),
-        "scenario_d_multilane_required_future_not_runtime_ready": (
-            scenarios["scenario_d"]["ok"] is False
+        "scenario_c_embedder_runtime_ready": "embedder"
+        in scenario_c_lane["runtime_ready_modules"],
+        "scenario_c_vector_stager_runtime_ready": "vector_stager"
+        in scenario_c_lane["runtime_ready_modules"],
+        "scenario_d_multilane_required_vector_static_ready": (
+            scenarios["scenario_d"]["ok"] is True
             and scenarios["scenario_d"]["workflow_contract_path_reachable"] is True
-            and scenarios["scenario_d"]["workflow_runtime_ready"] is False
+            and scenarios["scenario_d"]["workflow_runtime_ready"] is True
         ),
         "scenario_e_optional_future_lane_non_blocking": (
             scenarios["scenario_e"]["ok"] is True
-            and scenarios["scenario_e"]["severity"] == "warning"
-            and scenarios["scenario_e"].get("notes", {}).get("optional_lanes_non_blocking")
-            is True
+            and scenarios["scenario_e"]["lane_diagnostics"][1]["runtime_ready"] is True
         ),
         "scenario_f_webhook_without_builder_rejected": (
             scenarios["scenario_f"]["ok"] is False
@@ -419,8 +413,7 @@ def build_report() -> dict[str, Any]:
         "base_changed": False,
         "commercial_logic_added": False,
         "next_recommended_phase": (
-            "P6K-WF2 workflow persistence model or P6K-UNS2 module contract "
-            "implementation"
+            "P6K-WF2 workflow persistence model or P6K-VEC1 destination runtime"
         ),
         "scenarios": scenarios,
     }

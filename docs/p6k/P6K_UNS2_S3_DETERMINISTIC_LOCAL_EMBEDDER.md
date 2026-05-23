@@ -47,9 +47,9 @@ All outputs are deterministic:
 The vectors are local hash-derived vectors intended for local/dev/test pipeline validation only.
 They are not suitable as a semantic retrieval quality claim.
 
-## Runtime-readiness effect
+## Runtime-readiness effect at S3 closeout
 
-After S3:
+At S3 closeout:
 
 - `chunker` remains runtime-ready
 - `embedder` becomes runtime-ready for the deterministic local boundary
@@ -69,6 +69,12 @@ In practical WF3 terms:
   Result: contract path reachable, runtime still blocked only on `vector_stager`.
 
 Planner and compile diagnostics remain static. They do not execute the embedder runtime.
+
+## Later follow-on
+
+`P6K-UNS2-S4` subsequently made `vector_stager` runtime-ready and introduced the
+`embedded_chunks -> vector_payload` boundary. This S3 document remains accurate as the S3 closeout
+state, but it is no longer the current full vector-path readiness truth.
 
 ## Next phase
 
