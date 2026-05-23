@@ -11,6 +11,41 @@ from pathlib import Path
 from typing import Literal, cast
 from urllib.parse import parse_qs, urlsplit
 
+from _p5_nm_support import (
+    clickhouse_url,
+    create_kafka_topic,
+    current_timestamp_utc,
+    http_fixture_base,
+    init_git_text_repo,
+    kafka_bootstrap_servers,
+    make_kafka_topic_name,
+    mongodb_uri,
+    postgresql_dsn,
+    produce_kafka_messages,
+    reset_clickhouse_cursor_table,
+    reset_mongodb_collection,
+    reset_postgresql_cursor_table,
+    s3_access_key,
+    s3_bucket,
+    s3_endpoint,
+    s3_region,
+    s3_secret_key,
+    seed_minio_text_object,
+    write_clickhouse_source_spec,
+    write_confluence_source_spec,
+    write_git_source_spec,
+    write_google_drive_source_spec,
+    write_kafka_source_spec,
+    write_mongodb_source_spec,
+    write_postgresql_source_spec,
+    write_s3_source_spec,
+)
+from _p5_nm_support import (
+    write_http_document_source_spec as write_uns_http_source_spec,
+)
+from _p5_nm_support import (
+    write_http_json_source_spec as write_it_http_source_spec,
+)
 from p5_connector_readiness import build_connector_readiness
 from p5_destination_evidence_audit import (
     DESTINATION_ALIASES,
@@ -32,54 +67,13 @@ from p5_destination_evidence_audit import (
 
 from it_stream import normalize_it_input_identity_sha
 from it_stream.service import process_file as process_it_file
-from it_stream.tests._p45_source_wave1_helpers import (
-    clickhouse_url,
-    postgresql_dsn,
-    reset_clickhouse_cursor_table,
-    reset_postgresql_cursor_table,
-    write_clickhouse_source_spec,
-    write_postgresql_source_spec,
-)
-from it_stream.tests._p45_source_wave1_helpers import (
-    write_http_source_spec as write_it_http_source_spec,
-)
-from it_stream.tests._p45_source_wave2_helpers import (
-    create_kafka_topic,
-    kafka_bootstrap_servers,
-    make_kafka_topic_name,
-    mongodb_uri,
-    produce_kafka_messages,
-    reset_mongodb_collection,
-    write_kafka_source_spec,
-    write_mongodb_source_spec,
-)
 from uns_stream.sources import normalize_uns_input_identity_sha
 from uns_stream.sources import process_file as process_uns_file
-from uns_stream.tests._p45_source_wave3_helpers import (
-    http_fixture_base,
-    init_git_text_repo,
-    s3_access_key,
-    s3_bucket,
-    s3_endpoint,
-    s3_region,
-    s3_secret_key,
-    seed_minio_text_object,
-    write_git_source_spec,
-    write_s3_source_spec,
-)
-from uns_stream.tests._p45_source_wave3_helpers import (
-    write_http_source_spec as write_uns_http_source_spec,
-)
-from uns_stream.tests.test_p45_source_wave4_saas_live import (
-    write_confluence_source_spec,
-    write_google_drive_source_spec,
-)
 from zephyr_core import PartitionStrategy, RunContext, ZephyrError
 from zephyr_ingest._internal.artifacts import dump_partition_artifacts
 from zephyr_ingest._internal.utils import sha256_file
 from zephyr_ingest.destinations.fanout import FanoutDestination
 from zephyr_ingest.testing.p45 import LoadedP45Env
-from zephyr_ingest.tests._p45_destination_wave2_helpers import current_timestamp_utc
 
 SourceId = Literal[
     "source.uns.http_document.v1",

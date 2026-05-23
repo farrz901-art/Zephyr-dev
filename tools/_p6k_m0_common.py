@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import inspect
 import json
+import os
 import re
 import subprocess
 from importlib import metadata
@@ -66,8 +67,10 @@ REQUIRED_CLI_FLAGS = [
     "--infer-table-structure",
 ]
 
-BENCHMARK_INPUT_ROOT = r"E:\Github_Projects\Zephyr-zh-test"
-BENCHMARK_OUTPUT_ROOT = r"E:\Github_Projects\Zephyr-zh-test\tmp"
+BENCHMARK_INPUT_ROOT_ENV = "ZEPHYR_P6K_BENCHMARK_INPUT_ROOT"
+BENCHMARK_OUTPUT_ROOT_ENV = "ZEPHYR_P6K_BENCHMARK_OUTPUT_ROOT"
+DEFAULT_BENCHMARK_INPUT_ROOT = "validation/local_only/p6k_benchmark_input"
+DEFAULT_BENCHMARK_OUTPUT_ROOT = "validation/local_only/p6k_benchmark_output"
 BENCHMARK_INPUTS = [
     "fapiao.jpeg",
     "fapiao2.jpg",
@@ -534,9 +537,13 @@ def explicit_metadata_test_coverage() -> list[str]:
 
 def benchmark_plan() -> dict[str, object]:
     return {
-        "input_root": BENCHMARK_INPUT_ROOT,
+        "input_root": os.environ.get(BENCHMARK_INPUT_ROOT_ENV, DEFAULT_BENCHMARK_INPUT_ROOT),
         "inputs": list(BENCHMARK_INPUTS),
-        "output_root": BENCHMARK_OUTPUT_ROOT,
+        "output_root": os.environ.get(BENCHMARK_OUTPUT_ROOT_ENV, DEFAULT_BENCHMARK_OUTPUT_ROOT),
+        "configurable_env": {
+            "input_root": BENCHMARK_INPUT_ROOT_ENV,
+            "output_root": BENCHMARK_OUTPUT_ROOT_ENV,
+        },
         "requires_path_to_exist_in_m0": False,
         "expected_evidence": [
             "Table",

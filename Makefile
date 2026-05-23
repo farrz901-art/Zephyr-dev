@@ -2,6 +2,10 @@
 install:
 	uv sync --locked --all-groups --all-packages
 
+.PHONY: install-ci
+install-ci:
+	uv sync --locked --all-packages --group test
+
 .PHONY: install-all
 install-all:
 	uv sync --locked --all-groups --all-packages --all-extras

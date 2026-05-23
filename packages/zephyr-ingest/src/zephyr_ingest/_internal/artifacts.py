@@ -5,9 +5,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
-from it_stream.artifacts import dump_it_artifacts
 from zephyr_core import PartitionResult
 from zephyr_core.contracts.v1.run_meta import RunMetaV1
+from zephyr_ingest._internal.flow_artifact_adapters import dump_flow_specific_artifacts
 from zephyr_ingest._internal.package_manifest import write_package_manifest_for_run
 
 
@@ -50,13 +50,12 @@ def dump_partition_artifacts(
                 "version": result.engine.version,
                 "strategy": str(result.engine.strategy),
             }
-        if result.engine.name == "it-stream":
-            dump_it_artifacts(
-                out_dir=out_dir,
-                result=result,
-                pipeline_version=meta.pipeline_version,
-                run_provenance=meta.provenance,
-            )
+        dump_flow_specific_artifacts(
+            out_dir=out_dir,
+            result=result,
+            pipeline_version=meta.pipeline_version,
+            run_provenance=meta.provenance,
+        )
 
     _write_json(out_dir / "run_meta.json", meta.to_dict())
     if result is not None:

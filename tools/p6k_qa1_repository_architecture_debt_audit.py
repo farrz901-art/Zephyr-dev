@@ -244,9 +244,7 @@ def _build_summary(files: list[Path], findings: list[Finding]) -> dict[str, Any]
             path.parts[0] == "tools" and path.suffix == ".py" for path in relative_paths
         ),
         "docs_files_scanned": sum(path.parts[0] == "docs" for path in relative_paths),
-        "validation_files_scanned": sum(
-            path.parts[0] == "validation" for path in relative_paths
-        ),
+        "validation_files_scanned": sum(path.parts[0] == "validation" for path in relative_paths),
         "findings_total": len(findings),
         "findings_by_priority": {
             "P0": priority_counter.get("P0", 0),
@@ -255,8 +253,7 @@ def _build_summary(files: list[Path], findings: list[Finding]) -> dict[str, Any]
             "P3": priority_counter.get("P3", 0),
         },
         "findings_by_category": {
-            category: category_counter.get(category, 0)
-            for category in REQUIRED_FINDING_CATEGORIES
+            category: category_counter.get(category, 0) for category in REQUIRED_FINDING_CATEGORIES
         },
     }
 
@@ -282,8 +279,7 @@ def _positive_controls(text_map: dict[str, str]) -> dict[str, bool]:
             and "def default_chunking_config_v1(" in uns_chunker_text
         ),
         "core_rule_based_chunker_wrapper_only": (
-            "runtime_impl" in wrapper_text
-            and not _contains_any(wrapper_text, WRAPPER_ALGO_MARKERS)
+            "runtime_impl" in wrapper_text and not _contains_any(wrapper_text, WRAPPER_ALGO_MARKERS)
         ),
         "wf2_compiled_plan_executable_false": (
             "executable: Literal[False]" in workflow_compile_contracts
@@ -315,9 +311,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
             if rel_path not in SAFE_CORE_HELPER_FILES or marker not in SAFE_CORE_MARKERS
         ]
         if unsafe_markers:
-            suspicious_core_hits.append(
-                f"{rel_path} [{', '.join(sorted(unsafe_markers[:5]))}]"
-            )
+            suspicious_core_hits.append(f"{rel_path} [{', '.join(sorted(unsafe_markers[:5]))}]")
     if suspicious_core_hits:
         findings.append(
             _make_finding(
@@ -325,9 +319,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
                 priority="P1",
                 category="contract_runtime_mixing",
                 title="zephyr-core contract files contain suspicious runtime markers",
-                evidence_paths=[
-                    item.split(" [", 1)[0] for item in suspicious_core_hits[:8]
-                ],
+                evidence_paths=[item.split(" [", 1)[0] for item in suspicious_core_hits[:8]],
                 evidence_summary=(
                     "Files under `zephyr_core/contracts` contain runtime-leaning markers "
                     "outside the known contract-safe helper set: "
@@ -378,7 +370,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
     uns_pyproject = text_map.get("packages/uns-stream/pyproject.toml", "")
     if (
         "uv sync --locked --all-groups --all-packages" in ci_text
-        and 'uns-stream[all-docs]' in root_pyproject
+        and "uns-stream[all-docs]" in root_pyproject
         and 'all-docs = ["unstructured[all-docs]"]' in uns_pyproject
     ):
         findings.append(
@@ -428,7 +420,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
                 ],
                 evidence_summary=(
                     "`zephyr_ingest._internal.artifacts` imports `it_stream.artifacts` and "
-                    "branches on `result.engine.name == \"it-stream\"` to emit IT-specific "
+                    'branches on `result.engine.name == "it-stream"` to emit IT-specific '
                     "artifacts."
                 ),
                 why_it_matters=(
@@ -541,9 +533,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
     for rel_path, text in text_map.items():
         if any(marker in text for marker in WORKFLOW_RUNTIME_MARKERS):
             workflow_runtime_hits.append(rel_path)
-        if rel_path.startswith("docs/") and _contains_any(
-            text.lower(), MISLEADING_DOC_MARKERS
-        ):
+        if rel_path.startswith("docs/") and _contains_any(text.lower(), MISLEADING_DOC_MARKERS):
             misleading_docs_hits.append(rel_path)
     workflow_runtime_hits = [
         rel_path
@@ -712,9 +702,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
         )
 
     suspicious_p45_paths = [
-        rel_path
-        for rel_path in text_map
-        if any(name in rel_path for name in SUSPICIOUS_P45_NAMES)
+        rel_path for rel_path in text_map if any(name in rel_path for name in SUSPICIOUS_P45_NAMES)
     ]
     if suspicious_p45_paths:
         findings.append(
@@ -883,11 +871,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
         rel_path
         for rel_path, text in text_map.items()
         if rel_path.startswith("packages/zephyr-core/")
-        and (
-            "from uns_stream" in text
-            or "import uns_stream" in text
-            or "from uns_stream." in text
-        )
+        and ("from uns_stream" in text or "import uns_stream" in text or "from uns_stream." in text)
         and rel_path != wrapper_path
         and not rel_path.endswith("test_rule_based_chunker_wrapper.py")
     )
@@ -967,9 +951,7 @@ def build_report() -> dict[str, Any]:
                 evidence_summary=(
                     "The audit could not verify the rule-based chunker runtime in uns-stream."
                 ),
-                why_it_matters=(
-                    "S2.5 made this relocation a hard architecture boundary."
-                ),
+                why_it_matters=("S2.5 made this relocation a hard architecture boundary."),
                 recommended_action=(
                     "Restore the UNS chunker runtime implementation to uns-stream and keep core "
                     "limited to contracts and wrapper compatibility."
@@ -1038,25 +1020,37 @@ def build_report() -> dict[str, Any]:
     p2_findings = [item for item in findings_dicts if item["priority"] == "P2"]
     p3_findings = [item for item in findings_dicts if item["priority"] == "P3"]
 
-    recommended_next_actions: list[str] = [
-        (
-            "Create a QA1-FIX0 plan for the P1 findings: lean ordinary CI install profile, "
-            "ingest/it artifact boundary cleanup, and tool/test helper decoupling."
-        ),
-        "Normalize active operator/spec examples away from workstation-local absolute paths.",
-        (
-            "Inventory duplicated hashing/artifact-write helpers before WF3 or additional "
-            "runtime phases broaden the duplication surface."
-        ),
-        (
-            "Quarantine or archive transcript-style docs and oversized retained validation "
-            "evidence so future architecture scans stay high-signal."
-        ),
-    ]
+    recommended_next_actions: list[str] = []
     if p0_findings:
-        recommended_next_actions.insert(
-            0,
-            "Resolve P0 boundary regressions before starting WF3 or UNS2-S3.",
+        recommended_next_actions.append(
+            "Resolve P0 boundary regressions before starting WF3 or additional runtime work."
+        )
+    if p1_findings:
+        recommended_next_actions.append(
+            "Finish the remaining P1 boundary cleanup items before broadening workflow "
+            "or runtime phases."
+        )
+    recommended_next_actions.extend(
+        [
+            "Normalize active operator/spec examples away from workstation-local absolute paths.",
+            (
+                "Inventory duplicated hashing/artifact-write helpers before WF3 or additional "
+                "runtime phases broaden the duplication surface."
+            ),
+            (
+                "Quarantine or archive transcript-style docs and oversized retained validation "
+                "evidence so future architecture scans stay high-signal."
+            ),
+        ]
+    )
+
+    if p0_findings or p1_findings:
+        next_recommended_phase = (
+            "P6K-QA1-FIX0 P0/P1 boundary cleanup or P6K-WF3 runtime-readiness integration"
+        )
+    else:
+        next_recommended_phase = (
+            "P6K-WF3 runtime-readiness integration or P6K-QA1-FIX1 P2 maintainability cleanup"
         )
 
     return {
@@ -1078,9 +1072,7 @@ def build_report() -> dict[str, Any]:
         "p3_findings": p3_findings,
         "positive_controls": positive_controls,
         "recommended_next_actions": recommended_next_actions,
-        "next_recommended_phase": (
-            "P6K-QA1-FIX0 P0/P1 boundary cleanup or P6K-WF3 runtime-readiness integration"
-        ),
+        "next_recommended_phase": next_recommended_phase,
     }
 
 

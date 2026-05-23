@@ -5,65 +5,6 @@
   "dependency_changed": false,
   "findings": [
     {
-      "category": "dependency_extras_debt",
-      "evidence_paths": [
-        ".github/workflows/ci.yml",
-        "packages/uns-stream/pyproject.toml",
-        "pyproject.toml"
-      ],
-      "evidence_summary": "All CI jobs run `uv sync --locked --all-groups --all-packages`, while the root dev group includes `uns-stream[all-docs]`, which expands to `unstructured[all-docs]`.",
-      "id": "QA1-P1-ordinary-ci-heavy-dev-install",
-      "priority": "P1",
-      "recommended_action": "Introduce a lean ordinary-CI install profile that excludes the root dev group or moves heavy doc extras behind a dedicated optional workflow.",
-      "safe_to_fix_now": true,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "Ordinary CI installs the dev group that pulls uns-stream all-docs extras",
-      "why_it_matters": "Routine quality and contract jobs inherit optional heavy document extras, increasing install time, failure surface, and architecture coupling for jobs that do not need those extras."
-    },
-    {
-      "category": "local_path_or_acl_residue",
-      "evidence_paths": [
-        "tools/_p6k_m0_common.py"
-      ],
-      "evidence_summary": "The helper defines `BENCHMARK_INPUT_ROOT` and `BENCHMARK_OUTPUT_ROOT` as absolute `E:\\Github_Projects\\Zephyr-zh-test` paths.",
-      "id": "QA1-P1-tool-hardcoded-local-benchmark-paths",
-      "priority": "P1",
-      "recommended_action": "Move benchmark roots behind CLI arguments or environment variables and mark the helper as archived if it is only historical.",
-      "safe_to_fix_now": true,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "Shared P6K benchmark helper still hardcodes workstation-local roots",
-      "why_it_matters": "This makes historical audit tooling machine-specific and obscures whether a script is portable, archived, or still expected to run in the current repo."
-    },
-    {
-      "category": "package_boundary_violation",
-      "evidence_paths": [
-        "packages/it-stream/src/it_stream/artifacts.py",
-        "packages/zephyr-ingest/src/zephyr_ingest/_internal/artifacts.py"
-      ],
-      "evidence_summary": "`zephyr_ingest._internal.artifacts` imports `it_stream.artifacts` and branches on `result.engine.name == \"it-stream\"` to emit IT-specific artifacts.",
-      "id": "QA1-P1-ingest-it-artifact-coupling",
-      "priority": "P1",
-      "recommended_action": "Move IT-specific artifact emission behind a flow-owned hook or adapter so ingest coordinates artifact persistence without embedding IT runtime details.",
-      "safe_to_fix_now": true,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "zephyr-ingest artifact wiring imports it-stream flow-local artifact dumping",
-      "why_it_matters": "The orchestrator layer is taking direct responsibility for a flow-local artifact format, which makes flow evolution harder and blurs stream ownership boundaries."
-    },
-    {
-      "category": "test_coupling",
-      "evidence_paths": [
-        "tools/p5_nm_representative_smoke.py"
-      ],
-      "evidence_summary": "The tool imports `it_stream.tests._p45_*`, `uns_stream.tests._p45_*`, and `uns_stream.tests.test_p45_source_wave4_saas_live` helpers directly.",
-      "id": "QA1-P1-tool-imports-test-helpers",
-      "priority": "P1",
-      "recommended_action": "Move reusable helper logic out of test modules into bounded support modules or narrow the tool to consume generated evidence instead of test internals.",
-      "safe_to_fix_now": false,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "Representative smoke tool depends on test helper modules and live-test code",
-      "why_it_matters": "Architecture and operator tools become fragile when they depend on test packages; test refactors can break tooling, and tool logic can drift into an unofficial runtime surface."
-    },
-    {
       "category": "docs_drift",
       "evidence_paths": [
         "docs/1.txt",
@@ -145,14 +86,14 @@
     {
       "category": "tooling_debt",
       "evidence_paths": [
+        "tools/_p5_nm_support.py",
         "tools/_p6k_m0_common.py",
         "tools/p5_1_final_release_pack.py",
         "tools/p5_1_m5_cli_env_ux_report.py",
         "tools/p5_1_m5_user_facing_boundary_report.py",
         "tools/p5_connector_catalog.py",
         "tools/p5_connector_readiness.py",
-        "tools/p5_destination_evidence_audit.py",
-        "tools/p5_m4_repair_plan.py"
+        "tools/p5_destination_evidence_audit.py"
       ],
       "evidence_summary": "The repo currently has dozens of `p5_*`, `p6_*`, and `p6k_*` scripts, with multiple tool files exceeding 20 KB and some exceeding 50 KB.",
       "id": "QA1-P2-large-phase-tool-surface",
@@ -193,69 +134,9 @@
       "why_it_matters": "The quarantine is documented, so this is not a correctness bug, but the tracked historical surface increases repo weight and audit noise over time."
     }
   ],
-  "next_recommended_phase": "P6K-QA1-FIX0 P0/P1 boundary cleanup or P6K-WF3 runtime-readiness integration",
+  "next_recommended_phase": "P6K-WF3 runtime-readiness integration or P6K-QA1-FIX1 P2 maintainability cleanup",
   "p0_findings": [],
-  "p1_findings": [
-    {
-      "category": "dependency_extras_debt",
-      "evidence_paths": [
-        ".github/workflows/ci.yml",
-        "packages/uns-stream/pyproject.toml",
-        "pyproject.toml"
-      ],
-      "evidence_summary": "All CI jobs run `uv sync --locked --all-groups --all-packages`, while the root dev group includes `uns-stream[all-docs]`, which expands to `unstructured[all-docs]`.",
-      "id": "QA1-P1-ordinary-ci-heavy-dev-install",
-      "priority": "P1",
-      "recommended_action": "Introduce a lean ordinary-CI install profile that excludes the root dev group or moves heavy doc extras behind a dedicated optional workflow.",
-      "safe_to_fix_now": true,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "Ordinary CI installs the dev group that pulls uns-stream all-docs extras",
-      "why_it_matters": "Routine quality and contract jobs inherit optional heavy document extras, increasing install time, failure surface, and architecture coupling for jobs that do not need those extras."
-    },
-    {
-      "category": "local_path_or_acl_residue",
-      "evidence_paths": [
-        "tools/_p6k_m0_common.py"
-      ],
-      "evidence_summary": "The helper defines `BENCHMARK_INPUT_ROOT` and `BENCHMARK_OUTPUT_ROOT` as absolute `E:\\Github_Projects\\Zephyr-zh-test` paths.",
-      "id": "QA1-P1-tool-hardcoded-local-benchmark-paths",
-      "priority": "P1",
-      "recommended_action": "Move benchmark roots behind CLI arguments or environment variables and mark the helper as archived if it is only historical.",
-      "safe_to_fix_now": true,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "Shared P6K benchmark helper still hardcodes workstation-local roots",
-      "why_it_matters": "This makes historical audit tooling machine-specific and obscures whether a script is portable, archived, or still expected to run in the current repo."
-    },
-    {
-      "category": "package_boundary_violation",
-      "evidence_paths": [
-        "packages/it-stream/src/it_stream/artifacts.py",
-        "packages/zephyr-ingest/src/zephyr_ingest/_internal/artifacts.py"
-      ],
-      "evidence_summary": "`zephyr_ingest._internal.artifacts` imports `it_stream.artifacts` and branches on `result.engine.name == \"it-stream\"` to emit IT-specific artifacts.",
-      "id": "QA1-P1-ingest-it-artifact-coupling",
-      "priority": "P1",
-      "recommended_action": "Move IT-specific artifact emission behind a flow-owned hook or adapter so ingest coordinates artifact persistence without embedding IT runtime details.",
-      "safe_to_fix_now": true,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "zephyr-ingest artifact wiring imports it-stream flow-local artifact dumping",
-      "why_it_matters": "The orchestrator layer is taking direct responsibility for a flow-local artifact format, which makes flow evolution harder and blurs stream ownership boundaries."
-    },
-    {
-      "category": "test_coupling",
-      "evidence_paths": [
-        "tools/p5_nm_representative_smoke.py"
-      ],
-      "evidence_summary": "The tool imports `it_stream.tests._p45_*`, `uns_stream.tests._p45_*`, and `uns_stream.tests.test_p45_source_wave4_saas_live` helpers directly.",
-      "id": "QA1-P1-tool-imports-test-helpers",
-      "priority": "P1",
-      "recommended_action": "Move reusable helper logic out of test modules into bounded support modules or narrow the tool to consume generated evidence instead of test internals.",
-      "safe_to_fix_now": false,
-      "suggested_phase": "P6K-QA1-FIX0",
-      "title": "Representative smoke tool depends on test helper modules and live-test code",
-      "why_it_matters": "Architecture and operator tools become fragile when they depend on test packages; test refactors can break tooling, and tool logic can drift into an unofficial runtime surface."
-    }
-  ],
+  "p1_findings": [],
   "p2_findings": [
     {
       "category": "docs_drift",
@@ -339,14 +220,14 @@
     {
       "category": "tooling_debt",
       "evidence_paths": [
+        "tools/_p5_nm_support.py",
         "tools/_p6k_m0_common.py",
         "tools/p5_1_final_release_pack.py",
         "tools/p5_1_m5_cli_env_ux_report.py",
         "tools/p5_1_m5_user_facing_boundary_report.py",
         "tools/p5_connector_catalog.py",
         "tools/p5_connector_readiness.py",
-        "tools/p5_destination_evidence_audit.py",
-        "tools/p5_m4_repair_plan.py"
+        "tools/p5_destination_evidence_audit.py"
       ],
       "evidence_summary": "The repo currently has dozens of `p5_*`, `p6_*`, and `p6k_*` scripts, with multiple tool files exceeding 20 KB and some exceeding 50 KB.",
       "id": "QA1-P2-large-phase-tool-surface",
@@ -398,7 +279,6 @@
   },
   "previous_head_sha": "96eb155f90dee5c7899e21a6b09ad5ff7ae9b92a",
   "recommended_next_actions": [
-    "Create a QA1-FIX0 plan for the P1 findings: lean ordinary CI install profile, ingest/it artifact boundary cleanup, and tool/test helper decoupling.",
     "Normalize active operator/spec examples away from workstation-local absolute paths.",
     "Inventory duplicated hashing/artifact-write helpers before WF3 or additional runtime phases broaden the duplication surface.",
     "Quarantine or archive transcript-style docs and oversized retained validation evidence so future architecture scans stay high-signal."
@@ -419,23 +299,23 @@
     "uv.lock"
   ],
   "summary": {
-    "docs_files_scanned": 84,
+    "docs_files_scanned": 85,
     "findings_by_category": {
       "ci_makefile_install_debt": 0,
       "contract_runtime_mixing": 0,
       "core_bloat": 0,
-      "dependency_extras_debt": 1,
+      "dependency_extras_debt": 0,
       "destination_hidden_compensation_risk": 0,
       "docs_drift": 1,
       "duplicate_logic": 1,
       "it_stream_boundary": 0,
-      "local_path_or_acl_residue": 2,
+      "local_path_or_acl_residue": 1,
       "module_runtime_boundary": 0,
       "naming_or_phase_confusion": 0,
       "obsolete_or_quarantined_residue": 1,
-      "package_boundary_violation": 1,
+      "package_boundary_violation": 0,
       "source_artifact_boundary": 1,
-      "test_coupling": 2,
+      "test_coupling": 1,
       "tooling_debt": 1,
       "uns_stream_boundary": 0,
       "validation_debt": 1,
@@ -445,15 +325,15 @@
     },
     "findings_by_priority": {
       "P0": 0,
-      "P1": 4,
+      "P1": 0,
       "P2": 7,
       "P3": 1
     },
-    "findings_total": 12,
-    "python_files_scanned": 526,
-    "tool_files_scanned": 75,
-    "total_files_scanned": 1047,
-    "validation_files_scanned": 217
+    "findings_total": 8,
+    "python_files_scanned": 531,
+    "tool_files_scanned": 77,
+    "total_files_scanned": 1054,
+    "validation_files_scanned": 218
   },
   "uv_lock_changed": false
 }

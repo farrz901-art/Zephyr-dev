@@ -25,7 +25,7 @@ jobs:
         run: uv python install ${{ env.PYTHON_VERSION }}
 
       - name: Install deps
-        run: uv sync --locked --all-groups --all-packages
+        run: make install-ci
 
       - name: Quality gates
         run: make check
@@ -48,7 +48,7 @@ jobs:
         run: uv python install ${{ env.PYTHON_VERSION }}
 
       - name: Install deps
-        run: uv sync --locked --all-groups --all-packages
+        run: make install-ci
 
       - name: Stable core tests
         run: make test-core
@@ -71,7 +71,7 @@ jobs:
         run: uv python install ${{ env.PYTHON_VERSION }}
 
       - name: Install deps
-        run: uv sync --locked --all-groups --all-packages
+        run: make install-ci
 
       - name: Contract tests
         run: make test-contracts
@@ -94,7 +94,7 @@ jobs:
         run: uv python install ${{ env.PYTHON_VERSION }}
 
       - name: Install deps
-        run: uv sync --locked --all-groups --all-packages
+        run: make install-ci
 
       - name: Fixture tests
         run: make test-fixtures
@@ -117,7 +117,7 @@ jobs:
         run: uv python install ${{ env.PYTHON_VERSION }}
 
       - name: Install deps
-        run: uv sync --locked --all-groups --all-packages
+        run: make install-ci
 
       - name: Build smoke
         run: make build-smoke
