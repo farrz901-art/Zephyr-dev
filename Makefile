@@ -81,6 +81,13 @@ test-it:
 test-connectors:
 	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(connector) and ($(PYTEST_MARKER_EXCLUSION))" --pytest-arg=-n --pytest-arg=0 --pytest-arg=--basetemp=.pytest_tmp_artifacts/connectors
 
+.PHONY: pytest-clean
+pytest-clean:
+	uv run --locked --no-sync python tools/pytest_tmp_cleanup.py
+
+.PHONY: test-clean
+test-clean: pytest-clean
+
 .PHONY: test
 test: test-core
 

@@ -1,0 +1,4377 @@
+
+
+关于商业逻辑我现在提前说明，请你帮我安排到合适的Phase中执行，我的商业逻辑：
+我会为我的产品做一个绚丽的网站
+（风格、动画与视觉效果参考https://www.nanfu.global/（南孚电池的国际官网），
+但是由于我们项目的名字是zephyr，所以要以风和气流的特效为主，
+再考虑到我们项目的核心是针对数据处理与连通器连接，
+所以我们的网页核心展示物就成了数据的拟化物（对标南孚电池的国际官网的南孚电池的在页面的各种互动展示）），
+这是网站首页的展示部分，
+在顶层菜单栏是（home、docs、products（产品页用于放置安装包，安装包我们在那时会打包成.exe安装包）、function、about），
+顶层右边是一个GO按钮和用户按钮（这就是我要注入商业逻辑的地方：设计两个安装包并在products页面中给出下载链接（base（uns-stream的基础部分和it-stream的部分）
+和pro（能额外使用我们的uns-stream的-extra的功能部分），
+pro付费下载安装（买断制），base免费下载安装），
+pro购买后才能下载，网页端加入用户机制，如果用户购买了pro软件，就能一直下载完全体，
+网页端的api后端采用便宜订阅收费，
+用户在首页（也就是web端的用户功能里，效仿现在国外的商业订阅模式，
+例如：谷歌的Gemini和openai的GPT）开启订阅后点击首页的“GO”按钮定向跳转到完整功能的网页，
+免费用户点击“GO”按钮只能跳转base功能的网页，
+其他免费用户不能直接通过链接跳转 到付费用户的网页，只能用户跳转，
+即"壳与核分离”的商业设计，避免强行将用户机制迁移进我们的zephyr项目中，
+而是将压力转移到web服务层和运维层），为了避免带宽成本和api成本高额消耗，
+也为了避免pro用户一人买断，多方登号下载付费版软件来逃避付费，
+采用机器码绑定（HWID）来尝试应对多用户逃避付费，使用反向代理鉴权防止非法调用api，
+使用防盗链与预签名URL解决高额带宽成本、防止安装包链接被非法公开（为了让zephyr既能分发又不亏本，
+我的设计：
+•  Base 版 (免费版)： 放在  GitHub Release（带宽免费，但用户下载慢）。
+•  Pro 版 (付费版)： 放在 Cloudflare R2 或 阿里云 OSS。）
+安装包设计我打算和常规软件厂商一样使用在线安装器（Web Installer）：
+这种安装包通常只有几 MB（比如 Chrome 或 Office 的安装包）。
+•  原理： 这个 .exe 本质上是一个下载器 + 校验器。它不包含zephyr的核心模型和重量级依赖。
+•  安装过程：
+1. 用户运行小安装包。
+2. 安装包联网向我的 OSS（如 R2/S3） 请求数据。
+3. 边下载边解压到用户的安装路径（安装路径采用仅为我安装（电脑用户的默认安装目录下）和为所有用户安装（用户指定安装目录））下。
+•  对我的价值： * 独立设计： 不需要动zephyr源码。
+•  权限控制： 可以在下载前让用户输入 License Key（Pro用户我们给他key用于解锁）。
+Key 不对，就不给下载那-extra的数据。
+•  更新方便： 以后zephyr升级了，我们只需换云端的文件，用户的小安装包永远不用换。
+当未来我们的项目完工时，我会将我们现在的zephyr-dev从public改为私有，
+创建新的仓库zephyr（只把除-extra部分放进去）
+
+
+
+
+关于商业逻辑我现在提前说明，请你帮我安排到合适的Phase中在未来执行，我的商业逻辑：我会为我的产品做一个绚丽的网站（风格、动画与视觉效果参考https://www.nanfu.global/（南孚电池的国际官网），但是由于我们项目的名字是zephyr，所以要以风和气流的特效为主，再考虑到我们项目的核心是针对数据处理与连通器连接，所以我们的网页核心展示物就成了数据的拟化物（对标南孚电池的国际官网的南孚电池的在页面的各种互动展示）），这是网站首页的展示部分，在顶层菜单栏是（home、docs、products（产品页用于放置安装包，安装包我们在那时会打包成.exe安装包）、function、about），顶层右边是一个GO按钮和用户按钮（这就是我要注入商业逻辑的地方：设计两个安装包并在products页面中给出下载链接（base（uns-stream的基础部分和it-stream的部分）和pro（能额外使用我们的uns-stream的-extra的功能部分），pro付费下载安装（买断制），base免费下载安装），pro购买后才能下载，网页端加入用户机制，如果用户购买了pro软件，就能一直下载完全体，网页端的api后端采用便宜订阅收费或者每页多少钱（如果采用后者的付费模式，我们先给用户免费的10000页的处理（当然不包含-extra的功能），用户用完次数后，base处理采用一个合适的每页处理的价位，-extra部分的api不送免费次数，调用价格是base的三倍），如果我们在web端采用订阅付费模式，用户在首页（也就是web端的用户功能里，效仿现在国外的商业订阅模式，例如：谷歌的Gemini和openai的GPT）开启订阅后点击首页的“GO”按钮定向跳转到完整功能的网页，免费用户点击“GO”按钮只能跳转base功能的网页，其他免费用户不能直接通过链接跳转 到付费用户的网页，只能用户跳转，即"壳与核分离”的商业设计，避免强行将用户机制迁移进我们的zephyr项目中，而是将压力转移到web服务层和运维层），为了避免带宽成本和api成本高额消耗，也为了避免pro用户一人买断，多方登号下载付费版软件来逃避付费，采用机器码绑定（HWID）来尝试应对多用户逃避付费，使用反向代理鉴权防止非法调用api，使用防盗链与预签名URL解决高额带宽成本、防止安装包链接被非法公开（为了让zephyr既能分发又不亏本，我的设计： •  Base 版 (免费版)： 放在  GitHub Release（带宽免费，但用户下载慢）。  •  Pro 版 (付费版)： 放在 Cloudflare R2 或 阿里云 OSS。）安装包设计我打算和常规软件厂商一样使用在线安装器（Web Installer）：这种安装包通常只有几 MB（比如 Chrome 或 Office 的安装包）。 •  原理： 这个 .exe 本质上是一个下载器 + 校验器。它不包含zephyr的核心模型和重量级依赖。  •  安装过程： 1. 用户运行小安装包。
+2. 安装包联网向我的 OSS（如 R2/S3） 请求数据。
+3. 边下载边解压到用户的安装路径（安装路径采用仅为我安装（电脑用户的默认安装目录下）和为所有用户安装（用户指定安装目录））下。  •  对我的价值： * 独立设计： 不需要动zephyr源码。 •  权限控制： 可以在下载前让用户输入 License Key（Pro用户我们给他key用于解锁）。Key 不对，就不给下载那-extra的数据。  •  更新方便： 以后zephyr升级了，我们只需换云端的文件，用户的小安装包永远不用换。当未来我们的项目完工时，我会将我们现在的zephyr-dev从public改为私有，创建新的仓库zephyr（只把除-extra部分放进去）
+
+
+
+
+
+
+P3-M5已经push，分为两次push，一次CI红（一个测试文件小小的路径bug不用管红，直接看文件），第二次CI绿，
+第一次SHA：f7e5000899ae6cf1d3ff216890b6358de8889473，
+网址：https://github.com/farrz901-art/Zephyr-dev/commit/f7e5000899ae6cf1d3ff216890b6358de8889473，
+第二次SHA：4b10ff0722cc1d402683523b7236911056bf4f11，
+网址：https://github.com/farrz901-art/Zephyr-dev/commit/4b10ff0722cc1d402683523b7236911056bf4f11
+请你审计这次的P3-M5，是否需要返工与修改？审计通过后我们进入P3-M6，给我P3-M6的详细小Task，我确认Task可以后正式进入P3-M6-01。
+
+现在codex的上下文窗口已经显示只剩14%，是否需要处理？还是说codex会自动压缩？
+审计通过后先暂停一下，然后我会问codex的截止P3-M4的实际项目情况与未来优化方案思考，然后做一个P3中期的项目思考来稳定项目不偏移并保证项目的持续推进
+
+审计通过后我们进入P3-M3，给我P3-M3的详细小Task，我确认Task可以后正式进入P3-M3-01。
+
+另外说明，我现在的项目中，source连接器只有local_file一个source连接器，
+没有unstructrued和airbyte那样很多的source连接器，destination也只有很少的连接器，
+这些连接器的扩展是在什么时候开始比较好？在it-stream软件包建成的时候吗？还是其他阶段扩展？
+而且现在我的uns-stream中的partition中，大部分都已经配置，
+但是api.py、audio.py、model_init.py都没配置，
+但是我看到unstructrued官方仓库中这些都有，这三个部分是作为以后的需要进行配置吗（暂时不用管？）？
+
+
+
+
+
+
+
+本次只改了测试，没有改生产代码。
+
+  改动文件
+
+  - packages/zephyr-ingest/src/zephyr_ingest/tests/test_worker_runtime.py
+  - packages/zephyr-ingest/src/zephyr_ingest/tests/test_queue_backend.py
+
+  每条测试锁住的语义边界
+
+  在 packages/zephyr-ingest/src/zephyr_ingest/tests/test_worker_runtime.py 新增了一条参数化运行时测试，覆盖两组真实 backend 对：
+
+  - spool queue + file lock
+  - sqlite queue + sqlite lock
+
+  这条测试保护的是：
+
+  - 当前 runtime/worker 边界对两套真实 queue+lock backend 都可用
+  - 共享语义成立：任务能被消费、worker 能正常停止、lock provider 能参与真实 work source 路径
+  - backend-specific 差异没有被假装抹平：
+      - spool 仍然暴露 queue bucket metrics
+      - sqlite queue 当前不暴露 spool-style queue bucket metrics，这个差异是显式且受保护的
+  - 同时 lock stale recoveries metric 在两套 lock backend 上都保持可见，说明 lock abstraction 的共享面是稳定的
+
+  在 packages/zephyr-ingest/src/zephyr_ingest/tests/test_queue_backend.py 新增了一条 backend-specific anti-drift 测试，锁住：
+
+  - spool queue 的 claim_ref 是 Path
+  - sqlite queue 的 claim_ref 是 str
+  - file lock 的 lock_ref 是单个 .lock 文件
+  - sqlite lock 的 lock_ref 指向 locks.sqlite3
+
+  这条测试保护的是：当前抽象允许共享语义，但不要求 backend-specific 表现被伪装成完全一致。这样后面如果有人为了“看起来统一”而偷偷
+  抹掉这些差异，测试会直接报警。
+
+  是否改了生产代码
+  没有。P3-M8-04 这次是纯测试加固。
+
+  这些测试如何证明 P3-M8 已经是“真实抽象验证里程碑”
+  现在不是只有：
+
+  - 第二 queue backend 的 isolated unit test
+  - 第二 lock backend 的 isolated unit test
+
+  而是已经有受保护的交叉证明：
+
+  - 两个真实 queue backend 都能进入 runtime 路径
+  - 两个真实 lock backend 都能进入 runtime 路径
+  - 至少一条组合路径证明 queue abstraction 和 lock abstraction 可以一起工作
+  - backend-specific 差异被显式锁定，而不是被模糊抽象掩盖
+
+  这正是 P3-M8 的核心价值：证明当前抽象不仅“能写出第二实现”，而且“第二实现进入真实路径后仍成立”。
+
+  有意延后到后续 P3/P4
+  这次没有做：
+
+  - 更大范围的组合矩阵测试
+  - CLI/config 正式暴露 queue/lock backend 选择
+  - 第二 backend 在 inspection/recovery/metrics/provenance 上的全面对齐
+  - 分布式锁/租约/续租/fencing 语义
+  - 更广义的 queue/lock 平台化设计
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ## 第一部分：项目事实同步
+
+先给结论：
+当前仓库状态与交接基线一致。`main` 就是交接中声明的 baseline commit `8863aeb9acf6f40b09fea9c8d6157e95c8edf7bc`，不存在“文档基线落后于仓库”的问题。规则面也一致指向同一个判断：P4 已完成，P5 尚未开始；Zephyr 已经不是概念原型，但仍然只是 **bounded pre-production system**，不是 production-proven system。
+
+### 1. 已真实打通的能力
+
+这里的“真实打通”不是指“已经在真实生产环境充分验证”，而是指：仓库里存在真实实现，不只是纯文档或纯 stub，并且有围绕共享边界的测试锁定。
+
+#### 1.1 共享主执行链是真实存在的
+
+`zephyr-ingest` 的主执行链已经明确落在 `TaskV1 -> FlowProcessor -> Delivery`，并且 `run_documents()` / `process_task()` 里是按这条链路真实执行的，不是文档口号。代码中能看到：
+
+* 先把输入文档构造成 `TaskV1`
+* 再通过 `FlowProcessor` 执行
+* 再走统一 destination / receipt / DLQ / batch report 路径
+* batch / worker 两种 execution mode 也都挂在这套逻辑上
+
+见 `runner.py`。
+
+这点也被 `test_flow_processor.py` 交叉验证：同一 runner 能路由 `uns` 和 `it` 两条 flow，通过 shared execution chain 产出 artifacts、checkpoint、delivery receipt、batch report。
+
+#### 1.2 两条 flow 都是“真实实现”，不是单流伪抽象
+
+`uns-stream` 和 `it-stream` 都不是空壳。
+
+* `it-stream` 已有真实 source dispatch 和 source-specific implementation，能识别并处理：
+
+  * `http_json_cursor_v1`
+  * `postgresql_incremental_v1`
+  * `clickhouse_incremental_v1`
+  * `kafka_partition_offset_v1`
+  * `mongodb_incremental_v1`
+
+  这些不是测试里拼出来的名字，`service.py` 里真的会根据 spec kind 分流到对应 loader / fetcher；`postgresql_source.py` 这类模块里也有真实的 config 校验、identity 计算、query 构造、cursor progression 检查、错误映射。
+
+* `uns-stream` 也已具备真实 source implementation。以 `google_drive_document_v1` 为例，仓库里有真实的：
+
+  * spec 解析
+  * identity 归一化
+  * bearer token 请求构造
+  * timeout / HTTPError / URLError 映射
+  * fetched bytes 落临时文件后接入 `auto_partition`
+  * provenance metadata 回填
+
+  这说明 `uns` 的 source path 也不是纯 fixture。
+
+#### 1.3 共享 delivery / receipt / replay / DLQ 语义是真实实现
+
+第二轮 destination breadth 对应的五类 destination 在仓库里有真实实现与共享语义约束：
+
+* `s3`
+* `opensearch`
+* `clickhouse`
+* `mongodb`
+* `loki`
+
+以 `s3.py` 为例，是真实调用 `boto3` client 的实现，不是单纯 fake adapter；同时它把 backend 响应归一化到 Zephyr receipt / failure vocabulary。
+
+`replay_delivery.py` 也不是假的：
+它真的支持从本地 DLQ 记录重建 delivery payload，并按 replay provenance 重新投递到 webhook / kafka / sqlite / weaviate / s3 / opensearch / clickhouse / mongodb / loki 等 replay sink。这里的 replay 是 **真实代码路径**，不是只在文档存在。
+
+#### 1.4 共享治理面已经成形
+
+当前仓库已经真实拥有这些共享治理能力：
+
+* delivery receipt 持久化
+* delivery failure -> DLQ 落盘
+* replay 时 provenance 改写为 `delivery_origin="replay"`
+* batch report 统计
+* by-destination totals / failure kinds / error codes
+* task identity / task provenance / checkpoint provenance 的 inspectable shape
+
+这些都体现在 `runner.py`、`replay_delivery.py` 和对应测试里。
+
+---
+
+### 2. 仅 bounded subset 打通的能力
+
+这部分必须明确，否则会把“已支持”误读成“整类产品级支持”。
+
+#### 2.1 `it-stream` 的支持是明确受限的 cursor-family subset
+
+当前 `it` 不是“广义数据库/流式平台接入层”，而是 **显式受限的 cursor_v1 家族**。这一点规则面已经写死，代码和测试也沿着这个边界实现。
+
+真实支持的是：
+
+* HTTP：单 stream、显式 cursor param、JSON object response subset
+* PostgreSQL：单 ascending cursor column、显式 selected columns、bounded batch
+* ClickHouse：单 ascending cursor column、bounded query subset
+* Kafka：单 topic + 单 partition + offset progression
+* MongoDB：单 collection + 单 cursor field + ordered incremental subset
+
+不支持的是：
+
+* CDC / changefeed / oplog-token
+* consumer group / rebalance / multi-partition ownership
+* snapshot/session/transaction-owned recovery
+* broader streaming runtime semantics
+
+这不是我的推断，是规则面+实现+测试三方一致。
+
+#### 2.2 `uns-stream` 的支持是明确受限的 one-document-per-task snapshot subset
+
+当前 `uns` 不是“文档平台同步系统”，而是 **单文档显式抓取后进入 partition path** 的模型。
+
+真实支持的是：
+
+* `http_document_v1`：单 URL fetch
+* `s3_document_v1`：单 bucket/key/version fetch
+* `git_document_v1`：单 repo-root + commit + relative-path blob fetch
+* `google_drive_document_v1`：单 file export/download
+* `confluence_document_v1`：单 page body fetch
+
+不支持的是：
+
+* folder / prefix / tree traversal 的广义 discovery
+* delta token / webhook / workspace mirror
+* attachments / child-page recursion
+* broader SaaS content sync semantics
+
+这点在 `uns-stream` AGENTS 里已经界定，测试也把“不得泄漏 secrets / checkpoint / cursor 语义，不得跨出 document boundary”锁住了。
+
+#### 2.3 destination 也是 bounded delivery model，不是后端原生 job/runtime model
+
+当前 destination 支持的是 **shared delivery payload -> normalized receipt -> shared replay/DLQ** 这一模型。
+
+所以现在支持的是：
+
+* 一次一个 payload 的共享 delivery discipline
+* shared retryability / failure_kind / error_code
+* backend-local details 留在 details，不上升成 shared contract
+* replay 仍由 Zephyr 拥有
+
+不支持的是：
+
+* destination-owned async jobs
+* bulk manifest / staged commit / export-import workflow
+* multi-record transaction coordination
+* destination-native replay bypass Zephyr replay
+
+规则面和目标测试完全一致。
+
+---
+
+### 3. 依赖 fake / fixture / simulated backend 的测试覆盖
+
+这是本轮最关键的真实性校准点。
+结论先说：**当前测试体系不是“全真环境测试”；它是“真实 contract/orchestration + bounded integration + fake backend 混合模型”。** 这与 `testing-reality.md` 完全一致。
+
+#### 3.1 destination contract / integration 测试大量使用 fake transport
+
+`test_second_round_destination_contracts.py` 里：
+
+* `FakeS3Client`
+* `FakeMongoCollection`
+* `httpx.MockTransport`
+
+被大量用于验证 shared summary boundary、shared failure vocabulary、replay provenance、details naming。
+这些测试很有价值，但它们验证的是 **Zephyr contract discipline**，不是 AWS/OpenSearch/ClickHouse/Mongo/Loki 真实线上行为。
+
+`test_second_round_destination_integration.py` 也是同类性质：
+它验证 runner -> delivery -> receipt -> DLQ -> batch_report 这条 **Zephyr orchestration integration**，但 partition 是 `_ok_partition` fake，destination backend 仍是 mocked transport / fake collection。
+
+#### 3.2 source batch tests 大量使用 monkeypatch / fake backend object
+
+`it-stream` 的 second-round source batch tests 里：
+
+* fake PostgreSQL connection / cursor
+* fake ClickHouse client
+* fake Kafka consumer / message
+* fake Mongo collection handle
+* fake HTTP response
+
+这些测试非常清楚地证明了：
+Zephyr 的 **task identity / checkpoint / resume provenance / cursor governance** 有被严密锁定。
+但它们没有证明真实 broker / DB / warehouse / network 条件下的可用性。
+
+`uns-stream` 的 second-round source tests 也一样：
+
+* fake fetchers
+* fake auto_partition
+* fake content payloads
+
+它们证明 document-boundary、identity normalization、provenance shape、secret non-leakage；
+但不证明真实 Google Drive / Confluence / S3 / git backend 在 auth、quota、export quirks、large file、provider-specific response variation 下的真实性能。
+
+#### 3.3 flow_processor 测试看起来“很集成”，但仍然不是全真
+
+`test_flow_processor.py` 的价值很高，因为它把：
+
+* it / uns 两条 flow
+* runner
+* shared execution chain
+* source spec routing
+* sqlite delivery
+* batch report / provenance
+
+串起来了。
+但这里面大量 source side 仍然是：
+
+* monkeypatched `urlopen`
+* fake S3 client builder
+* fake git fetcher
+* fake `auto_partition`
+* fake source fetch functions
+
+所以它是 **真实 orchestration integration**，不是 **real backend E2E**。
+
+---
+
+### 4. 尚未达到生产级的部分
+
+这部分不能粉饰。
+
+#### 4.1 运行时与并发模型仍是本地型，不是生产级分布式 runtime
+
+`runner.py` 当前并发是 `ThreadPoolExecutor`。
+局部去重/竞争控制主要靠输出目录下的 `.zephyr.lock` 文件和可选 stale TTL。
+这说明当前 runtime 仍然是 **单机/本地文件系统心智模型优先**，不是稳定的 distributed worker runtime。
+
+`lock_provider.py` 也说明当前 lock 抽象至少有一部分仍是 file-based，本质上是 bounded local coordination。
+
+这与规则面“P4 不声明 distributed runtime ownership”完全一致，不构成文档冲突，但它明确意味着：**还没达到 production-grade runtime confidence。**
+
+#### 4.2 auth / secrets / env 仍是 handoff shape，不是生产化 secrets system
+
+`config/models.py` 里大量 connector config 仍接受：
+
+* access key
+* secret key
+* password
+* API key
+* Mongo URI
+* DSN
+
+主要入口还是 CLI / namespace / inline config。
+虽然 snapshot 有 redaction，但这不等于完成了：
+
+* standardized env layout
+* secret distribution
+* rotation strategy
+* deployment secret packaging
+* runtime secret sourcing discipline
+
+这正是规则面里写明 deferred to P5 的内容。
+
+#### 4.3 replay / DLQ 是真实的，但仍是 bounded local recovery path
+
+`replay_delivery.py` 是真实实现，但它当前的 replay 语义仍然是：
+
+* 从本地 `_dlq/delivery/*.json` 读
+* 重建 payload
+* 逐条 replay
+* 可 move_done
+
+这是 **真实 recovery capability**，但不是已经验证过的 production re-drive system。
+它还没有证明：
+
+* 大规模积压 replay 的吞吐/并发安全
+* 实际 provider side duplicate / partial accept / timeout race
+* 跨 worker / 跨节点 recovery discipline
+* operator-safe re-drive policy at scale
+
+
+
+#### 4.4 connector 代码真实存在，但 CI/测试并未证明真实 provider quirk 覆盖
+
+以 PostgreSQL source 和 Google Drive source 为例，代码里确实处理了：
+
+* optional dependency import
+* timeout / HTTPError / URLError / SQLSTATE
+* cursor progression
+* provenance / identity normalization
+
+这说明不是假的。
+但当前测试并没有证明它们在真实环境下已经覆盖：
+
+* auth expiry
+* quota / throttling / retry-after
+* provider payload quirks
+* large object / encoding / schema drift
+* TLS / CA / proxy / endpoint mismatch
+* transient vs fatal classification 的真实准确性
+
+所以这里必须说：**实现是真实的，生产证明还没有。**
+
+
+---
+
+### 5. 文档与仓库是否有不一致
+
+我目前没有发现“P4 已完成”这一层面的重大不一致。相反，交接文档对当前状态的描述基本是保守且准确的。
+
+但有一个容易被误读的点，需要澄清：
+
+* `zephyr-ingest/AGENTS.md` 里强调的“当前 supported destination surface”是 late-P4 重点收口的五类 destination：`s3/opensearch/clickhouse/mongodb/loki`。
+* 代码里仍然明显存在并使用 `filesystem`、`webhook`、`sqlite`、`kafka`、`weaviate` 等 destination。`config/models.py`、`replay_delivery.py`、相关测试都能看到。
+
+这不一定是冲突，更像是：
+
+* AGENTS 在描述 late-P4 新扩展后收口、强调的 bounded support surface
+* 仓库中保留并继续使用 earlier-phase destination baselines
+
+我的判断：**这不是事实冲突，但在后续 P5 规划里要把“当前正式支持矩阵”重新明确列清，避免旧 destination 与 late-P4 support statement 混读。**
+
+---
+
+## 第二部分：P4 -> P5 准入审计
+
+### 审计结论
+
+**Zephyr 当前“够格进入 P5”，但这个“够格”仅限于：它已经完成了从 P4 向 P5 的 bounded pre-production handoff。**
+**它不够格直接跳过一轮生产化补强，就把自己当成 production-ready platform。**
+
+换句话说：
+
+* **作为 P5 起点：够格。**
+* **作为可直接宣称生产级的平台：不够格。**
+
+这是我给出的严格判断。
+
+---
+
+### 为什么说“够格进入 P5”
+
+P5 的前提不是“已经生产级”，而是“已经有足够稳定、明确、可压力测试的 handoff surface”。这一点 Zephyr 现在具备。
+
+#### 1. 支持边界已经显式化，而不是隐性漂移
+
+P5 最怕接手一个边界不清的项目。
+Zephyr 当前不是这种情况。
+
+规则面已经把以下边界写清楚，并且仓库与测试有对应实现：
+
+* `it-stream` source 支持矩阵与 deferred boundary
+* `uns-stream` source 支持矩阵与 deferred boundary
+* `zephyr-ingest` destination 支持矩阵与 deferred boundary
+* P4 -> P5 handoff shape：
+
+  * deployment/config
+  * runtime/concurrency
+  * operator/metrics/provenance
+  * bench/scale/SLI candidate
+  * failure/recovery drill entry points
+
+这说明 P5 不需要先花一轮时间“重新弄清项目到底支持什么”。
+
+#### 2. 共享 contract 已经被真实代码和 anti-drift 测试锁住
+
+P5 进入生产化之前，至少要有可依赖的 contract spine。
+当前 Zephyr 已具备：
+
+* task identity / provenance
+* checkpoint / resume provenance
+* shared delivery receipt / shared summary
+* failure vocabulary
+* replay/DLQ 语义
+* flow_processor-centered orchestration path
+
+这些不是散碎实现，而是已经有 contract-first spine。
+这正是能进入 P5 的关键原因。
+
+#### 3. 两条 flow 与多类 destination 都已具备“可被生产化”的真实代码基础
+
+P5 不应该从一个只有 fake connector 的项目起步。
+Zephyr 不是这样。
+
+它已经有：
+
+* 两条真实 flow
+* 10 个 source kind 的 bounded support surface
+* 多类 destination 的真实 adapter 代码
+* 共享 replay / DLQ / reporting / provenance
+
+这意味着 P5 可以开始做 **real backend validation / auth/env / timeout-retry / concurrency / recovery drills**，而不是还停留在“先搭框架”。
+
+---
+
+### 为什么又说“不完全够格”
+
+因为它虽然适合作为 P5 起点，但还没有通过进入“真实生产化推进”的最低现实门槛。缺口主要在真实性，而不是在抽象结构。
+
+#### 缺口 1：真实后端验证仍严重不足
+
+目前最核心的不足不是代码不存在，而是 **真实 backend behavior 没被证明**。
+
+当前测试大量使用：
+
+* fake client
+* mock transport
+* monkeypatch source fetch/connect
+* fake partition function
+
+所以它证明的是：
+
+* boundary coherent
+* orchestration coherent
+* anti-drift exists
+
+而不是：
+
+* provider quirks covered
+* auth/network/retry semantics correct in reality
+* real environment safe under failure
+
+这正是 `testing-reality.md` 明确提醒不能过度宣称的点。
+
+#### 缺口 2：runtime / concurrency 仍停留在 bounded local shape
+
+P5 面向真实生产环境时，至少要先证明当前 runtime 假设不会误导后续建设。
+但当前可见执行路径仍然以：
+
+* local filesystem output lock
+* threadpool concurrency
+* local DLQ files
+
+为主。
+
+这意味着在进入 P5 时，必须先回答：
+
+* 单机 thread model 到多 worker model 的真实边界是什么
+* stale lock / ownership / recovery 在真实部署里的成立条件是什么
+* queue / lock 的“当前支持”到底能承受多大并发与失败恢复压力
+
+否则 P5 后续任何 benchmark、recovery drill、deployment confidence 都会建立在不稳的运行时假设上。
+
+#### 缺口 3：auth / secrets / env 还没有生产化闭环
+
+当前配置层已经有 redaction、snapshot、typed config。
+这对 P4 足够。
+对 P5 不够。
+
+缺的不是“再加几个 config field”，而是：
+
+* 标准环境注入方式
+* secret sourcing discipline
+* redaction consistency across report / provenance / payload / DLQ
+* connector auth material 的运行时隔离与最小暴露面
+* production deployment packaging 的统一约束
+
+当前规则面也明确承认这些尚未完成。
+
+#### 缺口 4：operator confidence 仍然是 bounded，不是 production-grade
+
+当前有：
+
+* batch report
+* shared metrics
+* receipt
+* provenance
+* replay/DLQ
+
+但还没有被证明具备 production operator 所需的：
+
+* benchmark-backed SLI confidence
+* fault drill confidence
+* alertability / dashboardability / tracing integration
+* real re-drive procedures at scale
+* recovery runbook confidence
+
+因此它能进入 P5，是因为这些主题已经有挂载点；
+它不完全够格，是因为这些挂载点还没被生产化验证。
+
+---
+
+### 我的准入判定
+
+我给出分层判定，不模糊表述：
+
+#### 判定 A：是否可以从“阶段管理”上进入 P5
+
+**可以。**
+
+原因：
+
+* P4 的 support matrix 已 formalized
+* shared execution / delivery / provenance / replay path 已成形
+* P4->P5 handoff shape 已显式写清
+* baseline 仓库与 handoff 文档一致
+* 项目已具备被生产化深化的对象，不再是原型阶段
+
+
+
+#### 判定 B：是否可以从“真实生产环境推进”上直接进入大规模 P5 主线
+
+**不建议直接进入。**
+
+更准确说法是：
+
+**需要一个明显的 P4.5 式修补带，或者把 P5 的第一个里程碑定义成“准入硬化带”，而不是直接展开大面积 production roadmap。**
+
+---
+
+### P4.5 式修补带是否必要
+
+**必要。**
+
+因为当前最大风险不是“功能不够多”，而是“真实性不足但很容易被误判为已经足够真实”。
+
+如果不先补这一带，P5 很容易出现两个问题：
+
+1. 在 fake-backed confidence 上做 production decisions
+2. 在 local runtime 假设上规划 benchmark / recovery / deployment
+
+这两件事都会把后续 P5 路线带偏。
+
+---
+
+### 我建议的优先修补项
+
+这里只给准入审计层面的优先级，不展开完整路线图。
+
+#### 优先项 1：建立最小真实后端验证闭环
+
+不是所有 connector 一起上，而是选代表性组合：
+
+* `it` 一条：建议 `postgresql_incremental_v1` 或 `kafka_partition_offset_v1`
+* `uns` 一条：建议 `s3_document_v1` 或 `google_drive_document_v1`
+* destination 两条：建议 `s3` + `clickhouse` 或 `opensearch`
+
+目标不是 breadth，而是先拿到 **真实 backend + auth + timeout + retry + replay** 的可信样本。
+
+#### 优先项 2：把 secrets/env 从“typed config”推进到“production handoff contract”
+
+至少要完成：
+
+* env/secret sourcing convention
+* snapshot / report / payload / DLQ redaction audit
+* connector auth failure classification in real path
+
+#### 优先项 3：把当前 runtime 假设显式压测/证伪
+
+当前 threadpool + local lock + local DLQ 这套模型，必须先压一次：
+
+* contention
+* stale lock recovery
+* retry/replay under concurrency
+* artifact/output race conditions
+
+#### 优先项 4：把 replay/DLQ 做成真实 drillable path，而不是只可测试
+
+也就是：
+
+* replay 成功/失败分类
+* idempotency under real destinations
+* re-drive 后 provenance consistency
+* operator-facing evidence
+
+---
+
+### 最终准入结论
+
+我给一句不留模糊空间的话：
+
+**Zephyr 当前已经完成了进入 P5 的架构性和阶段性前置条件，因此“可以进入 P5”；但它仍然缺少真实 backend、真实 auth/env、真实 runtime/recovery 验证，所以“不可以把当前状态误判为已具备直接展开全面生产化的充分条件”。**
+
+更实务化地说：
+
+**准入状态：有条件通过。**
+**附带条件：必须先执行一段 P4.5 / P5-M0 式真实性补强带。**
+
+下一轮我建议进入你要求的第三部分：**当前测试真实性审计**，再在此基础上决定 P5 总路线与 P5-M1 任务设计。
+
+
+
+
+
+
+
+
+
+
+
+
+关于命令的执行过程：
+$env:ZEPHYR_P45_HOME="E:\zephyr_env\.config\zephyr\p45"
+uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --print-runtime-home
+uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --print-env-dir
+uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --print-compose-path
+make p45-substrate-up
+make p45-substrate-healthcheck
+
+testing/p45_matrix.py
+
+testing/p45.py文件：
+from __future__ import annotations
+
+import os
+import shlex
+import socket
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, Literal
+
+import httpx
+
+from zephyr_ingest.testing.p45_matrix import P45Tier
+
+P45_HOME_ENV_NAME: Final[str] = "ZEPHYR_P45_HOME"
+P45_COMPOSE_FILE_NAME: Final[str] = "docker-compose.p45-validation.yml"
+P45_ENV_FILE_NAMES: Final[tuple[str, ...]] = (".env", ".env.p45", ".env.p45.local")
+P45_RUNTIME_COMPOSE_FILE_NAMES: Final[tuple[str, ...]] = (
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    P45_COMPOSE_FILE_NAME,
+)
+P45_RUNTIME_ENV_DIR_NAME: Final[str] = "env"
+P45_RUNTIME_LOG_DIR_NAME: Final[str] = "logs"
+P45_RUNTIME_DATA_DIR_NAME: Final[str] = "data"
+P45_MARKERS: Final[dict[P45Tier, str]] = {
+    "contract": "auth_contract",
+    "orchestration": "auth_orchestration",
+    "local-real": "auth_local_real",
+    "service-live": "auth_service_live",
+    "saas-live": "auth_saas_live",
+    "recovery-drill": "auth_recovery_drill",
+}
+P45_GATED_TIERS: Final[frozenset[P45Tier]] = frozenset(
+    {"local-real", "service-live", "saas-live", "recovery-drill"}
+)
+DEFAULT_P45_HOME_RELATIVE: Final[Path] = Path(".config") / "zephyr" / "p45"
+
+ServiceTier = Literal["local-real", "service-live"]
+ServiceName = Literal[
+    "postgresql",
+    "kafka-redpanda",
+    "minio-s3",
+    "opensearch",
+    "clickhouse",
+    "mongodb",
+    "loki",
+    "weaviate",
+    "http-fixture",
+    "webhook-echo",
+]
+ProbeKind = Literal["http", "tcp"]
+
+DEFAULT_P45_ENV: Final[dict[str, str]] = {
+    "ZEPHYR_P45_POSTGRES_HOST": "127.0.0.1",
+    "ZEPHYR_P45_POSTGRES_PORT": "15432",
+    "ZEPHYR_P45_POSTGRES_USER": "zephyr",
+    "ZEPHYR_P45_POSTGRES_PASSWORD": "zephyr",
+    "ZEPHYR_P45_POSTGRES_DB": "zephyr",
+    "ZEPHYR_P45_KAFKA_HOST": "127.0.0.1",
+    "ZEPHYR_P45_KAFKA_PORT": "19092",
+    "ZEPHYR_P45_REDPANDA_ADMIN_HOST": "127.0.0.1",
+    "ZEPHYR_P45_REDPANDA_ADMIN_PORT": "19644",
+    "ZEPHYR_P45_S3_HOST": "127.0.0.1",
+    "ZEPHYR_P45_S3_PORT": "19000",
+    "ZEPHYR_P45_S3_ACCESS_KEY": "minioadmin",
+    "ZEPHYR_P45_S3_SECRET_KEY": "minioadmin",
+    "ZEPHYR_P45_OPENSEARCH_HOST": "127.0.0.1",
+    "ZEPHYR_P45_OPENSEARCH_PORT": "19200",
+    "ZEPHYR_P45_OPENSEARCH_USERNAME": "admin",
+    "ZEPHYR_P45_OPENSEARCH_PASSWORD": "",
+    "ZEPHYR_P45_CLICKHOUSE_HOST": "127.0.0.1",
+    "ZEPHYR_P45_CLICKHOUSE_PORT": "18123",
+    "ZEPHYR_P45_CLICKHOUSE_USERNAME": "default",
+    "ZEPHYR_P45_CLICKHOUSE_PASSWORD": "",
+    "ZEPHYR_P45_MONGODB_HOST": "127.0.0.1",
+    "ZEPHYR_P45_MONGODB_PORT": "27018",
+    "ZEPHYR_P45_MONGODB_USERNAME": "",
+    "ZEPHYR_P45_MONGODB_PASSWORD": "",
+    "ZEPHYR_P45_LOKI_HOST": "127.0.0.1",
+    "ZEPHYR_P45_LOKI_PORT": "13100",
+    "ZEPHYR_P45_WEAVIATE_HOST": "127.0.0.1",
+    "ZEPHYR_P45_WEAVIATE_PORT": "18080",
+    "ZEPHYR_P45_WEAVIATE_GRPC_PORT": "15051",
+    "ZEPHYR_P45_WEAVIATE_API_KEY": "",
+    "ZEPHYR_P45_HTTP_FIXTURE_HOST": "127.0.0.1",
+    "ZEPHYR_P45_HTTP_FIXTURE_PORT": "18081",
+    "ZEPHYR_P45_WEBHOOK_ECHO_HOST": "127.0.0.1",
+    "ZEPHYR_P45_WEBHOOK_ECHO_PORT": "18082",
+    "ZEPHYR_P45_GOOGLE_DRIVE_FILE_ID": "",
+    "ZEPHYR_P45_GOOGLE_DRIVE_DRIVE_ID": "",
+    "ZEPHYR_P45_GOOGLE_DRIVE_ACCESS_TOKEN": "",
+    "ZEPHYR_P45_CONFLUENCE_SITE_URL": "",
+    "ZEPHYR_P45_CONFLUENCE_PAGE_ID": "",
+    "ZEPHYR_P45_CONFLUENCE_ACCESS_TOKEN": "",
+}
+SAAS_REQUIRED_ENV: Final[dict[str, tuple[str, ...]]] = {
+    "google-drive": (
+        "ZEPHYR_P45_GOOGLE_DRIVE_FILE_ID",
+        "ZEPHYR_P45_GOOGLE_DRIVE_ACCESS_TOKEN",
+    ),
+    "confluence": (
+        "ZEPHYR_P45_CONFLUENCE_SITE_URL",
+        "ZEPHYR_P45_CONFLUENCE_PAGE_ID",
+        "ZEPHYR_P45_CONFLUENCE_ACCESS_TOKEN",
+    ),
+}
+SECRET_NAME_FRAGMENTS: Final[tuple[str, ...]] = (
+    "ACCESS_KEY",
+    "ACCESS_TOKEN",
+    "API_KEY",
+    "PASSWORD",
+    "SECRET",
+    "SESSION_TOKEN",
+    "TOKEN",
+    "_DSN",
+    "_URI",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class P45RuntimePaths:
+    repo_root: Path
+    home: Path
+    home_source: str
+    env_dir: Path
+    logs_dir: Path
+    data_dir: Path
+    compose_path: Path
+    compose_source: str
+    repo_compose_example: Path
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedP45Env:
+    values: Mapping[str, str]
+    sources: Mapping[str, str]
+    runtime_paths: P45RuntimePaths
+
+    def get(self, name: str, default: str | None = None) -> str | None:
+        value = self.values.get(name)
+        if value is None or value == "":
+            return default
+        return value
+
+    def require(self, name: str) -> str:
+        value = self.get(name)
+        if value is None:
+            raise KeyError(f"Missing required P4.5 env setting: {name}")
+        return value
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeDefinition:
+    label: str
+    kind: ProbeKind
+    host_env: str
+    default_host: str
+    port_env: str
+    default_port: int
+    path: str = ""
+    expected_statuses: tuple[int, ...] = (200,)
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceDefinition:
+    name: ServiceName
+    tier: ServiceTier
+    compose_service: str
+    description: str
+    probes: tuple[ProbeDefinition, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeResult:
+    service: ServiceName
+    probe: str
+    ok: bool
+    detail: str
+
+
+_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+_SERVICE_DEFINITIONS: Final[tuple[ServiceDefinition, ...]] = (
+    ServiceDefinition(
+        name="postgresql",
+        tier="service-live",
+        compose_service="postgresql",
+        description="Local PostgreSQL substrate for retained source validation.",
+        probes=(
+            ProbeDefinition(
+                label="tcp",
+                kind="tcp",
+                host_env="ZEPHYR_P45_POSTGRES_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_POSTGRES_PORT",
+                default_port=15432,
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="kafka-redpanda",
+        tier="service-live",
+        compose_service="redpanda",
+        description="Redpanda-backed Kafka substrate for retained source/destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="broker-tcp",
+                kind="tcp",
+                host_env="ZEPHYR_P45_KAFKA_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_KAFKA_PORT",
+                default_port=19092,
+            ),
+            ProbeDefinition(
+                label="admin-ready",
+                kind="http",
+                host_env="ZEPHYR_P45_REDPANDA_ADMIN_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_REDPANDA_ADMIN_PORT",
+                default_port=19644,
+                path="/v1/status/ready",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="minio-s3",
+        tier="service-live",
+        compose_service="minio",
+        description="S3-compatible substrate for retained source/destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="health",
+                kind="http",
+                host_env="ZEPHYR_P45_S3_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_S3_PORT",
+                default_port=19000,
+                path="/minio/health/live",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="opensearch",
+        tier="service-live",
+        compose_service="opensearch",
+        description="OpenSearch substrate for retained destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="root",
+                kind="http",
+                host_env="ZEPHYR_P45_OPENSEARCH_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_OPENSEARCH_PORT",
+                default_port=19200,
+                path="/",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="clickhouse",
+        tier="service-live",
+        compose_service="clickhouse",
+        description="ClickHouse substrate for retained source/destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="ping",
+                kind="http",
+                host_env="ZEPHYR_P45_CLICKHOUSE_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_CLICKHOUSE_PORT",
+                default_port=18123,
+                path="/ping",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="mongodb",
+        tier="service-live",
+        compose_service="mongodb",
+        description="MongoDB substrate for retained source/destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="tcp",
+                kind="tcp",
+                host_env="ZEPHYR_P45_MONGODB_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_MONGODB_PORT",
+                default_port=27018,
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="loki",
+        tier="service-live",
+        compose_service="loki",
+        description="Loki substrate for retained destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="ready",
+                kind="http",
+                host_env="ZEPHYR_P45_LOKI_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_LOKI_PORT",
+                default_port=13100,
+                path="/ready",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="weaviate",
+        tier="service-live",
+        compose_service="weaviate",
+        description="Weaviate substrate for retained destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="ready",
+                kind="http",
+                host_env="ZEPHYR_P45_WEAVIATE_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_WEAVIATE_PORT",
+                default_port=18080,
+                path="/v1/.well-known/ready",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="http-fixture",
+        tier="local-real",
+        compose_service="http-fixture",
+        description="HTTP fixture server for retained HTTP source validation.",
+        probes=(
+            ProbeDefinition(
+                label="healthz",
+                kind="http",
+                host_env="ZEPHYR_P45_HTTP_FIXTURE_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_HTTP_FIXTURE_PORT",
+                default_port=18081,
+                path="/healthz",
+            ),
+        ),
+    ),
+    ServiceDefinition(
+        name="webhook-echo",
+        tier="local-real",
+        compose_service="webhook-echo",
+        description="Webhook echo server for retained webhook destination validation.",
+        probes=(
+            ProbeDefinition(
+                label="healthz",
+                kind="http",
+                host_env="ZEPHYR_P45_WEBHOOK_ECHO_HOST",
+                default_host="127.0.0.1",
+                port_env="ZEPHYR_P45_WEBHOOK_ECHO_PORT",
+                default_port=18082,
+                path="/healthz",
+            ),
+        ),
+    ),
+)
+
+
+def repo_root() -> Path:
+    return _REPO_ROOT
+
+
+def _normalize_env_value(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return None if normalized == "" else normalized
+
+
+def _normalize_source_scope(source: str) -> str:
+    return source.split(":", 1)[0] if ":" in source else source
+
+
+def _coerce_path(raw_path: str, *, base_dir: Path) -> Path:
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        path = base_dir / path
+    return path
+
+
+def default_p45_home(*, user_home_path: Path | None = None) -> Path:
+    home_base = Path.home() if user_home_path is None else user_home_path
+    return home_base / DEFAULT_P45_HOME_RELATIVE
+
+
+def _resolve_p45_home_with_source(
+    *,
+    repo_root_path: Path,
+    environ: Mapping[str, str],
+    user_home_path: Path | None = None,
+) -> tuple[Path, str]:
+    configured_home = _normalize_env_value(environ.get(P45_HOME_ENV_NAME))
+    if configured_home is not None:
+        return (
+            _coerce_path(configured_home, base_dir=repo_root_path),
+            f"env:{P45_HOME_ENV_NAME}",
+        )
+    return (default_p45_home(user_home_path=user_home_path), "default-home")
+
+
+def resolve_p45_home(
+    *,
+    repo_root_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    user_home_path: Path | None = None,
+) -> Path:
+    repo_path = repo_root() if repo_root_path is None else repo_root_path
+    active_env = os.environ if environ is None else environ
+    home, _ = _resolve_p45_home_with_source(
+        repo_root_path=repo_path,
+        environ=active_env,
+        user_home_path=user_home_path,
+    )
+    return home
+
+
+def resolve_p45_env_dir(
+    *,
+    repo_root_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    user_home_path: Path | None = None,
+) -> Path:
+    return (
+        resolve_p45_home(
+            repo_root_path=repo_root_path,
+            environ=environ,
+            user_home_path=user_home_path,
+        )
+        / P45_RUNTIME_ENV_DIR_NAME
+    )
+
+
+def _resolve_p45_compose_with_source(
+    *,
+    repo_root_path: Path,
+    home: Path,
+) -> tuple[Path, str]:
+    for file_name in P45_RUNTIME_COMPOSE_FILE_NAMES:
+        candidate = home / file_name
+        if candidate.exists():
+            return (candidate, f"runtime-home:{candidate.name}")
+    repo_compose = repo_root_path / P45_COMPOSE_FILE_NAME
+    return (repo_compose, f"repo-fallback:{repo_compose.name}")
+
+
+def resolve_p45_compose_path(
+    *,
+    repo_root_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    user_home_path: Path | None = None,
+) -> Path:
+    runtime_paths = resolve_p45_runtime_paths(
+        repo_root_path=repo_root_path,
+        environ=environ,
+        user_home_path=user_home_path,
+    )
+    return runtime_paths.compose_path
+
+
+def resolve_p45_runtime_paths(
+    *,
+    repo_root_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    user_home_path: Path | None = None,
+) -> P45RuntimePaths:
+    repo_path = repo_root() if repo_root_path is None else repo_root_path
+    active_env = os.environ if environ is None else environ
+    home, home_source = _resolve_p45_home_with_source(
+        repo_root_path=repo_path,
+        environ=active_env,
+        user_home_path=user_home_path,
+    )
+    compose_path, compose_source = _resolve_p45_compose_with_source(
+        repo_root_path=repo_path,
+        home=home,
+    )
+    return P45RuntimePaths(
+        repo_root=repo_path,
+        home=home,
+        home_source=home_source,
+        env_dir=home / P45_RUNTIME_ENV_DIR_NAME,
+        logs_dir=home / P45_RUNTIME_LOG_DIR_NAME,
+        data_dir=home / P45_RUNTIME_DATA_DIR_NAME,
+        compose_path=compose_path,
+        compose_source=compose_source,
+        repo_compose_example=repo_path / P45_COMPOSE_FILE_NAME,
+    )
+
+
+def default_compose_path(
+    *,
+    repo_root_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    user_home_path: Path | None = None,
+) -> Path:
+    return resolve_p45_compose_path(
+        repo_root_path=repo_root_path,
+        environ=environ,
+        user_home_path=user_home_path,
+    )
+
+
+def _runtime_env_file_paths(runtime_paths: P45RuntimePaths) -> tuple[Path, ...]:
+    return tuple(runtime_paths.env_dir / file_name for file_name in P45_ENV_FILE_NAMES)
+
+
+def _repo_fallback_env_file_paths(repo_root_path: Path) -> tuple[Path, ...]:
+    return tuple(repo_root_path / file_name for file_name in P45_ENV_FILE_NAMES)
+
+
+def _parse_env_assignment(raw_value: str) -> str:
+    stripped = raw_value.strip()
+    if stripped == "":
+        return ""
+    try:
+        tokens = shlex.split(stripped, comments=True, posix=True)
+    except ValueError:
+        return stripped
+    return "" if not tokens else tokens[0]
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if line == "" or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :]
+        name_part, raw_value = line.split("=", 1)
+        name = name_part.strip()
+        if name == "":
+            continue
+        parsed[name] = _parse_env_assignment(raw_value)
+    return parsed
+
+
+def _apply_env_file(
+    *,
+    merged: dict[str, str],
+    sources: dict[str, str],
+    path: Path,
+    source_kind: str,
+    allowed_existing_scopes: set[str],
+) -> None:
+    if not path.exists():
+        return
+    for name, value in parse_env_file(path).items():
+        normalized = _normalize_env_value(value)
+        if normalized is None:
+            continue
+        existing_scope = _normalize_source_scope(sources.get(name, "default"))
+        if existing_scope not in allowed_existing_scopes:
+            continue
+        merged[name] = normalized
+        sources[name] = f"{source_kind}:{path}"
+
+
+def load_p45_env(
+    *,
+    repo_root_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    user_home_path: Path | None = None,
+) -> LoadedP45Env:
+    runtime_paths = resolve_p45_runtime_paths(
+        repo_root_path=repo_root_path,
+        environ=environ,
+        user_home_path=user_home_path,
+    )
+    merged: dict[str, str] = dict(DEFAULT_P45_ENV)
+    sources: dict[str, str] = dict.fromkeys(merged, "default")
+    for env_path in _runtime_env_file_paths(runtime_paths):
+        _apply_env_file(
+            merged=merged,
+            sources=sources,
+            path=env_path,
+            source_kind="runtime-home",
+            allowed_existing_scopes={"default", "runtime-home"},
+        )
+    for env_path in _repo_fallback_env_file_paths(runtime_paths.repo_root):
+        _apply_env_file(
+            merged=merged,
+            sources=sources,
+            path=env_path,
+            source_kind="repo-fallback",
+            allowed_existing_scopes={"default", "repo-fallback"},
+        )
+    active_env = os.environ if environ is None else environ
+    for name, value in active_env.items():
+        normalized = _normalize_env_value(value)
+        if normalized is None:
+            continue
+        merged[name] = normalized
+        sources[name] = "env"
+    return LoadedP45Env(values=merged, sources=sources, runtime_paths=runtime_paths)
+
+
+def is_secret_env_name(name: str) -> bool:
+    upper_name = name.upper()
+    return any(fragment in upper_name for fragment in SECRET_NAME_FRAGMENTS)
+
+
+def redact_value(value: str) -> str:
+    if value == "":
+        return ""
+    return "***"
+
+
+def redact_mapping(values: Mapping[str, str]) -> dict[str, str]:
+    redacted: dict[str, str] = {}
+    for name, value in values.items():
+        redacted[name] = redact_value(value) if is_secret_env_name(name) else value
+    return redacted
+
+
+def format_runtime_resolution(runtime_paths: P45RuntimePaths) -> str:
+    return "\n".join(
+        (
+            "P4.5 runtime resolution:",
+            f"- control plane repo: {runtime_paths.repo_root}",
+            f"- runtime home: {runtime_paths.home} ({runtime_paths.home_source})",
+            f"- runtime env dir: {runtime_paths.env_dir}",
+            f"- runtime logs dir: {runtime_paths.logs_dir}",
+            f"- runtime data dir: {runtime_paths.data_dir}",
+            f"- compose file: {runtime_paths.compose_path} ({runtime_paths.compose_source})",
+        )
+    )
+
+
+def format_redacted_env_summary(env: LoadedP45Env, *, names: Sequence[str] | None = None) -> str:
+    selected_names = sorted(env.values) if names is None else sorted(set(names))
+    redacted = redact_mapping(env.values)
+    lines = ["P4.5 env summary:"]
+    for name in selected_names:
+        value = redacted.get(name, "")
+        source = env.sources.get(name, "unset")
+        lines.append(f"- {name}={value!r} ({source})")
+    return "\n".join(lines)
+
+
+def get_service_definitions(*, tier: ServiceTier | None = None) -> tuple[ServiceDefinition, ...]:
+    if tier is None:
+        return _SERVICE_DEFINITIONS
+    return tuple(service for service in _SERVICE_DEFINITIONS if service.tier == tier)
+
+
+def _resolve_host(env: LoadedP45Env, probe: ProbeDefinition) -> str:
+    return env.get(probe.host_env, probe.default_host) or probe.default_host
+
+
+def _resolve_port(env: LoadedP45Env, probe: ProbeDefinition) -> int:
+    raw_port = env.get(probe.port_env, str(probe.default_port)) or str(probe.default_port)
+    return int(raw_port)
+
+
+def _check_tcp_probe(
+    *, service: ServiceName, probe: ProbeDefinition, env: LoadedP45Env, timeout_s: float
+) -> ProbeResult:
+    host = _resolve_host(env, probe)
+    port = _resolve_port(env, probe)
+    try:
+        with socket.create_connection((host, port), timeout=timeout_s):
+            return ProbeResult(service=service, probe=probe.label, ok=True, detail=f"{host}:{port}")
+    except OSError as exc:
+        return ProbeResult(
+            service=service,
+            probe=probe.label,
+            ok=False,
+            detail=f"{host}:{port} ({exc})",
+        )
+
+
+def _check_http_probe(
+    *, service: ServiceName, probe: ProbeDefinition, env: LoadedP45Env, timeout_s: float
+) -> ProbeResult:
+    host = _resolve_host(env, probe)
+    port = _resolve_port(env, probe)
+    url = f"http://{host}:{port}{probe.path}"
+    try:
+        response = httpx.get(url, timeout=timeout_s)
+    except httpx.HTTPError as exc:
+        return ProbeResult(service=service, probe=probe.label, ok=False, detail=f"{url} ({exc})")
+    if response.status_code in probe.expected_statuses:
+        return ProbeResult(
+            service=service,
+            probe=probe.label,
+            ok=True,
+            detail=f"{url} [{response.status_code}]",
+        )
+    return ProbeResult(
+        service=service,
+        probe=probe.label,
+        ok=False,
+        detail=f"{url} [{response.status_code}]",
+    )
+
+
+def check_services(
+    env: LoadedP45Env,
+    *,
+    tier: ServiceTier | None = None,
+    service_names: Sequence[str] | None = None,
+    timeout_s: float = 3.0,
+) -> list[ProbeResult]:
+    selected = set(service_names) if service_names is not None else None
+    results: list[ProbeResult] = []
+    for service in get_service_definitions(tier=tier):
+        if selected is not None and service.name not in selected:
+            continue
+        for probe in service.probes:
+            if probe.kind == "http":
+                results.append(
+                    _check_http_probe(
+                        service=service.name,
+                        probe=probe,
+                        env=env,
+                        timeout_s=timeout_s,
+                    )
+                )
+            else:
+                results.append(
+                    _check_tcp_probe(
+                        service=service.name,
+                        probe=probe,
+                        env=env,
+                        timeout_s=timeout_s,
+                    )
+                )
+    return results
+
+
+def format_probe_results(results: Sequence[ProbeResult]) -> str:
+    if not results:
+        return "No P4.5 substrate probes selected."
+    lines = ["P4.5 substrate probe results:"]
+    for result in results:
+        state = "ok" if result.ok else "failed"
+        lines.append(f"- {result.service}:{result.probe} -> {state} ({result.detail})")
+    return "\n".join(lines)
+
+
+def missing_saas_env(service: str, env: LoadedP45Env) -> tuple[str, ...]:
+    required = SAAS_REQUIRED_ENV.get(service, ())
+    missing: list[str] = []
+    for name in required:
+        if env.get(name) is None:
+            missing.append(name)
+    return tuple(missing)
+
+tools/p45_substrate_healthcheck.py文件：
+from __future__ import annotations
+
+import argparse
+from typing import cast
+
+from zephyr_ingest.testing.p45 import (
+    check_services,
+    format_probe_results,
+    format_redacted_env_summary,
+    format_runtime_resolution,
+    load_p45_env,
+    resolve_p45_runtime_paths,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Resolve P4.5 runtime assets from ZEPHYR_P45_HOME or the external default runtime "
+            "home, "
+            "then probe the local-real and service-live substrate tiers."
+        )
+    )
+    parser.add_argument(
+        "--tier",
+        choices=("all", "local-real", "service-live"),
+        default="all",
+        help="Probe the local-real tier, service-live tier, or both.",
+    )
+    parser.add_argument(
+        "--service",
+        action="append",
+        default=[],
+        help="Optional service name filter. May be provided multiple times.",
+    )
+    parser.add_argument(
+        "--timeout-s",
+        type=float,
+        default=3.0,
+        help="Per-probe timeout in seconds.",
+    )
+    parser.add_argument(
+        "--show-env",
+        action="store_true",
+        help="Print a redacted summary of the loaded P4.5 validation environment.",
+    )
+    parser.add_argument(
+        "--print-runtime-home",
+        action="store_true",
+        help="Print only the resolved P4.5 runtime home path and exit.",
+    )
+    parser.add_argument(
+        "--print-env-dir",
+        action="store_true",
+        help="Print only the resolved P4.5 runtime env directory and exit.",
+    )
+    parser.add_argument(
+        "--print-compose-path",
+        action="store_true",
+        help="Print only the resolved P4.5 compose file path and exit.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    runtime_paths = resolve_p45_runtime_paths()
+    if args.print_runtime_home:
+        print(runtime_paths.home)
+        return 0
+    if args.print_env_dir:
+        print(runtime_paths.env_dir)
+        return 0
+    if args.print_compose_path:
+        print(runtime_paths.compose_path)
+        return 0
+    tier = None if args.tier == "all" else cast(str, args.tier)
+    env = load_p45_env()
+    print(format_runtime_resolution(runtime_paths))
+    if args.show_env:
+        print(format_redacted_env_summary(env))
+    results = check_services(
+        env,
+        tier=tier,
+        service_names=tuple(args.service) if args.service else None,
+        timeout_s=args.timeout_s,
+    )
+    print(format_probe_results(results))
+    return 0 if all(result.ok for result in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+Makefile中对应的两个命令：
+P45_RUNTIME_HOME = $(shell uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --print-runtime-home)
+P45_COMPOSE_PATH = $(shell uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --print-compose-path)
+
+.PHONY: p45-substrate-up
+p45-substrate-up:
+	@echo P4.5 runtime home: $(P45_RUNTIME_HOME)
+	@echo P4.5 compose file: $(P45_COMPOSE_PATH)
+	docker compose -f "$(P45_COMPOSE_PATH)" up -d --quiet-pull
+
+.PHONY: p45-substrate-healthcheck
+p45-substrate-healthcheck:
+	$(P45_HEALTHCHECK) --tier all
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Read Set / Invariants
+  最小 read set：
+
+  - 根级：/E:/Github_Projects/Zephyr/AGENTS.md、/E:/Github_Projects/Zephyr/pyproject.toml、/E:/Github_Projects/Zephyr/Makefile
+  - package 级：/E:/Github_Projects/Zephyr/packages/zephyr-ingest/AGENTS.md
+  - M3 四个 adapter：
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/kafka.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/weaviate.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/mongodb.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/loki.py
+  - shared/replay/runtime helper：
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/testing/p45.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/_internal/kafka_producer.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/_internal/weaviate_client.py
+  - 现有测试/波次 helper：
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/_p45_destination_wave1_helpers.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_kafka_destination.py,
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_weaviate_destination.py
+  - external runtime-home：
+    E:\zephyr_env\.config\zephyr\p45\docker-compose.yml
+    E:\zephyr_env\.config\zephyr\p45\env\.env.p45.local
+
+  必须保持为真的 invariants：
+
+  - repo 仍是 control plane，runtime-home 仍是 E:\zephyr_env\.config\zephyr\p45
+  - 不回退到 repo-root .env / compose 假设
+  - compose/env 触达保持显式 runtime-home 路径
+  - HTTP live probe 路径保持 trust_env=False
+  - 不引入 fake transport 冒充 authenticity
+  - 只补 M3 wave-2：kafka / weaviate / mongodb / loki
+
+  最小 patch plan：
+
+  - 修正 live backend 暴露出的 adapter failure mapping
+  - 增加 wave-2 live helper
+  - 增加 M3 service-live 与 recovery-drill 测试
+  - 只在 external runtime-home 做最小 auth/runtime 使能，不做 runtime-plane redesign
+
+  变更
+  repo 内修改文件：
+
+  - 修改：
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/kafka.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/loki.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/destinations/weaviate.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_kafka_destination.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_weaviate_destination.py
+  - 新增：
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/_p45_destination_wave2_helpers.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p45_destination_wave2_service_live.py
+    /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p45_destination_wave2_recovery_drill.py
+
+  external runtime-home 变更：
+
+  - 修改 E:\zephyr_env\.config\zephyr\p45\env\.env.p45.local
+      - 加入 Weaviate API key
+      - 加入 Loki tenant id
+      - 加入 Mongo 用户名/密码/认证 URI
+  - 修改 E:\zephyr_env\.config\zephyr\p45\docker-compose.yml
+      - weaviate 开启 API key auth，关闭匿名
+      - loki 挂载 auth-enabled config
+      - mongodb 注入 root init 用户/密码
+  - 新增 E:\zephyr_env\.config\zephyr\p45\loki-config.yaml
+      - auth_enabled: true
+  - 运行过仅针对 Mongo 的重建：
+      - docker compose ... up -d --force-recreate --renew-anon-volumes mongodb
+      - 这是为清掉 mongo:7 匿名卷延续的旧状态，让 auth 真实初始化
+
+  adapter 级修正：
+
+  - kafka
+      - ValueError/invalid topic 现在映射为 client_error + non-retryable
+      - flush 未送达改为共享语义 timeout + retryable
+      - broker/connect/timeout 异常进入共享 failure vocabulary，不再留 producer_error
+  - weaviate
+      - 按真实 backend status 分类：401/403 -> client_error，422 等 -> constraint，429/5xx -> retryable
+      - 主路径与 replay 路径都补了 provenance 字段落库：delivery_origin、execution_mode
+  - loki
+      - live HTTP 客户端显式 trust_env=False
+  - mongodb
+      - adapter 本身没再改，live shell-backed collection 证明现有 failure mapping 已经符合真实行为
+
+  验证 / 结论
+  执行过的关键命令：
+
+  - uv run --locked --no-sync ruff check ...
+  - uv run --locked --no-sync mypy ...
+  - uv run --locked --no-sync pytest -n 0 packages/zephyr-ingest/src/zephyr_ingest/tests/test_kafka_destination.py packages/zephyr-ingest/src/zephyr_ingest/tests/
+    test_weaviate_destination.py -o "addopts=-q -n 0 --basetemp=E:/zephyr_env/.config/zephyr/p45/logs/pytest_m3_unit"
+  - uv run --locked --no-sync pytest -n 0 packages/zephyr-ingest/src/zephyr_ingest/tests/test_p45_destination_wave2_service_live.py --auth-tier service-live -o "addopts=-q -n 0
+    --basetemp=E:/zephyr_env/.config/zephyr/p45/logs/pytest_m3_service_live"
+  - uv run --locked --no-sync pytest -n 0 packages/zephyr-ingest/src/zephyr_ingest/tests/test_p45_destination_wave2_recovery_drill.py --auth-tier recovery-drill -o "addopts=-q -n
+    0 --basetemp=E:/zephyr_env/.config/zephyr/p45/logs/pytest_m3_recovery"
+  - uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --service kafka-redpanda --service mongodb --service loki --service weaviate
+
+  结果：
+
+  - ruff：通过
+  - mypy：通过
+  - kafka/weaviate 单测回归：10 passed
+  - M3 service_live：4 passed
+  - M3 recovery_drill：1 passed
+  - M3 相关 substrate healthcheck：全绿
+
+  每个 destination 的真实性补齐：
+
+  - kafka
+      - 成功、真实 config failure、retryable broker delivery failure、replay success、duplicate replay 真实追加、batch/worker 一致性、receipt/batch_report/provenance 一致性
+      - 真实 duplicate 语义：Kafka 不去重，duplicate replay 会产生两条消息
+  - weaviate
+      - 成功、真实 auth failure、真实 config failure、retryable failure、replay success、duplicate replay 非幂等约束失败、batch/worker 一致性、receipt/batch_report/provenance 一
+        致性
+      - 真实 duplicate 语义：同 UUID 二次写入返回约束失败，不是假幂等
+  - mongodb
+      - 成功、真实 auth failure、retryable connection failure、replay success、duplicate replay/upsert 稳定、batch/worker 一致性、receipt/batch_report/provenance 一致性
+      - 真实 duplicate 语义：同 _id replay 仍成功，但库内文档数保持 1
+  - loki
+      - 成功、真实 tenant/auth failure、retryable failure、replay success、duplicate replay 真实可见性、batch/worker 一致性、receipt/batch_report/provenance 一致性
+      - 真实 duplicate 语义：exact duplicate push 可成功，但查询可见结果保持 1 条，不宣称 backend exact-once
+
+  truthful gaps：
+
+  - 无阻塞性 gap
+  - 说明项：Kafka 当前 substrate 仍是 plaintext Redpanda，没有额外 auth 面；但 M3 对“config/auth failure where truthfully testable”的要求已满足，因为 Kafka 这里真实可测的是
+    config failure 而不是 auth failure
+
+  另外，worktree 里有一批与你当前任务无关的既有改动和未跟踪文件；我没有动它们，也没有回退。
+
+  最终判断：M3 complete
+
+
+
+
+  Token usage: total=1,742,229 input=1,558,672 (+ 26,610,944 cached) output=183,557 (reasoning 73,179)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+**P5 的本质是：把 Zephyr 从 bounded pre-production system，推进成真实可部署、可恢复、可观测、可压测、可运维的生产级平台。**
+
+而且要注意你自己的阶段定义：
+
+* **P5**：生产化
+* **P6**：企业级 / 商业化深化
+* **P7**：产品安全 / 整体稳定 / 可持续
+
+所以 **P5 不负责把企业功能做满**，但必须把企业化之前的**生产级地基**全部打牢。
+也就是说，P6 不该再替 P5 补“基础生产能力”。
+
+下面我按“P5 必须做到的事”和“P5 结束时应达到的目标”完整展开。
+
+---
+
+# 一、P5 的总目标
+
+P5 结束时，Zephyr 应该从现在的：
+
+* 有真实代码
+* 有 bounded 支持面
+* 有 shared contract / governance / replay / operator surface
+* 但测试仍混有 fake backend / bounded subset
+* runtime / auth / deploy / recovery 还未真正生产化
+
+推进到：
+
+* **关键支持面已完成真实性硬化**
+* **关键路径具备 real-backend validation**
+* **runtime / queue / lock / replay / recovery 有真实边界证明**
+* **deployment / env / secrets / config 有统一生产约束**
+* **operator / metrics / provenance 足以支撑真实运维**
+* **有 benchmark / drill / SLI/初步SLO 的依据**
+* **能以 production-grade bounded solution 的姿态运行**
+* 但还**不要求**企业商业功能全面展开
+
+一句话：
+
+> **P5 的任务是把“能跑”变成“真能上线且敢运维”。**
+
+---
+
+# 二、P5 必须完成的事情
+
+我按 12 个大块来说。
+
+---
+
+## 1. 完整保留支持面的真实性硬化收口
+
+这是 P5 的入口前提，也是你现在定义的 P4.5 / P5-M0 的核心。
+
+### 必须做到
+
+把当前完整保留支持面提升到可信真实性等级：
+
+### destination 全量
+
+* baseline：
+
+  * `filesystem`
+  * `webhook`
+  * `sqlite`
+  * `kafka`
+  * `weaviate`
+* second-round：
+
+  * `s3`
+  * `opensearch`
+  * `clickhouse`
+  * `mongodb`
+  * `loki`
+
+### source 全量
+
+* `it-stream`
+
+  * `http_json_cursor_v1`
+  * `postgresql_incremental_v1`
+  * `clickhouse_incremental_v1`
+  * `kafka_partition_offset_v1`
+  * `mongodb_incremental_v1`
+* `uns-stream`
+
+  * `http_document_v1`
+  * `s3_document_v1`
+  * `git_document_v1`
+  * `google_drive_document_v1`
+  * `confluence_document_v1`
+
+### 额外输入路径
+
+* `airbyte-message-json`
+
+### 目标
+
+* baseline 与 second-round 不允许双层真实性标准
+* 不再只靠 fake-backed correctness 说“支持”
+* 每个保留面都要明确真实性等级与边界
+
+---
+
+## 2. real-backend integration 成为正式测试层
+
+P5 不能再让“核心 connector 只有 fake backend 验证”。
+
+### 必须做到
+
+为保留支持面建立正式的真实后端测试层，至少覆盖：
+
+* 成功路径
+* auth failure
+* timeout / transport failure
+* retryable failure
+* non-retryable failure
+* replay / duplicate replay
+* worker / batch 路径一致性
+
+### 特别要落到真实环境的典型对象
+
+#### source
+
+* PostgreSQL
+* Kafka
+* S3 document
+* Google Drive
+* Confluence
+* HTTP source
+* MongoDB / ClickHouse incremental
+* Git
+
+#### destination
+
+* S3
+* OpenSearch
+* ClickHouse
+* MongoDB
+* Loki
+* Webhook
+* Kafka
+* Weaviate
+* SQLite
+* Filesystem
+
+### 目标
+
+* fake tests 仍可保留，但降为 contract/fast feedback 层
+* real-backend tests 成为“生产可信度层”
+* 不能再把 bounded integration 当作 production validation
+
+---
+
+## 3. auth / secrets / env / config 生产化
+
+这是 P5 必做，不该留给 P6。
+
+### 必须做到
+
+建立统一、可部署、可轮换、可审计的配置体系。
+
+### 需要完成
+
+* env / file / CLI 配置优先级规范
+* secret sourcing contract
+* redaction 规则统一
+* snapshot / report / payload / DLQ / replay 的 secrets 泄漏审计
+* connector credential 注入标准化
+* auth error 分类标准化
+* 配置 schema 与部署方式一致
+
+### 目标
+
+你要能明确回答：
+
+* 凭据从哪里来
+* 在哪里不能落盘
+* rotation 怎么办
+* 失败时如何分类
+* operator 能看到什么、不能看到什么
+
+---
+
+## 4. runtime / queue / lock / worker 生产边界证明
+
+P5 不能还停留在“ThreadPool + local lock + local DLQ 应该够用吧”的状态。
+
+### 必须做到
+
+把现有 runtime 的真实边界证明出来，或者明确限制住。
+
+### 需要完成
+
+* 多 worker 并发 smoke
+* 多进程 contention
+* stale lock / stale inflight drill
+* sqlite/spool queue 的真实压力测试
+* batch / worker 路径一致性
+* requeue / poison / orphan / replay 的长期行为
+* 单机边界与不支持的分布式边界说明
+
+### 目标
+
+形成一份清晰的 runtime risk register：
+
+* 当前能支持到什么程度
+* 不能支持什么
+* 哪些要延后到更重的 runtime 阶段
+
+P5 不一定要上完整 distributed runtime，
+但必须把“当前 runtime 到底能承载什么”说清并证实。
+
+---
+
+## 5. replay / DLQ / recovery 成为真实可演练系统
+
+P5 必须把 recovery 从“代码路径存在”升级成“运维动作可执行”。
+
+### 必须做到
+
+* 真实目的端 replay drill
+* duplicate replay 行为验证
+* idempotency 证据
+* replay provenance 正确
+* move_done / re-drive / repeated replay 行为清晰
+* 失败 replay 的 evidence 保留
+* recovery operator runbook 可执行
+
+### 目标
+
+一旦失败，系统不只是“理论上可以恢复”，而是：
+
+* 能查
+* 能判断
+* 能 replay
+* 能确认 replay 结果
+* 能控制重复风险
+
+---
+
+## 6. failure taxonomy 真实校准
+
+你现在有 shared failure vocabulary，但 P5 要把它从“设计合理”推进到“真实 provider 验证合理”。
+
+### 必须做到
+
+对 source / destination 的真实错误做实证分类：
+
+* retryable
+* non-retryable
+* `failure_kind`
+* `error_code`
+
+### 要覆盖的真实问题
+
+* auth failure
+* timeout
+* network reset
+* quota / rate limit
+* invalid request
+* schema mismatch
+* duplicate/conflict
+* partial accept
+* provider-specific weird body / response
+
+### 目标
+
+不再主要靠“从异常类型猜”
+而是：
+
+* 有真实 error catalog
+* 有 per-connector 校准
+* shared vocabulary 与真实行为一致
+
+---
+
+## 7. operator / metrics / provenance 达到生产运维可用级
+
+P5 不是只做日志更多，而是要让 operator 真能用。
+
+### 必须做到
+
+把现有 operator surface 提升到真实运维可用层。
+
+### 需要完成
+
+* shared metrics 清晰
+* run / task / checkpoint / delivery / replay provenance 可追踪
+* destination/source totals 可解释
+* failure summary 可定位
+* inspect / replay / recovery / requeue 的运维入口明确
+* health / readiness / startup / metrics 行为一致
+* 关键运维动作有 runbook
+
+### 目标
+
+P5 结束时，operator 至少能：
+
+* 看见问题
+* 判断问题
+* 定位到 source / destination / stage
+* 执行基本恢复动作
+* 事后追溯
+
+---
+
+## 8. benchmark / scale / SLI 建立正式基线
+
+P5 必须开始量化，而不是继续只靠“感觉上能跑”。
+
+### 必须做到
+
+建立 production-like benchmark 与 scale 基线。
+
+### 应覆盖
+
+* 关键 pipeline 组合 benchmark
+* batch path benchmark
+* worker path benchmark
+* replay throughput benchmark
+* queue / lock / runtime overhead
+* source fetch throughput
+* destination delivery throughput
+* failure/recovery cost
+
+### SLI 候选
+
+至少要有：
+
+* end-to-end completion
+* delivery success ratio
+* retry ratio
+* replay/DLQ ratio
+* task latency / stage latency
+* queue depth / stuck work
+* recovery success ratio
+
+### 目标
+
+P5 结束时，Zephyr 不是“看起来可跑”，而是：
+
+* 有基线
+* 有压力结果
+* 有容量认识
+* 有后续优化依据
+
+---
+
+## 9. deployment / packaging / environment reproducibility
+
+P5 的“生产化”必须落实到可部署。
+
+### 必须做到
+
+* 标准化 deployment shape
+* 标准化 config packaging
+* 依赖、环境、secret 注入方式统一
+* 本地、测试、准生产环境切换一致
+* 至少有明确的 deployment contract
+
+### 不一定非要在 P5 完成的
+
+* 很重的多云 / 企业级发布矩阵
+* 很复杂的企业 installer / 私有化分发体系
+
+那些更偏 P6。
+
+### 但 P5 必须做到
+
+* 你知道系统怎么部署
+* 你知道配置怎么注入
+* 你知道怎么启动 worker / batch / replay / operator surfaces
+* 你知道如何在新环境里稳定复现
+
+---
+
+## 10. 文档、规则面、运行真相完全一致
+
+P5 期间不能再出现：
+
+* 代码是一个现实
+* 测试是一个现实
+* AGENTS 是另一个现实
+* docs 又是旧现实
+
+### 必须做到
+
+* support matrix 与代码对齐
+* deferred boundary 与真实能力对齐
+* testing reality 与测试层级对齐
+* runbook 与实际操作对齐
+* repo map 与当前结构对齐
+* phase docs 与当前阶段对齐
+
+### 目标
+
+未来任何新窗口、Codex、维护者、操作者看到仓库时，不会再被旧文档拖偏。
+
+---
+
+## 11. 形成正式“生产级边界说明”
+
+P5 不要求“全能”，但要求“边界清楚”。
+
+### 必须做到
+
+明确写清：
+
+* 当前支持什么
+* 当前只支持哪个 bounded subset
+* 当前不支持什么
+* 当前在哪些规模/部署边界内成立
+* 当前哪些 connector / runtime 仍有生产风险
+* 哪些问题延后到 P6/P7
+
+### 目标
+
+让 P6 的企业级深化建立在真实边界上，而不是建立在“默认已经稳了”的误判上。
+
+---
+
+## 12. 为 P6 留下正确的起点
+
+P5 结束后，P6 不应该再补这些事：
+
+* real-backend 基础验证
+* replay / DLQ 是否可信
+* runtime 到底能不能撑住
+* secrets / env 有没有统一
+* operator 面是不是能用
+* metrics / provenance 是否可信
+* deployment shape 是否存在
+
+这些都应在 P5 完成。
+
+### P6 才该做的
+
+* 企业级 connector 深化
+* 商业化能力
+* 租户 / 权限 / 配额 / 企业策略
+* 企业集成
+* 企业交付形态
+* 更复杂的运维/治理/合规能力
+
+---
+
+# 三、P5 结束时应该达到的状态
+
+如果 P5 做完，我认为 Zephyr 至少要达到下面这个层级：
+
+## 1. 支持面真实性
+
+* 完整保留支持面已经完成真实性硬化
+* 不是只有“几个代表性 lane”真了
+* baseline 与 second-round 没双标
+
+## 2. 测试体系真实性
+
+* fake/backend-mock tests 退居 contract/快速反馈层
+* real-backend tests 成为生产可信层
+* 关键路径有 production-like validation
+
+## 3. 运维能力
+
+* queue / lock / worker / replay / DLQ / recovery 都有真实演练证据
+* operator 面可执行，不只是可观察
+
+## 4. 部署能力
+
+* 有统一 deployment/config/secrets 约束
+* 环境可复现
+* 生产入口清楚
+
+## 5. 性能与容量
+
+* 有 benchmark
+* 有 SLI 基线
+* 有规模边界认识
+* 有风险清单
+
+## 6. 边界清晰
+
+* 明确当前产品级支持边界
+* 明确 deferred / unsupported / risky areas
+* 进入 P6 时不靠猜
+
+---
+
+# 四、哪些事不属于 P5 主体
+
+为了防止范围失控，我也反过来说一下。
+
+## 不应在 P5 强行做满的事
+
+* 大规模企业级 connector catalog 扩张
+* 商业多租户体系
+* 企业计费 / 商务授权逻辑
+* 深度 RBAC / 审批 / 审计合规平台
+* 大范围私有化交付矩阵
+* 企业 SLA 体系完整包装
+* 全面的产品安全与可持续工程体系
+
+这些更像 P6 / P7。
+
+---
+
+# 五、我给你的 P5 一句话定义
+
+**P5 = 完整保留支持面的真实性硬化 + 运行/恢复/观测/部署/压测能力成型，使 Zephyr 成为“可真实上线并可控运维”的生产级平台。**
+
+---
+
+# 六、如果按你的项目语境，P5 可以分成哪些主题带
+
+不展开成 M，只给主题带，便于你后面和项目 GPT 拆：
+
+1. **P4.5 / P5-M0：真实性硬化出关带**
+2. **real-backend integration 全面化**
+3. **auth / secrets / env / config 生产化**
+4. **runtime / queue / lock / worker 边界硬化**
+5. **failure taxonomy / replay / recovery 实证化**
+6. **operator / metrics / provenance 生产可用化**
+7. **benchmark / scale / SLI 基线化**
+8. **deployment / packaging / environment reproducibility**
+9. **正式生产边界说明与 P6 handoff**
+
+---
+
+
+
+
+
+Token usage: total=5,676,513 input=5,208,934 (+ 75,860,864 cached) output=467,579 (reasoning 182,802)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+体验我们的最佳模型 GPT-5.4 Pro
+GPT-5.4 Pro 针对科学研究、数据科学与商业领域的高难度任务进行优化。立即升级，解锁我们的最佳模型。
+
+
+
+Token usage: total=6,049,985 input=5,539,223 (+ 81,044,352 cached) output=510,762 (reasoning 200,199)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> make p45-substrate-down
+P4.5 runtime home: E:\zephyr_env\.config\zephyr\p45
+P4.5 compose file: E:\zephyr_env\.config\zephyr\p45\docker-compose.yml
+docker compose \
+  --env-file "E:\zephyr_env\.config\zephyr\p45\env\.env.p45.local" \
+  -f "E:\zephyr_env\.config\zephyr\p45\docker-compose.yml" \
+  down --remove-orphans
+[+] Running 11/11http-fixture-1  Removed                                                                                                                                    10.7s
+ ✔ Container p45-webhook-echo-1  Removed                                                                                                                                    10.6s
+ ✔ Container p45-loki-1          Removed                                                                                                                                    10.4s
+ ✔ Container p45-opensearch-1    Removed                                                                                                                                     1.0s
+ ✔ Container p45-mongodb-1       Removed                                                                                                                                     1.0s
+ ✔ Container p45-http-fixture-1  Removed                                                                                                                                    10.7s
+ ✔ Container p45-minio-1         Removed                                                                                                                                     0.6s
+ ✔ Container p45-weaviate-1      Removed                                                                                                                                     0.9s
+ ✔ Container p45-postgresql-1    Removed                                                                                                                                     0.7s
+ ✔ Container p45-clickhouse-1    Removed                                                                                                                                     3.7s
+ ✔ Container p45-redpanda-1      Removed                                                                                                                                     1.1s
+ ✔ Network p45_default           Removed
+
+(zephyr) PS E:\Github_Projects\Zephyr> make p45-substrate-up
+P4.5 runtime home: E:\zephyr_env\.config\zephyr\p45
+P4.5 compose file: E:\zephyr_env\.config\zephyr\p45\docker-compose.yml
+docker compose \
+                --env-file "E:\zephyr_env\.config\zephyr\p45\env\.env.p45.local" \
+                -f "E:\zephyr_env\.config\zephyr\p45\docker-compose.yml" \
+                up -d --quiet-pull
+[+] Running 11/11webhook-echo-1  Starting                                                                                                                                    1.6s
+ ✔ Network p45_default           Created                                                                                                                                     0.1s
+ ✔ Container p45-opensearch-1    Started                                                                                                                                     1.6s
+ ✔ Container p45-postgresql-1    Started                                                                                                                                     0.8s
+ ✔ Container p45-weaviate-1      Started                                                                                                                                     1.6s
+ ✔ Container p45-webhook-echo-1  Started                                                                                                                                     1.6s
+ ✔ Container p45-http-fixture-1  Started                                                                                                                                     1.2s
+ ✔ Container p45-mongodb-1       Started                                                                                                                                     1.3s
+ ✔ Container p45-clickhouse-1    Started                                                                                                                                     1.6s
+ ✔ Container p45-minio-1         Started                                                                                                                                     1.6s
+ ✔ Container p45-redpanda-1      Started                                                                                                                                     1.6s
+ ✔ Container p45-loki-1          Started
+
+(zephyr) PS E:\Github_Projects\Zephyr> make p45-substrate-healthcheck
+uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --tier all
+P4.5 runtime resolution:
+- control plane repo: E:\Github_Projects\Zephyr
+- runtime home: E:\zephyr_env\.config\zephyr\p45 (env:ZEPHYR_P45_HOME)
+- runtime env dir: E:\zephyr_env\.config\zephyr\p45\env
+- runtime logs dir: E:\zephyr_env\.config\zephyr\p45\logs
+- runtime data dir: E:\zephyr_env\.config\zephyr\p45\data
+- compose file: E:\zephyr_env\.config\zephyr\p45\docker-compose.yml (runtime-home:docker-compose.yml)
+P4.5 substrate probe results:
+- postgresql:tcp -> ok (127.0.0.1:55432)
+- kafka-redpanda:broker-tcp -> ok (127.0.0.1:59092)
+- kafka-redpanda:admin-ready -> ok (http://127.0.0.1:19644/v1/status/ready [200])
+- minio-s3:health -> ok (http://127.0.0.1:59000/minio/health/live [200])
+- opensearch:root -> ok (https://127.0.0.1:59200/ [200])
+- clickhouse:ping -> ok (http://127.0.0.1:58123/ping [200])
+- mongodb:tcp -> ok (127.0.0.1:57017)
+- loki:ready -> ok (http://127.0.0.1:53100/ready [200])
+- weaviate:ready -> ok (http://127.0.0.1:58080/v1/.well-known/ready [200])
+- http-fixture:healthz -> ok (http://127.0.0.1:58081/healthz [200])
+- webhook-echo:healthz -> ok (http://127.0.0.1:58082/healthz [200])
+
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> uv run --locked --no-sync python tools/p5_runtime_preflight.py --check-health --health-tier all
+P4.5 runtime resolution:
+- control plane repo: E:\Github_Projects\Zephyr
+- runtime home: E:\zephyr_env\.config\zephyr\p45 (env:ZEPHYR_P45_HOME)
+- runtime env dir: E:\zephyr_env\.config\zephyr\p45\env
+- runtime logs dir: E:\zephyr_env\.config\zephyr\p45\logs
+- runtime data dir: E:\zephyr_env\.config\zephyr\p45\data
+- compose file: E:\zephyr_env\.config\zephyr\p45\docker-compose.yml (runtime-home:docker-compose.yml)
+
+P5-M1 runtime contract:
+- runtime home env var: ZEPHYR_P45_HOME
+- current verified runtime home: E:\zephyr_env\.config\zephyr\p45
+- canonical runtime files: docker-compose.yml, env/.env.p45.local, env/p45.local.env, env/p45.gdrive.env, env/p45.confluence.env
+- startup-required env groups: runtime_identity, postgresql_local_substrate, kafka_redpanda_local_substrate, s3_minio_local_substrate, opensearch_local_substrate, clickhouse_local_substrate, mongodb_local_substrate, loki_local_substrate, weaviate_local_substrate, http_fixture_local_surface, webhook_echo_local_surface
+- validation-required env groups: google_drive_saas_auth, confluence_saas_auth
+- network realities: trust_env_false=True, proxy_absent=True, opensearch_https_skip_tls_verify=True, gdrive_depends_on_tun_or_vpn=True
+
+P5-M1 runtime preflight:
+- runtime_home_external_to_repo -> ok (resolved home=E:\zephyr_env\.config\zephyr\p45; repo=E:\Github_Projects\Zephyr)
+- runtime_home_matches_current_verified_home -> ok (resolved home=E:\zephyr_env\.config\zephyr\p45; expected=E:\zephyr_env\.config\zephyr\p45)
+- runtime_home_is_absolute_windows_coupled_path -> ok (runtime home=E:\zephyr_env\.config\zephyr\p45)
+- runtime_dir:bin -> ok (E:\zephyr_env\.config\zephyr\p45\bin)
+- runtime_dir:data -> ok (E:\zephyr_env\.config\zephyr\p45\data)
+- runtime_dir:env -> ok (E:\zephyr_env\.config\zephyr\p45\env)
+- runtime_dir:logs -> ok (E:\zephyr_env\.config\zephyr\p45\logs)
+- canonical_compose_path -> ok (E:\zephyr_env\.config\zephyr\p45\docker-compose.yml (runtime-home:docker-compose.yml))
+- runtime_file:docker-compose.yml -> ok (E:\zephyr_env\.config\zephyr\p45\docker-compose.yml)
+- runtime_file:env/.env.p45.local -> ok (E:\zephyr_env\.config\zephyr\p45\env\.env.p45.local)
+- runtime_file:env/p45.local.env -> ok (E:\zephyr_env\.config\zephyr\p45\env\p45.local.env)
+- runtime_file:env/p45.gdrive.env -> ok (E:\zephyr_env\.config\zephyr\p45\env\p45.gdrive.env)
+- runtime_file:env/p45.confluence.env -> ok (E:\zephyr_env\.config\zephyr\p45\env\p45.confluence.env)
+- env_group:runtime_identity -> ok (missing=none)
+- env_group:runtime_identity:repo_fallback -> ok (repo-fallback=none)
+- env_group:postgresql_local_substrate -> ok (missing=none)
+- env_group:postgresql_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:kafka_redpanda_local_substrate -> ok (missing=none)
+- env_group:kafka_redpanda_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:s3_minio_local_substrate -> ok (missing=none)
+- env_group:s3_minio_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:opensearch_local_substrate -> ok (missing=none)
+- env_group:opensearch_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:clickhouse_local_substrate -> ok (missing=none)
+- env_group:clickhouse_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:mongodb_local_substrate -> ok (missing=none)
+- env_group:mongodb_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:loki_local_substrate -> ok (missing=none)
+- env_group:loki_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:weaviate_local_substrate -> ok (missing=none)
+- env_group:weaviate_local_substrate:repo_fallback -> ok (repo-fallback=none)
+- env_group:http_fixture_local_surface -> ok (missing=none)
+- env_group:http_fixture_local_surface:repo_fallback -> ok (repo-fallback=none)
+- env_group:webhook_echo_local_surface -> ok (missing=none)
+- env_group:webhook_echo_local_surface:repo_fallback -> ok (repo-fallback=none)
+- env_group:google_drive_saas_auth -> ok (missing=none)
+- env_group:google_drive_saas_auth:repo_fallback -> ok (repo-fallback=none)
+- env_group:confluence_saas_auth -> ok (missing=none)
+- env_group:confluence_saas_auth:repo_fallback -> ok (repo-fallback=none)
+- proxy_env_absent -> ok (present=none)
+- opensearch_https_skip_tls_verify_local_reality -> ok (url=https://127.0.0.1:59200; verify_tls=False)
+
+P4.5 substrate probe results:
+- postgresql:tcp -> ok (127.0.0.1:55432)
+- kafka-redpanda:broker-tcp -> ok (127.0.0.1:59092)
+- kafka-redpanda:admin-ready -> ok (http://127.0.0.1:19644/v1/status/ready [200])
+- minio-s3:health -> ok (http://127.0.0.1:59000/minio/health/live [200])
+- opensearch:root -> ok (https://127.0.0.1:59200/ [200])
+- clickhouse:ping -> ok (http://127.0.0.1:58123/ping [200])
+- mongodb:tcp -> ok (127.0.0.1:57017)
+- loki:ready -> ok (http://127.0.0.1:53100/ready [200])
+- weaviate:ready -> ok (http://127.0.0.1:58080/v1/.well-known/ready [200])
+- http-fixture:healthz -> ok (http://127.0.0.1:58081/healthz [200])
+- webhook-echo:healthz -> ok (http://127.0.0.1:58082/healthz [200])
+
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> uv run --locked --no-sync python tools/p5_runtime_boundary_report.py --check-artifacts
+P5-M2 runtime boundary checks:
+- boundary_matrix_exists -> ok (E:\Github_Projects\Zephyr\validation\p5_runtime_boundary_matrix.json)
+- boundary_report_exists -> ok (E:\Github_Projects\Zephyr\validation\P5_M2_RUNTIME_BOUNDARY.md)
+- boundary_phase_name -> ok (phase='P5-M2 runtime/queue/lock/concurrency boundary')
+- boundary_required_scenarios_present -> ok (missing=none)
+- boundary_scenario_statuses_valid -> ok (invalid=none)
+- boundary_report_required_phrases -> ok (missing=none)
+(zephyr) PS E:\Github_Projects\Zephyr> uv run --locked --no-sync python tools/p5_recovery_operator_report.py --check-artifacts
+P5-M3 recovery/operator checks:
+- recovery_matrix_exists -> ok (E:\Github_Projects\Zephyr\validation\p5_recovery_scenario_matrix.json)
+- recovery_runbook_exists -> ok (E:\Github_Projects\Zephyr\validation\P5_M3_RECOVERY_OPERATOR_RUNBOOK.md)
+- recovery_required_scenarios_present -> ok (missing=none)
+- recovery_scenario_statuses_valid -> ok (invalid=none)
+- recovery_runbook_required_phrases -> ok (missing=none)
+(zephyr) PS E:\Github_Projects\Zephyr> uv run --locked --no-sync python tools/p5_benchmark_report.py --check-artifacts
+P5-M4 benchmark artifact checks:
+- registry_artifact_exists -> ok (E:\Github_Projects\Zephyr\validation\p5_benchmark_scenario_registry.json)
+- report_artifact_exists -> ok (E:\Github_Projects\Zephyr\validation\P5_M4_BENCHMARK_BASELINE.md)
+- registry_cases_match_helper -> ok (artifact=filesystem_lightweight_delivery, it_resume_replay_representative, opensearch_heavier_deliver
+y, replay_after_failed_delivery_recovery_overhead, uns_reacquisition_replay_representative; helper=filesystem_lightweight_delivery, it_res
+ume_replay_representative, opensearch_heavier_delivery, replay_after_failed_delivery_recovery_overhead, uns_reacquisition_replay_representative)
+- registry_declares_field_maturity -> ok (field_maturity keys)
+- registry_declares_real_carriers -> ok (carrier command contract present for all cases)
+- registry_declares_isolation_strategy -> ok (isolation strategy present for all cases)
+- registry_declares_bounded_r3_policy -> ok (global r3 not required; targeted later r3 only)
+- report_declares_bounded_runtime_boundary -> ok (E:\Github_Projects\Zephyr\validation\P5_M4_BENCHMARK_BASELINE.md)
+- report_prevents_single_headline_layer_collapse -> ok (E:\Github_Projects\Zephyr\validation\P5_M4_BENCHMARK_BASELINE.md)
+- report_declares_unique_opensearch_index -> ok (E:\Github_Projects\Zephyr\validation\P5_M4_BENCHMARK_BASELINE.md)
+
+
+
+
+
+
+
+
+Token usage: total=6,625,671 input=6,072,872 (+ 88,902,656 cached) output=552,799 (reasoning 204,986)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+
+
+结论分级
+A. 必须尽快收口，否则会明显影响 P5-M5 的问题
+1. uns-stream 存在“静默 fallback 到 http_source”的危险默认
+uns_stream/sources/__init__.py 里，识别不到 s3 / git / google_drive / confluence 时，会直接 fallback 到 http_source.process_file(...)
+__init__
+这不是小问题。
+它意味着：
+• 某个新 source spec 写错
+• source kind 未识别
+• 或后续新增 source 但没接完 dispatch
+都有可能被静默当成 http_document 路径处理。
+这类行为在项目早期可能“省事”，但在产品阶段是危险的。
+它属于典型的：
+• 短视点
+• 伪兼容
+• 错误被吞成默认行为
+我的定性
+这是当前全仓里最值得警惕的隐藏风险之一。
+它应该尽快改成：
+• 明确识别到哪条 source path
+• 未识别时 fail closed，而不是 silently fallback
+￼
+
+
+2. benchmark runner 现在仍有“伪功能”成分
+P5-M4-S0/S2 新增的 benchmark harness 里，run_p5_benchmark_case() 现在本质还是 harness_dry_run：
+• unit_count = 0
+• throughput_units_per_second = None
+• delivery_summary.available = False
+• recovery_summary.available = False
+• validity.status = "harness_validation_only"
+粘贴的文本 (1)
+这不是 bug，因为你本来就把 S2 定位成 harness building。
+但从产品角度，它现在很像 runner，实际上还不是执行 runner。
+我的定性
+这是一个已知伪功能点。
+如果不在 M4-S4/S5 收得更实，到了 M5 容易出现：
+“我们不是已经有 benchmark runner 了吗？”
+其实没有，现在更多是：
+• schema/registry/CLI 骨架
+• 不是 full execution canonical path
+￼
+
+
+3. OpenSearch benchmark 现在仍受固定 index 绑架
+你上传的 S4 前置回传已经把这点钉死了：
+• fixed index 正在使用
+• repeated runs require pre-clean
+• stale state pollutes result
+• 你自己的结论也是：C now, but must migrate to A before P5-M4 ends
+粘贴的文本 (1)
+而 OpenSearchDestination 本身只接受一个外部传入的 index: str，代码层没有 run-isolation 保护机制
+opensearch
+我的定性
+这是：
+• 固定参数隐患
+• 重复执行污染隐患
+• 后续并行/多人使用隐患
+它必须在 M4 里收掉，不应带到 M5。
+￼
+
+
+4. it / uns / destination / recovery 仍容易被误当成一个统一 benchmark 层
+M4 文档已经明确反对这么做，但当前仓库里这条规则更多还是：
+• 写在 registry / md / tests 里
+• 没有完全变成更强的输出约束
+P5_M4_BENCHMARK_BASELINE
+而你刚上传的前置回传也明确指出：
+• partial fields 还不够一眼可见
+• anti-mix-layer guardrails 还可以更强
+• 非作者仍可能误读
+粘贴的文本 (1)
+我的定性
+这是解释层短视点。
+如果不收，后面 M5/M6 很容易出现“数有了，但解读错了”。
+￼
+B. 不是 bug，但会明显限制扩展性的 bounded 假设
+
+
+5. runner.py 仍深度依赖单机 artifact layout + 本地文件锁 + 线程池
+RunnerConfig 默认：
+• workers = 1
+• destination = None 时默认 FilesystemDestination()
+• .zephyr.lock 是 out_dir 下的本地锁文件
+• 并发是 ThreadPoolExecutor
+• out_root / sha 仍是主 artifact 组织方式
+runner
+这不是当前错误。
+但它意味着：
+• 当前生产化仍然是单机 bounded runtime
+• 本地 artifact layout 是事实真相面
+• 未来走多 worker / 多 host / 更强 deployment 时，很多逻辑会被触发重新设计
+我的定性
+这是bounded reality，不是伪功能。
+但它必须持续被当成“当前边界”，不能被话术包装成更大的平台能力。
+￼
+
+
+6. worker_runtime.py 仍是单进程 polling lifecycle，不是更宽 runtime
+WorkerRuntime 现在就是：
+• poll loop
+• in-process inflight count
+• draining / stopping 依赖本地 phase
+• metrics/export 是 lifecycle 周边，不是更大的 runtime fabric
+worker_runtime
+我的定性
+这本身没错。
+但它说明：
+• 现在的 worker/runtime 还是 same-process / same-host mental model
+• 到 M5/M6 时如果要做 deployment confidence，必须继续明确这不是 distributed worker platform
+￼
+
+
+7. sqlite_queue.py 里有多处产品化前要警惕的固定默认
+SqliteQueueBackend 里现在明显有几个固定参数：
+• max_task_attempts = 1
+• max_orphan_requeues = 1
+• db_filename = "queue.sqlite3"
+sqlite_queue
+以及行为上：
+• claim_next() 按 updated_at, task_id 简单排序
+• _connect() 只是直接 sqlite3.connect(self.db_path)
+• 这里看不到 WAL、busy timeout、更多 contention tuning
+sqlite_queue
+我的定性
+这不是“功能假”，但它是很强的 bounded queue implementation。
+如果带着这些默认直接进更复杂场景，会出现：
+• 重试策略太硬
+• 孤儿重入队策略太硬
+• contention/locking 现实比当前 tests 更尖锐
+￼
+
+
+8. flow_processor.py 里 it 路径主动丢弃了一部分 shared execution metadata
+ItFlowProcessor.process() 里直接：
+• del unique_element_ids, run_id, pipeline_version
+flow_processor
+这意味着 shared chain 虽然名义统一，但 it 路径实际上没有消费这些字段。
+我的定性
+这是一个语义裂缝，不是马上炸的 bug。
+但它说明：
+• shared execution chain 还不是完全同语义
+• 一些 ingestion-wide controls 对 it 只是“接口上有”，不是“行为上有”
+这个点后面如果不显式管理，容易演变成“统一接口，非统一语义”的扩展隐患。
+￼
+C. 典型“固定参数 / 固定实现风格”隐患
+
+
+9. kafka_source.py 里有多处 hardcoded 限制
+kafka_source.py 里直接写死了：
+• _MAX_KAFKA_SOURCE_BATCHES = 1000
+• _OFFSET_CURSOR_WIDTH = 20
+• _DEFAULT_POLL_TIMEOUT_S = 1.0
+kafka_source
+并且 consumer config 里：
+• group.id = f"zephyr-it-stream-{config.connection_name}"
+kafka_source
+这意味着：
+• batch 上限是硬上限，不是产品配置面
+• cursor width 是格式固定值
+• poll timeout 是固定默认
+• consumer group id 也不是更灵活的 execution contract
+我的定性
+这是一组非常典型的固定参数隐患。
+现在在 bounded phase 可接受，但后面如果不清出来，会变成：
+• 为什么这个 case 读不到更多 batch？
+• 为什么并发 consumer 组行为怪？
+• 为什么 offset cursor 格式被假定为固定宽度？
+￼
+
+
+10. it_stream/service.py 里 airbyte-message-json 仍带明显 bounded subset 语义
+这里有两个我觉得需要记住的点：
+a. message subset 仍限制单一 record stream
+_load_message_input_document() 明确要求当前 subset 只接受 single record stream，否则直接报错：
+it-stream message subset currently requires a single record stream
+service
+b. engine version 仍硬编码为 "0.1.0"
+partition_input_document() 里 EngineInfo.version="0.1.0" 是直接写死的
+service
+我的定性
+这里不是说功能不能用，而是：
+• airbyte-message-json 当前仍是 bounded product slice
+• 版本与行为面仍带早期固定值
+这个如果后面不显式标红，很容易被误解成“已经是完整 it ingestion abstraction”。
+￼
+
+
+11. google_drive_source.py 里是“能跑”的实现，不是更成熟的 acquisition layer
+这个文件有几类典型 bounded 实现：
+• 默认 timeout 固定 10.0s
+google_drive_source
+• 通过 urllib.request.urlopen 直接拉取，不是更统一的 transport/retry model
+google_drive_source
+• 抓下来的 bytes 先落到临时目录，再走 auto_partition(...)
+google_drive_source
+• _CONTENT_TYPE_EXTENSION_MAP 是手工固定映射表
+google_drive_source
+我的定性
+这不是假功能。
+但它是典型的：
+• bounded connector acquisition layer
+• 固定映射 / 固定 timeout / 本地临时文件假设
+对现在 P4.5/P5 前半段可以接受。
+但如果后面进入更强 deployment / cloud 讨论，它会开始显出局限。
+￼
+D. core 简扫结果
+
+
+12. zephyr-core 当前没有发现明显伪功能壳子，但有“成熟度表述过低”的痕迹
+zephyr_core.__version__ = "0.0.1" 还是直接写在包里
+__init__
+RunContext.new() 也仍是非常干净的本地生成模型：
+• uuid4()
+• datetime.now(timezone.utc).isoformat()
+run_context
+我的定性
+core 这轮简扫没有发现“会立刻拖垮 M5”的结构性坑。
+但它有两个信号：
+• 当前 core 仍非常“早期契约包”气质
+• 如果后面要往更强 release discipline / compatibility governance 走，版本与 context semantics 需要逐步成熟
+
+
+
+
+A. 必须在 P5-M4 内收掉的高优先级隐患
+1. OpenSearch representative 仍依赖固定 index + 手工 pre-clean
+
+这是当前最明显的短视点 + 固定参数隐患。
+
+问题：
+
+index 名固定
+重复运行依赖人工删除
+一旦忘删，结果被旧状态污染
+
+风险：
+
+benchmark repeatability 不可信
+并行/多人运行互相污染
+后面进入 M5/M6 时会把“人为清场”带成潜规则
+
+结论：
+必须在 M4 收掉。
+而且我赞成你的判断：
+C now 可以是当前最小扰动落脚点，但 在 M4 结束前必须真实迁到 A（unique index per run），否则就是把已知短视点带入后续 phase。
+
+2. p5_benchmark_report.py --case 现在仍是“干跑壳子”，不是实际 benchmark runner
+
+这是当前最明确的伪功能点。
+
+当前 benchmark 文档自己已经明确写了：
+
+--case 仍然只是 harness-validation mode
+full benchmark execution 还在后续阶段
+
+而代码里这个 runner 也确实只是：
+
+计一下 perf_counter
+unit_count = 0
+throughput_units_per_second = None
+delivery_summary.available = False
+recovery_summary.available = False
+本质上它现在不是实际执行 benchmark case，而是 schema/CLI 校验器。
+
+风险：
+
+名字像“benchmark runner”，实际不是
+后面很容易被误用成“已经有真实 benchmark 执行入口”
+一旦继续叠功能，会形成“看起来完整、实际不执行”的伪平台
+
+结论：
+S4 必须明确把它升级成至少能承接 S3 真实结果的 canonical result path，不能继续只停在 dry-run 壳子。
+
+3. M4 真实跑数仍依赖 pytest test ids 作为 benchmark carriers
+
+这是当前的产品化隐患，不是立刻的 bug，但不能忽视。
+
+当前 S3 的真实 benchmark 是通过：
+
+test_p45_m7_...
+test_destination_filesystem.py -k ...
+test_p45_destination_wave1_service_live.py -k ...
+test_p5_recovery_summary_...
+这些 test ids 来承载的。
+
+这在 M4 第一轮可以接受，但它不是长远 benchmark product surface。
+
+风险：
+
+benchmark execution contract 依赖测试命名，不稳定
+重构测试名会破坏 benchmark lane
+对非作者不友好
+难以演进到独立 benchmark runner / benchmark suite
+
+结论：
+S4 至少要把“benchmark case ↔ execution carrier”正式编码。
+不一定这一轮就完全摆脱 pytest，但不能继续只靠口头映射。
+
+4. partial surfaces 还没有在统一摘要里与 usable-now 字段并排冻结
+
+这是当前最危险的误导型短视点。
+
+你已经明确指出：
+
+process_cpu_ms
+unit_count
+throughput_units_per_second
+replay_attempt_count
+requeue_count
+resource_usage_snapshot
+prometheus_metrics_surface
+很多仍是 partial，不是 finished SLI/SLO 面。
+
+但当前 benchmark package 主要是在：
+
+registry
+baseline md
+tests
+里表达这个事实。
+summary 面还不够强。
+
+风险：
+
+后面 M5/M6 很容易把 partial 字段误拿去做“准 SLI”
+非作者会以为“既然有字段，就已经成熟可用”
+
+结论：
+S4 必须把 usable-now / partial / not-ready 变成统一、显眼、机器可读且人可读的摘要。
+
+B. P5-M4 内应尽量收口，否则 M5 成本升高的中优先级隐患
+5. anti-mix-layer 规则还主要停在文档和测试上，尚未形成足够强的输出防护
+
+当前文档已经说得很清楚：
+
+source-flow
+destination
+recovery-overhead
+不能混成一个 headline。
+
+你这轮也明确指出：
+
+non-author still partial
+easiest future misread 就是把三层混起来看。
+
+风险：
+
+后面一旦有人写汇总脚本/报表，很容易把不同层直接做一个总表或单 headline
+这会把整个 benchmark system 变成“有数据但解释错误”
+
+结论：
+S4 应把 anti-mix-layer 规则进一步产品化，至少要在：
+
+summary output
+result schema
+report rendering
+中更显眼，不只是留在 md 注释里。
+6. unit_count 在 source-flow case 上还不是一等公民
+
+你已经指出：
+
+uns 和 it 的 unit_count 更依赖 artifact 解释
+不如 destination case 直观。
+
+风险：
+
+throughput-like fields 继续悬空
+后续想比较 repeatability 或 efficiency 时，会发现 source-flow 侧 measurement unit 不够稳定
+
+结论：
+S4 至少要把 source-flow case 的 unit semantics 说明与提取规则收紧。
+不一定现在就做到完美统一，但不能继续模糊。
+
+7. requeue_count / replay_attempt_count 仍是 artifact-backed、case-specific，不是统一 emitted surface
+
+这不是 bug，但如果继续不处理，会成为典型伪指标。
+
+因为字段名已经进了 SLI candidate set，可当前现实仍是：
+
+requeue_count partial
+replay_attempt_count partial
+而不是统一 emitted metric/summary。
+
+风险：
+
+名义上有字段，实际上跨 case 不可稳定比较
+后面很容易被误当成“Zephyr 已统一发出 recovery counters”
+
+结论：
+S4 要么更明确地降级它们为 partial-only fields，要么给出更真实的 extraction path。
+
+C. 当前可接受但必须持续警惕的长期隐患
+8. benchmark environment freeze 里硬编码了当前机器参数
+
+当前 registry/report 里直接写入了：
+
+CPU
+memory
+OS
+drive
+TUN mode
+known tmp noise
+这些都是当前 machine freeze 的事实，本阶段这样做有其必要性。
+
+但长期看，这是固定参数隐患：
+
+风险：
+
+机器一变，artifact 立刻过时
+如果后面有人把它当运行时自动识别结果，就会误解
+
+结论：
+当前可接受，但 M4/S5 应明确这是 frozen benchmark environment metadata，不是动态 runtime detection surface。
+
+9. OpenSearch local HTTPS + skip-TLS-verify reality 如果不加边界，容易渗出到后续生产认知
+
+当前 benchmark 工件里已经诚实写了：
+
+local OpenSearch uses HTTPS with skip-TLS-verify for self-signed local validation
+这是当前真实 substrate 现实。
+
+它本身不是错。
+隐患在于，如果后面不持续强调“这是 local validation reality”，就会在部署阶段被误继承。
+
+结论：
+这是必须持续压住的 bounded caveat，不能让它变成默认产品行为认知。
+
+10. intentional alias support 会扩张 contract surface
+
+这条已经在 S0 收口，但从产品角度仍要记一笔。
+
+你现在已经确认：
+
+Google Drive alias support 是 intentional
+因此新增了 explicit alias acceptance test。
+
+这没问题，但它意味着：
+
+contract surface 变宽了
+未来如果 alias 越来越多，会加大配置面复杂度
+
+结论：
+当前不是阻塞项，但后面应该控制 alias surface，不要继续无节制扩大。
+
+
+
+Token usage: total=7,734,706 input=7,110,081 (+ 115,707,008 cached) output=624,625 (reasoning 219,016)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+Token usage: total=8,975,068 input=8,283,373 (+ 132,841,728 cached) output=691,695 (reasoning 233,410)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+Token usage: total=10,380,666 input=9,603,544 (+ 159,122,432 cached) output=777,122 (reasoning 244,330)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+Token usage: total=11,657,557 input=10,825,796 (+ 170,780,416 cached) output=831,761 (reasoning 254,672)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+Token usage: total=12,539,154 input=11,618,270 (+ 182,907,648 cached) output=920,884 (reasoning 268,715)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+请你根据真实情况和长远考虑填写，如果信息不足就去farrz901-art/Zephyr-dev at 30d00de74fd8e583a8c27c0cffe2c59c435b4cdf对应的SHA版本仓库中检索对应文件的关键信息
+
+
+Token usage: total=13,170,545 input=12,186,806 (+ 191,736,960 cached) output=983,739 (reasoning 282,168)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> $env:ZEPHYR_P45_HOME="E:\zephyr_env\.config\zephyr\p45"
+(zephyr) PS E:\Github_Projects\Zephyr> $root=".tmp\p5_user_validation_b_real"
+(zephyr) PS E:\Github_Projects\Zephyr> New-Item -ItemType Directory -Force "$root\inputs" | Out-Null
+(zephyr) PS E:\Github_Projects\Zephyr> New-Item -ItemType Directory -Force "$root\out" | Out-Null
+(zephyr) PS E:\Github_Projects\Zephyr> $marker="ZEPHYR-P5-USER-UNS-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [guid]::NewGuid().ToString()
+(zephyr) PS E:\Github_Projects\Zephyr>
+(zephyr) PS E:\Github_Projects\Zephyr> @"
+>> # Zephyr P5 User UNS Validation
+>>
+>> This is a real user-created document for P5 validation.
+>>
+>> Marker:
+>> $marker
+>>
+>> Expected behavior:
+>> Zephyr should process this document through the UNS flow, write filesystem artifacts, emit run_meta.json, delivery_receipt.json, and usage_record.json.
+>> "@ | Set-Content "$root\inputs\user_uns_document.txt" -Encoding UTF8
+(zephyr) PS E:\Github_Projects\Zephyr>
+(zephyr) PS E:\Github_Projects\Zephyr> Write-Host "MARKER=$marker"
+MARKER=ZEPHYR-P5-USER-UNS-20260426-222530-5ac61eb2-2706-40f9-ab6b-f57190b9bfed
+(zephyr) PS E:\Github_Projects\Zephyr> Get-Content "$root\inputs\user_uns_document.txt"
+# Zephyr P5 User UNS Validation
+
+This is a real user-created document for P5 validation.
+
+Marker:
+ZEPHYR-P5-USER-UNS-20260426-222530-5ac61eb2-2706-40f9-ab6b-f57190b9bfed
+
+Expected behavior:
+Zephyr should process this document through the UNS flow, write filesystem artifacts, emit run_meta.json, delivery_receipt.json, and usage_record.json.
+(zephyr) PS E:\Github_Projects\Zephyr> @'
+>> from __future__ import annotations
+>>
+>> import json
+>> import sys
+>> from datetime import datetime, timezone
+>> from pathlib import Path
+>>
+>> from zephyr_core import DocumentRef, PartitionStrategy, RunContext
+>> from zephyr_ingest.destinations.filesystem import FilesystemDestination
+>> from zephyr_ingest.runner import RunnerConfig, run_documents
+>>
+>> input_path = Path(sys.argv[1]).resolve()
+>> out_root = Path(sys.argv[2]).resolve()
+>>
+>> if not input_path.exists():
+>>     raise SystemExit(f"input missing: {input_path}")
+>>
+>> timestamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+>> run_id = "p5-user-uns-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+>>
+>> doc = DocumentRef(
+>>     uri=str(input_path),
+>>     source="local_file",
+>>     discovered_at_utc=timestamp,
+>>     filename=input_path.name,
+>>     extension=input_path.suffix.lower(),
+>>     size_bytes=input_path.stat().st_size,
+>> )
+>>
+>> cfg = RunnerConfig(
+>>     out_root=out_root,
+>>     strategy=PartitionStrategy.AUTO,
+>>     force=True,
+>>     destination=FilesystemDestination(),
+>> )
+>>
+>> ctx = RunContext.new(
+>>     pipeline_version="p5-user-validation",
+>>     run_id=run_id,
+>>     timestamp_utc=timestamp,
+>> )
+>>
+>> stats = run_documents(
+>>     docs=[doc],
+>>     cfg=cfg,
+>>     ctx=ctx,
+>>     flow_kind="uns",
+>> )
+>>
+>> print(json.dumps({
+>>     "run_id": run_id,
+>>     "input": str(input_path),
+>>     "out_root": str(out_root),
+>>     "stats": {
+>>         "total": stats.total,
+>>         "success": stats.success,
+>>         "failed": stats.failed,
+>>         "skipped_unsupported": stats.skipped_unsupported,
+>>         "skipped_existing": stats.skipped_existing,
+>>     }
+>> }, ensure_ascii=False, indent=2))
+>> '@ | Set-Content "$root\run_uns_user_flow.py" -Encoding UTF8
+(zephyr) PS E:\Github_Projects\Zephyr> uv run --locked --no-sync python "$root\run_uns_user_flow.py" "$root\inputs\user_uns_document.txt" "$root\out" `
+>>   | Tee-Object "$root\b_real_01_run.txt"
+{
+  "run_id": "p5-user-uns-20260426142829",
+  "input": "E:\\Github_Projects\\Zephyr\\.tmp\\p5_user_validation_b_real\\inputs\\user_uns_document.txt",
+  "out_root": "E:\\Github_Projects\\Zephyr\\.tmp\\p5_user_validation_b_real\\out",
+  "stats": {
+    "total": 1,
+    "success": 1,
+    "failed": 0,
+    "skipped_unsupported": 0,
+    "skipped_existing": 0
+  }
+}
+(zephyr) PS E:\Github_Projects\Zephyr> Get-ChildItem "$root\out" -Recurse | Tee-Object "$root\b_real_02_output_tree.txt"
+
+
+    Directory: E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out
+
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d-----         2026/4/26     22:28                3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979
+-a----         2026/4/26     22:28           2494 batch_report.json
+-a----         2026/4/26     22:28            947 usage_record.json
+
+
+    Directory: E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979
+
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+-a----         2026/4/26     22:28            442 delivery_receipt.json
+-a----         2026/4/26     22:28           5326 elements.json
+-a----         2026/4/26     22:28            380 normalized.txt
+-a----         2026/4/26     22:28           1104 run_meta.json
+-a----         2026/4/26     22:28           1808 usage_record.json
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> $docOut = Get-ChildItem "$root\out" -Directory | Select-Object -First 1
+(zephyr) PS E:\Github_Projects\Zephyr>
+(zephyr) PS E:\Github_Projects\Zephyr> Write-Host "DOC_OUT=$($docOut.FullName)"
+DOC_OUT=E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979
+(zephyr) PS E:\Github_Projects\Zephyr>
+(zephyr) PS E:\Github_Projects\Zephyr> Get-Content "$($docOut.FullName)\run_meta.json" | Tee-Object "$root\b_real_03_run_meta.txt"
+{
+  "schema_version": 3,
+  "outcome": "success",
+  "run_id": "p5-user-uns-20260426142829",
+  "pipeline_version": "p5-user-validation",
+  "timestamp_utc": "2026-04-26T14:28:29Z",
+  "document": {
+    "filename": "user_uns_document.txt",
+    "mime_type": null,
+    "sha256": "3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979",
+    "size_bytes": 346,
+    "created_at_utc": "2026-04-26T14:28:51.316706+00:00"
+  },
+  "engine": {
+    "name": "unstructured",
+    "backend": "local",
+    "version": "0.21.5",
+    "strategy": "auto"
+  },
+  "metrics": {
+    "duration_ms": 21308,
+    "elements_count": 15,
+    "normalized_text_len": 352,
+    "attempts": 1
+  },
+  "warnings": [],
+  "error": null,
+  "provenance": {
+    "run_origin": "intake",
+    "delivery_origin": "primary",
+    "execution_mode": "batch",
+    "task_id": "3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979",
+    "task_identity_key": "{\"kind\":\"uns\",\"pipeline_version\":\"p5-user-validation\",\"sha256\":\"3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\"}"
+  }
+}
+(zephyr) PS E:\Github_Projects\Zephyr> Get-Content "$($docOut.FullName)\delivery_receipt.json" | Tee-Object "$root\b_real_04_delivery_receipt.txt"
+{
+  "destination": "filesystem",
+  "ok": true,
+  "details": {
+    "out_dir": "E:\\Github_Projects\\Zephyr\\.tmp\\p5_user_validation_b_real\\out\\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979"
+  },
+  "summary": {
+    "delivery_outcome": "delivered",
+    "failure_retryability": "not_failed",
+    "failure_kind": "not_failed",
+    "error_code": "not_failed",
+    "attempt_count": 1,
+    "payload_count": 1
+  }
+}
+(zephyr) PS E:\Github_Projects\Zephyr> Get-Content "$($docOut.FullName)\usage_record.json" | Tee-Object "$root\b_real_05_usage_record.txt"
+{
+  "schema_version": 1,
+  "record_kind": "raw_technical_usage_fact_v1",
+  "non_billing": true,
+  "linkage": {
+    "task_id": "3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979",
+    "run_id": "p5-user-uns-20260426142829",
+    "pipeline_version": "p5-user-validation",
+    "task_identity_key": "{\"kind\":\"uns\",\"pipeline_version\":\"p5-user-validation\",\"sha256\":\"3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\"}",
+    "checkpoint_identity_key": null
+  },
+  "capability_domains_used": {
+    "base": true,
+    "pro": false,
+    "extra": false,
+    "evidence": [
+      "task.kind=uns",
+      "current retained source/destination surface=base"
+    ]
+  },
+  "raw_unit": {
+    "flow_kind": "uns",
+    "primary_raw_unit": "document",
+    "maturity": "stable_current",
+    "derivative_metrics": [
+      "elements_count",
+      "normalized_text_len"
+    ],
+    "not_primary_units": [
+      "page",
+      "delivery_success"
+    ]
+  },
+  "source": {
+    "task_document_source": "local_file",
+    "source_contract_id": null,
+    "source_contract_status": "flow_family_only",
+    "raw_unit_relation": "document_selection"
+  },
+  "result": {
+    "status": "succeeded",
+    "run_outcome": "success",
+    "delivery_outcome": "delivered",
+    "failure_stage": "none",
+    "error_code": null,
+    "failure_retryability": "not_failed",
+    "failure_kind": "not_failed"
+  },
+  "recovery": {
+    "recovery_kind": "primary",
+    "run_origin": "intake",
+    "delivery_origin": "primary",
+    "execution_mode": "batch"
+  },
+  "not_claimed": [
+    "billing",
+    "pricing",
+    "license entitlement",
+    "subscription allowance",
+    "quota decision",
+    "page is a universal raw unit",
+    "distributed runtime evidence"
+  ]
+}
+(zephyr) PS E:\Github_Projects\Zephyr> Select-String -Path "$root\inputs\user_uns_document.txt" -Pattern "ZEPHYR-P5-USER-UNS"
+
+.tmp\p5_user_validation_b_real\inputs\user_uns_document.txt:6:ZEPHYR-P5-USER-UNS-20260426-222530-5ac61eb2-2706-40f9-ab6b-f57190b9bfed
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> Get-ChildItem "$root\out" -Recurse | Sort-Object LastWriteTime -Descending | Select-Object FullName,LastWriteTime,Length | Tee-Object "$root\b_real_06_freshness.txt"
+
+FullName                                                                                                                                            LastWriteTime      Length
+--------                                                                                                                                            -------------      ------
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\usage_record.json                                                                      2026/4/26 22:28:51    947
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\batch_report.json                                                                      2026/4/26 22:28:51   2494
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979                       2026/4/26 22:28:51
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\usage_record.json     2026/4/26 22:28:51   1808
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\delivery_receipt.json 2026/4/26 22:28:51    442
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\run_meta.json         2026/4/26 22:28:51   1104
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\normalized.txt        2026/4/26 22:28:51    380
+E:\Github_Projects\Zephyr\.tmp\p5_user_validation_b_real\out\3330bb71a160a9efb56c4f97a616b1d85e7041ca40bf12b2f139b5f4f7cb7979\elements.json         2026/4/26 22:28:51   5326
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> Select-String -Path "$root\out\**\*" -Pattern "ZEPHYR-P5-USER-UNS" -ErrorAction SilentlyContinue `
+>>   | Tee-Object "$root\b_real_07_marker_search.txt"
+(zephyr) PS E:\Github_Projects\Zephyr> $usage = Get-Content "$($docOut.FullName)\usage_record.json" | ConvertFrom-Json
+(zephyr) PS E:\Github_Projects\Zephyr>
+(zephyr) PS E:\Github_Projects\Zephyr> $usage.record_kind
+raw_technical_usage_fact_v1
+(zephyr) PS E:\Github_Projects\Zephyr> $usage.non_billing
+True
+(zephyr) PS E:\Github_Projects\Zephyr> $usage.capability_domains_used
+
+base   pro extra evidence
+----   --- ----- --------
+True False False {task.kind=uns, current retained source/destination surface=base}
+
+
+(zephyr) PS E:\Github_Projects\Zephyr> $usage.not_claimed
+billing
+pricing
+license entitlement
+subscription allowance
+quota decision
+page is a universal raw unit
+distributed runtime evidence
+(zephyr) PS E:\Github_Projects\Zephyr> Get-ChildItem "$root\out" -Recurse -File |
+>>   Select-String -Pattern "ZEPHYR-P5-USER-UNS" -ErrorAction SilentlyContinue |
+>>   Tee-Object "$root\b_real_07_marker_search_v2.txt"
+(zephyr) PS E:\Github_Projects\Zephyr> Select-String -Path "$($docOut.FullName)\normalized.txt" -Pattern "ZEPHYR-P5-USER-UNS" -Context 2,2 |
+>>   Tee-Object "$root\b_real_07a_marker_normalized.txt"
+(zephyr) PS E:\Github_Projects\Zephyr>
+(zephyr) PS E:\Github_Projects\Zephyr> Select-String -Path "$($docOut.FullName)\elements.json" -Pattern "ZEPHYR-P5-USER-UNS" -Context 2,2 |
+>>   Tee-Object "$root\b_real_07b_marker_elements.txt"
+
+
+severity: minor / major
+likely_owner: operator_docs_helper 或 uns_stream
+issue: 用户很难从输出正文中直接确认自己的 marker 被保留
+not blocker if run_meta/usage/delivery linkage is clear
+
+
+Token usage: total=13,545,722 input=12,502,941 (+ 196,433,664 cached) output=1,042,781 (reasoning 290,116)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+下面是 **P5 final user-style validation 全能力任务表 v1**。
+这里的“全能力”指 **P5/M5 已真实 claim 的能力**，不是 P6/cloud/installer/commercial 能力。S8 已明确：用户验证计划是 `prep_only_not_executed`，不要求读源码，平台侧查看只作为 secondary corroboration 。M5 的 S0–S7 truth index 也已把所有已完成能力层列出：validation frame、baseline matrix、deep closure、stability、cold-operator、release bundle、operational envelope、real workflows 。
+
+---
+
+# 0. 执行前固定环境
+
+```powershell
+cd E:\Github_Projects\Zephyr
+$env:ZEPHYR_P45_HOME="E:\zephyr_env\.config\zephyr\p45"
+```
+
+先跑总入口：
+
+```powershell
+uv run --locked --no-sync python tools/p5_m5_s8_report.py --check-artifacts
+uv run --locked --no-sync python tools/p5_m5_s8_report.py --json
+```
+
+如果这两条不绿，先不要开始用户体验。
+
+---
+
+# 1. 全能力验证任务表
+
+## A. 基线 / closeout / truth package 可发现性
+
+| ID  | 用户任务                   | 验证能力               | 操作                                                                            | 预期成功信号                                                     | 必看证据                                         |
+| --- | ---------------------- | ------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------- |
+| A01 | 确认 P5/M5 总 closeout 可读 | M5 final readiness | `uv run --locked --no-sync python tools/p5_m5_s8_report.py --check-artifacts` | 输出全绿                                                       | `p5_m5_s8_*` artifacts                       |
+| A02 | 查看 M5 阶段 truth index   | S0–S7 能力分层可发现      | `uv run --locked --no-sync python tools/p5_m5_s8_report.py --json`            | 能看到 S0–S7 全部 stage                                         | `validation/p5_m5_s8_stage_truth_index.json` |
+| A03 | 验证不读源码也能发现 truth       | release/handoff    | 打开/读取 `P5_USER_VALIDATION_PLAYBOOK.md` 和 S8 json                              | 能找到用户验证入口、反馈模板、non-claims                                  | `validation/P5_USER_VALIDATION_PLAYBOOK.md`  |
+| A04 | 验证 non-claims 没被误说成能力  | 范围边界               | 查 `p5_m5_s8_non_claims_and_deferred_scope.json`                               | 明确不 claim cloud/K8s/installer/RBAC/enterprise connectors 等 | non-claims artifact                          |
+
+注意：distributed runtime、cloud/K8s/Helm、installer、large-scale load testing、billing/RBAC、enterprise connectors、P6 product shell 都是明确 non-claims 。
+
+---
+
+## B. UNS 文档流能力
+
+| ID  | 用户任务                              | 验证能力                             | 操作                                                      | 预期成功信号                              | 必看证据                                                 |
+| --- | --------------------------------- | -------------------------------- | ------------------------------------------------------- | ----------------------------------- | ---------------------------------------------------- |
+| B01 | 跑 retained UNS 文档流                | UNS source → processing → output | 使用 Google Drive 或 Confluence retained source 路径执行一次文档输入 | 输出 artifact 落地                      | `run_meta.json`, `usage_record.json`                 |
+| B02 | 验证 Google Drive source provenance | Google Drive source truth        | 跑 Google Drive document flow                            | source provenance 不丢                | `p5_source_contract_report.py`, `p5_usage_report.py` |
+| B03 | 验证 Confluence source provenance   | Confluence source truth          | 跑 Confluence document flow                              | provenance / source contract 可读     | `p5_source_contract_report.py`                       |
+| B04 | 检查 UNS 输出落地                       | filesystem destination           | 查看 bounded output path                                  | 有 output artifact、run_meta、receipt  | `delivery_receipt.json`, `run_meta.json`             |
+| B05 | 检查 UNS usage 原始事实                 | usage fact                       | 查看 usage report                                         | 有原始处理单位，不出现计费/扣费语义                  | `usage_record.json`, `tools/p5_usage_report.py`      |
+| B06 | 检查 Base/Pro/Extra 不混淆             | capability-domain truth          | 验证 retained UNS 非 extra 路径不被误说成 Pro/Extra               | 没有 “unexpected Pro/Extra confusion” | capability/product-cut reports                       |
+
+S8 用户计划里 UNS task 的预期就是：跑 retained UNS document flow，确认 filesystem artifacts、`run_meta.json`、`usage_record.json` 出现，并检查 source provenance、usage linkage、output artifact、Pro/Extra confusion 。
+
+---
+
+## C. IT / 结构化与流式 source 能力
+
+| ID  | 用户任务                                    | 验证能力                                   | 操作                                              | 预期成功信号                            | 必看证据                                                 |
+| --- | --------------------------------------- | -------------------------------------- | ----------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| C01 | 跑 retained IT source flow               | IT source → cursor/checkpoint → output | 使用 Kafka partition offset 或 HTTP JSON cursor 路径 | 结构化 source 完成并输出落地                | `usage_record.json`                                  |
+| C02 | 检查 Kafka checkpoint / resume provenance | Kafka source contract                  | 查看 source report                                | checkpoint/cursor identity 明确     | `tools/p5_source_contract_report.py`                 |
+| C03 | 检查 IT usage raw unit                    | usage raw fact                         | 查看 usage runtime contract                       | raw unit 没被扩大成平台级/计费单位            | `validation/p5_usage_runtime_contract.json`          |
+| C04 | 检查 IT 输出落地                              | delivery output                        | 查看 output artifacts                             | artifact 落地且 source linkage 不丢    | `run_meta.json`, `delivery_receipt.json`             |
+| C05 | 检查 source linkage                       | source contract + usage                | 对照 source report 和 usage report                 | source id / usage / provenance 对齐 | `p5_source_contract_report.py`, `p5_usage_report.py` |
+
+S8 用户计划里 IT task 的预期是：运行 retained IT source flow，确认 bounded cursor-linked output、usage/source linkage，并重点观察 cursor/checkpoint 是否不清、usage raw unit 是否被意外扩大、output 是否缺 source linkage 。
+
+---
+
+## D. Destination / delivery 能力
+
+| ID  | 用户任务                                   | 验证能力                   | 操作                           | 预期成功信号                             | 必看证据                      |
+| --- | -------------------------------------- | ---------------------- | ---------------------------- | ---------------------------------- | ------------------------- |
+| D01 | 验证 filesystem delivery                 | filesystem sink        | 执行一个最小 retained output       | 生成 run_meta / success artifacts    | output dir                |
+| D02 | 验证 Kafka destination failure semantics | Kafka destination      | 触发或使用已冻结 failure case        | timeout/failure kind 明确            | `delivery_receipt.json`   |
+| D03 | 验证 webhook failure semantics           | webhook destination    | 触发 retryable failure         | retryable / failure_kind 明确        | receipt/details           |
+| D04 | 验证 OpenSearch failure semantics        | OpenSearch destination | 触发 rate limit / failure case | shared failure semantics 明确        | delivery failure artifact |
+| D05 | 检查 delivery receipt                    | delivery contract      | 查看 delivery receipt          | destination、ok/failure、details 可解释 | `delivery_receipt.json`   |
+| D06 | 检查 batch report                        | batch output           | 跑 batch/fanout 场景            | batch success/failure symmetry 可读  | `batch_report.json`       |
+
+---
+
+## E. Failure / recovery / replay / requeue 能力
+
+| ID  | 用户任务                            | 验证能力                            | 操作                                        | 预期成功信号                         | 必看证据                       |
+| --- | ------------------------------- | ------------------------------- | ----------------------------------------- | ------------------------------ | -------------------------- |
+| E01 | 选择或触发 retained delivery failure | failure visibility              | 运行 failure/recovery 用户任务                  | 失败不被吞                          | `delivery_receipt.json`    |
+| E02 | 验证 failure classification       | failure model                   | 查看 receipt/details                        | failure_kind / retryability 明确 | receipt details            |
+| E03 | 执行 replay path                  | replay                          | replay DLQ / failed delivery              | 从 failed/DLQ 进入 done 或明确结果     | replay artifact            |
+| E04 | 执行 requeue path                 | requeue                         | 对 poison/stale task 做 requeue             | requeue provenance 独立          | recovery operator report   |
+| E05 | 执行 inspect path                 | read-only inspect               | inspect queue/recovery state              | inspect 不改变状态                  | inspect output             |
+| E06 | 检查 governance receipt           | audit/governance                | 查看 `_governance/actions/<action_id>.json` | 有 action、run linkage、result    | governance receipt         |
+| E07 | 检查 post-recovery linkage        | usage/provenance after recovery | 对照 usage/provenance/governance            | recovery 后 linkage 不乱          | usage + governance reports |
+
+S8 用户计划里 failure/recovery task 的标准是：failure classification → replay or requeue → verify/governance receipt，并重点观察 failure 是否被吞、replay/requeue 是否不清、receipt 是否缺失、usage/provenance 是否不一致 。
+
+---
+
+## F. Queue / governance / operator 能力
+
+| ID  | 用户任务                                 | 验证能力                   | 操作                                                                                        | 预期成功信号                         | 必看证据                           |
+| --- | ------------------------------------ | ---------------------- | ----------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------ |
+| F01 | 查看 recovery operator summary         | operator summary       | `uv run --locked --no-sync python tools/p5_recovery_operator_report.py --check-artifacts` | report 可读且绿                    | recovery report                |
+| F02 | 检查 poison / DLQ / provenance history | queue/recovery history | 查看 recovery report 或 artifact                                                             | queue、delivery、provenance 能连起来 | recovery summary               |
+| F03 | 检查 governance audit                  | governance audit       | `uv run --locked --no-sync python tools/p5_governance_audit_report.py --check-artifacts`  | audit artifact 可读              | governance report              |
+| F04 | 验证 manual action 不是 RBAC             | governance boundary    | 查看 governance receipt                                                                     | 只是 audit/manual-action，不是权限审批  | non-claims + governance matrix |
+| F05 | 非作者可解释                               | cold-operator proof    | 不读源码，只用 helper/report 回答发生了什么                                                             | 能解释 task/run/failure/recovery  | S4 operator artifacts          |
+
+---
+
+## G. Fanout / composition 能力
+
+| ID  | 用户任务                          | 验证能力                       | 操作                             | 预期成功信号                             | 必看证据                          |
+| --- | ----------------------------- | -------------------------- | ------------------------------ | ---------------------------------- | ----------------------------- |
+| G01 | 跑 fanout all-ok               | fanout composition         | 执行 retained fanout all-ok path | aggregate ok                       | fanout receipt / batch report |
+| G02 | 跑 fanout partial failure      | partial failure visibility | 执行 fanout any-fail path        | partial failure 可见，不被吞             | shared summary                |
+| G03 | 检查 child outputs              | child output visibility    | 查看每个 child destination 输出      | child / aggregate 分开               | child outputs                 |
+| G04 | 检查 shared summary             | shared failure summary     | 查看 shared summary              | failed children agree 时 summary 明确 | `batch_report.json`           |
+| G05 | 检查 fanout 不被误当 sink connector | architecture boundary      | 记录你理解的 fanout 行为               | fanout 是 composition/orchestration | S7 workflow views             |
+| G06 | 检查 scope mixing               | output isolation           | 对照 child/aggregate paths       | child 和 aggregate 没混               | output paths                  |
+
+S8 用户计划里 fanout task 要看 aggregate/shared-summary、child outputs、all-ok vs partial-failure 分离，并明确 fanout 不应解释成 sink connector 。
+
+---
+
+## H. Usage / provenance / source contract 能力
+
+| ID  | 用户任务                            | 验证能力                | 操作                                                                                      | 预期成功信号               | 必看证据                            |
+| --- | ------------------------------- | ------------------- | --------------------------------------------------------------------------------------- | -------------------- | ------------------------------- |
+| H01 | 查看 usage report                 | usage raw facts     | `uv run --locked --no-sync python tools/p5_usage_report.py --check-artifacts`           | usage artifact 可读    | usage report                    |
+| H02 | 检查 usage 不等于 billing            | commercial boundary | 查看 usage fields                                                                         | 只记录 raw facts，不扣费/计价 | usage contract                  |
+| H03 | 查看 source contract report       | source contract     | `uv run --locked --no-sync python tools/p5_source_contract_report.py --check-artifacts` | source ids 可读        | source contract matrix          |
+| H04 | 检查 provenance.run_origin        | provenance          | 查看 run/provenance artifacts                                                             | run origin 明确        | provenance fields               |
+| H05 | 检查 provenance.delivery_origin   | delivery provenance | replay/fanout/failure 中查看 delivery origin                                               | delivery origin 不混   | provenance fields               |
+| H06 | 检查 usage/source/governance 三方一致 | linkage             | 对照三个 helper report                                                                      | 三方能相互解释              | usage/source/governance reports |
+
+---
+
+## I. Capability domain / product cut 能力
+
+| ID  | 用户任务                        | 验证能力                  | 操作                                                                                        | 预期成功信号                                       | 必看证据                 |
+| --- | --------------------------- | --------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------- |
+| I01 | 查看 capability domain report | Base/Pro/Extra 技术域    | `uv run --locked --no-sync python tools/p5_capability_domain_report.py --check-artifacts` | 技术域可读                                        | capability matrix    |
+| I02 | 验证 Base 技术域                 | Base boundary         | 检查 retained sources/dests                                                                 | 当前 retained connectors 是 Base/non-enterprise | capability artifact  |
+| I03 | 验证 Pro 技术域表达                | Pro boundary          | 检查 Pro = Base + current uns extra                                                         | 不含商业授权                                       | capability artifact  |
+| I04 | 验证 Extra 技术域表达              | Extra boundary        | 检查 audio/model_init/future unsupported docs/enterprise incubating                         | 只是技术 incubating，不是付费权限                       | capability artifact  |
+| I05 | 查看 product-cut report       | product cut readiness | `uv run --locked --no-sync python tools/p5_product_cut_report.py --check-artifacts`       | 可裁切 truth 可读                                 | product-cut manifest |
+| I06 | 检查 product cut 不等于 license  | commercial boundary   | 查看 product-cut report                                                                     | 不出现 license/HWID/entitlement                 | non-claims           |
+
+Non-claims 明确写了 Base/Pro/Extra 是技术能力域，不是 pricing/entitlement；billing/pricing/entitlement、RBAC、enterprise connectors 都不属于 M5 claim 。
+
+---
+
+## J. Stability / cleanup / bounded envelope 能力
+
+| ID  | 用户任务                              | 验证能力                        | 操作                                                                            | 预期成功信号                    | 必看证据                           |
+| --- | --------------------------------- | --------------------------- | ----------------------------------------------------------------------------- | ------------------------- | ------------------------------ |
+| J01 | 查看 S3 stability package           | repeatability/cleanup truth | `uv run --locked --no-sync python tools/p5_m5_s3_report.py --check-artifacts` | stability artifacts 绿     | S3 artifacts                   |
+| J02 | 查看 S6 operational envelope        | bounded same-host envelope  | `uv run --locked --no-sync python tools/p5_m5_s6_report.py --check-artifacts` | envelope artifacts 绿      | S6 artifacts                   |
+| J03 | 检查 bounded，不是 load test           | scope boundary              | 查看 S6 success criteria / non-claims                                           | 不声称大规模并发                  | S6 + non-claims                |
+| J04 | 检查 cleanup/rerun 没 dirty-state 依赖 | cleanup discipline          | 对照 S3/S6/S7 success criteria                                                  | no dirty-state dependence | stage truth / success criteria |
+| J05 | 检查 helper/report 绿                | operational signal          | 运行 S5/S6/S7/S8 helper checks                                                  | 全绿                        | helper outputs                 |
+
+S6 在 stage truth index 中只证明 retained/local/bounded operational envelope，不证明 cloud/distributed/large-scale load testing/installer envelope 。
+
+---
+
+## K. Release / handoff / closeout 能力
+
+| ID  | 用户任务                     | 验证能力                                | 操作                                                                            | 预期成功信号                                              | 必看证据             |
+| --- | ------------------------ | ----------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------- | ---------------- |
+| K01 | 查看 release bundle        | release-consumable reference bundle | `uv run --locked --no-sync python tools/p5_m5_s5_report.py --check-artifacts` | bundle artifacts 可读                                 | S5 manifest      |
+| K02 | 查看 S8 closeout           | final closeout                      | `uv run --locked --no-sync python tools/p5_m5_s8_report.py --json`            | 能发现 stage truth / closeout / non-claims / user plan | S8 json          |
+| K03 | 验证 handoff 不等于 installer | release boundary                    | 查 S5/S8 report                                                                | 写的是 reference bundle，不是 installer                   | S5/S8 artifacts  |
+| K04 | 验证不用读源码                  | handoff usability                   | 只用 helper/report/json 找 truth                                                 | 能找到能力、non-claims、用户验证任务                             | helper/report    |
+| K05 | 检查 runtime env 没被替换      | runtime truth                       | 确认使用 `E:\zephyr_env\.config\zephyr\p45`                                       | 没有 repo 内临时 env 取代真实 env                            | env + non-claims |
+| K06 | 查看 P5 用户验证 playbook      | final validation readiness          | 打开 `validation/P5_USER_VALIDATION_PLAYBOOK.md`                                | 能按 playbook 执行和记录反馈                                 | playbook         |
+
+S8 用户任务中 release/handoff task 的目标是：通过 helper/report 和 bundle surfaces 发现 retained truth package，并确认不读源码也能验证 stage truth、closeout checks、non-claims、user validation prep 。
+
+---
+
+# 2. 最终用户体验主任务顺序
+
+建议你按这个顺序跑，减少返工：
+
+| 顺序 | 任务组             | 目的                                      |
+| -- | --------------- | --------------------------------------- |
+| 1  | A + K           | 先确认 closeout/handoff 入口存在               |
+| 2  | B               | 验证 UNS 文档用户流                            |
+| 3  | C               | 验证 IT/结构化 source 用户流                    |
+| 4  | D + H           | 验证 delivery、usage、source、provenance     |
+| 5  | E + F           | 验证 failure/recovery/operator/governance |
+| 6  | G               | 验证 fanout composition                   |
+| 7  | I               | 验证能力域 / product cut 不混商业授权              |
+| 8  | J               | 验证 stability/envelope 边界                |
+| 9  | A04 + K03 + K05 | 最后再确认 non-claims 没被误 claim              |
+
+---
+
+# 3. 每条任务的反馈记录格式
+
+你每执行一项，都按这个最小模板记录。S8 已经冻结了完整反馈字段、严重级别和 owner enum，包括 blocker / major / minor / note，以及 core_runtime、source、destination、governance、usage_provenance、operator_docs_helper、release_bundle、product_shell_later 等 owner 分类 。
+
+```text
+task_id:
+user_action:
+expected_result:
+actual_result:
+user_facing_issue:
+operator_facing_issue:
+artifact_facing_issue:
+usage_provenance_governance_issue:
+source_destination_issue:
+failure_recovery_issue:
+severity: blocker / major / minor / note
+blocks_p5_closeout: yes/no
+likely_owner:
+evidence_path_screenshot_or_command_output:
+triage_note:
+belongs_in_p5_closeout_or_p6_product_shell:
+```
+
+---
+
+# 4. 验收判定标准
+
+这轮你作为用户体验后，我建议这样判：
+
+| 判定               | 标准                                                                              |
+| ---------------- | ------------------------------------------------------------------------------- |
+| PASS             | 所有 A–K 任务没有 blocker；major 都能归入 P6 product-shell-later 或非阻塞体验问题                  |
+| CONDITIONAL PASS | 有 minor/major，但不影响 P5 核能力真实成立                                                   |
+| NEEDS P5 FIX     | 有 P5 blocker、M5 closeout fix、usage/provenance/governance/source/delivery 核心链路断裂 |
+| OUT OF SCOPE     | 需求落在 cloud/K8s/installer/billing/RBAC/enterprise connector/P6 product shell     |
+
+一句话：
+**这张表不是只测 happy path，而是把 P5 截止目前 claim 的 source、destination、workflow、failure、usage、provenance、governance、operator、release/handoff、bounded envelope、capability domain、product cut、non-claims 全部纳入用户式验证。**
+
+
+
+
+
+
+
+
+
+Token usage: total=21,314,920 input=19,929,337 (+ 265,229,696 cached) output=1,385,583 (reasoning 400,347)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+P5.1-M4 final: PASS
+
+- P4.5 substrate: PASS after MinIO port migration to 59100
+- source matrix: 10 retained
+- destination matrix: 10 retained
+- backend: 1, not counted as destination
+- source spec fields empty: 0
+- readiness fail: 0
+- representative N×M: 20/20 pass
+- destination evidence: 40/40 delivery_ok/token_pass
+- remote_only_content_evidence_gap: 0
+- repair plan active blockers: 0
+- non-blocking notes: backend.uns_api.v1 skip_env, ClickHouse historical lock, IT state/log future hardening
+
+
+
+P5.1-M4: PASS / sealed
+
+- 10 source retained
+- 10 destination retained
+- backend.uns_api.v1 excluded from destination matrix
+- readiness fail: 0
+- representative N×M: 20/20 pass
+- destination evidence: 40/40 pass
+- source spec fields empty: 0
+- repair plan active blockers: 0
+- P4.5 substrate: healthy after MinIO port 59100 migration
+
+Token usage: total=23,285,083 input=21,812,546 (+ 281,500,800 cached) output=1,472,537 (reasoning 420,628)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+› SUCCESS: The process with PID 13264 (child process of PID 10152) has been terminated.
+SUCCESS: The process with PID 10152 (child process of PID 38100) has been terminated.
+SUCCESS: The process with PID 38100 (child process of PID 37072) has been terminated.
+SUCCESS: The process with PID 37072 (child process of PID 14640) has been terminated.
+Token usage: total=24,377,885 input=22,845,673 (+ 289,033,344 cached) output=1,532,212 (reasoning 441,942)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+
+
+
+
+
+明白，你的意思是：P6 的任务可以不局限于最小实现，而是可以适度扩张，让 P6 最终落地时更饱满、商业化更完整，同时还要在六仓边界和 Zephyr-dev 的污染防线上形成可控、安全的约束。你还提到 UI/动画/编排设计会在另一个对话窗口处理，你需要我在 P6 规划中标注哪些素材任务需要提供给 UI/设计窗口。
+
+根据你的需求，我可以帮你生成一个 **P6 全局拆分和 M-S 任务设计方案**，特点如下：
+
+---
+
+## P6 总体设计原则
+
+1. **六仓结构明确**：Zephyr-dev / Base / Pro / Web / Web-core / Site。
+2. **Zephyr-dev 纯净核**：不包含商业逻辑，所有 entitlement/payment/license/risk/download 判断只存在 Web-core。
+3. **P6 任务可扩展**：允许各 M-S 任务超过最小实现，确保商业化落地饱满。
+4. **UI/动画/视觉设计接口**：在任务中明确哪些产物需要 UI/动画素材或 logo，交由专门对话窗口处理。
+5. **任务分层**：M级主任务 → M-S 子任务 → 可生成交付物/验收标准。
+6. **Codex 协作范围**：Codex 可负责脚本、文档、骨架实现，但不改核心商业逻辑和 secrets。
+
+---
+
+## P6-M1：六仓边界 + Zephyr-dev 纯净核防线
+
+* **目标**：固定母仓边界、防止商业污染。
+* **M-S 子任务**：
+
+  1. PURE_CORE_BOUNDARY.md
+  2. P6_DERIVATION_POLICY.md
+  3. commercial_contamination_denylist.json
+  4. p6_commercial_contamination_scan.py + 测试
+  5. CI/安全扫描接入
+* **UI/动画**：无，需要的是文档和扫描规则。
+
+---
+
+## P6-M2：public/private core export与派生机制
+
+* **目标**：定义 public/public core、Base/Pro 依赖的私有子集。
+* **M-S 子任务**：
+
+  1. public_core_export_manifest.json
+  2. private_core_export_manifest.json
+  3. 版本来源和 SHA 签名策略
+  4. NOTICE/SBOM preflight
+* **UI/动画**：无。
+
+---
+
+## P6-M3：Base 免费桌面产品 MVP
+
+* **目标**：Base 可运行、公开下载。
+* **M-S 子任务**：
+
+  1. Base repo scaffold
+  2. Base desktop shell + local file flow
+  3. Base installer skeleton
+  4. Base update manifest consumer
+  5. Base UX诊断
+* **UI/动画**：Base shell UI/窗口布局、错误提示图标、local flow反馈动画。
+
+---
+
+## P6-M4：Pro 私有桌面产品 + entitlement
+
+* **目标**：Pro 能 build/run，有 Pro-only 功能入口和 entitlement client。
+* **M-S 子任务**：
+
+  1. Pro repo scaffold
+  2. Pro desktop shell + Pro-only UI
+  3. entitlement client contract
+  4. offline grace skeleton
+  5. Pro private build preflight
+* **UI/动画**：Pro-only UI 界面、激活面板、状态指示动画。
+
+---
+
+## P6-M5：Web-core 商业中枢
+
+* **目标**：服务端主控商业逻辑。
+* **M-S 子任务**：
+
+  1. Web-core repo scaffold
+  2. DB schema v1
+  3. 用户 session/JWT
+  4. order/payment callback skeleton
+  5. entitlement/license/device service
+  6. controlled download service
+  7. usage/quota ledger
+  8. API gate skeleton
+  9. risk event skeleton
+  10. security review gate
+* **UI/动画**：无。
+
+---
+
+## P6-M6：Web 前端 + bounded demo
+
+* **目标**：GO 按钮后的最小在线入口。
+* **M-S 子任务**：
+
+  1. Web repo scaffold
+  2. Web-core API integration
+  3. bounded Web/API task demo
+  4. Web UX error states
+* **UI/动画**：Dashboard、登录页、任务提交页、下载/购买页动画。
+
+---
+
+## P6-M7：Site 官网 + 法律 + 品牌
+
+* **目标**：官网上线、法务/品牌宣发可用。
+* **M-S 子任务**：
+
+  1. Site repo scaffold
+  2. GO/download/purchase routes
+  3. Pricing & boundary page
+  4. Legal docs v1
+  5. Brand visual v1
+* **UI/动画**：全站视觉设计、Logo、产品截图、动画素材、landing copy。
+
+---
+
+## P6-M8：签名分发 + 更新权 + 下载控制 hard gates
+
+* **目标**：Base/Pro 安装包签名、更新权控制、下载审计。
+* **M-S 子任务**：
+
+  1. artifact signing pipeline
+  2. signed update manifest
+  3. Base public update check
+  4. Pro update entitlement check
+  5. Pro download hard gate
+  6. security hard gate audit
+* **UI/动画**：更新提示界面、下载动画反馈。
+
+---
+
+## P6-M9：P6 全链路商业验收
+
+* **目标**：端到端体验闭环。
+* **M-S 子任务**：
+
+  1. happy path E2E
+  2. negative path E2E
+  3. commercial security gate report
+  4. overclaim scan
+* **UI/动画**：E2E 流程演示动画/截图。
+
+---
+
+## P6-M10：P6 Final Release Candidate / 封档
+
+* **目标**：P6 全部硬门通过，发布最终 RC。
+* **M-S 子任务**：
+
+  1. release pack JSON/MD
+  2. 六仓版本矩阵
+  3. P7 后置声明
+  4. final go/no-go
+* **UI/动画**：封档宣传图/landing preview。
+
+---
+
+## 下一步建议
+
+* **立即启动**：P6-M1-S1 到 P6-M1-S3（边界文档 + 派生策略 + 商业污染 denylist + 扫描工具）
+* **UI/动画素材任务**：记录 P6-M3/M4/M6/M7 各任务中需要素材的 UI 界面/动画/Logo/landing copy，并在你另一个对话窗口中处理。
+* **Codex 工作范围**：仅负责文档、扫描工具、骨架实现，不碰商业逻辑。
+
+---
+
+我可以帮你生成 **P6-M1 第一轮 Codex prompt** 和 **UI素材需求列表**，保证 P6 可启动并且商业边界安全。
+
+你希望我现在直接生成这个 prompt 吗？
+
+
+
+
+
+
+
+
+
+• M3 scaffold outputs are complete. I’m marking implementation/tests done and closing with the validated dry-run results plus the one environment caveat: pytest on this Windows
+  machine still ends with directory ACL cleanup noise, but the scaffold test logic itself passed via direct harness.
+
+• Updated Plan
+  └ ✔ Inspect current P6 manifests, denylist, and existing P6 tool/test patterns needed for M3 scaffold design
+    ✔ Implement Base/Pro scaffold dry-run tools and export/smoke reporting
+    ✔ Add focused scaffold tests for export validation, representative smoke, and contamination enforcement
+    ✔ Run targeted validation and summarize outputs/issues
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+• Implemented the requested P6-M3 scaffold layer as dry-run tooling only:
+
+  - /E:/Github_Projects/Zephyr/tools/p6_m3_base_scaffold.py
+  - /E:/Github_Projects/Zephyr/tools/p6_m3_pro_scaffold.py
+  - /E:/Github_Projects/Zephyr/tools/p6_m3_export_dry_run.py
+  - /E:/Github_Projects/Zephyr/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p6_m3_scaffold.py
+
+  What changed:
+
+  - Base scaffold consumes only the public subset and stays explicitly non-commercial.
+  - Pro scaffold consumes private subset plus “Extra” capability placeholders, but still does not own commercial truth.
+  - Export dry-run emits:
+      - /E:/Github_Projects/Zephyr/.tmp/p6_m3_scaffold/public_core_export.json
+      - /E:/Github_Projects/Zephyr/.tmp/p6_m3_scaffold/private_core_export.json
+      - /E:/Github_Projects/Zephyr/.tmp/p6_m3_scaffold/representative_nm_smoke.json
+      - /E:/Github_Projects/Zephyr/.tmp/p6_m3_scaffold/report.json
+      - plus Markdown variants in the same folder
+  - Representative smoke is simulated only:
+      - Base: 100 routes total, 6 dry-run-contract-ready, 94 placeholder-only
+      - Pro: 100 routes total, 100 dry-run-contract-ready, 0 real execution
+  - Dependency surface is documented with no new uv add requirement in this scaffold pass.
+  - Installer/runtime CLI hooks are skeleton-only placeholders.
+  - Design-window hooks are marked, but no UI/branding was implemented.
+
+  Validation:
+
+  - ruff check on the new tools/tests: pass
+  - pyright on the new tools: pass
+  - tool artifact generation and --check-artifacts: pass
+  - focused pytest on this machine still hits the existing Windows directory ACL teardown issue, but the 4 scaffold test functions were executed directly via a manual harness
+    and passed.
+
+  Boundary/safety:
+
+  - runtime-home unchanged
+  - no secrets emitted
+  - no connector/runtime logic changed
+  - no commercial logic written into Zephyr-dev
+  - contamination scan remained blocker_count=0
+  - current review-required contamination contexts are still non-blocking historical/docs/tooling hits, now surfaced in the M3 dry-run report (review_required_issues=7369)
+
+  If you want, next I can package this into a P6-M3 handoff report in the same style as M1/M2.
+
+
+
+
+
+
+P6-M3-Prep：Base technical decision + product boundary + UI brief
+P6-M3-S1：Zephyr-base repo scaffold / or scaffold plan
+P6-M3-S2：Base public export consumer wiring
+P6-M3-S3：Base local backend adapter
+P6-M3-S4：Base web UI shell
+P6-M3-S5：Base local file -> filesystem output flow
+P6-M3-S6：Base receipt / evidence / usage viewer
+P6-M3-S7：Base error diagnosis UX
+P6-M3-S8：Base packaging / installer alpha
+P6-M3-S9：Base leakage / commercial contamination / source lineage checks
+P6-M3-S10：Base M3 handoff pack
+
+
+› SUCCESS: The process with PID 32908 (child process of PID 37344) has been terminated.
+SUCCESS: The process with PID 37344 (child process of PID 22584) has been terminated.
+SUCCESS: The process with PID 22584 (child process of PID 35084) has been terminated.
+SUCCESS: The process with PID 35084 (child process of PID 42576) has been terminated.
+Token usage: total=30,382,585 input=28,546,010 (+ 331,771,904 cached) output=1,836,575 (reasoning 508,647)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+› SUCCESS: The process with PID 21024 (child process of PID 18156) has been terminated.
+SUCCESS: The process with PID 18156 (child process of PID 2936) has been terminated.
+SUCCESS: The process with PID 2936 (child process of PID 34176) has been terminated.
+SUCCESS: The process with PID 34176 (child process of PID 29796) has been terminated.
+Token usage: total=32,052,954 input=30,145,500 (+ 341,774,208 cached) output=1,907,454 (reasoning 531,676)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+› SUCCESS: The process with PID 41560 (child process of PID 9544) has been terminated.
+SUCCESS: The process with PID 9544 (child process of PID 41836) has been terminated.
+SUCCESS: The process with PID 41836 (child process of PID 26488) has been terminated.
+SUCCESS: The process with PID 26488 (child process of PID 42828) has been terminated.
+Token usage: total=32,974,420 input=31,022,555 (+ 346,220,288 cached) output=1,951,865 (reasoning 541,159)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+P6-M3-S4：真实 public-core local adapter first slice
+P6-M3-S5：Base local backend runner packaging strategy，嵌入/绑定 public core runner
+P6-M3-S6：Tauri shell 启动与 Rust command bridge
+P6-M3-S7：Web UI shell 接入真实 run_result artifact
+P6-M3-S8：结果页 / evidence / receipt / usage / error UX
+P6-M3-S9：本地文件端到端 smoke
+P6-M3-S10：Windows installer alpha / bundled runtime alpha
+P6-M3-S11：干净机器或隔离环境安装运行验证
+P6-M3-S12：Base 产品 handoff pack
+
+
+
+
+Token usage: total=35,414,876 input=33,297,295 (+ 362,923,264 cached) output=2,117,581 (reasoning 578,289)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+ERROR: The process "7360" not found.
+(zephyr) PS E:\Github_Projects\Zephyr>
+
+
+
+
+
+
+• ## P6-M3-S10 Visible window interaction proof 回传
+
+  ### Zephyr-base
+
+  - previous_head_sha: 7691ec4d8006b62707930fad29a990a9f2fb3601
+  - current_head_sha: 4d80e4ade13af388627183c4f8c9d15a5565bbc1
+  - pushed: true
+  - UI lifecycle hardened: true
+  - window launch attempted: true
+  - window click e2e verified: false
+  - manual proof pack: false
+  - installer built: false
+  - release created: false
+
+  ### Window proof
+
+  - automated launch attempted: true
+  - automated launch process started: true
+  - automated click proof: false
+  - manual proof checker: false
+  - marker found: false
+  - run_result exists: false in .tmp/s10_tauri_window_interaction
+  - billing_semantics: n/a for proof pack, local app-path lifecycle remains false
+  - bundled_runtime_used: n/a for proof pack, local app-path lifecycle remains true
+  - fixture_runner_used: n/a for proof pack, local app-path lifecycle remains false
+  - zephyr_dev_working_tree_required: n/a for proof pack, local app-path lifecycle remains false
+
+  ### UX lifecycle
+
+  - real run mode: true
+  - sample mode retained: true
+  - run status timeline: true
+  - runtime preflight card: true
+  - supported formats notice: true
+  - interaction proof panel: true
+  - output folder plan: true
+  - error panel: true
+  - billing_semantics=false visible: true
+
+  ### Runtime
+
+  - uses bundled adapter: true
+  - uses current Python environment: true
+  - embedded Python runtime: false
+  - wheelhouse bundled: false
+  - installer runtime complete: false
+
+  ### Boundary
+
+  - no BOM: pass
+  - boundary check: pass
+  - UI shell check: pass
+  - UI build: pass
+  - Tauri app path: pass
+  - local result lifecycle UX: pass
+  - commercial terms blocked: 0
+  - network calls blocked: 0
+  - unsupported format claims: 0
+  - license allowed: false
+  - entitlement allowed: false
+  - private core allowed: false
+  - Web-core dependency allowed: false
+  - secrets printed: false
+
+  ### CI
+
+  - workflow updated: true
+  - runs local result lifecycle UX check: true
+  - runs Tauri window launch attempt: true
+  - runs full click e2e: false
+  - requires secrets: false
+
+  ### Zephyr-dev handoff
+
+  - report.json: /E:/Github_Projects/Zephyr/.tmp/p6_m3_s10_window_interaction_handoff/report.json
+  - report.md: /E:/Github_Projects/Zephyr/.tmp/p6_m3_s10_window_interaction_handoff/report.md
+  - status: conditional
+  - active blockers: 0
+  - major gaps: 0
+
+  ### Validation
+
+  - Zephyr-base no BOM: pass
+  - Zephyr-base boundary: pass
+  - Zephyr-base bundle surface: pass
+  - Zephyr-base unsupported surface: pass
+  - Zephyr-base bundled smoke: pass
+  - Zephyr-base tauri command bridge: pass
+  - Zephyr-base UI shell: pass
+  - Zephyr-base Rust bridge CLI: pass
+  - Zephyr-base UI result lifecycle: pass
+  - Zephyr-base UI build: pass
+  - Zephyr-base Tauri app path: pass
+  - Zephyr-base local result lifecycle UX: pass
+  - Tauri window launch attempt: pass
+  - Tauri window interaction proof: fail/expected-conditional
+  - Zephyr-dev ruff: pass
+  - Zephyr-dev pyright: pass
+  - Zephyr-dev pytest or manual harness caveat: standard pytest blocked by the known Windows ACL cleanup limitation; direct focused manual harness passed 2/2
+  - git push status: pass, origin/main == 4d80e4ade13af388627183c4f8c9d15a5565bbc1
+
+  ### Judgment
+
+  - P6-M3-S10: conditional
+  - active blockers: 0
+  - whether visible window interaction proof is proven: not yet
+  - current limitation: visible Tauri window launch is proven and lifecycle UX is hardened, but there is still no validated manual or automated click proof pack in .tmp/
+    s10_tauri_window_interaction
+  - next recommended step: P6-M3-S11: capture a validated manual click-proof pack or automate bounded visible-window interaction
+
+
+
+
+› SUCCESS: The process with PID 18092 (child process of PID 30060) has been terminated.
+SUCCESS: The process with PID 30060 (child process of PID 4332) has been terminated.
+SUCCESS: The process with PID 4332 (child process of PID 29792) has been terminated.
+SUCCESS: The process with PID 29792 (child process of PID 3148) has been terminated.
+Token usage: total=37,441,848 input=35,285,357 (+ 368,414,080 cached) output=2,156,491 (reasoning 596,078)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+› SUCCESS: The process with PID 17756 (child process of PID 22220) has been terminated.
+SUCCESS: The process with PID 22220 (child process of PID 25612) has been terminated.
+SUCCESS: The process with PID 25612 (child process of PID 23740) has been terminated.
+SUCCESS: The process with PID 23740 (child process of PID 21256) has been terminated.
+Token usage: total=40,629,037 input=38,182,387 (+ 409,052,032 cached) output=2,446,650 (reasoning 663,414)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+› SUCCESS: The process with PID 38800 (child process of PID 18944) has been terminated.
+SUCCESS: The process with PID 18944 (child process of PID 20564) has been terminated.
+SUCCESS: The process with PID 20564 (child process of PID 38036) has been terminated.
+SUCCESS: The process with PID 38036 (child process of PID 25208) has been terminated.
+Token usage: total=42,203,082 input=39,645,979 (+ 431,601,024 cached) output=2,557,103 (reasoning 687,310)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+
+› SUCCESS: The process with PID 9480 (child process of PID 32344) has been terminated.
+SUCCESS: The process with PID 32344 (child process of PID 38016) has been terminated.
+SUCCESS: The process with PID 38016 (child process of PID 11448) has been terminated.
+SUCCESS: The process with PID 11448 (child process of PID 20400) has been terminated.
+Token usage: total=42,673,317 input=40,053,785 (+ 439,413,120 cached) output=2,619,532 (reasoning 701,392)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+› SUCCESS: The process with PID 8440 (child process of PID 2596) has been terminated.
+SUCCESS: The process with PID 2596 (child process of PID 996) has been terminated.
+SUCCESS: The process with PID 996 (child process of PID 17540) has been terminated.
+SUCCESS: The process with PID 17540 (child process of PID 12556) has been terminated.
+Token usage: total=44,553,481 input=41,845,503 (+ 451,362,688 cached) output=2,707,978 (reasoning 730,324)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+  {
+    "type": "FormKeysValues",
+    "element_id": "0504e17db6c14e90cbefe632daddd5b3",
+    "text": "# F K5 : 131880930505 RE55H 50401542 FERa 2019409 H29H s 55590 33470 39473 04843",
+    "metadata": {
+      "coordinates": {
+        "points": [
+          [
+            577.1821899414062,
+            12.5
+          ],
+          [
+            577.1821899414062,
+            99
+          ],
+          [
+            759.9589233398438,
+            99
+          ],
+          [
+            759.9589233398438,
+            12.5
+          ]
+        ],
+        "system": "PixelSpace",
+        "layout_width": 814,
+        "layout_height": 501
+      },
+      "filetype": "image/jpeg",
+      "languages": [
+        "eng"
+      ],
+      "page_number": 1,
+      "filename": "fapiao-e1f21666.jpeg",
+      "data_source": {
+        "url": "file:///home/etl/node/downloads/00000000-0000-0000-0000-000000000001-downloader/c12c99e6-fapiao-e1f21666.jpeg",
+        "record_locator": {
+          "protocol": "file",
+          "remote_file_path": "file:///home/etl/node/downloads/00000000-0000-0000-0000-000000000001-downloader/c12c99e6-fapiao-e1f21666.jpeg"
+        }
+      }
+    }
+  },
+
+   {
+    "element_id": "06ac09b1-5c61-4097-9178-cc048692d4f5",
+    "type": "Footer",
+    "text": "2",
+    "metadata": {
+      "is_extracted": true,
+      "detection_class_prob": 0.5779157280921936,
+      "coordinates": {
+        "points": [
+          [
+            1433.4189453125,
+            3784.029477083333
+          ],
+          [
+            1433.4189453125,
+            3833.238037109375
+          ],
+          [
+            1460.0181884765625,
+            3833.238037109375
+          ],
+          [
+            1460.0181884765625,
+            3784.029477083333
+          ]
+        ],
+        "system": "PixelSpace",
+        "layout_width": 2894,
+        "layout_height": 4093
+      },
+      "last_modified": "2026-05-12T20:08:59",
+      "filetype": "application/pdf",
+      "languages": [
+        "zho"
+      ],
+      "page_number": 3,
+      "filename": "hetong2-jiashuiyin.pdf",
+      "bbox": {
+        "x_min": 1433.4189453125,
+        "y_min": 3784.029477083333,
+        "x_max": 1460.0181884765625,
+        "y_max": 3833.238037109375
+      }
+    }
+  },
+
+
+Token usage: total=46,815,341 input=44,044,380 (+ 464,715,904 cached) output=2,770,961 (reasoning 755,909)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+› SUCCESS: The process with PID 13044 (child process of PID 35328) has been terminated.
+SUCCESS: The process with PID 35328 (child process of PID 16140) has been terminated.
+SUCCESS: The process with PID 16140 (child process of PID 25928) has been terminated.
+SUCCESS: The process with PID 25928 (child process of PID 31488) has been terminated.
+Token usage: total=47,004,090 input=44,231,209 (+ 465,849,600 cached) output=2,772,881 (reasoning 756,393)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+› SUCCESS: The process with PID 40408 (child process of PID 12840) has been terminated.
+SUCCESS: The process with PID 12840 (child process of PID 11312) has been terminated.
+SUCCESS: The process with PID 11312 (child process of PID 19796) has been terminated.
+SUCCESS: The process with PID 19796 (child process of PID 7144) has been terminated.
+Token usage: total=48,159,045 input=45,330,555 (+ 477,380,352 cached) output=2,828,490 (reasoning 770,708)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+P0  Unstructured 0.22.x + 参数透传
+P1  PackageManifestV1 + package_id
+P2  zh/html-heavy/invoice/contract profile
+
+P2A：Partitioner enhanced profiles
+P2B：it-stream Airbyte-like structured sync hardening
+
+P3  HTML Composer Node
+P4  Chunker Node + ZephyrChunk
+P5  Embedder Node + 默认轻量 EmbeddingProvider
+P6  Package-aware destination mapping，覆盖现有 10 dest
+P7  Batch workflow runtime：job/task/checkpoint/retry/audit/routing
+P8  轻量 LLMProvider：Extract / NER / Table Description
+P9  DeepSeek-OCR2：OCR fallback / Generative OCR node 试验
+P10 飞书 Source：uns-stream + it-stream 各一个
+P11 中文 benchmark 固化
+P12 Pro/Web SDK/API 接入面稳定
+
+
+
+
+第一层：Pro-pre Core 必须先做
+
+P0：Unstructured 0.22.x + 参数透传
+P1：PackageManifestV1 + package_id
+P2A：Partitioner enhanced profiles
+P2B：it-stream Airbyte-like structured sync hardening
+P6：Package-aware destination mapping
+P7：Batch workflow runtime 的最小版
+P12：Pro/Web SDK/API 接入面稳定
+
+第二层：能力节点增强
+
+P3：HTML Composer Node
+P4：Chunker Node
+P5：Embedder Node
+P8：LLMProvider + Extract / NER / Table Description
+P9：DeepSeek-OCR2 fallback / Generative OCR 试验
+
+
+第三层：连接器和 benchmark
+这些是产品化和中国场景能力：
+
+P10：飞书 Source，uns-stream + it-stream 各一个
+P11：中文 benchmark 固化
+
+
+
+› SUCCESS: The process with PID 9204 (child process of PID 20996) has been terminated.
+SUCCESS: The process with PID 20996 (child process of PID 29716) has been terminated.
+SUCCESS: The process with PID 29716 (child process of PID 34044) has been terminated.
+SUCCESS: The process with PID 34044 (child process of PID 10532) has been terminated.
+Token usage: total=51,557,299 input=48,521,837 (+ 525,329,920 cached) output=3,035,462 (reasoning 834,827)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+› SUCCESS: The process with PID 29012 (child process of PID 19188) has been terminated.
+SUCCESS: The process with PID 19188 (child process of PID 2556) has been terminated.
+SUCCESS: The process with PID 2556 (child process of PID 22120) has been terminated.
+SUCCESS: The process with PID 22120 (child process of PID 18532) has been terminated.
+Token usage: total=52,466,636 input=49,392,279 (+ 535,928,448 cached) output=3,074,357 (reasoning 848,878)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+
+
+• 实验已完成，主代码未改，pyproject.toml / uv.lock 未改，.tmp/paddle_native_exp/ 已清理干净。
+
+  保留的唯一产物是：
+
+  - validation/p6k_ocr1_paddle_native_isolated_report.json
+
+  结论：
+
+  - 当前项目环境下，已经在“torch 预加载 + lang='ch' + 本地模型缓存 + enable_mkldnn=True/False + FLAGS_use_mkldnn=0”条件下直接复现 Paddle native 失败。
+  - 失败仍然是：
+      - OneDnnContext does not have the input Filter
+      - operator < fused_conv2d > error
+  - 这说明它不是 Zephyr wiring、也不是语言归一化问题。
+  - 干净临时 uv 环境的严格对照安装，卡在 scipy wheel 下载超时，未能在本次会话内完成。
+
+  建议：
+
+  - 维持当前 Paddle-first + Tesseract fallback，不要再让 native PaddleOCR 阻塞主线。
+  - 若后续还要继续修，只值得在专门的 runtime lab 里做：
+      - 完整 clean env
+      - 稳定网络/本地 wheel
+      - 再比 PP-OCRv4 和 PP-OCRv3
+
+  当前 git diff 只剩这一个 JSON 报告文件。
+
+
+
+
+
+  › SUCCESS: The process with PID 24184 (child process of PID 34548) has been terminated.
+SUCCESS: The process with PID 34548 (child process of PID 2624) has been terminated.
+SUCCESS: The process with PID 2624 (child process of PID 18332) has been terminated.
+SUCCESS: The process with PID 18332 (child process of PID 9856) has been terminated.
+Token usage: total=54,646,231 input=51,449,502 (+ 563,566,720 cached) output=3,196,729 (reasoning 889,350)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+› SUCCESS: The process with PID 19324 (child process of PID 39108) has been terminated.
+SUCCESS: The process with PID 39108 (child process of PID 42336) has been terminated.
+SUCCESS: The process with PID 42336 (child process of PID 39528) has been terminated.
+SUCCESS: The process with PID 39528 (child process of PID 11900) has been terminated.
+Token usage: total=56,375,748 input=53,115,294 (+ 576,860,416 cached) output=3,260,454 (reasoning 909,816)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+
+› SUCCESS: The process with PID 1664 (child process of PID 19972) has been terminated.
+SUCCESS: The process with PID 19972 (child process of PID 21840) has been terminated.
+SUCCESS: The process with PID 21840 (child process of PID 22388) has been terminated.
+SUCCESS: The process with PID 22388 (child process of PID 39648) has been terminated.
+Token usage: total=56,895,898 input=53,589,137 (+ 584,481,408 cached) output=3,306,761 (reasoning 921,497)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+
+› SUCCESS: The process with PID 11188 (child process of PID 27040) has been terminated.
+SUCCESS: The process with PID 27040 (child process of PID 38880) has been terminated.
+SUCCESS: The process with PID 38880 (child process of PID 40532) has been terminated.
+SUCCESS: The process with PID 40532 (child process of PID 7424) has been terminated.
+Token usage: total=57,450,978 input=54,125,326 (+ 588,245,248 cached) output=3,325,652 (reasoning 926,204)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+
+Token usage: total=59,350,835 input=55,946,928 (+ 599,093,760 cached) output=3,403,907 (reasoning 946,404)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+Token usage: total=63,262,775 input=59,635,695 (+ 625,447,552 cached) output=3,627,080 (reasoning 992,312)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f
+
+Token usage: total=63,761,137 input=60,089,166 (+ 629,909,248 cached) output=3,671,971 (reasoning 1,003,720)
+To continue this session, run codex resume 019d9029-03c8-72a1-b64f-f9413900516f

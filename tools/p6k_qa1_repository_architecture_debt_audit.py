@@ -112,6 +112,7 @@ MISLEADING_DOC_MARKERS = [
     "chunker runtime lives in core",
 ]
 SUSPICIOUS_P45_NAMES = ["p45-test", "p45-live", "p45-real"]
+ARCHIVED_TRANSCRIPTS_PREFIX = "docs/archive/transcripts/"
 
 
 @dataclass(frozen=True)
@@ -546,6 +547,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
         rel_path
         for rel_path in misleading_docs_hits
         if rel_path != "docs/p6k/P6K_QA1_REPOSITORY_ARCHITECTURE_DEBT_AUDIT.md"
+        and not rel_path.startswith(ARCHIVED_TRANSCRIPTS_PREFIX)
     ]
     if workflow_runtime_hits or misleading_docs_hits:
         findings.append(
@@ -798,9 +800,17 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
 
     repo_local_cache = text_map.get("pyproject.toml", "")
     makefile = text_map.get("Makefile", "")
+    pytest_cleanup_tool = text_map.get("tools/pytest_tmp_cleanup.py", "")
+    pytest_cleanup_supported = (
+        "pytest-clean:" in makefile
+        and "test-clean: pytest-clean" in makefile
+        and "tools/pytest_tmp_cleanup.py" in makefile
+        and 'TARGETS = (".pytest_tmp_artifacts", ".pytest_cache")' in pytest_cleanup_tool
+    )
     if (
         ".pytest_tmp_artifacts/.pytest_cache" in repo_local_cache
         and "--basetemp=.pytest_tmp_artifacts" in makefile
+        and not pytest_cleanup_supported
     ):
         findings.append(
             _make_finding(
@@ -821,7 +831,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
                     "Decide whether repo-local pytest temp state is still desired, or move cache "
                     "and basetemp handling behind a managed cleanup/helper convention."
                 ),
-                suggested_phase="P6K-QA1-FIX0",
+                suggested_phase="P6K-QA1-FIX1",
                 safe_to_fix_now=True,
             )
         )
@@ -1032,14 +1042,13 @@ def build_report() -> dict[str, Any]:
         )
     recommended_next_actions.extend(
         [
-            "Normalize active operator/spec examples away from workstation-local absolute paths.",
             (
                 "Inventory duplicated hashing/artifact-write helpers before WF3 or additional "
                 "runtime phases broaden the duplication surface."
             ),
             (
-                "Quarantine or archive transcript-style docs and oversized retained validation "
-                "evidence so future architecture scans stay high-signal."
+                "Keep transcript-style residues archived and continue reducing oversized retained "
+                "validation evidence so future architecture scans stay high-signal."
             ),
         ]
     )
@@ -1049,9 +1058,7 @@ def build_report() -> dict[str, Any]:
             "P6K-QA1-FIX0 P0/P1 boundary cleanup or P6K-WF3 runtime-readiness integration"
         )
     else:
-        next_recommended_phase = (
-            "P6K-WF3 runtime-readiness integration or P6K-QA1-FIX1 P2 maintainability cleanup"
-        )
+        next_recommended_phase = "P6K-WF3 runtime-readiness integration"
 
     return {
         "repository": REPOSITORY,
