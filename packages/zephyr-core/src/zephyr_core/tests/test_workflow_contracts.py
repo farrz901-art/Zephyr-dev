@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
+from typing import cast
 
 import pytest
 
 from zephyr_core.contracts.v2 import (
     PLANNING_CONTRACT_SCHEMA_VERSION,
+    RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
     WORKFLOW_CONTRACT_SCHEMA_VERSION,
+    ModuleRuntimeReadinessV1,
     PlanningDiagnosticV1,
+    RuntimeReadinessSummaryV1,
     WorkflowEdgeV1,
     WorkflowLaneDiagnosticV1,
     WorkflowLaneV1,
@@ -23,6 +27,43 @@ from zephyr_core.contracts.v2 import (
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+
+def _runtime_readiness_payload() -> RuntimeReadinessSummaryV1:
+    module_payload: ModuleRuntimeReadinessV1 = {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "module_id": "uns_partitioner",
+        "module_family": "partition",
+        "selected": True,
+        "inserted_by_planner": False,
+        "required": True,
+        "contract_known": True,
+        "currently_implemented": True,
+        "runtime_ready": True,
+        "side_effect_free": True,
+        "requires_model": False,
+        "requires_network": False,
+        "requires_external_service": False,
+        "requires_credentials": False,
+        "deterministic": True,
+        "readiness_source": "module_runtime_registry",
+        "missing_reason": None,
+    }
+    return {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "ok": True,
+        "contract_path_reachable": True,
+        "runtime_ready": True,
+        "required_modules": ["uns_partitioner"],
+        "runtime_ready_modules": ["uns_partitioner"],
+        "unimplemented_modules": [],
+        "not_runtime_ready_modules": [],
+        "future_modules_required": [],
+        "missing_runtime_contracts": [],
+        "module_readiness": [module_payload],
+        "warnings": [],
+        "errors": [],
+    }
 
 
 def _planning_payload() -> PlanningDiagnosticV1:
@@ -42,6 +83,10 @@ def _planning_payload() -> PlanningDiagnosticV1:
         "missing_modules": [],
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": ["uns_partitioner"],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": _runtime_readiness_payload(),
         "missing_artifact_kinds": [],
         "hidden_compensation_allowed": False,
         "message": "ready",
@@ -182,6 +227,10 @@ def test_workflow_lane_diagnostic_round_trips() -> None:
         "final_output": "package_event",
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": ["uns_partitioner"],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": _runtime_readiness_payload(),
         "message": "ready",
         "severity": "info",
     }
@@ -209,6 +258,10 @@ def test_workflow_plan_diagnostic_round_trips() -> None:
         "final_output": "package_event",
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": ["uns_partitioner"],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": _runtime_readiness_payload(),
         "message": "ready",
         "severity": "info",
     }
@@ -222,6 +275,7 @@ def test_workflow_plan_diagnostic_round_trips() -> None:
         "optional_lane_count": 0,
         "lane_diagnostics": [lane_payload],
         "graph_errors": [],
+        "runtime_readiness_summary": _runtime_readiness_payload(),
         "hidden_compensation_allowed": False,
         "message": "ready",
         "severity": "info",
@@ -243,6 +297,17 @@ def test_workflow_plan_ok_guard_is_enforced() -> None:
         "optional_lane_count": 0,
         "lane_diagnostics": [],
         "graph_errors": [],
+        "runtime_readiness_summary": cast(
+            "RuntimeReadinessSummaryV1",
+            {
+                **_runtime_readiness_payload(),
+                "ok": False,
+                "runtime_ready": False,
+                "required_modules": [],
+                "runtime_ready_modules": [],
+                "module_readiness": [],
+            },
+        ),
         "hidden_compensation_allowed": False,
         "message": "not ready",
         "severity": "warning",
@@ -269,6 +334,42 @@ def test_workflow_lane_ok_guard_is_enforced() -> None:
         "final_output": "package_event",
         "future_modules_required": [],
         "unimplemented_modules": ["chunker"],
+        "runtime_ready_modules": [],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": cast(
+            "RuntimeReadinessSummaryV1",
+            {
+                **_runtime_readiness_payload(),
+                "ok": False,
+                "runtime_ready": False,
+                "required_modules": ["chunker"],
+                "runtime_ready_modules": [],
+                "unimplemented_modules": ["chunker"],
+                "module_readiness": [
+                    {
+                        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+                        "module_id": "chunker",
+                        "module_family": "chunk",
+                        "selected": True,
+                        "inserted_by_planner": False,
+                        "required": True,
+                        "contract_known": True,
+                        "currently_implemented": False,
+                        "runtime_ready": False,
+                        "side_effect_free": True,
+                        "requires_model": False,
+                        "requires_network": False,
+                        "requires_external_service": False,
+                        "requires_credentials": False,
+                        "deterministic": True,
+                        "readiness_source": "module_runtime_registry",
+                        "missing_reason": "module is declared but not implemented",
+                    },
+                ],
+                "warnings": ["unimplemented modules: chunker"],
+            },
+        ),
         "message": "not ready",
         "severity": "warning",
     }

@@ -161,6 +161,9 @@ def _build_lane_compile_result(
         "selected_modules": list(lane_diagnostic["selected_modules"]),
         "future_modules_required": list(lane_diagnostic["future_modules_required"]),
         "unimplemented_modules": list(lane_diagnostic["unimplemented_modules"]),
+        "runtime_ready_modules": list(lane_diagnostic["runtime_ready_modules"]),
+        "not_runtime_ready_modules": list(lane_diagnostic["not_runtime_ready_modules"]),
+        "missing_runtime_contracts": list(lane_diagnostic["missing_runtime_contracts"]),
         "compile_notes": compile_notes,
     }
 
@@ -229,6 +232,21 @@ def compile_workflow_plan_v1(
         for lane_diagnostic in diagnostic["lane_diagnostics"]
         for module_id in lane_diagnostic["unimplemented_modules"]
     )
+    runtime_ready_modules = _unique_sorted(
+        module_id
+        for lane_diagnostic in diagnostic["lane_diagnostics"]
+        for module_id in lane_diagnostic["runtime_ready_modules"]
+    )
+    not_runtime_ready_modules = _unique_sorted(
+        module_id
+        for lane_diagnostic in diagnostic["lane_diagnostics"]
+        for module_id in lane_diagnostic["not_runtime_ready_modules"]
+    )
+    missing_runtime_contracts = _unique_sorted(
+        module_id
+        for lane_diagnostic in diagnostic["lane_diagnostics"]
+        for module_id in lane_diagnostic["missing_runtime_contracts"]
+    )
 
     compiled_plan: CompiledWorkflowPlanV1 = {
         "schema_version": WORKFLOW_COMPILE_SCHEMA_VERSION,
@@ -246,6 +264,10 @@ def compile_workflow_plan_v1(
         "required_modules": required_modules,
         "future_modules_required": future_modules_required,
         "unimplemented_modules": unimplemented_modules,
+        "runtime_ready_modules": runtime_ready_modules,
+        "not_runtime_ready_modules": not_runtime_ready_modules,
+        "missing_runtime_contracts": missing_runtime_contracts,
+        "runtime_readiness": diagnostic["runtime_readiness_summary"],
         "hidden_compensation_allowed": diagnostic["hidden_compensation_allowed"],
         "executable": False,
         "created_at_utc": created_at_utc,

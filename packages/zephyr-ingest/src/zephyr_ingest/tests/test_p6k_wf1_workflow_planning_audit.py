@@ -17,6 +17,9 @@ def test_build_report_captures_required_wf1_scenarios() -> None:
     assert report["scenario_c_ok_is_false"] is True
     assert report["scenario_c_runtime_ready_is_false"] is True
     assert report["scenario_c_contract_path_reachable_is_true"] is True
+    assert report["scenario_c_chunker_runtime_ready_seen"] is True
+    assert report["scenario_c_embedder_not_runtime_ready"] is True
+    assert report["scenario_c_vector_stager_not_runtime_ready"] is True
     assert report["scenario_d_multilane_required_future_not_runtime_ready"] is True
     assert report["scenario_e_optional_future_lane_non_blocking"] is True
     assert report["scenario_f_webhook_without_builder_rejected"] is True
@@ -25,7 +28,6 @@ def test_build_report_captures_required_wf1_scenarios() -> None:
     assert report["unknown_node_errors_detected"] is True
     assert report["m2_m3_m4_m5_compatibility_preserved"] is True
     assert scenarios["scenario_c"]["lane_diagnostics"][0]["future_modules_required"] == [
-        "chunker",
         "embedder",
         "vector_stager",
     ]

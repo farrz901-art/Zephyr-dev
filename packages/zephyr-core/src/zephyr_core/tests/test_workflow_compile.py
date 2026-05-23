@@ -306,8 +306,14 @@ def test_scenario_wf2_c_vector_future_reachable_but_runtime_not_ready() -> None:
     assert compiled["contract_path_reachable"] is True
     assert compiled["runtime_ready"] is False
     assert compiled["executable"] is False
-    assert compiled["future_modules_required"] == ["chunker", "embedder", "vector_stager"]
-    assert compiled["unimplemented_modules"] == ["chunker", "embedder", "vector_stager"]
+    assert compiled["future_modules_required"] == ["embedder", "vector_stager"]
+    assert compiled["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert compiled["unimplemented_modules"] == ["embedder", "vector_stager"]
+    assert compiled["runtime_readiness"]["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert compiled["runtime_readiness"]["future_modules_required"] == [
+        "embedder",
+        "vector_stager",
+    ]
     assert compiled["lane_compile_results"][0]["final_output"] == "vector_payload"
     assert result["severity"] == "warning"
 
@@ -388,6 +394,8 @@ def test_scenario_wf2_e_optional_future_lane_non_blocking() -> None:
     assert compiled["runtime_ready"] is True
     assert result["severity"] == "warning"
     assert compiled["lane_compile_results"][1]["ok"] is False
+    assert compiled["runtime_readiness"]["runtime_ready"] is True
+    assert compiled["runtime_readiness"]["future_modules_required"] == []
     assert (
         compiled.get("notes", {})
         .get("workflow_diagnostic_notes", {})

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+from typing import cast
 
 import pytest
 
 from zephyr_core.contracts.v2 import (
+    RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
     WORKFLOW_COMPILE_SCHEMA_VERSION,
     CompiledWorkflowPlanV1,
+    ModuleRuntimeReadinessV1,
+    RuntimeReadinessSummaryV1,
     WorkflowLaneCompileResultV1,
     WorkflowPlanArtifactV1,
     WorkflowPlanCompileResultV1,
@@ -21,6 +25,43 @@ from zephyr_core.contracts.v2 import (
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+
+def _runtime_readiness_payload() -> RuntimeReadinessSummaryV1:
+    module_payload: ModuleRuntimeReadinessV1 = {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "module_id": "uns_partitioner",
+        "module_family": "partition",
+        "selected": True,
+        "inserted_by_planner": False,
+        "required": True,
+        "contract_known": True,
+        "currently_implemented": True,
+        "runtime_ready": True,
+        "side_effect_free": True,
+        "requires_model": False,
+        "requires_network": False,
+        "requires_external_service": False,
+        "requires_credentials": False,
+        "deterministic": True,
+        "readiness_source": "module_runtime_registry",
+        "missing_reason": None,
+    }
+    return {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "ok": True,
+        "contract_path_reachable": True,
+        "runtime_ready": True,
+        "required_modules": ["uns_partitioner"],
+        "runtime_ready_modules": ["uns_partitioner"],
+        "unimplemented_modules": [],
+        "not_runtime_ready_modules": [],
+        "future_modules_required": [],
+        "missing_runtime_contracts": [],
+        "module_readiness": [module_payload],
+        "warnings": [],
+        "errors": [],
+    }
 
 
 def _plan_payload() -> WorkflowPlanInputV1:
@@ -79,6 +120,7 @@ def _diagnostic_payload() -> WorkflowPlanDiagnosticV1:
         "optional_lane_count": 0,
         "lane_diagnostics": [],
         "graph_errors": [],
+        "runtime_readiness_summary": _runtime_readiness_payload(),
         "hidden_compensation_allowed": False,
         "message": "ready",
         "severity": "info",
@@ -127,6 +169,57 @@ def _compiled_payload() -> CompiledWorkflowPlanV1:
         "required_modules": ["package_event_builder", "uns_partitioner"],
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": ["package_event_builder", "uns_partitioner"],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": cast(
+            "RuntimeReadinessSummaryV1",
+            {
+                **_runtime_readiness_payload(),
+                "required_modules": ["package_event_builder", "uns_partitioner"],
+                "runtime_ready_modules": ["package_event_builder", "uns_partitioner"],
+                "module_readiness": [
+                    {
+                        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+                        "module_id": "package_event_builder",
+                        "module_family": "package",
+                        "selected": True,
+                        "inserted_by_planner": False,
+                        "required": True,
+                        "contract_known": True,
+                        "currently_implemented": True,
+                        "runtime_ready": True,
+                        "side_effect_free": True,
+                        "requires_model": False,
+                        "requires_network": False,
+                        "requires_external_service": False,
+                        "requires_credentials": False,
+                        "deterministic": True,
+                        "readiness_source": "module_runtime_registry",
+                        "missing_reason": None,
+                    },
+                    {
+                        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+                        "module_id": "uns_partitioner",
+                        "module_family": "partition",
+                        "selected": True,
+                        "inserted_by_planner": False,
+                        "required": True,
+                        "contract_known": True,
+                        "currently_implemented": True,
+                        "runtime_ready": True,
+                        "side_effect_free": True,
+                        "requires_model": False,
+                        "requires_network": False,
+                        "requires_external_service": False,
+                        "requires_credentials": False,
+                        "deterministic": True,
+                        "readiness_source": "module_runtime_registry",
+                        "missing_reason": None,
+                    },
+                ],
+            },
+        ),
         "hidden_compensation_allowed": False,
         "executable": False,
         "created_at_utc": "2026-05-22T00:00:00Z",
@@ -164,6 +257,9 @@ def test_workflow_lane_compile_result_round_trips() -> None:
         "selected_modules": ["uns_partitioner", "package_event_builder"],
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": ["package_event_builder", "uns_partitioner"],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
         "compile_notes": [],
     }
     restored = validate_workflow_lane_compile_result_v1(
@@ -214,6 +310,20 @@ def test_executable_must_be_false() -> None:
         "required_modules": [],
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": [],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": cast(
+            "RuntimeReadinessSummaryV1",
+            {
+                **_runtime_readiness_payload(),
+                "ok": False,
+                "runtime_ready": False,
+                "required_modules": [],
+                "runtime_ready_modules": [],
+                "module_readiness": [],
+            },
+        ),
         "hidden_compensation_allowed": False,
         "executable": True,
         "created_at_utc": None,
@@ -244,6 +354,20 @@ def test_prefix_guards_are_enforced() -> None:
         "required_modules": [],
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": [],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": cast(
+            "RuntimeReadinessSummaryV1",
+            {
+                **_runtime_readiness_payload(),
+                "ok": False,
+                "runtime_ready": False,
+                "required_modules": [],
+                "runtime_ready_modules": [],
+                "module_readiness": [],
+            },
+        ),
     }
     with pytest.raises(ValueError, match="compile_id must start"):
         validate_compiled_workflow_plan_v1(compiled)
@@ -259,6 +383,17 @@ def test_ok_guard_is_enforced() -> None:
                 **_diagnostic_payload(),
                 "ok": False,
                 "workflow_runtime_ready": False,
+                "runtime_readiness_summary": cast(
+                    "RuntimeReadinessSummaryV1",
+                    {
+                        **_runtime_readiness_payload(),
+                        "ok": False,
+                        "runtime_ready": False,
+                        "required_modules": [],
+                        "runtime_ready_modules": [],
+                        "module_readiness": [],
+                    },
+                ),
             },
             "ok": False,
             "contract_path_reachable": True,
@@ -266,6 +401,20 @@ def test_ok_guard_is_enforced() -> None:
             "required_modules": [],
             "future_modules_required": [],
             "unimplemented_modules": [],
+            "runtime_ready_modules": [],
+            "not_runtime_ready_modules": [],
+            "missing_runtime_contracts": [],
+            "runtime_readiness": cast(
+                "RuntimeReadinessSummaryV1",
+                {
+                    **_runtime_readiness_payload(),
+                    "ok": False,
+                    "runtime_ready": False,
+                    "required_modules": [],
+                    "runtime_ready_modules": [],
+                    "module_readiness": [],
+                },
+            ),
             "created_at_utc": None,
         },
         "ok": True,

@@ -123,6 +123,18 @@ def build_report() -> dict[str, Any]:
         "scenario_c_contract_path_reachable_is_true": (
             scenario_c["contract_path_reachable"] is True
         ),
+        "scenario_c_chunker_runtime_ready_seen": (
+            "chunker" in scenario_c["runtime_ready_modules"]
+            and "chunker" not in scenario_c["unimplemented_modules"]
+        ),
+        "scenario_c_embedder_not_runtime_ready": (
+            "embedder" in scenario_c["unimplemented_modules"]
+            or "embedder" in scenario_c["not_runtime_ready_modules"]
+        ),
+        "scenario_c_vector_stager_not_runtime_ready": (
+            "vector_stager" in scenario_c["unimplemented_modules"]
+            or "vector_stager" in scenario_c["not_runtime_ready_modules"]
+        ),
         "scenario_d_it_to_clickhouse_runtime_ok": (
             scenarios["scenario_d"]["ok"] is True
             and scenarios["scenario_d"]["runtime_ready"] is True
@@ -140,9 +152,10 @@ def build_report() -> dict[str, Any]:
                 for step in scenarios["scenario_f"]["steps"]
             )
         ),
-        "selected_unimplemented_module_not_runtime_ready": (
-            scenarios["scenario_g"]["runtime_ready"] is False
-            and "chunker" in scenarios["scenario_g"]["unimplemented_modules"]
+        "selected_chunker_runtime_ready_for_chunk_accepting_destination": (
+            scenarios["scenario_g"]["runtime_ready"] is True
+            and "chunker" in scenarios["scenario_g"]["runtime_ready_modules"]
+            and scenarios["scenario_g"]["destination_accepted"] is True
         ),
         "hidden_compensation_allowed": False,
         "m2_m3_m4_compatibility_preserved": all(

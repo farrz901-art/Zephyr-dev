@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import pytest
+
+from zephyr_core.contracts.v2 import (
+    MODULE_CONTRACT_SCHEMA_VERSION,
+    ModuleIOContractV1,
+    resolve_module_runtime_readiness_v1,
+    summarize_runtime_readiness_v1,
+)
+
+pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+
+def test_chunker_is_runtime_ready() -> None:
+    readiness = resolve_module_runtime_readiness_v1(
+        module_id="chunker",
+        selected=True,
+        inserted_by_planner=False,
+        required=True,
+    )
+
+    assert readiness["currently_implemented"] is True
+    assert readiness["runtime_ready"] is True
+    assert readiness["readiness_source"] == "module_runtime_registry"
+
+
+@pytest.mark.parametrize("module_id", ["embedder", "vector_stager", "ner"])
+def test_future_modules_are_not_runtime_ready(module_id: str) -> None:
+    readiness = resolve_module_runtime_readiness_v1(
+        module_id=module_id,
+        selected=True,
+        inserted_by_planner=False,
+        required=True,
+    )
+
+    assert readiness["runtime_ready"] is False
+    assert readiness["currently_implemented"] is False
+
+
+def test_missing_runtime_contract_is_detected() -> None:
+    fake_module: ModuleIOContractV1 = {
+        "schema_version": MODULE_CONTRACT_SCHEMA_VERSION,
+        "module_id": "fake_delivery_bridge",
+        "display_name": "Fake Delivery Bridge",
+        "module_family": "delivery",
+        "accepts": ["chunks"],
+        "produces": ["package_event"],
+        "currently_implemented": True,
+        "auto_insertable_future": False,
+    }
+    summary = summarize_runtime_readiness_v1(
+        module_ids=["fake_delivery_bridge"],
+        required_module_ids=["fake_delivery_bridge"],
+        contract_path_reachable=True,
+        runtime_registry={},
+        io_registry={"fake_delivery_bridge": fake_module},
+    )
+
+    assert summary["ok"] is False
+    assert summary["runtime_ready"] is False
+    assert summary["missing_runtime_contracts"] == ["fake_delivery_bridge"]
+    assert summary["module_readiness"][0]["readiness_source"] == "module_io_registry"
+
+
+def test_vector_chain_uses_chunker_ready_truth() -> None:
+    summary = summarize_runtime_readiness_v1(
+        module_ids=["uns_partitioner", "chunker", "embedder", "vector_stager"],
+        required_module_ids=["uns_partitioner", "chunker", "embedder", "vector_stager"],
+        contract_path_reachable=True,
+    )
+
+    assert summary["contract_path_reachable"] is True
+    assert summary["runtime_ready"] is False
+    assert summary["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert summary["unimplemented_modules"] == ["embedder", "vector_stager"]
+    assert summary["future_modules_required"] == ["embedder", "vector_stager"]

@@ -3,6 +3,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard, cast
 
+from zephyr_core.contracts.v2.runtime_readiness_contracts import (
+    RuntimeReadinessSummaryV1,
+    validate_runtime_readiness_summary_v1,
+)
+
 PLANNING_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
 PlanningStepStatusV1 = Literal[
     "selected_implemented",
@@ -53,6 +58,10 @@ class PlanningDiagnosticV1(TypedDict):
     missing_modules: list[str]
     future_modules_required: list[str]
     unimplemented_modules: list[str]
+    runtime_ready_modules: list[str]
+    not_runtime_ready_modules: list[str]
+    missing_runtime_contracts: list[str]
+    runtime_readiness: RuntimeReadinessSummaryV1
     missing_artifact_kinds: list[str]
     hidden_compensation_allowed: bool
     message: str
@@ -173,6 +182,12 @@ def validate_planning_diagnostic_v1(payload: Mapping[str, object]) -> PlanningDi
         "missing_modules": _require_str_list(payload, "missing_modules"),
         "future_modules_required": _require_str_list(payload, "future_modules_required"),
         "unimplemented_modules": _require_str_list(payload, "unimplemented_modules"),
+        "runtime_ready_modules": _require_str_list(payload, "runtime_ready_modules"),
+        "not_runtime_ready_modules": _require_str_list(payload, "not_runtime_ready_modules"),
+        "missing_runtime_contracts": _require_str_list(payload, "missing_runtime_contracts"),
+        "runtime_readiness": validate_runtime_readiness_summary_v1(
+            _require_mapping(payload, "runtime_readiness")
+        ),
         "missing_artifact_kinds": _require_str_list(payload, "missing_artifact_kinds"),
         "hidden_compensation_allowed": _require_bool(payload, "hidden_compensation_allowed"),
         "message": _require_str(payload, "message"),
@@ -193,3 +208,10 @@ def validate_planning_diagnostic_v1(payload: Mapping[str, object]) -> PlanningDi
             "runtime_ready=true, and destination_accepted=true"
         )
     return diagnostic
+
+
+def _require_mapping(payload: Mapping[str, object], key: str) -> Mapping[str, object]:
+    value = payload.get(key)
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Planning contract field '{key}' must be an object")
+    return cast("Mapping[str, object]", value)

@@ -3,6 +3,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard, cast
 
+from zephyr_core.contracts.v2.runtime_readiness_contracts import (
+    RuntimeReadinessSummaryV1,
+    validate_runtime_readiness_summary_v1,
+)
 from zephyr_core.contracts.v2.workflow_contracts import (
     WorkflowPlanDiagnosticV1,
     WorkflowPlanInputV1,
@@ -48,6 +52,9 @@ class WorkflowLaneCompileResultV1(TypedDict):
     selected_modules: list[str]
     future_modules_required: list[str]
     unimplemented_modules: list[str]
+    runtime_ready_modules: list[str]
+    not_runtime_ready_modules: list[str]
+    missing_runtime_contracts: list[str]
     compile_notes: list[str]
 
 
@@ -67,6 +74,10 @@ class CompiledWorkflowPlanV1(TypedDict):
     required_modules: list[str]
     future_modules_required: list[str]
     unimplemented_modules: list[str]
+    runtime_ready_modules: list[str]
+    not_runtime_ready_modules: list[str]
+    missing_runtime_contracts: list[str]
+    runtime_readiness: RuntimeReadinessSummaryV1
     hidden_compensation_allowed: bool
     executable: Literal[False]
     created_at_utc: str | None
@@ -214,6 +225,9 @@ def validate_workflow_lane_compile_result_v1(
         "selected_modules": _require_str_list(payload, "selected_modules"),
         "future_modules_required": _require_str_list(payload, "future_modules_required"),
         "unimplemented_modules": _require_str_list(payload, "unimplemented_modules"),
+        "runtime_ready_modules": _require_str_list(payload, "runtime_ready_modules"),
+        "not_runtime_ready_modules": _require_str_list(payload, "not_runtime_ready_modules"),
+        "missing_runtime_contracts": _require_str_list(payload, "missing_runtime_contracts"),
         "compile_notes": _require_str_list(payload, "compile_notes"),
     }
     if result["ok"] and (not result["contract_path_reachable"] or not result["runtime_ready"]):
@@ -266,6 +280,12 @@ def validate_compiled_workflow_plan_v1(
         "required_modules": _require_str_list(payload, "required_modules"),
         "future_modules_required": _require_str_list(payload, "future_modules_required"),
         "unimplemented_modules": _require_str_list(payload, "unimplemented_modules"),
+        "runtime_ready_modules": _require_str_list(payload, "runtime_ready_modules"),
+        "not_runtime_ready_modules": _require_str_list(payload, "not_runtime_ready_modules"),
+        "missing_runtime_contracts": _require_str_list(payload, "missing_runtime_contracts"),
+        "runtime_readiness": validate_runtime_readiness_summary_v1(
+            _require_mapping(payload, "runtime_readiness")
+        ),
         "hidden_compensation_allowed": _require_bool(payload, "hidden_compensation_allowed"),
         "executable": False,
         "created_at_utc": _require_optional_str(payload, "created_at_utc"),
@@ -300,7 +320,14 @@ def validate_compiled_workflow_plan_v1(
             "Compiled workflow plan hidden_compensation_allowed must match "
             "diagnostic.hidden_compensation_allowed"
         )
-    for key in ("required_modules", "future_modules_required", "unimplemented_modules"):
+    for key in (
+        "required_modules",
+        "future_modules_required",
+        "unimplemented_modules",
+        "runtime_ready_modules",
+        "not_runtime_ready_modules",
+        "missing_runtime_contracts",
+    ):
         if not _is_sorted_unique(compiled[key]):
             raise ValueError(f"Compiled workflow plan {key} must be deterministic sorted unique")
     return compiled

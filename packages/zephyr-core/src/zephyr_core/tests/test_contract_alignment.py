@@ -84,7 +84,7 @@ def test_module_contract_registry_marks_unlanded_runtime_modules_false() -> None
 
     assert registry["uns_partitioner"]["produces"] == ["partition_elements"]
     assert registry["uns_partitioner"]["currently_implemented"] is True
-    assert registry["chunker"]["currently_implemented"] is False
+    assert registry["chunker"]["currently_implemented"] is True
     assert registry["embedder"]["currently_implemented"] is False
     assert registry["vector_stager"]["currently_implemented"] is False
     assert registry["package_event_builder"]["currently_implemented"] is True

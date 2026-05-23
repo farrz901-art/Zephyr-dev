@@ -61,16 +61,13 @@ def test_scenario_c_future_path_reachable_but_runtime_not_ready() -> None:
     assert result["ok"] is False
     assert result["final_output"] == "vector_payload"
     assert result["destination_accepted"] is True
-    assert result["future_modules_required"] == [
-        "chunker",
-        "embedder",
-        "vector_stager",
-    ]
-    assert result["unimplemented_modules"] == [
-        "chunker",
-        "embedder",
-        "vector_stager",
-    ]
+    assert result["future_modules_required"] == ["embedder", "vector_stager"]
+    assert result["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert result["unimplemented_modules"] == ["embedder", "vector_stager"]
+    assert "chunker" not in result["unimplemented_modules"]
+    assert result["runtime_readiness"]["runtime_ready"] is False
+    assert result["runtime_readiness"]["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert result["runtime_readiness"]["future_modules_required"] == ["embedder", "vector_stager"]
     assert result["missing_modules"] == []
     assert result["severity"] == "warning"
     assert "Future contract path is reachable" in result["message"]
@@ -126,7 +123,7 @@ def test_scenario_f_partition_to_webhook_auto_insert_builder_is_dry_run_ok() -> 
     assert inserted_steps[0]["status"] == "auto_inserted_implemented"
 
 
-def test_scenario_g_selected_unimplemented_module_is_not_runtime_ready() -> None:
+def test_scenario_g_selected_chunker_is_runtime_ready_for_chunk_accepting_destination() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner", "chunker"],
@@ -137,11 +134,13 @@ def test_scenario_g_selected_unimplemented_module_is_not_runtime_ready() -> None
 
     assert result["contract_path_reachable"] is True
     assert result["destination_accepted"] is True
-    assert result["runtime_ready"] is False
-    assert result["ok"] is False
+    assert result["runtime_ready"] is True
+    assert result["ok"] is True
     assert result["final_output"] == "chunks"
-    assert result["unimplemented_modules"] == ["chunker"]
-    assert result["severity"] == "warning"
+    assert result["runtime_ready_modules"] == ["chunker", "uns_partitioner"]
+    assert result["unimplemented_modules"] == []
+    assert result["missing_modules"] == []
+    assert result["severity"] == "info"
 
 
 def test_unknown_module_returns_clear_error() -> None:
@@ -202,21 +201,9 @@ def test_auto_insert_future_modules_must_be_explicitly_allowed() -> None:
     assert result["ok"] is False
     assert result["contract_path_reachable"] is False
     assert result["runtime_ready"] is False
-    assert result["future_modules_required"] == [
-        "chunker",
-        "embedder",
-        "vector_stager",
-    ]
-    assert result["unimplemented_modules"] == [
-        "chunker",
-        "embedder",
-        "vector_stager",
-    ]
-    assert result["missing_modules"] == [
-        "chunker",
-        "embedder",
-        "vector_stager",
-    ]
+    assert result["future_modules_required"] == ["embedder", "vector_stager"]
+    assert result["unimplemented_modules"] == ["embedder", "vector_stager"]
+    assert result["missing_modules"] == ["chunker", "embedder", "vector_stager"]
 
 
 def test_dry_run_uses_contract_registries_only() -> None:

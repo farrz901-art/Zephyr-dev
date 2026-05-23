@@ -7,6 +7,10 @@ from zephyr_core.contracts.v2.planning_contracts import (
     PlanningDiagnosticV1,
     validate_planning_diagnostic_v1,
 )
+from zephyr_core.contracts.v2.runtime_readiness_contracts import (
+    RuntimeReadinessSummaryV1,
+    validate_runtime_readiness_summary_v1,
+)
 
 WORKFLOW_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
 WorkflowNodeTypeV1 = Literal["source", "module", "destination"]
@@ -70,6 +74,10 @@ class WorkflowLaneDiagnosticV1(TypedDict):
     final_output: str | None
     future_modules_required: list[str]
     unimplemented_modules: list[str]
+    runtime_ready_modules: list[str]
+    not_runtime_ready_modules: list[str]
+    missing_runtime_contracts: list[str]
+    runtime_readiness: RuntimeReadinessSummaryV1
     message: str
     severity: WorkflowSeverityV1
 
@@ -83,6 +91,7 @@ class WorkflowPlanDiagnosticV1(TypedDict):
     required_lane_count: int
     optional_lane_count: int
     lane_diagnostics: list[WorkflowLaneDiagnosticV1]
+    runtime_readiness_summary: RuntimeReadinessSummaryV1
     graph_errors: list[str]
     hidden_compensation_allowed: bool
     message: str
@@ -309,6 +318,12 @@ def validate_workflow_lane_diagnostic_v1(
         "final_output": _require_optional_str(payload, "final_output"),
         "future_modules_required": _require_str_list(payload, "future_modules_required"),
         "unimplemented_modules": _require_str_list(payload, "unimplemented_modules"),
+        "runtime_ready_modules": _require_str_list(payload, "runtime_ready_modules"),
+        "not_runtime_ready_modules": _require_str_list(payload, "not_runtime_ready_modules"),
+        "missing_runtime_contracts": _require_str_list(payload, "missing_runtime_contracts"),
+        "runtime_readiness": validate_runtime_readiness_summary_v1(
+            _require_mapping(payload, "runtime_readiness")
+        ),
         "message": _require_str(payload, "message"),
         "severity": severity,
     }
@@ -350,6 +365,9 @@ def validate_workflow_plan_diagnostic_v1(
         "required_lane_count": _require_int(payload, "required_lane_count"),
         "optional_lane_count": _require_int(payload, "optional_lane_count"),
         "lane_diagnostics": lane_diagnostics,
+        "runtime_readiness_summary": validate_runtime_readiness_summary_v1(
+            _require_mapping(payload, "runtime_readiness_summary")
+        ),
         "graph_errors": _require_str_list(payload, "graph_errors"),
         "hidden_compensation_allowed": _require_bool(payload, "hidden_compensation_allowed"),
         "message": _require_str(payload, "message"),
@@ -371,3 +389,10 @@ def validate_workflow_plan_diagnostic_v1(
             "and workflow_runtime_ready=true"
         )
     return diagnostic
+
+
+def _require_mapping(payload: Mapping[str, object], key: str) -> Mapping[str, object]:
+    value = payload.get(key)
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Workflow contract field '{key}' must be an object")
+    return cast("Mapping[str, object]", value)

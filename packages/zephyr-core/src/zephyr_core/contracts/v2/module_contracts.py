@@ -144,8 +144,8 @@ _DEFAULT_MODULE_CONTRACTS_V1: dict[str, ModuleIOContractV1] = {
         module_family="chunk",
         accepts=["partition_elements", "cleaned_elements", "text_documents"],
         produces=["chunks"],
-        currently_implemented=False,
-        auto_insertable_future=True,
+        currently_implemented=True,
+        auto_insertable_future=False,
     ),
     "embedder": _module_contract(
         module_id="embedder",

@@ -15,6 +15,11 @@ from zephyr_core.contracts.v2.module_contracts import (
     default_module_contract_registry_v1,
 )
 from zephyr_core.contracts.v2.planning_dry_run import dry_run_plan_v1
+from zephyr_core.contracts.v2.runtime_readiness_contracts import (
+    RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+    ModuleRuntimeReadinessV1,
+    RuntimeReadinessSummaryV1,
+)
 from zephyr_core.contracts.v2.workflow_contracts import (
     WORKFLOW_CONTRACT_SCHEMA_VERSION,
     WorkflowLaneDiagnosticV1,
@@ -47,6 +52,21 @@ def _module_registry(
 
 
 def _empty_lane_diagnostic(lane: WorkflowLaneV1) -> WorkflowLaneDiagnosticV1:
+    empty_runtime_readiness: RuntimeReadinessSummaryV1 = {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "ok": False,
+        "contract_path_reachable": False,
+        "runtime_ready": False,
+        "required_modules": [],
+        "runtime_ready_modules": [],
+        "unimplemented_modules": [],
+        "not_runtime_ready_modules": [],
+        "future_modules_required": [],
+        "missing_runtime_contracts": [],
+        "module_readiness": [],
+        "warnings": [],
+        "errors": [],
+    }
     return {
         "schema_version": WORKFLOW_CONTRACT_SCHEMA_VERSION,
         "lane_id": lane["lane_id"],
@@ -64,12 +84,31 @@ def _empty_lane_diagnostic(lane: WorkflowLaneV1) -> WorkflowLaneDiagnosticV1:
         "final_output": None,
         "future_modules_required": [],
         "unimplemented_modules": [],
+        "runtime_ready_modules": [],
+        "not_runtime_ready_modules": [],
+        "missing_runtime_contracts": [],
+        "runtime_readiness": empty_runtime_readiness,
         "message": "",
         "severity": "error",
     }
 
 
 def _empty_workflow_diagnostic(workflow_id: str) -> WorkflowPlanDiagnosticV1:
+    empty_runtime_readiness: RuntimeReadinessSummaryV1 = {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "ok": False,
+        "contract_path_reachable": False,
+        "runtime_ready": False,
+        "required_modules": [],
+        "runtime_ready_modules": [],
+        "unimplemented_modules": [],
+        "not_runtime_ready_modules": [],
+        "future_modules_required": [],
+        "missing_runtime_contracts": [],
+        "module_readiness": [],
+        "warnings": [],
+        "errors": [],
+    }
     return {
         "schema_version": WORKFLOW_CONTRACT_SCHEMA_VERSION,
         "workflow_id": workflow_id,
@@ -79,6 +118,7 @@ def _empty_workflow_diagnostic(workflow_id: str) -> WorkflowPlanDiagnosticV1:
         "required_lane_count": 0,
         "optional_lane_count": 0,
         "lane_diagnostics": [],
+        "runtime_readiness_summary": empty_runtime_readiness,
         "graph_errors": [],
         "hidden_compensation_allowed": False,
         "message": "",
@@ -100,6 +140,7 @@ def _lane_diagnostic_from_graph_errors(
     diagnostic["destination_id"] = destination_id
     diagnostic["graph_errors"] = list(graph_errors)
     diagnostic["message"] = "; ".join(graph_errors)
+    diagnostic["runtime_readiness"]["errors"] = sorted(set(graph_errors))
     return validate_workflow_lane_diagnostic_v1(diagnostic)
 
 
@@ -140,6 +181,10 @@ def _lane_diagnostic_from_planning(
         "final_output": planning["final_output"],
         "future_modules_required": list(planning["future_modules_required"]),
         "unimplemented_modules": list(planning["unimplemented_modules"]),
+        "runtime_ready_modules": list(planning["runtime_ready_modules"]),
+        "not_runtime_ready_modules": list(planning["not_runtime_ready_modules"]),
+        "missing_runtime_contracts": list(planning["missing_runtime_contracts"]),
+        "runtime_readiness": planning["runtime_readiness"],
         "message": planning["message"],
         "severity": planning["severity"],
     }
@@ -291,6 +336,100 @@ def _build_workflow_message(
     )
 
 
+def _aggregate_workflow_runtime_readiness(
+    *,
+    required_lanes: list[WorkflowLaneDiagnosticV1],
+    workflow_contract_path_reachable: bool,
+    workflow_runtime_ready: bool,
+    graph_errors: list[str],
+    optional_lanes: list[WorkflowLaneDiagnosticV1],
+) -> RuntimeReadinessSummaryV1:
+    required_modules = sorted(
+        {
+            module_id
+            for lane in required_lanes
+            for module_id in lane["runtime_readiness"]["required_modules"]
+        }
+    )
+    runtime_ready_modules = sorted(
+        {
+            module_id
+            for lane in required_lanes
+            for module_id in lane["runtime_readiness"]["runtime_ready_modules"]
+        }
+    )
+    unimplemented_modules = sorted(
+        {
+            module_id
+            for lane in required_lanes
+            for module_id in lane["runtime_readiness"]["unimplemented_modules"]
+        }
+    )
+    not_runtime_ready_modules = sorted(
+        {
+            module_id
+            for lane in required_lanes
+            for module_id in lane["runtime_readiness"]["not_runtime_ready_modules"]
+        }
+    )
+    future_modules_required = sorted(
+        {
+            module_id
+            for lane in required_lanes
+            for module_id in lane["runtime_readiness"]["future_modules_required"]
+        }
+    )
+    missing_runtime_contracts = sorted(
+        {
+            module_id
+            for lane in required_lanes
+            for module_id in lane["runtime_readiness"]["missing_runtime_contracts"]
+        }
+    )
+    module_readiness: dict[str, ModuleRuntimeReadinessV1] = {}
+    for lane in required_lanes:
+        for readiness in lane["runtime_readiness"]["module_readiness"]:
+            module_readiness[readiness["module_id"]] = readiness
+
+    warnings = sorted(
+        {
+            *graph_errors,
+            *(
+                warning
+                for lane in required_lanes
+                for warning in lane["runtime_readiness"]["warnings"]
+            ),
+            *(
+                f"optional lane not runtime-ready: {lane['lane_id']}"
+                for lane in optional_lanes
+                if not lane["runtime_ready"]
+            ),
+        }
+    )
+    errors = sorted(
+        {
+            *graph_errors,
+            *(error for lane in required_lanes for error in lane["runtime_readiness"]["errors"]),
+        }
+    )
+    summary: RuntimeReadinessSummaryV1 = {
+        "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
+        "ok": workflow_contract_path_reachable and workflow_runtime_ready,
+        "contract_path_reachable": workflow_contract_path_reachable,
+        "runtime_ready": workflow_runtime_ready,
+        "required_modules": required_modules,
+        "runtime_ready_modules": runtime_ready_modules,
+        "unimplemented_modules": unimplemented_modules,
+        "not_runtime_ready_modules": not_runtime_ready_modules,
+        "future_modules_required": future_modules_required,
+        "missing_runtime_contracts": missing_runtime_contracts,
+        "module_readiness": list(module_readiness.values()),
+        "warnings": warnings,
+        "errors": errors,
+    }
+    return summary
+
+
 def dry_run_workflow_plan_v1(
     *,
     workflow: WorkflowPlanInputV1,
@@ -382,6 +521,14 @@ def dry_run_workflow_plan_v1(
         workflow_contract_path_reachable = False
         workflow_runtime_ready = False
 
+    runtime_readiness_summary = _aggregate_workflow_runtime_readiness(
+        required_lanes=required_lanes,
+        workflow_contract_path_reachable=workflow_contract_path_reachable,
+        workflow_runtime_ready=workflow_runtime_ready,
+        graph_errors=graph_errors,
+        optional_lanes=optional_lanes,
+    )
+
     workflow_diagnostic: WorkflowPlanDiagnosticV1 = {
         "schema_version": WORKFLOW_CONTRACT_SCHEMA_VERSION,
         "workflow_id": validated_workflow["workflow_id"],
@@ -391,6 +538,7 @@ def dry_run_workflow_plan_v1(
         "required_lane_count": required_lane_count,
         "optional_lane_count": optional_lane_count,
         "lane_diagnostics": lane_diagnostics,
+        "runtime_readiness_summary": runtime_readiness_summary,
         "graph_errors": graph_errors,
         "hidden_compensation_allowed": hidden_compensation_allowed,
         "message": message,

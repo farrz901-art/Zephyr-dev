@@ -355,6 +355,18 @@ def build_report() -> dict[str, Any]:
         "scenario_c_contract_path_reachable_is_true": (
             scenario_c["workflow_contract_path_reachable"] is True
         ),
+        "scenario_c_chunker_runtime_ready_seen": (
+            "chunker" in scenario_c_lane["runtime_ready_modules"]
+            and "chunker" not in scenario_c_lane["unimplemented_modules"]
+        ),
+        "scenario_c_embedder_not_runtime_ready": (
+            "embedder" in scenario_c_lane["unimplemented_modules"]
+            or "embedder" in scenario_c_lane["not_runtime_ready_modules"]
+        ),
+        "scenario_c_vector_stager_not_runtime_ready": (
+            "vector_stager" in scenario_c_lane["unimplemented_modules"]
+            or "vector_stager" in scenario_c_lane["not_runtime_ready_modules"]
+        ),
         "scenario_d_multilane_required_future_not_runtime_ready": (
             scenarios["scenario_d"]["ok"] is False
             and scenarios["scenario_d"]["workflow_contract_path_reachable"] is True
