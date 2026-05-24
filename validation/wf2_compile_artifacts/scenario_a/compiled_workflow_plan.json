@@ -1,10 +1,12 @@
 {
-  "compile_id": "wfcompile_v1_bc58cbe44ca77e7898385cc2",
+  "compile_id": "wfcompile_v1_ee485eabeefafa18577250ed",
   "compile_mode": "dry_run_static",
-  "compile_sha256": "bc58cbe44ca77e7898385cc241cca8c49617c318ab4c7b22c8dc1e44f9ab2e96",
+  "compile_sha256": "ee485eabeefafa18577250edab1f99a88ae8ce548077d1c63712f7421dc7e884",
   "contract_path_reachable": true,
   "created_at_utc": null,
+  "destination_runtime_ready": true,
   "diagnostic": {
+    "destination_runtime_ready": true,
     "graph_errors": [],
     "hidden_compensation_allowed": false,
     "lane_diagnostics": [
@@ -12,12 +14,16 @@
         "contract_path_reachable": true,
         "destination_accepted": true,
         "destination_id": "kafka",
+        "destination_runtime_ready": true,
         "final_output": "package_event",
         "future_modules_required": [],
         "graph_errors": [],
         "lane_id": "lane_uns",
         "lane_kind": "uns",
-        "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+        "message": "Contract path is reachable and static runtime is ready for destination 'kafka'.",
+        "missing_runtime_contracts": [],
+        "module_runtime_ready": true,
+        "not_runtime_ready_modules": [],
         "ok": true,
         "planning_diagnostic": {
           "accepted_outputs": [
@@ -27,17 +33,94 @@
           "contract_path_reachable": true,
           "destination_accepted": true,
           "destination_id": "kafka",
+          "destination_runtime_currently_implemented": true,
+          "destination_runtime_ready": true,
           "final_output": "package_event",
           "future_modules_required": [],
           "hidden_compensation_allowed": false,
-          "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+          "message": "Contract path is reachable and static runtime is ready for destination 'kafka'.",
           "missing_artifact_kinds": [],
           "missing_modules": [],
+          "missing_runtime_contracts": [],
+          "module_runtime_ready": true,
+          "not_runtime_ready_modules": [],
           "ok": true,
           "preferred_outputs": [
             "package_event"
           ],
+          "runtime_readiness": {
+            "contract_path_reachable": true,
+            "errors": [],
+            "future_modules_required": [],
+            "missing_runtime_contracts": [],
+            "module_readiness": [
+              {
+                "contract_known": true,
+                "currently_implemented": true,
+                "deterministic": false,
+                "inserted_by_planner": false,
+                "missing_reason": null,
+                "module_family": "partition",
+                "module_id": "uns_partitioner",
+                "notes": {
+                  "backend_variability": "ocr/backend selection may affect determinism",
+                  "boundary": "existing partition runtime only; not workflow runtime",
+                  "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+                },
+                "readiness_source": "module_runtime_registry",
+                "required": true,
+                "requires_credentials": false,
+                "requires_external_service": false,
+                "requires_model": false,
+                "requires_network": false,
+                "runtime_ready": true,
+                "schema_version": 1,
+                "selected": true,
+                "side_effect_free": true
+              },
+              {
+                "contract_known": true,
+                "currently_implemented": true,
+                "deterministic": true,
+                "inserted_by_planner": false,
+                "missing_reason": null,
+                "module_family": "stage",
+                "module_id": "package_event_builder",
+                "notes": {
+                  "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+                },
+                "readiness_source": "module_runtime_registry",
+                "required": true,
+                "requires_credentials": false,
+                "requires_external_service": false,
+                "requires_model": false,
+                "requires_network": false,
+                "runtime_ready": true,
+                "schema_version": 1,
+                "selected": true,
+                "side_effect_free": true
+              }
+            ],
+            "not_runtime_ready_modules": [],
+            "ok": true,
+            "required_modules": [
+              "package_event_builder",
+              "uns_partitioner"
+            ],
+            "runtime_ready": true,
+            "runtime_ready_modules": [
+              "package_event_builder",
+              "uns_partitioner"
+            ],
+            "schema_version": 1,
+            "unimplemented_modules": [],
+            "warnings": []
+          },
           "runtime_ready": true,
+          "runtime_ready_modules": [
+            "package_event_builder",
+            "uns_partitioner"
+          ],
           "schema_version": 1,
           "selected_modules": [
             "uns_partitioner",
@@ -93,7 +176,79 @@
           "unimplemented_modules": []
         },
         "required": true,
+        "runtime_readiness": {
+          "contract_path_reachable": true,
+          "errors": [],
+          "future_modules_required": [],
+          "missing_runtime_contracts": [],
+          "module_readiness": [
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": false,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "partition",
+              "module_id": "uns_partitioner",
+              "notes": {
+                "backend_variability": "ocr/backend selection may affect determinism",
+                "boundary": "existing partition runtime only; not workflow runtime",
+                "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "stage",
+              "module_id": "package_event_builder",
+              "notes": {
+                "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            }
+          ],
+          "not_runtime_ready_modules": [],
+          "ok": true,
+          "required_modules": [
+            "package_event_builder",
+            "uns_partitioner"
+          ],
+          "runtime_ready": true,
+          "runtime_ready_modules": [
+            "package_event_builder",
+            "uns_partitioner"
+          ],
+          "schema_version": 1,
+          "unimplemented_modules": [],
+          "warnings": []
+        },
         "runtime_ready": true,
+        "runtime_ready_modules": [
+          "package_event_builder",
+          "uns_partitioner"
+        ],
         "schema_version": 1,
         "selected_modules": [
           "uns_partitioner",
@@ -105,9 +260,78 @@
       }
     ],
     "message": "All required lanes are contractually reachable and runtime-ready.",
+    "module_runtime_ready": true,
     "ok": true,
     "optional_lane_count": 0,
     "required_lane_count": 1,
+    "runtime_readiness_summary": {
+      "contract_path_reachable": true,
+      "errors": [],
+      "future_modules_required": [],
+      "missing_runtime_contracts": [],
+      "module_readiness": [
+        {
+          "contract_known": true,
+          "currently_implemented": true,
+          "deterministic": false,
+          "inserted_by_planner": false,
+          "missing_reason": null,
+          "module_family": "partition",
+          "module_id": "uns_partitioner",
+          "notes": {
+            "backend_variability": "ocr/backend selection may affect determinism",
+            "boundary": "existing partition runtime only; not workflow runtime",
+            "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+          },
+          "readiness_source": "module_runtime_registry",
+          "required": true,
+          "requires_credentials": false,
+          "requires_external_service": false,
+          "requires_model": false,
+          "requires_network": false,
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected": true,
+          "side_effect_free": true
+        },
+        {
+          "contract_known": true,
+          "currently_implemented": true,
+          "deterministic": true,
+          "inserted_by_planner": false,
+          "missing_reason": null,
+          "module_family": "stage",
+          "module_id": "package_event_builder",
+          "notes": {
+            "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+          },
+          "readiness_source": "module_runtime_registry",
+          "required": true,
+          "requires_credentials": false,
+          "requires_external_service": false,
+          "requires_model": false,
+          "requires_network": false,
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected": true,
+          "side_effect_free": true
+        }
+      ],
+      "not_runtime_ready_modules": [],
+      "ok": true,
+      "required_modules": [
+        "package_event_builder",
+        "uns_partitioner"
+      ],
+      "runtime_ready": true,
+      "runtime_ready_modules": [
+        "package_event_builder",
+        "uns_partitioner"
+      ],
+      "schema_version": 1,
+      "unimplemented_modules": [],
+      "warnings": []
+    },
     "schema_version": 1,
     "severity": "info",
     "workflow_contract_path_reachable": true,
@@ -122,13 +346,21 @@
       "compile_notes": [],
       "contract_path_reachable": true,
       "destination_id": "kafka",
+      "destination_runtime_ready": true,
       "final_output": "package_event",
       "future_modules_required": [],
       "lane_id": "lane_uns",
       "lane_kind": "uns",
+      "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
+      "not_runtime_ready_modules": [],
       "ok": true,
       "required": true,
       "runtime_ready": true,
+      "runtime_ready_modules": [
+        "package_event_builder",
+        "uns_partitioner"
+      ],
       "schema_version": 1,
       "selected_modules": [
         "uns_partitioner",
@@ -137,13 +369,88 @@
       "unimplemented_modules": []
     }
   ],
+  "missing_runtime_contracts": [],
+  "module_runtime_ready": true,
+  "not_runtime_ready_modules": [],
   "ok": true,
   "producer": "zephyr-core.workflow_compile.v1",
   "required_modules": [
     "package_event_builder",
     "uns_partitioner"
   ],
+  "runtime_readiness": {
+    "contract_path_reachable": true,
+    "errors": [],
+    "future_modules_required": [],
+    "missing_runtime_contracts": [],
+    "module_readiness": [
+      {
+        "contract_known": true,
+        "currently_implemented": true,
+        "deterministic": false,
+        "inserted_by_planner": false,
+        "missing_reason": null,
+        "module_family": "partition",
+        "module_id": "uns_partitioner",
+        "notes": {
+          "backend_variability": "ocr/backend selection may affect determinism",
+          "boundary": "existing partition runtime only; not workflow runtime",
+          "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+        },
+        "readiness_source": "module_runtime_registry",
+        "required": true,
+        "requires_credentials": false,
+        "requires_external_service": false,
+        "requires_model": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected": true,
+        "side_effect_free": true
+      },
+      {
+        "contract_known": true,
+        "currently_implemented": true,
+        "deterministic": true,
+        "inserted_by_planner": false,
+        "missing_reason": null,
+        "module_family": "stage",
+        "module_id": "package_event_builder",
+        "notes": {
+          "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+        },
+        "readiness_source": "module_runtime_registry",
+        "required": true,
+        "requires_credentials": false,
+        "requires_external_service": false,
+        "requires_model": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected": true,
+        "side_effect_free": true
+      }
+    ],
+    "not_runtime_ready_modules": [],
+    "ok": true,
+    "required_modules": [
+      "package_event_builder",
+      "uns_partitioner"
+    ],
+    "runtime_ready": true,
+    "runtime_ready_modules": [
+      "package_event_builder",
+      "uns_partitioner"
+    ],
+    "schema_version": 1,
+    "unimplemented_modules": [],
+    "warnings": []
+  },
   "runtime_ready": true,
+  "runtime_ready_modules": [
+    "package_event_builder",
+    "uns_partitioner"
+  ],
   "schema_version": 1,
   "unimplemented_modules": [],
   "workflow_id": "wf2_a",

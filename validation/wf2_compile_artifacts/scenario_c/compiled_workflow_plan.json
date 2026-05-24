@@ -1,10 +1,12 @@
 {
-  "compile_id": "wfcompile_v1_c5d2bb7b82bfc89f4526f49f",
+  "compile_id": "wfcompile_v1_88f611192a0b5778aaef432a",
   "compile_mode": "dry_run_static",
-  "compile_sha256": "c5d2bb7b82bfc89f4526f49fd576f36502140569183e23b3b615e9d86e3ba455",
+  "compile_sha256": "88f611192a0b5778aaef432a339d7d9d507aeb6138360de41fd951a6e3081708",
   "contract_path_reachable": true,
   "created_at_utc": null,
+  "destination_runtime_ready": false,
   "diagnostic": {
+    "destination_runtime_ready": false,
     "graph_errors": [],
     "hidden_compensation_allowed": false,
     "lane_diagnostics": [
@@ -12,41 +14,174 @@
         "contract_path_reachable": true,
         "destination_accepted": true,
         "destination_id": "weaviate",
+        "destination_runtime_ready": false,
         "final_output": "vector_payload",
-        "future_modules_required": [
-          "chunker",
-          "embedder",
-          "vector_stager"
-        ],
+        "future_modules_required": [],
         "graph_errors": [],
         "lane_id": "lane_vector",
         "lane_kind": "vector",
-        "message": "Future contract path is reachable, but runtime is not ready because required modules are not implemented: chunker, embedder, vector_stager.",
+        "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
+        "missing_runtime_contracts": [],
+        "module_runtime_ready": true,
+        "not_runtime_ready_modules": [],
         "ok": false,
         "planning_diagnostic": {
           "accepted_outputs": [
-            "embedded_chunks",
             "vector_payload"
           ],
           "contract_path_reachable": true,
           "destination_accepted": true,
           "destination_id": "weaviate",
+          "destination_runtime_currently_implemented": false,
+          "destination_runtime_ready": false,
           "final_output": "vector_payload",
-          "future_modules_required": [
-            "chunker",
-            "embedder",
-            "vector_stager"
-          ],
+          "future_modules_required": [],
           "hidden_compensation_allowed": false,
-          "message": "Future contract path is reachable, but runtime is not ready because required modules are not implemented: chunker, embedder, vector_stager.",
+          "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
           "missing_artifact_kinds": [],
           "missing_modules": [],
+          "missing_runtime_contracts": [],
+          "module_runtime_ready": true,
+          "not_runtime_ready_modules": [],
           "ok": false,
           "preferred_outputs": [
-            "vector_payload",
-            "embedded_chunks"
+            "vector_payload"
           ],
+          "runtime_readiness": {
+            "contract_path_reachable": true,
+            "errors": [],
+            "future_modules_required": [],
+            "missing_runtime_contracts": [],
+            "module_readiness": [
+              {
+                "contract_known": true,
+                "currently_implemented": true,
+                "deterministic": false,
+                "inserted_by_planner": false,
+                "missing_reason": null,
+                "module_family": "partition",
+                "module_id": "uns_partitioner",
+                "notes": {
+                  "backend_variability": "ocr/backend selection may affect determinism",
+                  "boundary": "existing partition runtime only; not workflow runtime",
+                  "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+                },
+                "readiness_source": "module_runtime_registry",
+                "required": true,
+                "requires_credentials": false,
+                "requires_external_service": false,
+                "requires_model": false,
+                "requires_network": false,
+                "runtime_ready": true,
+                "schema_version": 1,
+                "selected": true,
+                "side_effect_free": true
+              },
+              {
+                "contract_known": true,
+                "currently_implemented": true,
+                "deterministic": true,
+                "inserted_by_planner": true,
+                "missing_reason": null,
+                "module_family": "chunk",
+                "module_id": "chunker",
+                "notes": {
+                  "implemented_in": "UNS2-S2",
+                  "relocated_in": "UNS2-S2.5",
+                  "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                  "status": "implemented_rule_based_runtime"
+                },
+                "readiness_source": "module_runtime_registry",
+                "required": true,
+                "requires_credentials": false,
+                "requires_external_service": false,
+                "requires_model": false,
+                "requires_network": false,
+                "runtime_ready": true,
+                "schema_version": 1,
+                "selected": false,
+                "side_effect_free": true
+              },
+              {
+                "contract_known": true,
+                "currently_implemented": true,
+                "deterministic": true,
+                "inserted_by_planner": true,
+                "missing_reason": null,
+                "module_family": "embed",
+                "module_id": "embedder",
+                "notes": {
+                  "implemented_in": "UNS2-S3",
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local",
+                  "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                  "semantic_quality": "not_semantic_production_embedding",
+                  "status": "implemented_deterministic_local_runtime"
+                },
+                "readiness_source": "module_runtime_registry",
+                "required": true,
+                "requires_credentials": false,
+                "requires_external_service": false,
+                "requires_model": false,
+                "requires_network": false,
+                "runtime_ready": true,
+                "schema_version": 1,
+                "selected": false,
+                "side_effect_free": true
+              },
+              {
+                "contract_known": true,
+                "currently_implemented": true,
+                "deterministic": true,
+                "inserted_by_planner": true,
+                "missing_reason": null,
+                "module_family": "stage",
+                "module_id": "vector_stager",
+                "notes": {
+                  "implemented_in": "UNS2-S4",
+                  "payload_format": "generic_vector_payload_v1",
+                  "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                  "status": "implemented_generic_vector_payload_runtime",
+                  "vector_db_upload": "not_implemented"
+                },
+                "readiness_source": "module_runtime_registry",
+                "required": true,
+                "requires_credentials": false,
+                "requires_external_service": false,
+                "requires_model": false,
+                "requires_network": false,
+                "runtime_ready": true,
+                "schema_version": 1,
+                "selected": false,
+                "side_effect_free": true
+              }
+            ],
+            "not_runtime_ready_modules": [],
+            "ok": true,
+            "required_modules": [
+              "chunker",
+              "embedder",
+              "uns_partitioner",
+              "vector_stager"
+            ],
+            "runtime_ready": true,
+            "runtime_ready_modules": [
+              "chunker",
+              "embedder",
+              "uns_partitioner",
+              "vector_stager"
+            ],
+            "schema_version": 1,
+            "unimplemented_modules": [],
+            "warnings": []
+          },
           "runtime_ready": false,
+          "runtime_ready_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
           "schema_version": 1,
           "selected_modules": [
             "uns_partitioner"
@@ -78,8 +213,8 @@
                 "cleaned_elements",
                 "text_documents"
               ],
-              "auto_insertable_future": true,
-              "currently_implemented": false,
+              "auto_insertable_future": false,
+              "currently_implemented": true,
               "input_artifact_kind": "partition_elements",
               "inserted_by_planner": true,
               "module_id": "chunker",
@@ -89,14 +224,14 @@
               ],
               "schema_version": 1,
               "selected_by_user": false,
-              "status": "auto_inserted_future"
+              "status": "auto_inserted_implemented"
             },
             {
               "accepts": [
                 "chunks"
               ],
-              "auto_insertable_future": true,
-              "currently_implemented": false,
+              "auto_insertable_future": false,
+              "currently_implemented": true,
               "input_artifact_kind": "chunks",
               "inserted_by_planner": true,
               "module_id": "embedder",
@@ -106,14 +241,14 @@
               ],
               "schema_version": 1,
               "selected_by_user": false,
-              "status": "auto_inserted_future"
+              "status": "auto_inserted_implemented"
             },
             {
               "accepts": [
                 "embedded_chunks"
               ],
-              "auto_insertable_future": true,
-              "currently_implemented": false,
+              "auto_insertable_future": false,
+              "currently_implemented": true,
               "input_artifact_kind": "embedded_chunks",
               "inserted_by_planner": true,
               "module_id": "vector_stager",
@@ -123,34 +258,289 @@
               ],
               "schema_version": 1,
               "selected_by_user": false,
-              "status": "auto_inserted_future"
+              "status": "auto_inserted_implemented"
             }
           ],
-          "unimplemented_modules": [
-            "chunker",
-            "embedder",
-            "vector_stager"
-          ]
+          "unimplemented_modules": []
         },
         "required": true,
+        "runtime_readiness": {
+          "contract_path_reachable": true,
+          "errors": [],
+          "future_modules_required": [],
+          "missing_runtime_contracts": [],
+          "module_readiness": [
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": false,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "partition",
+              "module_id": "uns_partitioner",
+              "notes": {
+                "backend_variability": "ocr/backend selection may affect determinism",
+                "boundary": "existing partition runtime only; not workflow runtime",
+                "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": true,
+              "missing_reason": null,
+              "module_family": "chunk",
+              "module_id": "chunker",
+              "notes": {
+                "implemented_in": "UNS2-S2",
+                "relocated_in": "UNS2-S2.5",
+                "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                "status": "implemented_rule_based_runtime"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": false,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": true,
+              "missing_reason": null,
+              "module_family": "embed",
+              "module_id": "embedder",
+              "notes": {
+                "implemented_in": "UNS2-S3",
+                "model": "deterministic-hash-v1",
+                "provider": "deterministic_local",
+                "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                "semantic_quality": "not_semantic_production_embedding",
+                "status": "implemented_deterministic_local_runtime"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": false,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": true,
+              "missing_reason": null,
+              "module_family": "stage",
+              "module_id": "vector_stager",
+              "notes": {
+                "implemented_in": "UNS2-S4",
+                "payload_format": "generic_vector_payload_v1",
+                "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                "status": "implemented_generic_vector_payload_runtime",
+                "vector_db_upload": "not_implemented"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": false,
+              "side_effect_free": true
+            }
+          ],
+          "not_runtime_ready_modules": [],
+          "ok": true,
+          "required_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "runtime_ready": true,
+          "runtime_ready_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "schema_version": 1,
+          "unimplemented_modules": [],
+          "warnings": []
+        },
         "runtime_ready": false,
+        "runtime_ready_modules": [
+          "chunker",
+          "embedder",
+          "uns_partitioner",
+          "vector_stager"
+        ],
         "schema_version": 1,
         "selected_modules": [
           "uns_partitioner"
         ],
         "severity": "warning",
         "source_artifact_kind": "file_artifact",
-        "unimplemented_modules": [
-          "chunker",
-          "embedder",
-          "vector_stager"
-        ]
+        "unimplemented_modules": []
       }
     ],
     "message": "At least one required lane is future-reachable but runtime not ready: lane_vector.",
+    "module_runtime_ready": true,
     "ok": false,
     "optional_lane_count": 0,
     "required_lane_count": 1,
+    "runtime_readiness_summary": {
+      "contract_path_reachable": true,
+      "errors": [],
+      "future_modules_required": [],
+      "missing_runtime_contracts": [],
+      "module_readiness": [
+        {
+          "contract_known": true,
+          "currently_implemented": true,
+          "deterministic": false,
+          "inserted_by_planner": false,
+          "missing_reason": null,
+          "module_family": "partition",
+          "module_id": "uns_partitioner",
+          "notes": {
+            "backend_variability": "ocr/backend selection may affect determinism",
+            "boundary": "existing partition runtime only; not workflow runtime",
+            "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+          },
+          "readiness_source": "module_runtime_registry",
+          "required": true,
+          "requires_credentials": false,
+          "requires_external_service": false,
+          "requires_model": false,
+          "requires_network": false,
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected": true,
+          "side_effect_free": true
+        },
+        {
+          "contract_known": true,
+          "currently_implemented": true,
+          "deterministic": true,
+          "inserted_by_planner": true,
+          "missing_reason": null,
+          "module_family": "chunk",
+          "module_id": "chunker",
+          "notes": {
+            "implemented_in": "UNS2-S2",
+            "relocated_in": "UNS2-S2.5",
+            "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+            "status": "implemented_rule_based_runtime"
+          },
+          "readiness_source": "module_runtime_registry",
+          "required": true,
+          "requires_credentials": false,
+          "requires_external_service": false,
+          "requires_model": false,
+          "requires_network": false,
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected": false,
+          "side_effect_free": true
+        },
+        {
+          "contract_known": true,
+          "currently_implemented": true,
+          "deterministic": true,
+          "inserted_by_planner": true,
+          "missing_reason": null,
+          "module_family": "embed",
+          "module_id": "embedder",
+          "notes": {
+            "implemented_in": "UNS2-S3",
+            "model": "deterministic-hash-v1",
+            "provider": "deterministic_local",
+            "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+            "semantic_quality": "not_semantic_production_embedding",
+            "status": "implemented_deterministic_local_runtime"
+          },
+          "readiness_source": "module_runtime_registry",
+          "required": true,
+          "requires_credentials": false,
+          "requires_external_service": false,
+          "requires_model": false,
+          "requires_network": false,
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected": false,
+          "side_effect_free": true
+        },
+        {
+          "contract_known": true,
+          "currently_implemented": true,
+          "deterministic": true,
+          "inserted_by_planner": true,
+          "missing_reason": null,
+          "module_family": "stage",
+          "module_id": "vector_stager",
+          "notes": {
+            "implemented_in": "UNS2-S4",
+            "payload_format": "generic_vector_payload_v1",
+            "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+            "status": "implemented_generic_vector_payload_runtime",
+            "vector_db_upload": "not_implemented"
+          },
+          "readiness_source": "module_runtime_registry",
+          "required": true,
+          "requires_credentials": false,
+          "requires_external_service": false,
+          "requires_model": false,
+          "requires_network": false,
+          "runtime_ready": true,
+          "schema_version": 1,
+          "selected": false,
+          "side_effect_free": true
+        }
+      ],
+      "not_runtime_ready_modules": [],
+      "ok": false,
+      "required_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
+      "runtime_ready": false,
+      "runtime_ready_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
+      "schema_version": 1,
+      "unimplemented_modules": [],
+      "warnings": []
+    },
     "schema_version": 1,
     "severity": "warning",
     "workflow_contract_path_reachable": true,
@@ -158,41 +548,40 @@
     "workflow_runtime_ready": false
   },
   "executable": false,
-  "future_modules_required": [
-    "chunker",
-    "embedder",
-    "vector_stager"
-  ],
+  "future_modules_required": [],
   "hidden_compensation_allowed": false,
   "lane_compile_results": [
     {
-      "compile_notes": [
-        "Future modules required: chunker, embedder, vector_stager"
-      ],
+      "compile_notes": [],
       "contract_path_reachable": true,
       "destination_id": "weaviate",
+      "destination_runtime_ready": false,
       "final_output": "vector_payload",
-      "future_modules_required": [
-        "chunker",
-        "embedder",
-        "vector_stager"
-      ],
+      "future_modules_required": [],
       "lane_id": "lane_vector",
       "lane_kind": "vector",
+      "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
+      "not_runtime_ready_modules": [],
       "ok": false,
       "required": true,
       "runtime_ready": false,
+      "runtime_ready_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
       "schema_version": 1,
       "selected_modules": [
         "uns_partitioner"
       ],
-      "unimplemented_modules": [
-        "chunker",
-        "embedder",
-        "vector_stager"
-      ]
+      "unimplemented_modules": []
     }
   ],
+  "missing_runtime_contracts": [],
+  "module_runtime_ready": true,
+  "not_runtime_ready_modules": [],
   "ok": false,
   "producer": "zephyr-core.workflow_compile.v1",
   "required_modules": [
@@ -201,13 +590,143 @@
     "uns_partitioner",
     "vector_stager"
   ],
+  "runtime_readiness": {
+    "contract_path_reachable": true,
+    "errors": [],
+    "future_modules_required": [],
+    "missing_runtime_contracts": [],
+    "module_readiness": [
+      {
+        "contract_known": true,
+        "currently_implemented": true,
+        "deterministic": false,
+        "inserted_by_planner": false,
+        "missing_reason": null,
+        "module_family": "partition",
+        "module_id": "uns_partitioner",
+        "notes": {
+          "backend_variability": "ocr/backend selection may affect determinism",
+          "boundary": "existing partition runtime only; not workflow runtime",
+          "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+        },
+        "readiness_source": "module_runtime_registry",
+        "required": true,
+        "requires_credentials": false,
+        "requires_external_service": false,
+        "requires_model": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected": true,
+        "side_effect_free": true
+      },
+      {
+        "contract_known": true,
+        "currently_implemented": true,
+        "deterministic": true,
+        "inserted_by_planner": true,
+        "missing_reason": null,
+        "module_family": "chunk",
+        "module_id": "chunker",
+        "notes": {
+          "implemented_in": "UNS2-S2",
+          "relocated_in": "UNS2-S2.5",
+          "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+          "status": "implemented_rule_based_runtime"
+        },
+        "readiness_source": "module_runtime_registry",
+        "required": true,
+        "requires_credentials": false,
+        "requires_external_service": false,
+        "requires_model": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected": false,
+        "side_effect_free": true
+      },
+      {
+        "contract_known": true,
+        "currently_implemented": true,
+        "deterministic": true,
+        "inserted_by_planner": true,
+        "missing_reason": null,
+        "module_family": "embed",
+        "module_id": "embedder",
+        "notes": {
+          "implemented_in": "UNS2-S3",
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local",
+          "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+          "semantic_quality": "not_semantic_production_embedding",
+          "status": "implemented_deterministic_local_runtime"
+        },
+        "readiness_source": "module_runtime_registry",
+        "required": true,
+        "requires_credentials": false,
+        "requires_external_service": false,
+        "requires_model": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected": false,
+        "side_effect_free": true
+      },
+      {
+        "contract_known": true,
+        "currently_implemented": true,
+        "deterministic": true,
+        "inserted_by_planner": true,
+        "missing_reason": null,
+        "module_family": "stage",
+        "module_id": "vector_stager",
+        "notes": {
+          "implemented_in": "UNS2-S4",
+          "payload_format": "generic_vector_payload_v1",
+          "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+          "status": "implemented_generic_vector_payload_runtime",
+          "vector_db_upload": "not_implemented"
+        },
+        "readiness_source": "module_runtime_registry",
+        "required": true,
+        "requires_credentials": false,
+        "requires_external_service": false,
+        "requires_model": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "selected": false,
+        "side_effect_free": true
+      }
+    ],
+    "not_runtime_ready_modules": [],
+    "ok": false,
+    "required_modules": [
+      "chunker",
+      "embedder",
+      "uns_partitioner",
+      "vector_stager"
+    ],
+    "runtime_ready": false,
+    "runtime_ready_modules": [
+      "chunker",
+      "embedder",
+      "uns_partitioner",
+      "vector_stager"
+    ],
+    "schema_version": 1,
+    "unimplemented_modules": [],
+    "warnings": []
+  },
   "runtime_ready": false,
-  "schema_version": 1,
-  "unimplemented_modules": [
+  "runtime_ready_modules": [
     "chunker",
     "embedder",
+    "uns_partitioner",
     "vector_stager"
   ],
+  "schema_version": 1,
+  "unimplemented_modules": [],
   "workflow_id": "wf2_c",
   "workflow_plan_id": "wfplan_v1_a605035919195e0d56dcd871",
   "workflow_plan_sha256": "a605035919195e0d56dcd8713ac1cc549dd95d959f3c3d8c2886b655e0b239d5"

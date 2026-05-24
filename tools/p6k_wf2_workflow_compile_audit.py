@@ -230,6 +230,21 @@ def _scenario_inputs() -> dict[str, WorkflowPlanInputV1]:
                 },
             ],
         ),
+        "scenario_g": _workflow(
+            "wf2_g",
+            [
+                _linear_lane(
+                    lane_id="lane_local_vector",
+                    lane_kind="vector",
+                    source_ref="file_artifact",
+                    module_refs=["uns_partitioner"],
+                    destination_ref="local_vector",
+                    required=True,
+                    allow_auto_insert=True,
+                    allow_future_modules=True,
+                ),
+            ],
+        ),
     }
 
 
@@ -244,7 +259,7 @@ def _write_example_artifacts(
     out_dir: Path,
     results: dict[str, WorkflowPlanCompileResultV1],
 ) -> None:
-    for scenario_name in ("scenario_a", "scenario_c"):
+    for scenario_name in ("scenario_a", "scenario_c", "scenario_g"):
         scenario_dir = out_dir / scenario_name
         write_workflow_plan_artifact_v1(
             scenario_dir / "workflow_plan.json",
@@ -261,6 +276,8 @@ def build_report() -> dict[str, Any]:
     results = _compile_scenarios()
     scenario_c = results["scenario_c"]
     compiled_c = scenario_c["compiled_plan"]
+    scenario_g = results["scenario_g"]
+    compiled_g = scenario_g["compiled_plan"]
     report: dict[str, Any] = {
         "repository": "Zephyr-dev",
         "phase": "P6K-WF2",
@@ -284,31 +301,55 @@ def build_report() -> dict[str, Any]:
         "paddle_native_changed": False,
         "scenario_a_uns_to_kafka_compile_ok": results["scenario_a"]["ok"] is True,
         "scenario_b_it_to_clickhouse_compile_ok": results["scenario_b"]["ok"] is True,
-        "scenario_c_vector_static_ready_after_s4": (
-            compiled_c["contract_path_reachable"] is True
-            and compiled_c["runtime_ready"] is True
-        ),
-        "scenario_c_ok_is_true": scenario_c["ok"] is True,
-        "scenario_c_runtime_ready_is_true": compiled_c["runtime_ready"] is True,
         "scenario_c_contract_path_reachable_is_true": compiled_c["contract_path_reachable"] is True,
-        "scenario_c_executable_is_false": compiled_c["executable"] is False,
-        "scenario_d_multilane_required_vector_static_ready": (
-            results["scenario_d"]["compiled_plan"]["contract_path_reachable"] is True
-            and results["scenario_d"]["compiled_plan"]["runtime_ready"] is True
-            and results["scenario_d"]["ok"] is True
+        "scenario_c_module_runtime_ready_after_s4": (
+            compiled_c.get("module_runtime_ready") is True
         ),
-        "scenario_e_optional_vector_lane_static_ready": (
+        "scenario_c_remote_destination_runtime_ready_is_false": (
+            compiled_c.get("destination_runtime_ready") is False
+        ),
+        "scenario_c_runtime_ready_is_false": compiled_c["runtime_ready"] is False,
+        "scenario_c_ok_is_false": scenario_c["ok"] is False,
+        "scenario_c_executable_is_false": compiled_c["executable"] is False,
+        "scenario_d_multilane_required_remote_not_runtime_ready": (
+            results["scenario_d"]["compiled_plan"]["contract_path_reachable"] is True
+            and results["scenario_d"]["compiled_plan"].get("module_runtime_ready") is True
+            and results["scenario_d"]["compiled_plan"].get("destination_runtime_ready") is False
+            and results["scenario_d"]["compiled_plan"]["runtime_ready"] is False
+            and results["scenario_d"]["ok"] is False
+        ),
+        "scenario_e_optional_remote_lane_non_blocking": (
             results["scenario_e"]["ok"] is True
-            and results["scenario_e"]["severity"] == "info"
-            and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1]["ok"] is True
+            and results["scenario_e"]["severity"] == "warning"
+            and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1]["ok"] is False
             and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1]["runtime_ready"]
+            is False
+            and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1].get(
+                "module_runtime_ready"
+            )
             is True
+            and results["scenario_e"]["compiled_plan"]["lane_compile_results"][1].get(
+                "destination_runtime_ready"
+            )
+            is False
         ),
         "scenario_f_invalid_graph_compile_fails": (
             results["scenario_f"]["ok"] is False
             and results["scenario_f"]["compiled_plan"]["contract_path_reachable"] is False
             and len(results["scenario_f"]["compiled_plan"]["diagnostic"]["graph_errors"]) > 0
         ),
+        "scenario_g_local_vector_contract_path_reachable_is_true": (
+            compiled_g["contract_path_reachable"] is True
+        ),
+        "scenario_g_local_vector_module_runtime_ready_is_true": (
+            compiled_g.get("module_runtime_ready") is True
+        ),
+        "scenario_g_local_vector_destination_runtime_ready_is_true": (
+            compiled_g.get("destination_runtime_ready") is True
+        ),
+        "scenario_g_local_vector_runtime_ready_is_true": compiled_g["runtime_ready"] is True,
+        "scenario_g_local_vector_ok_is_true": scenario_g["ok"] is True,
+        "scenario_g_local_vector_executable_is_false": compiled_g["executable"] is False,
         "deterministic_workflow_plan_identity": (
             build_workflow_plan_sha256_v1(plans["scenario_a"])
             == compile_workflow_plan_v1(
@@ -349,7 +390,10 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
+        "next_recommended_phase": (
+            "P6K-EMB1 semantic embedding provider adapter or "
+            "P6K-VEC2 remote vector destination adapter"
+        ),
         "scenarios": results,
     }
 
