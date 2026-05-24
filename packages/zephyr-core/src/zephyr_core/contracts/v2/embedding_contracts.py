@@ -13,6 +13,10 @@ from zephyr_core.contracts.v2.module_runtime_contracts import (
 )
 
 EMBEDDING_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
+EmbeddingProviderIdV1 = Literal["deterministic_local", "fake_semantic", "openai_compatible"]
+_KNOWN_EMBEDDING_PROVIDERS = {"deterministic_local", "fake_semantic", "openai_compatible"}
+_SECRET_KEY_MARKERS = ("api_key", "apikey", "token", "secret", "password", "passwd", "auth")
+_SECRET_VALUE_PREFIXES = ("sk-",)
 
 
 class EmbeddingVectorV1(TypedDict):
@@ -43,7 +47,7 @@ class EmbeddedChunkV1(TypedDict):
     text_sha256: str
     embedding: EmbeddingVectorV1
     embedding_model: str
-    embedding_provider: Literal["deterministic_local"]
+    embedding_provider: EmbeddingProviderIdV1
     embedding_config_sha256: str
     source: EmbeddedChunkSourceRefV1
     metadata: NotRequired[dict[str, Any]]
@@ -186,7 +190,34 @@ def _optional_notes(payload: Mapping[str, object]) -> dict[str, Any] | None:
         return None
     if not isinstance(notes, Mapping):
         raise TypeError("Embedding contract metadata must be an object")
-    return dict(cast("Mapping[str, Any]", notes))
+    return _validate_metadata(dict(cast("Mapping[str, Any]", notes)), field_name="metadata")
+
+
+def _contains_secret_like_data(value: object) -> bool:
+    if isinstance(value, Mapping):
+        for key, item in cast("Mapping[object, object]", value).items():
+            key_text = str(key).lower()
+            if any(marker in key_text for marker in _SECRET_KEY_MARKERS):
+                return True
+            if _contains_secret_like_data(item):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(_contains_secret_like_data(item) for item in cast("list[object]", value))
+    if isinstance(value, str):
+        lowered = value.lower()
+        return lowered.startswith(_SECRET_VALUE_PREFIXES) or any(
+            marker in lowered for marker in ("api_key", "password", "secret token")
+        )
+    return False
+
+
+def _validate_metadata(metadata: dict[str, Any], *, field_name: str) -> dict[str, Any]:
+    if _contains_secret_like_data(metadata):
+        raise ValueError(
+            f"Embedding contract field '{field_name}' must not contain Secret-like data"
+        )
+    return metadata
 
 
 def _canonical_vector_sha256(dimensions: int, values: list[float]) -> str:
@@ -246,8 +277,9 @@ def validate_embedded_chunk_v1(payload: Mapping[str, object]) -> EmbeddedChunkV1
     if schema_version != EMBEDDING_CONTRACT_SCHEMA_VERSION:
         raise ValueError("Embedded chunk schema_version must be 1")
     provider = payload.get("embedding_provider")
-    if provider != "deterministic_local":
-        raise ValueError("Embedded chunk embedding_provider must be deterministic_local")
+    if not isinstance(provider, str) or provider not in _KNOWN_EMBEDDING_PROVIDERS:
+        raise ValueError("Embedded chunk embedding_provider must be a known provider id")
+    embedding_model = _require_str(payload, "embedding_model")
     embedded_chunk: EmbeddedChunkV1 = {
         "schema_version": EMBEDDING_CONTRACT_SCHEMA_VERSION,
         "embedded_chunk_id": _require_str(payload, "embedded_chunk_id"),
@@ -256,8 +288,8 @@ def validate_embedded_chunk_v1(payload: Mapping[str, object]) -> EmbeddedChunkV1
         "text": _require_str(payload, "text"),
         "text_sha256": _require_str(payload, "text_sha256"),
         "embedding": validate_embedding_vector_v1(_require_mapping(payload, "embedding")),
-        "embedding_model": _require_str(payload, "embedding_model"),
-        "embedding_provider": "deterministic_local",
+        "embedding_model": embedding_model,
+        "embedding_provider": cast("EmbeddingProviderIdV1", provider),
         "embedding_config_sha256": _require_str(payload, "embedding_config_sha256"),
         "source": validate_embedded_chunk_source_ref_v1(_require_mapping(payload, "source")),
     }
@@ -274,8 +306,10 @@ def validate_embedded_chunk_v1(payload: Mapping[str, object]) -> EmbeddedChunkV1
         raise ValueError("Embedded chunk text_sha256 must match sha256(text)")
     if embedded_chunk["text_sha256"] != embedded_chunk["source"]["chunk_text_sha256"]:
         raise ValueError("Embedded chunk source chunk_text_sha256 must match text_sha256")
-    if embedded_chunk["embedding_model"] != "deterministic-hash-v1":
+    if provider == "deterministic_local" and embedding_model != "deterministic-hash-v1":
         raise ValueError("Embedded chunk embedding_model must be deterministic-hash-v1")
+    if not embedding_model.strip():
+        raise ValueError("Embedded chunk embedding_model must be non-empty")
     _validate_sha256(
         embedded_chunk["embedding_config_sha256"],
         field_name="embedding_config_sha256",
@@ -334,9 +368,14 @@ def validate_embedding_manifest_v1(payload: Mapping[str, object]) -> EmbeddingMa
     }
     if manifest["module_id"] != "embedder":
         raise ValueError("Embedding manifest module_id must be embedder")
-    if manifest["provider"] != "deterministic_local":
-        raise ValueError("Embedding manifest provider must be deterministic_local")
-    if manifest["model"] != "deterministic-hash-v1":
+    if manifest["provider"] not in _KNOWN_EMBEDDING_PROVIDERS:
+        raise ValueError("Embedding manifest provider must be a known provider id")
+    if not manifest["model"].strip():
+        raise ValueError("Embedding manifest model must be non-empty")
+    if (
+        manifest["provider"] == "deterministic_local"
+        and manifest["model"] != "deterministic-hash-v1"
+    ):
         raise ValueError("Embedding manifest model must be deterministic-hash-v1")
     if manifest["dimensions"] <= 0:
         raise ValueError("Embedding manifest dimensions must be > 0")

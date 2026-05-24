@@ -1,0 +1,817 @@
+{
+  "base_changed": false,
+  "commercial_logic_added": false,
+  "compiled_workflow_executable_false": true,
+  "credentials_not_serialized": true,
+  "dependency_changed": false,
+  "destination_compensation_added": false,
+  "deterministic_local_adapter_ok": true,
+  "deterministic_local_preserved": true,
+  "embedding_provider_contracts_added": true,
+  "embedding_provider_registry_added": true,
+  "fake_semantic_adapter_ok": true,
+  "fake_semantic_provider_added": true,
+  "invalid_config_rejected": true,
+  "local_vector_destination_still_runtime_ready": true,
+  "m2_m3_m4_m5_wf1_wf2_wf3_uns2_s0_s1_s2_s2_5_s3_s4_vec1_qa1_compatibility_preserved": true,
+  "model_download_added": false,
+  "module_run_receipt_ok": true,
+  "network_call_in_ordinary_tests": false,
+  "next_recommended_phase": "P6K-VEC2 remote vector destination adapter or P6K-PIPE1 pipeline execution boundary",
+  "ollama_install_added": false,
+  "openai_compatible_adapter_added": true,
+  "openai_compatible_config_readiness_without_network": true,
+  "openai_compatible_default_readiness": false,
+  "openai_compatible_live_enabled_by_default": false,
+  "openai_sdk_dependency_added": false,
+  "paddle_dependency_added": false,
+  "phase": "P6K-EMB1",
+  "previous_head_sha": "12d96994258b9e7be6feaac073aba80c0db6f69f",
+  "provider_batching_ok": true,
+  "provider_error_mapping_ok": true,
+  "remote_vector_destinations_still_not_runtime_ready": true,
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": true,
+  "scenario_l_no_execution": true,
+  "scenarios": {
+    "emb1_a": {
+      "embedded_chunks": [
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000000",
+          "chunk_index": 0,
+          "embedded_chunk_id": "embchunk_v1_be7d0d775b01a5db3d8b8f7abb93be9af3004d789ccb2bcd2ca27c5b4d2d4ff9",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              -0.3165833214,
+              0.2139172768,
+              0.4113999223,
+              0.179620382,
+              0.4229203765,
+              0.0500285581,
+              -0.1495395548,
+              -0.1189452054,
+              0.3968393198,
+              0.0630265224,
+              -0.038860479,
+              -0.3091901793,
+              0.0570131887,
+              0.2482664299,
+              -0.3276704387,
+              -0.0617199114
+            ],
+            "vector_sha256": "9be4d9b0d12784983ce8b98568136c579e09844134c4f84535c1d0127301b694"
+          },
+          "embedding_config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+          "embedding_model": "deterministic-hash-v1",
+          "embedding_provider": "deterministic_local",
+          "metadata": {
+            "label": "item-0"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000000",
+            "chunk_index": 0,
+            "chunk_text_sha256": "ca154e746621625dc1d56e414827d2672c3b868458a46eb77743974b4365a18e",
+            "metadata": {
+              "filename": "audit-0.pdf"
+            },
+            "page_number": 1,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_0"
+            ]
+          },
+          "text": "Audit text 0",
+          "text_sha256": "ca154e746621625dc1d56e414827d2672c3b868458a46eb77743974b4365a18e"
+        },
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000001",
+          "chunk_index": 1,
+          "embedded_chunk_id": "embchunk_v1_02a5ebdc4d961c3349aecc76555438560f1107005cb452d3e39cc5f2f8754c3a",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              -0.0579272636,
+              0.4264174641,
+              -0.3385765228,
+              -0.0387648085,
+              -0.3873994742,
+              0.0120317229,
+              -0.1810508317,
+              0.3631087013,
+              0.1732040135,
+              -0.1564840235,
+              -0.0259539231,
+              -0.3194043455,
+              -0.1017722289,
+              -0.1469410528,
+              -0.3117761933,
+              0.3122372215
+            ],
+            "vector_sha256": "ab93e2208694ad0991be555ff524f6495b7860365cb8026f309b8fde3fa0e070"
+          },
+          "embedding_config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+          "embedding_model": "deterministic-hash-v1",
+          "embedding_provider": "deterministic_local",
+          "metadata": {
+            "label": "item-1"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000001",
+            "chunk_index": 1,
+            "chunk_text_sha256": "7bbbad150f492cde9671eac2529222e53fcc82e52fba442e2cb99197627c5336",
+            "metadata": {
+              "filename": "audit-1.pdf"
+            },
+            "page_number": 2,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_1"
+            ]
+          },
+          "text": "Audit text 1",
+          "text_sha256": "7bbbad150f492cde9671eac2529222e53fcc82e52fba442e2cb99197627c5336"
+        },
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000002",
+          "chunk_index": 2,
+          "embedded_chunk_id": "embchunk_v1_f417aac63a1e02e84c9990b700c3e9d82e331da8b44d5cd30d57fc4c546ebaa1",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "vector_sha256": "1c5b66263459c5aa7ca2f6d08c808405661eeab5dc9048e7711ffd44eed8b1b6"
+          },
+          "embedding_config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+          "embedding_model": "deterministic-hash-v1",
+          "embedding_provider": "deterministic_local",
+          "metadata": {
+            "label": "item-2"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000002",
+            "chunk_index": 2,
+            "chunk_text_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "metadata": {
+              "filename": "audit-2.pdf"
+            },
+            "page_number": 3,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_2"
+            ]
+          },
+          "text": "",
+          "text_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "manifest": {
+        "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+        "config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+        "dimensions": 16,
+        "embedded_chunk_count": 3,
+        "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\deterministic_local\\embedded_chunks.jsonl",
+        "embedded_chunks_sha256": "0fba724890e75ab03150252e176472fed34e7f990de951d4595bea39c3173850",
+        "metadata": {
+          "credentials_ready": true,
+          "intended_use": "local_dev_test_boundary_validation_only",
+          "live_enabled": false,
+          "model": "deterministic-hash-v1",
+          "provider_id": "deterministic_local",
+          "provider_request_count": 1,
+          "provider_response_item_count": 3,
+          "provider_runtime_ready": true,
+          "requires_credentials": false,
+          "requires_network": false,
+          "semantic_provider": false,
+          "semantic_quality": "not_semantic_production_embedding"
+        },
+        "model": "deterministic-hash-v1",
+        "module_id": "embedder",
+        "provider": "deterministic_local",
+        "run_id": "run_emb1_audit",
+        "schema_version": 1,
+        "source_artifact_id": "chunks_v1_demo",
+        "source_artifact_kind": "chunks",
+        "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+      },
+      "provider_readiness": {
+        "contract_known": true,
+        "credentials_ready": true,
+        "currently_implemented": true,
+        "dependency_ready": true,
+        "errors": [],
+        "live_enabled": false,
+        "missing_reason": null,
+        "model_ready": true,
+        "provider_id": "deterministic_local",
+        "requires_credentials": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "warnings": []
+      },
+      "receipt": {
+        "artifact_descriptors": [
+          {
+            "artifact_id": "embedded_chunks_v1_0fba724890e75ab03150252e",
+            "artifact_kind": "embedded_chunks",
+            "media_type": "application/jsonl",
+            "metadata": {
+              "dimensions": 16,
+              "embedded_chunk_count": 3,
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local"
+            },
+            "path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\deterministic_local\\embedded_chunks.jsonl",
+            "schema_version": 1,
+            "sha256": "0fba724890e75ab03150252e176472fed34e7f990de951d4595bea39c3173850",
+            "size_bytes": 3685
+          },
+          {
+            "artifact_id": "embedding_manifest_v1_0fba724890e75ab03150252e",
+            "artifact_kind": "embedding_manifest",
+            "media_type": "application/json",
+            "metadata": {
+              "embedded_chunks_sha256": "0fba724890e75ab03150252e176472fed34e7f990de951d4595bea39c3173850"
+            },
+            "path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\deterministic_local\\embedding_manifest.json",
+            "schema_version": 1,
+            "sha256": "c8e698f2861f6be08434de22cbcb66b18ac330e9bfefb7ecb8075f35840e1b3b",
+            "size_bytes": 1216
+          }
+        ],
+        "duration_ms": null,
+        "error_code": null,
+        "error_message": null,
+        "finished_at_utc": null,
+        "input": {
+          "context": {
+            "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+            "lane_id": "lane_vector",
+            "module_id": "embedder",
+            "node_id": "node_embedder",
+            "pipeline_version": "emb1",
+            "run_id": "run_emb1_audit",
+            "schema_version": 1,
+            "workflow_id": "wf_emb1_audit",
+            "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+          },
+          "input_artifact_kind": "chunks",
+          "input_ref": {
+            "artifact_id": "chunks_v1_demo",
+            "artifact_kind": "chunks",
+            "media_type": "application/json",
+            "path": null,
+            "schema_version": 1,
+            "sha256": "df5be408af3caefc2f2f6b933f49f2498737ac83405c0f3b5a8ff69e5e11373d",
+            "size_bytes": 1601
+          },
+          "module_id": "embedder",
+          "parameters": {
+            "api_key_env_var": null,
+            "api_key_ref": null,
+            "base_url": null,
+            "batch_size": 64,
+            "dimensions": 16,
+            "live_enabled": false,
+            "model": "deterministic-hash-v1",
+            "normalize": true,
+            "preserve_metadata": true,
+            "provider_id": "deterministic_local",
+            "schema_version": 1,
+            "timeout_seconds": null
+          },
+          "schema_version": 1
+        },
+        "module_id": "embedder",
+        "notes": {
+          "provider_id": "deterministic_local",
+          "provider_runtime_ready": true
+        },
+        "output": {
+          "metadata": {
+            "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\deterministic_local\\embedding_manifest.json"
+          },
+          "module_id": "embedder",
+          "output_artifact_kind": "embedded_chunks",
+          "output_ref": {
+            "artifact_id": "embedded_chunks_v1_0fba724890e75ab03150252e",
+            "artifact_kind": "embedded_chunks",
+            "media_type": "application/jsonl",
+            "metadata": {
+              "dimensions": 16,
+              "embedded_chunk_count": 3,
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local"
+            },
+            "path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\deterministic_local\\embedded_chunks.jsonl",
+            "schema_version": 1,
+            "sha256": "0fba724890e75ab03150252e176472fed34e7f990de951d4595bea39c3173850",
+            "size_bytes": 3685
+          },
+          "schema_version": 1
+        },
+        "retryable": null,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "side_effect_free": true,
+        "started_at_utc": null,
+        "status": "success"
+      },
+      "schema_version": 1
+    },
+    "emb1_b": {
+      "embedded_chunks": [
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000000",
+          "chunk_index": 0,
+          "embedded_chunk_id": "embchunk_v1_6efb0149a415faab463251d73f1ee183900174b2ebd6dcaedaf2809f8ec4e107",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              0.2563073311,
+              0.3753432742,
+              0.3164508858,
+              0.0880159655,
+              0.0905871955,
+              0.3578649338,
+              0.0086330809,
+              0.2653161823,
+              0.1769960893,
+              0.133677944,
+              -0.0424722172,
+              -0.1069662099,
+              0.3455833253,
+              0.3340612919,
+              -0.2557531287,
+              0.3462916917
+            ],
+            "vector_sha256": "49af1bf9772ce27308c7545b9ce49024946237780ad591f5933ad03b3c1398a7"
+          },
+          "embedding_config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+          "embedding_model": "fake-semantic-v1",
+          "embedding_provider": "fake_semantic",
+          "metadata": {
+            "label": "item-0"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000000",
+            "chunk_index": 0,
+            "chunk_text_sha256": "ca154e746621625dc1d56e414827d2672c3b868458a46eb77743974b4365a18e",
+            "metadata": {
+              "filename": "audit-0.pdf"
+            },
+            "page_number": 1,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_0"
+            ]
+          },
+          "text": "Audit text 0",
+          "text_sha256": "ca154e746621625dc1d56e414827d2672c3b868458a46eb77743974b4365a18e"
+        },
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000001",
+          "chunk_index": 1,
+          "embedded_chunk_id": "embchunk_v1_8ed073a72d63411bab2a04a27b12f06d15396e21c985f430eea200d17a536979",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              -0.3247940427,
+              0.0737166889,
+              -0.3913538035,
+              0.0049010692,
+              -0.2235036285,
+              -0.2560866888,
+              -0.2323367359,
+              0.1702644182,
+              -0.1189219445,
+              -0.1338721803,
+              0.3113877815,
+              -0.1198339199,
+              -0.1664175685,
+              -0.4028836404,
+              0.4357111882,
+              -0.1189423468
+            ],
+            "vector_sha256": "77b871db129213877ba01d3c144286dbcae6bb8dc877536ffb23659c489228e2"
+          },
+          "embedding_config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+          "embedding_model": "fake-semantic-v1",
+          "embedding_provider": "fake_semantic",
+          "metadata": {
+            "label": "item-1"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000001",
+            "chunk_index": 1,
+            "chunk_text_sha256": "7bbbad150f492cde9671eac2529222e53fcc82e52fba442e2cb99197627c5336",
+            "metadata": {
+              "filename": "audit-1.pdf"
+            },
+            "page_number": 2,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_1"
+            ]
+          },
+          "text": "Audit text 1",
+          "text_sha256": "7bbbad150f492cde9671eac2529222e53fcc82e52fba442e2cb99197627c5336"
+        },
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000002",
+          "chunk_index": 2,
+          "embedded_chunk_id": "embchunk_v1_266d732a27d4c918691d9bb7d47745877d56c4e3911fedefd6b00dc9447a481c",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              -0.0673306362,
+              -0.2604213564,
+              -0.0259706916,
+              0.0301965284,
+              -0.0683221587,
+              -0.3456458596,
+              0.5035561456,
+              0.1384417068,
+              -0.291427217,
+              0.0500406199,
+              -0.1125465867,
+              0.3336141582,
+              -0.0364319153,
+              0.1003432153,
+              -0.3149339339,
+              -0.4552017845
+            ],
+            "vector_sha256": "5c0e4dcdb0a1a5b6561f060f51806ebd19af323eb292b1d99e6ef5401772eb4f"
+          },
+          "embedding_config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+          "embedding_model": "fake-semantic-v1",
+          "embedding_provider": "fake_semantic",
+          "metadata": {
+            "label": "item-2"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000002",
+            "chunk_index": 2,
+            "chunk_text_sha256": "440c928deebbf123aaed46f5f377eda017816638b5c4968cd13b8c6cff21f280",
+            "metadata": {
+              "filename": "audit-2.pdf"
+            },
+            "page_number": 3,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_2"
+            ]
+          },
+          "text": "Audit text 2",
+          "text_sha256": "440c928deebbf123aaed46f5f377eda017816638b5c4968cd13b8c6cff21f280"
+        },
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000003",
+          "chunk_index": 3,
+          "embedded_chunk_id": "embchunk_v1_5552e11e02bb82b1c8906d4f6921418fe40862a3c4d957501376d38c6bd0ca5b",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              0.3435706627,
+              0.1079616059,
+              -0.2434962362,
+              -0.162089059,
+              -0.2865961836,
+              0.4427718422,
+              0.0060219178,
+              -0.0056614435,
+              0.0028250754,
+              -0.2093113848,
+              0.4658400838,
+              -0.2496097559,
+              -0.0932899045,
+              -0.2416723835,
+              -0.2786777937,
+              0.196434489
+            ],
+            "vector_sha256": "adde15d88205e62017062fe431992ba1fee62fda35adc794d21181fa7c7ebb74"
+          },
+          "embedding_config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+          "embedding_model": "fake-semantic-v1",
+          "embedding_provider": "fake_semantic",
+          "metadata": {
+            "label": "item-3"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000003",
+            "chunk_index": 3,
+            "chunk_text_sha256": "54e4aa97c3e4d3b0820a523e442b19b44dbc4f7e08f4f9a7cd49ca5e60c4800e",
+            "metadata": {
+              "filename": "audit-3.pdf"
+            },
+            "page_number": 4,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_3"
+            ]
+          },
+          "text": "Audit text 3",
+          "text_sha256": "54e4aa97c3e4d3b0820a523e442b19b44dbc4f7e08f4f9a7cd49ca5e60c4800e"
+        },
+        {
+          "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000004",
+          "chunk_index": 4,
+          "embedded_chunk_id": "embchunk_v1_2fa4a5aa7a04f37141cdae3349ed295b409cc6310f22c77997ffdc5a3336eaef",
+          "embedding": {
+            "dimensions": 16,
+            "schema_version": 1,
+            "values": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "vector_sha256": "1c5b66263459c5aa7ca2f6d08c808405661eeab5dc9048e7711ffd44eed8b1b6"
+          },
+          "embedding_config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+          "embedding_model": "fake-semantic-v1",
+          "embedding_provider": "fake_semantic",
+          "metadata": {
+            "label": "item-4"
+          },
+          "schema_version": 1,
+          "source": {
+            "chunk_id": "chunk_v1_0000000000000000000000000000000000000000000000000000000000000004",
+            "chunk_index": 4,
+            "chunk_text_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "metadata": {
+              "filename": "audit-4.pdf"
+            },
+            "page_number": 5,
+            "schema_version": 1,
+            "source_artifact_id": "artifact_partition",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_4"
+            ]
+          },
+          "text": "",
+          "text_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "manifest": {
+        "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+        "config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+        "dimensions": 16,
+        "embedded_chunk_count": 5,
+        "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\fake_semantic\\embedded_chunks.jsonl",
+        "embedded_chunks_sha256": "f8bddfdbc3db7eced10c980fd8f04e99ff4246106ac0e88169b3e2c736888b8b",
+        "metadata": {
+          "credentials_ready": true,
+          "live_enabled": false,
+          "model": "fake-semantic-v1",
+          "provider_id": "fake_semantic",
+          "provider_request_count": 3,
+          "provider_response_item_count": 5,
+          "provider_runtime_ready": true,
+          "requires_credentials": false,
+          "requires_network": false,
+          "semantic_provider": true
+        },
+        "model": "fake-semantic-v1",
+        "module_id": "embedder",
+        "provider": "fake_semantic",
+        "run_id": "run_emb1_audit",
+        "schema_version": 1,
+        "source_artifact_id": "chunks_v1_demo",
+        "source_artifact_kind": "chunks",
+        "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+      },
+      "provider_readiness": {
+        "contract_known": true,
+        "credentials_ready": true,
+        "currently_implemented": true,
+        "dependency_ready": true,
+        "errors": [],
+        "live_enabled": false,
+        "missing_reason": null,
+        "model_ready": true,
+        "provider_id": "fake_semantic",
+        "requires_credentials": false,
+        "requires_network": false,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "warnings": []
+      },
+      "receipt": {
+        "artifact_descriptors": [
+          {
+            "artifact_id": "embedded_chunks_v1_f8bddfdbc3db7eced10c980f",
+            "artifact_kind": "embedded_chunks",
+            "media_type": "application/jsonl",
+            "metadata": {
+              "dimensions": 16,
+              "embedded_chunk_count": 5,
+              "model": "fake-semantic-v1",
+              "provider": "fake_semantic"
+            },
+            "path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\fake_semantic\\embedded_chunks.jsonl",
+            "schema_version": 1,
+            "sha256": "f8bddfdbc3db7eced10c980fd8f04e99ff4246106ac0e88169b3e2c736888b8b",
+            "size_bytes": 6193
+          },
+          {
+            "artifact_id": "embedding_manifest_v1_f8bddfdbc3db7eced10c980f",
+            "artifact_kind": "embedding_manifest",
+            "media_type": "application/json",
+            "metadata": {
+              "embedded_chunks_sha256": "f8bddfdbc3db7eced10c980fd8f04e99ff4246106ac0e88169b3e2c736888b8b"
+            },
+            "path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\fake_semantic\\embedding_manifest.json",
+            "schema_version": 1,
+            "sha256": "6160f2045a55c9caccd7fa3676fc4ceb89b3c0697c7ad5d4bdb466e363945752",
+            "size_bytes": 1063
+          }
+        ],
+        "duration_ms": null,
+        "error_code": null,
+        "error_message": null,
+        "finished_at_utc": null,
+        "input": {
+          "context": {
+            "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+            "lane_id": "lane_vector",
+            "module_id": "embedder",
+            "node_id": "node_embedder",
+            "pipeline_version": "emb1",
+            "run_id": "run_emb1_audit",
+            "schema_version": 1,
+            "workflow_id": "wf_emb1_audit",
+            "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+          },
+          "input_artifact_kind": "chunks",
+          "input_ref": {
+            "artifact_id": "chunks_v1_demo",
+            "artifact_kind": "chunks",
+            "media_type": "application/json",
+            "path": null,
+            "schema_version": 1,
+            "sha256": "3241e4dc584dcdce3ee5e3db5957014ffda874a0fee6fa38029b238d824149bb",
+            "size_bytes": 2669
+          },
+          "module_id": "embedder",
+          "parameters": {
+            "api_key_env_var": null,
+            "api_key_ref": null,
+            "base_url": null,
+            "batch_size": 2,
+            "dimensions": 16,
+            "live_enabled": false,
+            "model": "fake-semantic-v1",
+            "normalize": true,
+            "preserve_metadata": true,
+            "provider_id": "fake_semantic",
+            "schema_version": 1,
+            "timeout_seconds": null
+          },
+          "schema_version": 1
+        },
+        "module_id": "embedder",
+        "notes": {
+          "provider_id": "fake_semantic",
+          "provider_runtime_ready": true
+        },
+        "output": {
+          "metadata": {
+            "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\fake_semantic\\embedding_manifest.json"
+          },
+          "module_id": "embedder",
+          "output_artifact_kind": "embedded_chunks",
+          "output_ref": {
+            "artifact_id": "embedded_chunks_v1_f8bddfdbc3db7eced10c980f",
+            "artifact_kind": "embedded_chunks",
+            "media_type": "application/jsonl",
+            "metadata": {
+              "dimensions": 16,
+              "embedded_chunk_count": 5,
+              "model": "fake-semantic-v1",
+              "provider": "fake_semantic"
+            },
+            "path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\fake_semantic\\embedded_chunks.jsonl",
+            "schema_version": 1,
+            "sha256": "f8bddfdbc3db7eced10c980fd8f04e99ff4246106ac0e88169b3e2c736888b8b",
+            "size_bytes": 6193
+          },
+          "schema_version": 1
+        },
+        "retryable": null,
+        "runtime_ready": true,
+        "schema_version": 1,
+        "side_effect_free": true,
+        "started_at_utc": null,
+        "status": "success"
+      },
+      "schema_version": 1
+    },
+    "emb1_d_readiness": {
+      "contract_known": true,
+      "credentials_ready": false,
+      "currently_implemented": true,
+      "dependency_ready": true,
+      "errors": [],
+      "live_enabled": false,
+      "missing_reason": "live provider is disabled by default",
+      "model_ready": true,
+      "provider_id": "openai_compatible",
+      "requires_credentials": true,
+      "requires_network": true,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "warnings": [
+        "live provider disabled"
+      ]
+    },
+    "emb1_e_readiness": {
+      "contract_known": true,
+      "credentials_ready": true,
+      "currently_implemented": true,
+      "dependency_ready": true,
+      "errors": [],
+      "live_enabled": true,
+      "missing_reason": null,
+      "model_ready": true,
+      "provider_id": "openai_compatible",
+      "requires_credentials": true,
+      "requires_network": true,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "warnings": []
+    },
+    "emb1_f_parser_ok": true
+  },
+  "secret_redaction_ok": true,
+  "semantic_embedded_chunks_written": true,
+  "semantic_embedding_manifest_written": true,
+  "semantic_provider_adapter_added": true,
+  "sentence_transformers_dependency_added": false,
+  "tamper_detection_ok": true,
+  "torch_dependency_added": false,
+  "transformers_dependency_added": false,
+  "unsupported_artifact_rejected": true,
+  "uv_lock_changed": false,
+  "vector_stager_still_runtime_ready": true,
+  "workflow_runtime_added": false
+}

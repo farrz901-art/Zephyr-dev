@@ -1,0 +1,28 @@
+{
+  "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+  "config_sha256": "51c555e1c5eada7304d69acdbacabf4c32e1859eaf50c0553eb33490da114620",
+  "dimensions": 16,
+  "embedded_chunk_count": 5,
+  "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\emb1_semantic_provider_artifacts\\fake_semantic\\embedded_chunks.jsonl",
+  "embedded_chunks_sha256": "f8bddfdbc3db7eced10c980fd8f04e99ff4246106ac0e88169b3e2c736888b8b",
+  "metadata": {
+    "credentials_ready": true,
+    "live_enabled": false,
+    "model": "fake-semantic-v1",
+    "provider_id": "fake_semantic",
+    "provider_request_count": 3,
+    "provider_response_item_count": 5,
+    "provider_runtime_ready": true,
+    "requires_credentials": false,
+    "requires_network": false,
+    "semantic_provider": true
+  },
+  "model": "fake-semantic-v1",
+  "module_id": "embedder",
+  "provider": "fake_semantic",
+  "run_id": "run_emb1_audit",
+  "schema_version": 1,
+  "source_artifact_id": "chunks_v1_demo",
+  "source_artifact_kind": "chunks",
+  "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+}
