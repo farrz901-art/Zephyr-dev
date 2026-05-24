@@ -83,7 +83,9 @@ def test_vector_stager_registry_is_runtime_ready_after_s4() -> None:
     assert registry["vector_stager"]["requires_external_service"] is False
 
 
-def test_vector_auto_path_is_static_planning_ready_after_s4() -> None:
+def test_remote_vector_auto_path_is_module_ready_but_destination_runtime_missing_after_vec1() -> (
+    None
+):
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner"],
@@ -93,8 +95,10 @@ def test_vector_auto_path_is_static_planning_ready_after_s4() -> None:
     )
 
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is True
-    assert result["ok"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["runtime_ready"] is False
+    assert result["ok"] is False
     assert result["future_modules_required"] == []
     assert result["runtime_ready_modules"] == [
         "chunker",
@@ -108,8 +112,10 @@ def test_compile_vector_auto_path_is_static_ready_but_non_executable() -> None:
     compiled = compile_workflow_plan_v1(plan=_workflow_vector_auto())["compiled_plan"]
 
     assert compiled["contract_path_reachable"] is True
-    assert compiled["runtime_ready"] is True
-    assert compiled["ok"] is True
+    assert compiled.get("module_runtime_ready") is True
+    assert compiled.get("destination_runtime_ready") is False
+    assert compiled["runtime_ready"] is False
+    assert compiled["ok"] is False
     assert compiled["executable"] is False
     assert compiled["future_modules_required"] == []
     assert "vector_stager" in compiled["runtime_ready_modules"]
@@ -142,5 +148,7 @@ def test_planning_and_compile_do_not_import_vector_stager_runtime() -> None:
     finally:
         builtins.__import__ = original_import
 
-    assert planning["ok"] is True
+    assert planning.get("module_runtime_ready") is True
+    assert planning.get("destination_runtime_ready") is False
+    assert planning["ok"] is False
     assert compiled["executable"] is False

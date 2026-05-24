@@ -1,0 +1,23 @@
+{
+  "collection_name": "none",
+  "compile_id": "wfcompile_v1_vec1",
+  "config_sha256": "1c8879c8ddf60df40c83499793de3b93ea56b296090d591966848f0ec14d510d",
+  "destination_kind": "local_vector",
+  "index_format": "local_vector_index_jsonl_v1",
+  "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\vec1_local_vector_destination_artifacts\\none\\local_vector_index.jsonl",
+  "local_index_sha256": "033fa7a2b29d6229a8ead4dcca50783040546602fcda067209d9624dff67f7a4",
+  "metadata": {
+    "idempotency_mode": "upsert",
+    "input_payload_sha256": "e3baa950437de630821b2067627e3b95a36f3e16f71904155f6662fbb3ef41b1",
+    "local_vector_destination": "deterministic_only"
+  },
+  "run_id": "run_vec1_dest",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_demo",
+  "source_artifact_kind": "vector_payload",
+  "upsert_count": 3,
+  "vector_dimensions": 16,
+  "workflow_plan_id": "wfplan_v1_vec1",
+  "write_count": 3
+}

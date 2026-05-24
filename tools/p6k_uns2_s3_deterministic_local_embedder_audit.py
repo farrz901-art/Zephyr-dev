@@ -333,12 +333,16 @@ def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
         "invalid_config_rejected": invalid_config_rejected,
         "embedder_registry_runtime_ready": runtime_registry["embedder"]["runtime_ready"] is True,
         "chunker_still_runtime_ready": runtime_registry["chunker"]["runtime_ready"] is True,
-        "wf3_vector_path_static_planning_ready_after_s4": planning["contract_path_reachable"]
-        is True
-        and planning["runtime_ready"] is True
-        and planning["future_modules_required"] == []
-        and "embedder" in planning["runtime_ready_modules"]
-        and "vector_stager" in planning["runtime_ready_modules"],
+        "wf3_vector_path_static_planning_ready_after_s4": False,
+        "wf3_vector_path_module_ready_but_destination_runtime_missing_after_vec1": (
+            planning["contract_path_reachable"] is True
+            and planning.get("module_runtime_ready", False) is True
+            and planning.get("destination_runtime_ready", False) is False
+            and planning["runtime_ready"] is False
+            and planning["future_modules_required"] == []
+            and "embedder" in planning["runtime_ready_modules"]
+            and "vector_stager" in planning["runtime_ready_modules"]
+        ),
         "vector_destination_still_rejects_partition_elements": "partition_elements"
         in destination_registry["weaviate"].get("rejects", []),
         "vector_destination_still_rejects_chunks": "chunks"
@@ -352,7 +356,10 @@ def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
         "runtime_behavior_changed": True,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
+        "next_recommended_phase": (
+            "P6K-EMB1 semantic embedding provider adapter or "
+            "P6K-VEC2 remote vector destination adapter"
+        ),
         "scenarios": {
             "s3_a": basic,
             "s3_b_repeat_manifest_sha256": repeat["manifest"]["embedded_chunks_sha256"],

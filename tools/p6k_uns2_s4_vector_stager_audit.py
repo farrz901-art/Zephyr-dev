@@ -189,7 +189,14 @@ def _scenario_j_no_execution() -> bool:
     finally:
         stager_mod.run_vector_stager_v1 = original
 
-    return planning["ok"] is True and compiled["executable"] is False
+    return (
+        planning["contract_path_reachable"] is True
+        and planning.get("module_runtime_ready", False) is True
+        and planning.get("destination_runtime_ready", False) is False
+        and planning["runtime_ready"] is False
+        and planning["ok"] is False
+        and compiled["executable"] is False
+    )
 
 
 def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
@@ -413,6 +420,14 @@ def build_report(*, out_dir: Path | None = None) -> dict[str, Any]:
         and planning["runtime_ready"] is True
         and planning["future_modules_required"] == []
         and planning["final_output"] == "vector_payload",
+        "wf3_vector_path_module_ready_but_destination_runtime_missing": (
+            planning["contract_path_reachable"] is True
+            and planning.get("module_runtime_ready", False) is True
+            and planning.get("destination_runtime_ready", False) is False
+            and planning["runtime_ready"] is False
+            and planning["ok"] is False
+            and planning["final_output"] == "vector_payload"
+        ),
         "compiled_workflow_executable_false": compiled["executable"] is False,
         "vector_destination_still_rejects_partition_elements": partition_direct[
             "destination_accepted"

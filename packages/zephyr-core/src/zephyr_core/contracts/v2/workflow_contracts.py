@@ -69,6 +69,8 @@ class WorkflowLaneDiagnosticV1(TypedDict):
     graph_errors: list[str]
     ok: bool
     contract_path_reachable: bool
+    module_runtime_ready: NotRequired[bool]
+    destination_runtime_ready: NotRequired[bool]
     runtime_ready: bool
     destination_accepted: bool
     final_output: str | None
@@ -87,6 +89,8 @@ class WorkflowPlanDiagnosticV1(TypedDict):
     workflow_id: str
     ok: bool
     workflow_contract_path_reachable: bool
+    module_runtime_ready: NotRequired[bool]
+    destination_runtime_ready: NotRequired[bool]
     workflow_runtime_ready: bool
     required_lane_count: int
     optional_lane_count: int
@@ -327,6 +331,16 @@ def validate_workflow_lane_diagnostic_v1(
         "message": _require_str(payload, "message"),
         "severity": severity,
     }
+    module_runtime_ready = payload.get("module_runtime_ready")
+    if module_runtime_ready is not None:
+        if not isinstance(module_runtime_ready, bool):
+            raise TypeError("Workflow lane diagnostic module_runtime_ready must be a boolean")
+        diagnostic["module_runtime_ready"] = module_runtime_ready
+    destination_runtime_ready = payload.get("destination_runtime_ready")
+    if destination_runtime_ready is not None:
+        if not isinstance(destination_runtime_ready, bool):
+            raise TypeError("Workflow lane diagnostic destination_runtime_ready must be a boolean")
+        diagnostic["destination_runtime_ready"] = destination_runtime_ready
     if diagnostic["ok"] and (
         not diagnostic["contract_path_reachable"]
         or not diagnostic["runtime_ready"]
@@ -373,6 +387,16 @@ def validate_workflow_plan_diagnostic_v1(
         "message": _require_str(payload, "message"),
         "severity": severity,
     }
+    module_runtime_ready = payload.get("module_runtime_ready")
+    if module_runtime_ready is not None:
+        if not isinstance(module_runtime_ready, bool):
+            raise TypeError("Workflow plan diagnostic module_runtime_ready must be a boolean")
+        diagnostic["module_runtime_ready"] = module_runtime_ready
+    destination_runtime_ready = payload.get("destination_runtime_ready")
+    if destination_runtime_ready is not None:
+        if not isinstance(destination_runtime_ready, bool):
+            raise TypeError("Workflow plan diagnostic destination_runtime_ready must be a boolean")
+        diagnostic["destination_runtime_ready"] = destination_runtime_ready
     if diagnostic["required_lane_count"] < 0 or diagnostic["optional_lane_count"] < 0:
         raise ValueError("Workflow plan diagnostic lane counts must be non-negative integers")
     notes = payload.get("notes")

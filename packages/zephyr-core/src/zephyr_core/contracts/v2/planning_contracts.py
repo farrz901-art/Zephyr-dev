@@ -46,6 +46,9 @@ class PlanningDiagnosticV1(TypedDict):
     schema_version: Literal[1]
     ok: bool
     contract_path_reachable: bool
+    module_runtime_ready: NotRequired[bool]
+    destination_runtime_ready: NotRequired[bool]
+    destination_runtime_currently_implemented: NotRequired[bool]
     runtime_ready: bool
     source_artifact_kind: str
     destination_id: str
@@ -193,6 +196,27 @@ def validate_planning_diagnostic_v1(payload: Mapping[str, object]) -> PlanningDi
         "message": _require_str(payload, "message"),
         "severity": severity,
     }
+    module_runtime_ready = payload.get("module_runtime_ready")
+    if module_runtime_ready is not None:
+        if not isinstance(module_runtime_ready, bool):
+            raise TypeError("Planning diagnostic module_runtime_ready must be a boolean")
+        diagnostic["module_runtime_ready"] = module_runtime_ready
+    destination_runtime_ready = payload.get("destination_runtime_ready")
+    if destination_runtime_ready is not None:
+        if not isinstance(destination_runtime_ready, bool):
+            raise TypeError("Planning diagnostic destination_runtime_ready must be a boolean")
+        diagnostic["destination_runtime_ready"] = destination_runtime_ready
+    destination_runtime_currently_implemented = payload.get(
+        "destination_runtime_currently_implemented"
+    )
+    if destination_runtime_currently_implemented is not None:
+        if not isinstance(destination_runtime_currently_implemented, bool):
+            raise TypeError(
+                "Planning diagnostic destination_runtime_currently_implemented must be a boolean"
+            )
+        diagnostic["destination_runtime_currently_implemented"] = (
+            destination_runtime_currently_implemented
+        )
     notes = payload.get("notes")
     if notes is not None:
         if not isinstance(notes, Mapping):

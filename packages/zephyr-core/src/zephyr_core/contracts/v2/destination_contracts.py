@@ -160,6 +160,20 @@ _DEFAULT_DESTINATION_INPUT_CONTRACTS_V1: dict[str, DestinationInputContractV1] =
         hidden_compensation_allowed=False,
         notes={"vector_like": True},
     ),
+    "local_vector": _destination_contract(
+        destination_id="local_vector",
+        display_name="Local Vector Destination",
+        accepts=["vector_payload"],
+        preferred=["vector_payload"],
+        rejects=["partition_elements", "chunks", "embedded_chunks"],
+        currently_implemented=True,
+        current_runtime_notes=(
+            "Current runtime is a deterministic local vector destination boundary only; "
+            "no remote vector DB upload, no hidden destination-side staging."
+        ),
+        hidden_compensation_allowed=False,
+        notes={"vector_like": True, "local_only": True},
+    ),
 }
 
 

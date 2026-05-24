@@ -24,14 +24,17 @@ def test_build_report_captures_required_wf3_scenarios() -> None:
     assert report["scenario_a_uns_to_kafka_runtime_ready"] is True
     assert report["scenario_b_it_to_clickhouse_runtime_ready"] is True
     assert report["scenario_c_vector_auto_path_contract_reachable"] is True
-    assert report["scenario_c_vector_auto_path_runtime_ready"] is True
-    assert report["scenario_c_vector_auto_path_ok"] is True
+    assert report["scenario_c_module_runtime_ready"] is True
+    assert report["scenario_c_destination_runtime_ready"] is False
+    assert report["scenario_c_vector_auto_path_runtime_ready"] is False
+    assert report["scenario_c_vector_auto_path_ok"] is False
     assert report["scenario_c_chunker_not_unimplemented"] is True
     assert report["scenario_c_embedder_runtime_ready"] is True
     assert report["scenario_c_vector_stager_runtime_ready"] is True
     assert report["scenario_c_compiled_executable_false"] is True
     assert report["scenario_d_selected_chunker_no_vector_ready"] is True
-    assert report["scenario_e_full_chain_static_ready"] is True
+    assert report["scenario_e_full_chain_static_ready"] is False
+    assert report["scenario_e_full_chain_module_ready_but_destination_runtime_missing"] is True
     assert report["scenario_f_optional_future_lane_non_blocking"] is True
     assert report["scenario_g_missing_runtime_contract_detected"] is True
     assert report["scenario_h_no_runtime_execution"] is True

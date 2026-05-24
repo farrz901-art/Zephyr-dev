@@ -119,6 +119,12 @@ def build_report() -> dict[str, Any]:
             and scenario_c["destination_accepted"] is True
         ),
         "scenario_c_ok_is_true": scenario_c["ok"] is True,
+        "scenario_c_module_runtime_ready_is_true": scenario_c.get("module_runtime_ready", False)
+        is True,
+        "scenario_c_destination_runtime_ready_is_false": scenario_c.get(
+            "destination_runtime_ready", False
+        )
+        is False,
         "scenario_c_runtime_ready_is_true": scenario_c["runtime_ready"] is True,
         "scenario_c_contract_path_reachable_is_true": (
             scenario_c["contract_path_reachable"] is True
@@ -162,7 +168,9 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-WF1 planning model or P6K-VEC1 destination runtime",
+        "next_recommended_phase": (
+            "P6K-WF1 planning model or destination runtime readiness diagnostics"
+        ),
         "scenarios": scenarios,
     }
     return report

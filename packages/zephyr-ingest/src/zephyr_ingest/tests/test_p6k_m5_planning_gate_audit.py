@@ -13,9 +13,11 @@ def test_build_report_captures_required_m5_scenarios() -> None:
 
     assert report["scenario_a_partition_to_kafka_runtime_ok"] is True
     assert report["scenario_b_partition_to_weaviate_rejected"] is True
-    assert report["scenario_c_vector_path_static_ready"] is True
-    assert report["scenario_c_ok_is_true"] is True
-    assert report["scenario_c_runtime_ready_is_true"] is True
+    assert report["scenario_c_vector_path_static_ready"] is False
+    assert report["scenario_c_ok_is_true"] is False
+    assert report["scenario_c_module_runtime_ready_is_true"] is True
+    assert report["scenario_c_destination_runtime_ready_is_false"] is True
+    assert report["scenario_c_runtime_ready_is_true"] is False
     assert report["scenario_c_contract_path_reachable_is_true"] is True
     assert report["scenario_c_chunker_runtime_ready_seen"] is True
     assert report["embedder_runtime_added"] is True

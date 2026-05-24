@@ -39,8 +39,9 @@ WF3 separates four related but different states:
   Result: still not accepted. `chunker` is runtime-ready, but the destination still requires the
   staged `vector_payload` contract rather than raw `chunks`.
 - `file_artifact -> uns_partitioner -> chunker -> embedder -> vector_stager -> weaviate`
-  Result: static planning-ready and destination-contract-ready, but still only as a dry-run fact.
-  The compiled plan remains non-executable and no vector DB write runtime exists yet.
+  Result: destination-contract-ready, but remote vector destination runtime still remains absent.
+  After `P6K-VEC1`, local deterministic vector destination runtime exists for `local_vector`, while
+  remote vector DB write runtime is still out of scope. Compiled plans remain non-executable.
 
 Destination-side hidden chunk/embed/stage compensation remains forbidden.
 
@@ -54,7 +55,7 @@ WF1 optional-lane behavior is preserved:
 
 ## Non-goals
 
-WF3 does not add:
+WF3 itself does not add:
 
 - workflow runtime
 - DAG execution
@@ -62,17 +63,20 @@ WF3 does not add:
 - enrichment runtime
 - vector destination runtime integration
 
-## Post-S4 note
+## Post-S4 / Post-VEC1 note
 
-After `P6K-UNS2-S4`, the vector auto path is statically planning-ready because `chunker`,
-`embedder`, and `vector_stager` are all implemented. That still preserves the WF3 semantic split:
+After `P6K-UNS2-S4`, the vector auto path became module-runtime-ready because `chunker`,
+`embedder`, and `vector_stager` are all implemented. After `P6K-VEC1`, the same distinction still
+holds:
 
 - contract path can be reachable
 - required modules can be runtime-ready while destination runtime remains a separate concern
+- `local_vector` can now be destination-runtime-ready without implying that remote vector DB
+  destinations are live-ready
 - compiled workflows still remain `executable=false`
 - `ok=true` still does not mean workflow execution or vector DB upload is available
 
 ## Next phase
 
-- `P6K-VEC1 vector destination runtime boundary`
-- or `P6K-EMB1 semantic embedding provider adapter`
+- `P6K-EMB1 semantic embedding provider adapter`
+- or `P6K-VEC2 remote vector destination adapter`

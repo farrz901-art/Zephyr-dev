@@ -14,6 +14,10 @@ from zephyr_core.contracts.v2.destination_contracts import (
     DestinationInputContractV1,
     default_destination_input_contract_registry_v1,
 )
+from zephyr_core.contracts.v2.destination_runtime_contracts import (
+    DestinationRuntimeContractV1,
+    default_destination_runtime_contract_registry_v1,
+)
 from zephyr_core.contracts.v2.module_contracts import (
     ModuleIOContractV1,
     default_module_contract_registry_v1,
@@ -57,6 +61,14 @@ def _module_registry(
     registry: Mapping[str, ModuleIOContractV1] | None,
 ) -> dict[str, ModuleIOContractV1]:
     return default_module_contract_registry_v1() if registry is None else dict(registry)
+
+
+def _destination_runtime_registry(
+    registry: Mapping[str, DestinationRuntimeContractV1] | None,
+) -> dict[str, DestinationRuntimeContractV1]:
+    if registry is None:
+        return default_destination_runtime_contract_registry_v1()
+    return dict(registry)
 
 
 def _canonical_json_text(payload: Mapping[str, object]) -> str:
@@ -155,6 +167,8 @@ def _build_lane_compile_result(
         "required": lane_diagnostic["required"],
         "ok": lane_diagnostic["ok"],
         "contract_path_reachable": lane_diagnostic["contract_path_reachable"],
+        "module_runtime_ready": lane_diagnostic.get("module_runtime_ready", False),
+        "destination_runtime_ready": lane_diagnostic.get("destination_runtime_ready", False),
         "runtime_ready": lane_diagnostic["runtime_ready"],
         "final_output": lane_diagnostic["final_output"],
         "destination_id": lane_diagnostic["destination_id"],
@@ -182,11 +196,13 @@ def compile_workflow_plan_v1(
     producer: str = "zephyr-core.workflow_compile.v1",
     module_registry: Mapping[str, ModuleIOContractV1] | None = None,
     destination_registry: Mapping[str, DestinationInputContractV1] | None = None,
+    destination_runtime_registry: Mapping[str, DestinationRuntimeContractV1] | None = None,
     artifact_registry: Mapping[str, ArtifactContractV1] | None = None,
 ) -> WorkflowPlanCompileResultV1:
     validated_plan = validate_workflow_plan_input_v1(plan)
     modules = _module_registry(module_registry)
     destinations = _destination_registry(destination_registry)
+    destination_runtimes = _destination_runtime_registry(destination_runtime_registry)
     artifacts = _artifact_registry(artifact_registry)
 
     identity = build_workflow_plan_identity_v1(validated_plan)
@@ -210,6 +226,7 @@ def compile_workflow_plan_v1(
         workflow=validated_plan,
         module_registry=modules,
         destination_registry=destinations,
+        destination_runtime_registry=destination_runtimes,
         artifact_registry=artifacts,
     )
     lane_compile_results = [
@@ -260,6 +277,8 @@ def compile_workflow_plan_v1(
         "lane_compile_results": lane_compile_results,
         "ok": diagnostic["ok"],
         "contract_path_reachable": diagnostic["workflow_contract_path_reachable"],
+        "module_runtime_ready": diagnostic.get("module_runtime_ready", False),
+        "destination_runtime_ready": diagnostic.get("destination_runtime_ready", False),
         "runtime_ready": diagnostic["workflow_runtime_ready"],
         "required_modules": required_modules,
         "future_modules_required": future_modules_required,

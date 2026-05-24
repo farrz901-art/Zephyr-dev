@@ -302,6 +302,8 @@ def build_report() -> dict[str, Any]:
         and scenario_b["runtime_ready"] is True,
         "scenario_c_vector_auto_path_contract_reachable": scenario_c["contract_path_reachable"]
         is True,
+        "scenario_c_module_runtime_ready": scenario_c.get("module_runtime_ready", False),
+        "scenario_c_destination_runtime_ready": scenario_c.get("destination_runtime_ready", False),
         "scenario_c_vector_auto_path_runtime_ready": scenario_c["runtime_ready"],
         "scenario_c_vector_auto_path_ok": scenario_c["ok"],
         "scenario_c_chunker_not_unimplemented": (
@@ -317,13 +319,18 @@ def build_report() -> dict[str, Any]:
         and "chunker" in scenario_d["runtime_ready_modules"],
         "scenario_e_full_chain_static_ready": scenario_e["contract_path_reachable"] is True
         and scenario_e["runtime_ready"] is True
-        and scenario_e["ok"] is True
-        and "chunker" in scenario_e["runtime_ready_modules"]
-        and "embedder" in scenario_e["runtime_ready_modules"]
-        and "vector_stager" in scenario_e["runtime_ready_modules"],
+        and scenario_e["ok"] is True,
+        "scenario_e_full_chain_module_ready_but_destination_runtime_missing": (
+            scenario_e["contract_path_reachable"] is True
+            and scenario_e.get("module_runtime_ready", False) is True
+            and scenario_e.get("destination_runtime_ready", False) is False
+            and scenario_e["runtime_ready"] is False
+            and scenario_e["ok"] is False
+        ),
+        "scenario_e_runtime_ready_modules": scenario_e["runtime_ready_modules"],
         "scenario_f_optional_future_lane_non_blocking": scenario_f["ok"] is True
         and scenario_f["workflow_runtime_ready"] is True
-        and scenario_f["lane_diagnostics"][1]["runtime_ready"] is True,
+        and scenario_f["lane_diagnostics"][1]["runtime_ready"] is False,
         "scenario_g_missing_runtime_contract_detected": scenario_g["ok"] is False
         and scenario_g["missing_runtime_contracts"] == ["fake_delivery_bridge"],
         "scenario_h_no_runtime_execution": _scenario_h_no_runtime_execution(),
@@ -358,7 +365,10 @@ def build_report() -> dict[str, Any]:
         "runtime_behavior_changed": False,
         "base_changed": False,
         "commercial_logic_added": False,
-        "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
+        "next_recommended_phase": (
+            "P6K-EMB1 semantic embedding provider adapter or "
+            "P6K-VEC2 remote vector destination adapter"
+        ),
         "scenarios": {
             "scenario_a": scenario_a,
             "scenario_b": scenario_b,

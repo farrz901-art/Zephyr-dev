@@ -351,6 +351,12 @@ def build_report() -> dict[str, Any]:
             and scenario_c_lane["runtime_ready"] is True
         ),
         "scenario_c_ok_is_true": scenario_c["ok"] is True,
+        "scenario_c_module_runtime_ready_is_true": scenario_c.get("module_runtime_ready", False)
+        is True,
+        "scenario_c_destination_runtime_ready_is_false": scenario_c.get(
+            "destination_runtime_ready", False
+        )
+        is False,
         "scenario_c_runtime_ready_is_true": scenario_c["workflow_runtime_ready"] is True,
         "scenario_c_contract_path_reachable_is_true": (
             scenario_c["workflow_contract_path_reachable"] is True
@@ -370,7 +376,7 @@ def build_report() -> dict[str, Any]:
         ),
         "scenario_e_optional_future_lane_non_blocking": (
             scenarios["scenario_e"]["ok"] is True
-            and scenarios["scenario_e"]["lane_diagnostics"][1]["runtime_ready"] is True
+            and scenarios["scenario_e"]["lane_diagnostics"][1]["runtime_ready"] is False
         ),
         "scenario_f_webhook_without_builder_rejected": (
             scenarios["scenario_f"]["ok"] is False
@@ -413,7 +419,7 @@ def build_report() -> dict[str, Any]:
         "base_changed": False,
         "commercial_logic_added": False,
         "next_recommended_phase": (
-            "P6K-WF2 workflow persistence model or P6K-VEC1 destination runtime"
+            "P6K-WF2 workflow persistence model or destination runtime readiness diagnostics"
         ),
         "scenarios": scenarios,
     }

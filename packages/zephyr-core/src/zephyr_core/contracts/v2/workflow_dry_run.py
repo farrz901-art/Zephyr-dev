@@ -10,6 +10,10 @@ from zephyr_core.contracts.v2.destination_contracts import (
     DestinationInputContractV1,
     default_destination_input_contract_registry_v1,
 )
+from zephyr_core.contracts.v2.destination_runtime_contracts import (
+    DestinationRuntimeContractV1,
+    default_destination_runtime_contract_registry_v1,
+)
 from zephyr_core.contracts.v2.module_contracts import (
     ModuleIOContractV1,
     default_module_contract_registry_v1,
@@ -49,6 +53,14 @@ def _module_registry(
     registry: Mapping[str, ModuleIOContractV1] | None,
 ) -> dict[str, ModuleIOContractV1]:
     return default_module_contract_registry_v1() if registry is None else dict(registry)
+
+
+def _destination_runtime_registry(
+    registry: Mapping[str, DestinationRuntimeContractV1] | None,
+) -> dict[str, DestinationRuntimeContractV1]:
+    if registry is None:
+        return default_destination_runtime_contract_registry_v1()
+    return dict(registry)
 
 
 def _empty_lane_diagnostic(lane: WorkflowLaneV1) -> WorkflowLaneDiagnosticV1:
@@ -114,6 +126,8 @@ def _empty_workflow_diagnostic(workflow_id: str) -> WorkflowPlanDiagnosticV1:
         "workflow_id": workflow_id,
         "ok": False,
         "workflow_contract_path_reachable": False,
+        "module_runtime_ready": False,
+        "destination_runtime_ready": False,
         "workflow_runtime_ready": False,
         "required_lane_count": 0,
         "optional_lane_count": 0,
@@ -153,6 +167,7 @@ def _lane_diagnostic_from_planning(
     module_registry: Mapping[str, ModuleIOContractV1],
     destination_registry: Mapping[str, DestinationInputContractV1],
     artifact_registry: Mapping[str, ArtifactContractV1],
+    destination_runtime_registry: Mapping[str, DestinationRuntimeContractV1],
 ) -> WorkflowLaneDiagnosticV1:
     planning = dry_run_plan_v1(
         source_artifact_kind=source_artifact_kind,
@@ -162,6 +177,7 @@ def _lane_diagnostic_from_planning(
         allow_future_modules=lane["allow_future_modules"],
         module_registry=module_registry,
         destination_registry=destination_registry,
+        destination_runtime_registry=destination_runtime_registry,
         artifact_registry=artifact_registry,
     )
     diagnostic: WorkflowLaneDiagnosticV1 = {
@@ -176,6 +192,8 @@ def _lane_diagnostic_from_planning(
         "graph_errors": [],
         "ok": planning["ok"],
         "contract_path_reachable": planning["contract_path_reachable"],
+        "module_runtime_ready": planning.get("module_runtime_ready", False),
+        "destination_runtime_ready": planning.get("destination_runtime_ready", False),
         "runtime_ready": planning["runtime_ready"],
         "destination_accepted": planning["destination_accepted"],
         "final_output": planning["final_output"],
@@ -341,6 +359,8 @@ def _aggregate_workflow_runtime_readiness(
     required_lanes: list[WorkflowLaneDiagnosticV1],
     workflow_contract_path_reachable: bool,
     workflow_runtime_ready: bool,
+    module_runtime_ready: bool,
+    destination_runtime_ready: bool,
     graph_errors: list[str],
     optional_lanes: list[WorkflowLaneDiagnosticV1],
 ) -> RuntimeReadinessSummaryV1:
@@ -414,7 +434,10 @@ def _aggregate_workflow_runtime_readiness(
     )
     summary: RuntimeReadinessSummaryV1 = {
         "schema_version": RUNTIME_READINESS_CONTRACT_SCHEMA_VERSION,
-        "ok": workflow_contract_path_reachable and workflow_runtime_ready,
+        "ok": workflow_contract_path_reachable
+        and workflow_runtime_ready
+        and module_runtime_ready
+        and destination_runtime_ready,
         "contract_path_reachable": workflow_contract_path_reachable,
         "runtime_ready": workflow_runtime_ready,
         "required_modules": required_modules,
@@ -435,6 +458,7 @@ def dry_run_workflow_plan_v1(
     workflow: WorkflowPlanInputV1,
     module_registry: Mapping[str, ModuleIOContractV1] | None = None,
     destination_registry: Mapping[str, DestinationInputContractV1] | None = None,
+    destination_runtime_registry: Mapping[str, DestinationRuntimeContractV1] | None = None,
     artifact_registry: Mapping[str, ArtifactContractV1] | None = None,
 ) -> WorkflowPlanDiagnosticV1:
     workflow_id = workflow.get("workflow_id", "<unknown>")
@@ -442,6 +466,7 @@ def dry_run_workflow_plan_v1(
 
     modules = _module_registry(module_registry)
     destinations = _destination_registry(destination_registry)
+    destination_runtimes = _destination_runtime_registry(destination_runtime_registry)
     artifacts = _artifact_registry(artifact_registry)
 
     try:
@@ -486,6 +511,7 @@ def dry_run_workflow_plan_v1(
                 destination_id=destination_id or "",
                 module_registry=modules,
                 destination_registry=destinations,
+                destination_runtime_registry=destination_runtimes,
                 artifact_registry=artifacts,
             )
         )
@@ -500,6 +526,12 @@ def dry_run_workflow_plan_v1(
 
     workflow_contract_path_reachable = not graph_errors and all(
         lane["contract_path_reachable"] for lane in required_lanes
+    )
+    module_runtime_ready = not graph_errors and all(
+        lane.get("module_runtime_ready", False) for lane in required_lanes
+    )
+    destination_runtime_ready = not graph_errors and all(
+        lane.get("destination_runtime_ready", False) for lane in required_lanes
     )
     workflow_runtime_ready = not graph_errors and all(
         lane["runtime_ready"] for lane in required_lanes
@@ -525,6 +557,8 @@ def dry_run_workflow_plan_v1(
         required_lanes=required_lanes,
         workflow_contract_path_reachable=workflow_contract_path_reachable,
         workflow_runtime_ready=workflow_runtime_ready,
+        module_runtime_ready=module_runtime_ready,
+        destination_runtime_ready=destination_runtime_ready,
         graph_errors=graph_errors,
         optional_lanes=optional_lanes,
     )
@@ -534,6 +568,8 @@ def dry_run_workflow_plan_v1(
         "workflow_id": validated_workflow["workflow_id"],
         "ok": ok,
         "workflow_contract_path_reachable": workflow_contract_path_reachable,
+        "module_runtime_ready": module_runtime_ready,
+        "destination_runtime_ready": destination_runtime_ready,
         "workflow_runtime_ready": workflow_runtime_ready,
         "required_lane_count": required_lane_count,
         "optional_lane_count": optional_lane_count,

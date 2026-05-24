@@ -47,7 +47,7 @@ def test_scenario_b_partition_to_weaviate_without_auto_insert_is_rejected() -> N
     assert result["severity"] == "error"
 
 
-def test_scenario_c_vector_auto_path_is_static_planning_ready_after_s4() -> None:
+def test_scenario_c_vector_auto_path_is_not_live_ready_for_remote_destination() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner"],
@@ -57,8 +57,10 @@ def test_scenario_c_vector_auto_path_is_static_planning_ready_after_s4() -> None
     )
 
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is True
-    assert result["ok"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["runtime_ready"] is False
+    assert result["ok"] is False
     assert result["final_output"] == "vector_payload"
     assert result["destination_accepted"] is True
     assert result["future_modules_required"] == []
@@ -78,8 +80,8 @@ def test_scenario_c_vector_auto_path_is_static_planning_ready_after_s4() -> None
     ]
     assert result["runtime_readiness"]["future_modules_required"] == []
     assert result["missing_modules"] == []
-    assert result["severity"] == "info"
-    assert "runtime is ready" in result["message"]
+    assert result["severity"] == "warning"
+    assert "destination runtime is not ready" in result["message"]
 
 
 def test_scenario_d_structured_record_to_clickhouse_runtime_ok() -> None:
@@ -207,9 +209,10 @@ def test_auto_insert_vector_path_no_longer_requires_future_modules_after_s4() ->
         allow_future_modules=False,
     )
 
-    assert result["ok"] is True
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["runtime_ready"] is False
     assert result["future_modules_required"] == []
     assert result["unimplemented_modules"] == []
     assert result["missing_modules"] == []

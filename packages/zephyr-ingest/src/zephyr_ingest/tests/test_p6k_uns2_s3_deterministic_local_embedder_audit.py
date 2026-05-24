@@ -31,7 +31,8 @@ def test_build_report_captures_required_s3_scenarios(tmp_path: Path) -> None:
     assert report["embedder_registry_runtime_ready"] is True
     assert report["chunker_still_runtime_ready"] is True
     assert report["vector_stager_runtime_added"] is True
-    assert report["wf3_vector_path_static_planning_ready_after_s4"] is True
+    assert report["wf3_vector_path_static_planning_ready_after_s4"] is False
+    assert report["wf3_vector_path_module_ready_but_destination_runtime_missing_after_vec1"] is True
     assert report["vector_destination_still_rejects_partition_elements"] is True
     assert report["vector_destination_still_rejects_chunks"] is True
     assert report["wf2_compiled_plan_executable_false"] is True

@@ -46,6 +46,8 @@ class WorkflowLaneCompileResultV1(TypedDict):
     required: bool
     ok: bool
     contract_path_reachable: bool
+    module_runtime_ready: NotRequired[bool]
+    destination_runtime_ready: NotRequired[bool]
     runtime_ready: bool
     final_output: str | None
     destination_id: str | None
@@ -70,6 +72,8 @@ class CompiledWorkflowPlanV1(TypedDict):
     lane_compile_results: list[WorkflowLaneCompileResultV1]
     ok: bool
     contract_path_reachable: bool
+    module_runtime_ready: NotRequired[bool]
+    destination_runtime_ready: NotRequired[bool]
     runtime_ready: bool
     required_modules: list[str]
     future_modules_required: list[str]
@@ -230,6 +234,18 @@ def validate_workflow_lane_compile_result_v1(
         "missing_runtime_contracts": _require_str_list(payload, "missing_runtime_contracts"),
         "compile_notes": _require_str_list(payload, "compile_notes"),
     }
+    module_runtime_ready = payload.get("module_runtime_ready")
+    if module_runtime_ready is not None:
+        if not isinstance(module_runtime_ready, bool):
+            raise TypeError("Workflow lane compile result module_runtime_ready must be a boolean")
+        result["module_runtime_ready"] = module_runtime_ready
+    destination_runtime_ready = payload.get("destination_runtime_ready")
+    if destination_runtime_ready is not None:
+        if not isinstance(destination_runtime_ready, bool):
+            raise TypeError(
+                "Workflow lane compile result destination_runtime_ready must be a boolean"
+            )
+        result["destination_runtime_ready"] = destination_runtime_ready
     if result["ok"] and (not result["contract_path_reachable"] or not result["runtime_ready"]):
         raise ValueError(
             "Workflow lane compile result ok=true requires contract_path_reachable=true and "
@@ -291,6 +307,16 @@ def validate_compiled_workflow_plan_v1(
         "created_at_utc": _require_optional_str(payload, "created_at_utc"),
         "producer": _require_str(payload, "producer"),
     }
+    module_runtime_ready = payload.get("module_runtime_ready")
+    if module_runtime_ready is not None:
+        if not isinstance(module_runtime_ready, bool):
+            raise TypeError("Compiled workflow plan module_runtime_ready must be a boolean")
+        compiled["module_runtime_ready"] = module_runtime_ready
+    destination_runtime_ready = payload.get("destination_runtime_ready")
+    if destination_runtime_ready is not None:
+        if not isinstance(destination_runtime_ready, bool):
+            raise TypeError("Compiled workflow plan destination_runtime_ready must be a boolean")
+        compiled["destination_runtime_ready"] = destination_runtime_ready
     notes = payload.get("notes")
     if notes is not None:
         if not isinstance(notes, Mapping):

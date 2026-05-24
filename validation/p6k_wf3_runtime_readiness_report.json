@@ -13,7 +13,7 @@
   "embedder_still_not_runtime_ready": false,
   "enrichment_runtime_added": false,
   "m2_m3_m4_m5_wf1_wf2_uns2_s0_s1_s2_s2_5_qa1_compatibility_preserved": true,
-  "next_recommended_phase": "P6K-VEC1 vector destination runtime boundary",
+  "next_recommended_phase": "P6K-EMB1 semantic embedding provider adapter or P6K-VEC2 remote vector destination adapter",
   "node_execution_added": false,
   "paddle_native_changed": false,
   "phase": "P6K-WF3",
@@ -27,13 +27,22 @@
   "scenario_b_it_to_clickhouse_runtime_ready": true,
   "scenario_c_chunker_not_unimplemented": true,
   "scenario_c_compiled_executable_false": true,
+  "scenario_c_destination_runtime_ready": false,
   "scenario_c_embedder_runtime_ready": true,
+  "scenario_c_module_runtime_ready": true,
   "scenario_c_vector_auto_path_contract_reachable": true,
-  "scenario_c_vector_auto_path_ok": true,
-  "scenario_c_vector_auto_path_runtime_ready": true,
+  "scenario_c_vector_auto_path_ok": false,
+  "scenario_c_vector_auto_path_runtime_ready": false,
   "scenario_c_vector_stager_runtime_ready": true,
   "scenario_d_selected_chunker_no_vector_ready": true,
-  "scenario_e_full_chain_static_ready": true,
+  "scenario_e_full_chain_module_ready_but_destination_runtime_missing": true,
+  "scenario_e_full_chain_static_ready": false,
+  "scenario_e_runtime_ready_modules": [
+    "chunker",
+    "embedder",
+    "uns_partitioner",
+    "vector_stager"
+  ],
   "scenario_f_optional_future_lane_non_blocking": true,
   "scenario_g_missing_runtime_contract_detected": true,
   "scenario_h_no_runtime_execution": true,
@@ -46,13 +55,16 @@
       "contract_path_reachable": true,
       "destination_accepted": true,
       "destination_id": "kafka",
+      "destination_runtime_currently_implemented": true,
+      "destination_runtime_ready": true,
       "final_output": "package_event",
       "future_modules_required": [],
       "hidden_compensation_allowed": false,
-      "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+      "message": "Contract path is reachable and static runtime is ready for destination 'kafka'.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
       "not_runtime_ready_modules": [],
       "ok": true,
       "preferred_outputs": [
@@ -194,13 +206,16 @@
       "contract_path_reachable": true,
       "destination_accepted": true,
       "destination_id": "clickhouse",
+      "destination_runtime_currently_implemented": true,
+      "destination_runtime_ready": true,
       "final_output": "structured_record",
       "future_modules_required": [],
       "hidden_compensation_allowed": false,
-      "message": "Contract path is reachable and runtime is ready for destination 'clickhouse'.",
+      "message": "Contract path is reachable and static runtime is ready for destination 'clickhouse'.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
       "not_runtime_ready_modules": [],
       "ok": true,
       "preferred_outputs": [
@@ -290,15 +305,18 @@
       "contract_path_reachable": true,
       "destination_accepted": true,
       "destination_id": "weaviate",
+      "destination_runtime_currently_implemented": false,
+      "destination_runtime_ready": false,
       "final_output": "vector_payload",
       "future_modules_required": [],
       "hidden_compensation_allowed": false,
-      "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
+      "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
       "not_runtime_ready_modules": [],
-      "ok": true,
+      "ok": false,
       "preferred_outputs": [
         "vector_payload"
       ],
@@ -430,7 +448,7 @@
         "unimplemented_modules": [],
         "warnings": []
       },
-      "runtime_ready": true,
+      "runtime_ready": false,
       "runtime_ready_modules": [
         "chunker",
         "embedder",
@@ -441,7 +459,7 @@
       "selected_modules": [
         "uns_partitioner"
       ],
-      "severity": "info",
+      "severity": "warning",
       "source_artifact_kind": "file_artifact",
       "steps": [
         {
@@ -520,12 +538,14 @@
     },
     "scenario_c_compile": {
       "compiled_plan": {
-        "compile_id": "wfcompile_v1_ba7748baa70166f846221757",
+        "compile_id": "wfcompile_v1_2084a430c153a32ca51e5d2f",
         "compile_mode": "dry_run_static",
-        "compile_sha256": "ba7748baa70166f84622175741d1b27de7fc06bd64e0fb1affb99e725178ec1e",
+        "compile_sha256": "2084a430c153a32ca51e5d2f76c89b9e1180f67b24d338234cee21ded4312f3a",
         "contract_path_reachable": true,
         "created_at_utc": null,
+        "destination_runtime_ready": false,
         "diagnostic": {
+          "destination_runtime_ready": false,
           "graph_errors": [],
           "hidden_compensation_allowed": false,
           "lane_diagnostics": [
@@ -533,15 +553,17 @@
               "contract_path_reachable": true,
               "destination_accepted": true,
               "destination_id": "weaviate",
+              "destination_runtime_ready": false,
               "final_output": "vector_payload",
               "future_modules_required": [],
               "graph_errors": [],
               "lane_id": "lane_vector",
               "lane_kind": "vector",
-              "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
+              "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
               "missing_runtime_contracts": [],
+              "module_runtime_ready": true,
               "not_runtime_ready_modules": [],
-              "ok": true,
+              "ok": false,
               "planning_diagnostic": {
                 "accepted_outputs": [
                   "vector_payload"
@@ -549,15 +571,18 @@
                 "contract_path_reachable": true,
                 "destination_accepted": true,
                 "destination_id": "weaviate",
+                "destination_runtime_currently_implemented": false,
+                "destination_runtime_ready": false,
                 "final_output": "vector_payload",
                 "future_modules_required": [],
                 "hidden_compensation_allowed": false,
-                "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
+                "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
                 "missing_artifact_kinds": [],
                 "missing_modules": [],
                 "missing_runtime_contracts": [],
+                "module_runtime_ready": true,
                 "not_runtime_ready_modules": [],
-                "ok": true,
+                "ok": false,
                 "preferred_outputs": [
                   "vector_payload"
                 ],
@@ -689,7 +714,7 @@
                   "unimplemented_modules": [],
                   "warnings": []
                 },
-                "runtime_ready": true,
+                "runtime_ready": false,
                 "runtime_ready_modules": [
                   "chunker",
                   "embedder",
@@ -700,7 +725,7 @@
                 "selected_modules": [
                   "uns_partitioner"
                 ],
-                "severity": "info",
+                "severity": "warning",
                 "source_artifact_kind": "file_artifact",
                 "steps": [
                   {
@@ -906,7 +931,7 @@
                 "unimplemented_modules": [],
                 "warnings": []
               },
-              "runtime_ready": true,
+              "runtime_ready": false,
               "runtime_ready_modules": [
                 "chunker",
                 "embedder",
@@ -917,13 +942,14 @@
               "selected_modules": [
                 "uns_partitioner"
               ],
-              "severity": "info",
+              "severity": "warning",
               "source_artifact_kind": "file_artifact",
               "unimplemented_modules": []
             }
           ],
-          "message": "All required lanes are contractually reachable and runtime-ready.",
-          "ok": true,
+          "message": "At least one required lane is future-reachable but runtime not ready: lane_vector.",
+          "module_runtime_ready": true,
+          "ok": false,
           "optional_lane_count": 0,
           "required_lane_count": 1,
           "runtime_readiness_summary": {
@@ -1036,14 +1062,14 @@
               }
             ],
             "not_runtime_ready_modules": [],
-            "ok": true,
+            "ok": false,
             "required_modules": [
               "chunker",
               "embedder",
               "uns_partitioner",
               "vector_stager"
             ],
-            "runtime_ready": true,
+            "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
               "embedder",
@@ -1055,10 +1081,10 @@
             "warnings": []
           },
           "schema_version": 1,
-          "severity": "info",
+          "severity": "warning",
           "workflow_contract_path_reachable": true,
           "workflow_id": "wf3_c",
-          "workflow_runtime_ready": true
+          "workflow_runtime_ready": false
         },
         "executable": false,
         "future_modules_required": [],
@@ -1068,15 +1094,17 @@
             "compile_notes": [],
             "contract_path_reachable": true,
             "destination_id": "weaviate",
+            "destination_runtime_ready": false,
             "final_output": "vector_payload",
             "future_modules_required": [],
             "lane_id": "lane_vector",
             "lane_kind": "vector",
             "missing_runtime_contracts": [],
+            "module_runtime_ready": true,
             "not_runtime_ready_modules": [],
-            "ok": true,
+            "ok": false,
             "required": true,
-            "runtime_ready": true,
+            "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
               "embedder",
@@ -1091,8 +1119,9 @@
           }
         ],
         "missing_runtime_contracts": [],
+        "module_runtime_ready": true,
         "not_runtime_ready_modules": [],
-        "ok": true,
+        "ok": false,
         "producer": "zephyr-core.workflow_compile.v1",
         "required_modules": [
           "chunker",
@@ -1210,14 +1239,14 @@
             }
           ],
           "not_runtime_ready_modules": [],
-          "ok": true,
+          "ok": false,
           "required_modules": [
             "chunker",
             "embedder",
             "uns_partitioner",
             "vector_stager"
           ],
-          "runtime_ready": true,
+          "runtime_ready": false,
           "runtime_ready_modules": [
             "chunker",
             "embedder",
@@ -1228,7 +1257,7 @@
           "unimplemented_modules": [],
           "warnings": []
         },
-        "runtime_ready": true,
+        "runtime_ready": false,
         "runtime_ready_modules": [
           "chunker",
           "embedder",
@@ -1242,11 +1271,11 @@
         "workflow_plan_sha256": "29c8211067df90c0a6a373e718ab5dc7d3b4c540d5334df05ec1562add60802e"
       },
       "contract_path_reachable": true,
-      "message": "Workflow plan compiled for dry-run static analysis and is runtime-ready.",
-      "ok": true,
-      "runtime_ready": true,
+      "message": "Workflow plan compiled for dry-run static analysis; contract path is reachable but runtime is not ready.",
+      "ok": false,
+      "runtime_ready": false,
       "schema_version": 1,
-      "severity": "info",
+      "severity": "warning",
       "workflow_plan_artifact": {
         "compatibility": {
           "workflow_compile_schema_version": 1,
@@ -1337,6 +1366,8 @@
       "contract_path_reachable": false,
       "destination_accepted": false,
       "destination_id": "weaviate",
+      "destination_runtime_currently_implemented": false,
+      "destination_runtime_ready": false,
       "final_output": "chunks",
       "future_modules_required": [],
       "hidden_compensation_allowed": false,
@@ -1349,6 +1380,7 @@
         "vector_stager"
       ],
       "missing_runtime_contracts": [],
+      "module_runtime_ready": false,
       "not_runtime_ready_modules": [],
       "ok": false,
       "preferred_outputs": [
@@ -1546,15 +1578,18 @@
       "contract_path_reachable": true,
       "destination_accepted": true,
       "destination_id": "weaviate",
+      "destination_runtime_currently_implemented": false,
+      "destination_runtime_ready": false,
       "final_output": "vector_payload",
       "future_modules_required": [],
       "hidden_compensation_allowed": false,
-      "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
+      "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
       "missing_artifact_kinds": [],
       "missing_modules": [],
       "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
       "not_runtime_ready_modules": [],
-      "ok": true,
+      "ok": false,
       "preferred_outputs": [
         "vector_payload"
       ],
@@ -1686,7 +1721,7 @@
         "unimplemented_modules": [],
         "warnings": []
       },
-      "runtime_ready": true,
+      "runtime_ready": false,
       "runtime_ready_modules": [
         "chunker",
         "embedder",
@@ -1700,7 +1735,7 @@
         "embedder",
         "vector_stager"
       ],
-      "severity": "info",
+      "severity": "warning",
       "source_artifact_kind": "file_artifact",
       "steps": [
         {
@@ -1778,6 +1813,7 @@
       "unimplemented_modules": []
     },
     "scenario_f": {
+      "destination_runtime_ready": true,
       "graph_errors": [],
       "hidden_compensation_allowed": false,
       "lane_diagnostics": [
@@ -1785,13 +1821,15 @@
           "contract_path_reachable": true,
           "destination_accepted": true,
           "destination_id": "kafka",
+          "destination_runtime_ready": true,
           "final_output": "package_event",
           "future_modules_required": [],
           "graph_errors": [],
           "lane_id": "lane_uns",
           "lane_kind": "uns",
-          "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+          "message": "Contract path is reachable and static runtime is ready for destination 'kafka'.",
           "missing_runtime_contracts": [],
+          "module_runtime_ready": true,
           "not_runtime_ready_modules": [],
           "ok": true,
           "planning_diagnostic": {
@@ -1802,13 +1840,16 @@
             "contract_path_reachable": true,
             "destination_accepted": true,
             "destination_id": "kafka",
+            "destination_runtime_currently_implemented": true,
+            "destination_runtime_ready": true,
             "final_output": "package_event",
             "future_modules_required": [],
             "hidden_compensation_allowed": false,
-            "message": "Contract path is reachable and runtime is ready for destination 'kafka'.",
+            "message": "Contract path is reachable and static runtime is ready for destination 'kafka'.",
             "missing_artifact_kinds": [],
             "missing_modules": [],
             "missing_runtime_contracts": [],
+            "module_runtime_ready": true,
             "not_runtime_ready_modules": [],
             "ok": true,
             "preferred_outputs": [
@@ -2028,15 +2069,17 @@
           "contract_path_reachable": true,
           "destination_accepted": true,
           "destination_id": "weaviate",
+          "destination_runtime_ready": false,
           "final_output": "vector_payload",
           "future_modules_required": [],
           "graph_errors": [],
           "lane_id": "lane_vector",
           "lane_kind": "vector",
-          "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
+          "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
           "missing_runtime_contracts": [],
+          "module_runtime_ready": true,
           "not_runtime_ready_modules": [],
-          "ok": true,
+          "ok": false,
           "planning_diagnostic": {
             "accepted_outputs": [
               "vector_payload"
@@ -2044,15 +2087,18 @@
             "contract_path_reachable": true,
             "destination_accepted": true,
             "destination_id": "weaviate",
+            "destination_runtime_currently_implemented": false,
+            "destination_runtime_ready": false,
             "final_output": "vector_payload",
             "future_modules_required": [],
             "hidden_compensation_allowed": false,
-            "message": "Contract path is reachable and runtime is ready for destination 'weaviate'.",
+            "message": "Module chain is runtime-ready, but destination runtime is not ready for destination 'weaviate'.",
             "missing_artifact_kinds": [],
             "missing_modules": [],
             "missing_runtime_contracts": [],
+            "module_runtime_ready": true,
             "not_runtime_ready_modules": [],
-            "ok": true,
+            "ok": false,
             "preferred_outputs": [
               "vector_payload"
             ],
@@ -2184,7 +2230,7 @@
               "unimplemented_modules": [],
               "warnings": []
             },
-            "runtime_ready": true,
+            "runtime_ready": false,
             "runtime_ready_modules": [
               "chunker",
               "embedder",
@@ -2195,7 +2241,7 @@
             "selected_modules": [
               "uns_partitioner"
             ],
-            "severity": "info",
+            "severity": "warning",
             "source_artifact_kind": "file_artifact",
             "steps": [
               {
@@ -2401,7 +2447,7 @@
             "unimplemented_modules": [],
             "warnings": []
           },
-          "runtime_ready": true,
+          "runtime_ready": false,
           "runtime_ready_modules": [
             "chunker",
             "embedder",
@@ -2412,12 +2458,19 @@
           "selected_modules": [
             "uns_partitioner"
           ],
-          "severity": "info",
+          "severity": "warning",
           "source_artifact_kind": "file_artifact",
           "unimplemented_modules": []
         }
       ],
-      "message": "All required lanes are contractually reachable and runtime-ready.",
+      "message": "All required lanes are runtime-ready; optional lanes did not block workflow ok: lane_vector.",
+      "module_runtime_ready": true,
+      "notes": {
+        "optional_lane_ids_with_warnings": [
+          "lane_vector"
+        ],
+        "optional_lanes_non_blocking": true
+      },
       "ok": true,
       "optional_lane_count": 1,
       "required_lane_count": 1,
@@ -2487,10 +2540,12 @@
         ],
         "schema_version": 1,
         "unimplemented_modules": [],
-        "warnings": []
+        "warnings": [
+          "optional lane not runtime-ready: lane_vector"
+        ]
       },
       "schema_version": 1,
-      "severity": "info",
+      "severity": "warning",
       "workflow_contract_path_reachable": true,
       "workflow_id": "wf3_f",
       "workflow_runtime_ready": true

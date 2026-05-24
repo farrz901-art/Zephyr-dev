@@ -109,12 +109,14 @@ def test_optional_future_lane_is_non_blocking() -> None:
 
     assert result["ok"] is True
     assert result["workflow_runtime_ready"] is True
-    assert result["severity"] == "info"
-    assert result["lane_diagnostics"][1]["runtime_ready"] is True
+    assert result["severity"] == "warning"
+    assert result["lane_diagnostics"][1]["runtime_ready"] is False
+    assert result["lane_diagnostics"][1].get("module_runtime_ready") is True
+    assert result["lane_diagnostics"][1].get("destination_runtime_ready") is False
     assert result["runtime_readiness_summary"]["future_modules_required"] == []
 
 
-def test_required_vector_lane_is_runtime_ready_after_s4() -> None:
+def test_required_remote_vector_lane_is_not_live_ready_after_vec1() -> None:
     result = dry_run_workflow_plan_v1(
         workflow=_workflow(
             "wf3_required",
@@ -134,10 +136,14 @@ def test_required_vector_lane_is_runtime_ready_after_s4() -> None:
     )
 
     lane = result["lane_diagnostics"][0]
-    assert result["ok"] is True
+    assert result["ok"] is False
     assert result["workflow_contract_path_reachable"] is True
-    assert result["workflow_runtime_ready"] is True
-    assert lane["runtime_ready"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["workflow_runtime_ready"] is False
+    assert lane.get("module_runtime_ready") is True
+    assert lane.get("destination_runtime_ready") is False
+    assert lane["runtime_ready"] is False
     assert lane["runtime_ready_modules"] == [
         "chunker",
         "embedder",

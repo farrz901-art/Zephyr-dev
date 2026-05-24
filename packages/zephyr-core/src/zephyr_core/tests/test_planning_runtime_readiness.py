@@ -37,7 +37,7 @@ def test_wf3_b_it_to_clickhouse_runtime_ready() -> None:
     assert result["runtime_ready_modules"] == ["it_record_reader"]
 
 
-def test_wf3_c_vector_auto_path_is_static_planning_ready_after_s4() -> None:
+def test_wf3_c_vector_auto_path_is_module_ready_but_remote_destination_not_ready() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner"],
@@ -47,8 +47,10 @@ def test_wf3_c_vector_auto_path_is_static_planning_ready_after_s4() -> None:
     )
 
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is True
-    assert result["ok"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["runtime_ready"] is False
+    assert result["ok"] is False
     assert result["final_output"] == "vector_payload"
     assert "chunker" in result["runtime_ready_modules"]
     assert "embedder" in result["runtime_ready_modules"]
@@ -76,7 +78,7 @@ def test_wf3_d_selected_chunker_does_not_make_weaviate_path_ready() -> None:
     assert "chunker" in result["runtime_ready_modules"]
 
 
-def test_wf3_e_full_chain_is_contract_reachable_and_runtime_ready_after_s4() -> None:
+def test_wf3_e_full_chain_is_contract_reachable_but_remote_destination_not_ready() -> None:
     result = dry_run_plan_v1(
         source_artifact_kind="file_artifact",
         selected_modules=["uns_partitioner", "chunker", "embedder", "vector_stager"],
@@ -86,8 +88,10 @@ def test_wf3_e_full_chain_is_contract_reachable_and_runtime_ready_after_s4() -> 
     )
 
     assert result["contract_path_reachable"] is True
-    assert result["runtime_ready"] is True
-    assert result["ok"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["runtime_ready"] is False
+    assert result["ok"] is False
     assert result["runtime_ready_modules"] == [
         "chunker",
         "embedder",
@@ -116,5 +120,7 @@ def test_planning_does_not_execute_chunker_runtime() -> None:
     finally:
         chunker_wrapper.run_rule_based_chunker_v1 = original
 
-    assert result["ok"] is True
+    assert result.get("module_runtime_ready") is True
+    assert result.get("destination_runtime_ready") is False
+    assert result["ok"] is False
     assert "uns_stream.chunking.rule_based" not in sys.modules

@@ -11,10 +11,12 @@ from zephyr_core.contracts.v2 import (
     RunIndexV1,
     default_artifact_contract_registry_v1,
     default_destination_input_contract_registry_v1,
+    default_destination_runtime_contract_registry_v1,
     default_module_contract_registry_v1,
     default_source_artifact_contract_registry_v1,
     validate_artifact_contract_v1,
     validate_destination_input_contract_v1,
+    validate_destination_runtime_contract_v1,
     validate_module_io_contract_v1,
     validate_source_artifact_contract_v1,
 )
@@ -118,6 +120,19 @@ def test_destination_contract_registry_reflects_hidden_compensation_ban() -> Non
     payload = json.loads(json.dumps(registry["weaviate"], ensure_ascii=False))
     restored = validate_destination_input_contract_v1(payload)
     assert restored["destination_id"] == "weaviate"
+
+
+def test_destination_runtime_registry_tracks_local_and_remote_vector_readiness() -> None:
+    registry = default_destination_runtime_contract_registry_v1()
+
+    assert registry["local_vector"]["runtime_ready"] is True
+    assert registry["local_vector"]["currently_implemented"] is True
+    assert registry["local_vector"]["requires_network"] is False
+    assert registry["weaviate"]["runtime_ready"] is False
+
+    payload = json.loads(json.dumps(registry["local_vector"], ensure_ascii=False))
+    restored = validate_destination_runtime_contract_v1(payload)
+    assert restored["destination_id"] == "local_vector"
 
 
 def test_m2_m3_contracts_remain_importable_under_m4_alignment_surface() -> None:

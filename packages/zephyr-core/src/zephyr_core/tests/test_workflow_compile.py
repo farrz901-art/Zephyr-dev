@@ -282,7 +282,7 @@ def test_scenario_wf2_b_it_to_clickhouse_compile_runtime_ready() -> None:
     assert result["compiled_plan"]["lane_compile_results"][0]["final_output"] == "structured_record"
 
 
-def test_scenario_wf2_c_vector_auto_path_is_static_planning_ready_after_s4() -> None:
+def test_scenario_wf2_c_remote_vector_path_is_module_ready_but_not_live_ready() -> None:
     plan = _workflow(
         "wf2_c",
         [
@@ -301,10 +301,12 @@ def test_scenario_wf2_c_vector_auto_path_is_static_planning_ready_after_s4() -> 
     result = compile_workflow_plan_v1(plan=plan)
     compiled = result["compiled_plan"]
 
-    assert result["ok"] is True
-    assert compiled["ok"] is True
+    assert result["ok"] is False
+    assert compiled["ok"] is False
     assert compiled["contract_path_reachable"] is True
-    assert compiled["runtime_ready"] is True
+    assert compiled.get("module_runtime_ready") is True
+    assert compiled.get("destination_runtime_ready") is False
+    assert compiled["runtime_ready"] is False
     assert compiled["executable"] is False
     assert compiled["future_modules_required"] == []
     assert compiled["runtime_ready_modules"] == [
@@ -322,10 +324,10 @@ def test_scenario_wf2_c_vector_auto_path_is_static_planning_ready_after_s4() -> 
     ]
     assert compiled["runtime_readiness"]["future_modules_required"] == []
     assert compiled["lane_compile_results"][0]["final_output"] == "vector_payload"
-    assert result["severity"] == "info"
+    assert result["severity"] == "warning"
 
 
-def test_scenario_wf2_d_multilane_required_vector_lane_is_static_ready_after_s4() -> None:
+def test_scenario_wf2_d_multilane_required_remote_vector_lane_is_not_live_ready() -> None:
     plan = _workflow(
         "wf2_d",
         [
@@ -363,9 +365,11 @@ def test_scenario_wf2_d_multilane_required_vector_lane_is_static_ready_after_s4(
     )
     result = compile_workflow_plan_v1(plan=plan)
     assert result["compiled_plan"]["contract_path_reachable"] is True
-    assert result["compiled_plan"]["runtime_ready"] is True
-    assert result["compiled_plan"]["ok"] is True
-    assert result["severity"] == "info"
+    assert result["compiled_plan"].get("module_runtime_ready") is True
+    assert result["compiled_plan"].get("destination_runtime_ready") is False
+    assert result["compiled_plan"]["runtime_ready"] is False
+    assert result["compiled_plan"]["ok"] is False
+    assert result["severity"] == "warning"
 
 
 def test_scenario_wf2_e_optional_future_lane_non_blocking() -> None:
@@ -399,8 +403,8 @@ def test_scenario_wf2_e_optional_future_lane_non_blocking() -> None:
 
     assert compiled["ok"] is True
     assert compiled["runtime_ready"] is True
-    assert result["severity"] == "info"
-    assert compiled["lane_compile_results"][1]["ok"] is True
+    assert result["severity"] == "warning"
+    assert compiled["lane_compile_results"][1]["ok"] is False
     assert compiled["runtime_readiness"]["runtime_ready"] is True
     assert compiled["runtime_readiness"]["future_modules_required"] == []
 

@@ -10,6 +10,10 @@ from zephyr_core.contracts.v2.destination_contracts import (
     DestinationInputContractV1,
     default_destination_input_contract_registry_v1,
 )
+from zephyr_core.contracts.v2.destination_runtime_contracts import (
+    DestinationRuntimeContractV1,
+    default_destination_runtime_contract_registry_v1,
+)
 from zephyr_core.contracts.v2.module_contracts import (
     ModuleIOContractV1,
     default_module_contract_registry_v1,
@@ -44,6 +48,14 @@ def _module_registry(
     registry: Mapping[str, ModuleIOContractV1] | None,
 ) -> dict[str, ModuleIOContractV1]:
     return default_module_contract_registry_v1() if registry is None else dict(registry)
+
+
+def _destination_runtime_registry(
+    registry: Mapping[str, DestinationRuntimeContractV1] | None,
+) -> dict[str, DestinationRuntimeContractV1]:
+    if registry is None:
+        return default_destination_runtime_contract_registry_v1()
+    return dict(registry)
 
 
 def _base_diagnostic(
@@ -193,6 +205,7 @@ def _select_best_transition(
 def _finalize_success_like_result(
     *,
     diagnostic: PlanningDiagnosticV1,
+    destination_runtime_contract: DestinationRuntimeContractV1 | None,
 ) -> PlanningDiagnosticV1:
     module_ids = [step["module_id"] for step in diagnostic["steps"]]
     inserted_module_ids = [
@@ -212,11 +225,24 @@ def _finalize_success_like_result(
     diagnostic["runtime_ready_modules"] = list(runtime_readiness["runtime_ready_modules"])
     diagnostic["not_runtime_ready_modules"] = list(runtime_readiness["not_runtime_ready_modules"])
     diagnostic["missing_runtime_contracts"] = list(runtime_readiness["missing_runtime_contracts"])
-    diagnostic["runtime_ready"] = (
+    diagnostic["module_runtime_ready"] = (
         runtime_readiness["runtime_ready"]
         and diagnostic["contract_path_reachable"]
         and diagnostic["destination_accepted"]
         and not diagnostic["missing_modules"]
+    )
+    diagnostic["destination_runtime_currently_implemented"] = (
+        False
+        if destination_runtime_contract is None
+        else destination_runtime_contract["currently_implemented"]
+    )
+    diagnostic["destination_runtime_ready"] = (
+        False
+        if destination_runtime_contract is None
+        else destination_runtime_contract["runtime_ready"]
+    )
+    diagnostic["runtime_ready"] = (
+        diagnostic["module_runtime_ready"] and diagnostic["destination_runtime_ready"]
     )
     diagnostic["ok"] = (
         diagnostic["contract_path_reachable"]
@@ -226,8 +252,19 @@ def _finalize_success_like_result(
     if diagnostic["ok"]:
         diagnostic["severity"] = "info"
         diagnostic["message"] = (
-            f"Contract path is reachable and runtime is ready for destination "
+            f"Contract path is reachable and static runtime is ready for destination "
             f"'{diagnostic['destination_id']}'."
+        )
+    elif (
+        diagnostic["contract_path_reachable"]
+        and diagnostic["destination_accepted"]
+        and diagnostic["module_runtime_ready"]
+        and not diagnostic["destination_runtime_ready"]
+    ):
+        diagnostic["severity"] = "warning"
+        diagnostic["message"] = (
+            "Module chain is runtime-ready, but destination runtime is not ready for "
+            f"destination '{diagnostic['destination_id']}'."
         )
     elif diagnostic["contract_path_reachable"] and diagnostic["destination_accepted"]:
         diagnostic["severity"] = "warning"
@@ -245,6 +282,7 @@ def _finalize_success_like_result(
 def _finalize_result(
     *,
     diagnostic: PlanningDiagnosticV1,
+    destination_runtime_contract: DestinationRuntimeContractV1 | None,
 ) -> PlanningDiagnosticV1:
     module_ids = [step["module_id"] for step in diagnostic["steps"]]
     inserted_module_ids = [
@@ -265,11 +303,24 @@ def _finalize_result(
     diagnostic["runtime_ready_modules"] = list(runtime_readiness["runtime_ready_modules"])
     diagnostic["not_runtime_ready_modules"] = list(runtime_readiness["not_runtime_ready_modules"])
     diagnostic["missing_runtime_contracts"] = list(runtime_readiness["missing_runtime_contracts"])
-    diagnostic["runtime_ready"] = (
+    diagnostic["module_runtime_ready"] = (
         runtime_readiness["runtime_ready"]
         and diagnostic["contract_path_reachable"]
         and diagnostic["destination_accepted"]
         and not diagnostic["missing_modules"]
+    )
+    diagnostic["destination_runtime_currently_implemented"] = (
+        False
+        if destination_runtime_contract is None
+        else destination_runtime_contract["currently_implemented"]
+    )
+    diagnostic["destination_runtime_ready"] = (
+        False
+        if destination_runtime_contract is None
+        else destination_runtime_contract["runtime_ready"]
+    )
+    diagnostic["runtime_ready"] = (
+        diagnostic["module_runtime_ready"] and diagnostic["destination_runtime_ready"]
     )
     diagnostic["ok"] = (
         diagnostic["contract_path_reachable"]
@@ -288,10 +339,12 @@ def dry_run_plan_v1(
     allow_auto_insert: bool = False,
     module_registry: Mapping[str, ModuleIOContractV1] | None = None,
     destination_registry: Mapping[str, DestinationInputContractV1] | None = None,
+    destination_runtime_registry: Mapping[str, DestinationRuntimeContractV1] | None = None,
     artifact_registry: Mapping[str, ArtifactContractV1] | None = None,
 ) -> PlanningDiagnosticV1:
     modules = _module_registry(module_registry)
     destinations = _destination_registry(destination_registry)
+    destination_runtimes = _destination_runtime_registry(destination_runtime_registry)
     artifacts = _artifact_registry(artifact_registry)
 
     if source_artifact_kind not in artifacts:
@@ -304,7 +357,7 @@ def dry_run_plan_v1(
             f"Unknown source artifact kind '{source_artifact_kind}'. Register the artifact kind "
             "before dry-run planning."
         )
-        return _finalize_result(diagnostic=diagnostic)
+        return _finalize_result(diagnostic=diagnostic, destination_runtime_contract=None)
 
     destination = destinations.get(destination_id)
     if destination is None:
@@ -317,7 +370,7 @@ def dry_run_plan_v1(
             f"Unknown destination contract '{destination_id}'. Register the destination before "
             "dry-run planning."
         )
-        return _finalize_result(diagnostic=diagnostic)
+        return _finalize_result(diagnostic=diagnostic, destination_runtime_contract=None)
 
     diagnostic = _base_diagnostic(
         source_artifact_kind=source_artifact_kind,
@@ -327,6 +380,7 @@ def dry_run_plan_v1(
         preferred_outputs=destination["preferred"],
         hidden_compensation_allowed=destination["hidden_compensation_allowed"],
     )
+    destination_runtime_contract = destination_runtimes.get(destination_id)
 
     current_artifact = source_artifact_kind
     for module_id in selected_modules:
@@ -334,7 +388,10 @@ def dry_run_plan_v1(
         if module_contract is None:
             diagnostic["final_output"] = current_artifact
             diagnostic["message"] = f"Unknown module '{module_id}' in selected_modules."
-            return _finalize_result(diagnostic=diagnostic)
+            return _finalize_result(
+                diagnostic=diagnostic,
+                destination_runtime_contract=destination_runtime_contract,
+            )
         if current_artifact not in module_contract["accepts"]:
             diagnostic["steps"].append(
                 _make_step(
@@ -351,7 +408,10 @@ def dry_run_plan_v1(
                 f"Selected module '{module_id}' does not accept current artifact kind "
                 f"'{current_artifact}'."
             )
-            return _finalize_result(diagnostic=diagnostic)
+            return _finalize_result(
+                diagnostic=diagnostic,
+                destination_runtime_contract=destination_runtime_contract,
+            )
         output_artifact_kind = _choose_output_kind(module_contract=module_contract)
         diagnostic["steps"].append(
             _make_step(
@@ -373,7 +433,10 @@ def dry_run_plan_v1(
     if current_artifact in destination["accepts"] and current_artifact not in rejected_outputs:
         diagnostic["contract_path_reachable"] = True
         diagnostic["destination_accepted"] = True
-        return _finalize_success_like_result(diagnostic=diagnostic)
+        return _finalize_success_like_result(
+            diagnostic=diagnostic,
+            destination_runtime_contract=destination_runtime_contract,
+        )
 
     if not allow_auto_insert:
         target_output, path = _select_best_transition(
@@ -390,7 +453,10 @@ def dry_run_plan_v1(
             f"Current output '{current_artifact}' is not accepted by destination "
             f"'{destination_id}'. Missing modules: {missing_modules}."
         )
-        return _finalize_result(diagnostic=diagnostic)
+        return _finalize_result(
+            diagnostic=diagnostic,
+            destination_runtime_contract=destination_runtime_contract,
+        )
 
     target_output, transition_path = _select_best_transition(
         current_output=current_artifact,
@@ -403,7 +469,10 @@ def dry_run_plan_v1(
             f"No dry-run transition path from '{current_artifact}' to destination "
             f"'{destination_id}' was found in the module registry."
         )
-        return _finalize_result(diagnostic=diagnostic)
+        return _finalize_result(
+            diagnostic=diagnostic,
+            destination_runtime_contract=destination_runtime_contract,
+        )
 
     inserted_steps: list[PlanningStepV1] = []
     transition_modules = [module_id for module_id, _ in transition_path]
@@ -441,7 +510,10 @@ def dry_run_plan_v1(
             f"Required future modules: {', '.join(transition_modules)}."
         )
         diagnostic["final_output"] = current_artifact
-        return _finalize_result(diagnostic=diagnostic)
+        return _finalize_result(
+            diagnostic=diagnostic,
+            destination_runtime_contract=destination_runtime_contract,
+        )
 
     diagnostic["steps"].extend(inserted_steps)
     diagnostic["final_output"] = target_output
@@ -449,4 +521,7 @@ def dry_run_plan_v1(
     diagnostic["destination_accepted"] = True
     diagnostic["missing_artifact_kinds"] = []
     diagnostic["missing_modules"] = []
-    return _finalize_success_like_result(diagnostic=diagnostic)
+    return _finalize_success_like_result(
+        diagnostic=diagnostic,
+        destination_runtime_contract=destination_runtime_contract,
+    )

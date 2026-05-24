@@ -55,6 +55,12 @@ from zephyr_core.contracts.v2.destination_contracts import (
     default_destination_input_contract_registry_v1,
     validate_destination_input_contract_v1,
 )
+from zephyr_core.contracts.v2.destination_runtime_contracts import (
+    DESTINATION_RUNTIME_CONTRACT_SCHEMA_VERSION,
+    DestinationRuntimeContractV1,
+    default_destination_runtime_contract_registry_v1,
+    validate_destination_runtime_contract_v1,
+)
 from zephyr_core.contracts.v2.embedding_contracts import (
     EMBEDDING_CONTRACT_SCHEMA_VERSION,
     EmbeddedChunkSourceRefV1,
@@ -190,6 +196,17 @@ from zephyr_core.contracts.v2.source_artifact_contracts import (
     validate_source_artifact_contract_v1,
 )
 from zephyr_core.contracts.v2.spec import ConnectorSpecV1, SpecFieldTypeV1, SpecFieldV1
+from zephyr_core.contracts.v2.vector_destination_contracts import (
+    VECTOR_DESTINATION_CONTRACT_SCHEMA_VERSION,
+    LocalVectorDestinationConfigV1,
+    LocalVectorDestinationManifestV1,
+    LocalVectorDestinationWriteResultV1,
+    LocalVectorIndexRecordV1,
+    validate_local_vector_destination_config_v1,
+    validate_local_vector_destination_manifest_v1,
+    validate_local_vector_destination_write_result_v1,
+    validate_local_vector_index_record_v1,
+)
 from zephyr_core.contracts.v2.vector_payload_contracts import (
     VECTOR_PAYLOAD_CONTRACT_SCHEMA_VERSION,
     VectorPayloadConfigV1,
@@ -274,6 +291,10 @@ __all__ = [
     "DestinationInputContractV1",
     "validate_destination_input_contract_v1",
     "default_destination_input_contract_registry_v1",
+    "DESTINATION_RUNTIME_CONTRACT_SCHEMA_VERSION",
+    "DestinationRuntimeContractV1",
+    "validate_destination_runtime_contract_v1",
+    "default_destination_runtime_contract_registry_v1",
     "CONTRACT_MISMATCH_DIAGNOSTIC_SCHEMA_VERSION",
     "ContractMismatchDiagnosticV1",
     "required_modules_for_transition_v1",
@@ -309,6 +330,15 @@ __all__ = [
     "validate_vector_payload_config_v1",
     "validate_vector_payload_manifest_v1",
     "validate_vector_payload_result_v1",
+    "VECTOR_DESTINATION_CONTRACT_SCHEMA_VERSION",
+    "LocalVectorDestinationConfigV1",
+    "LocalVectorIndexRecordV1",
+    "LocalVectorDestinationManifestV1",
+    "LocalVectorDestinationWriteResultV1",
+    "validate_local_vector_destination_config_v1",
+    "validate_local_vector_index_record_v1",
+    "validate_local_vector_destination_manifest_v1",
+    "validate_local_vector_destination_write_result_v1",
     "PACKAGE_MANIFEST_SCHEMA_VERSION",
     "ARTIFACT_DESCRIPTOR_SCHEMA_VERSION",
     "ArtifactDescriptorV1",
