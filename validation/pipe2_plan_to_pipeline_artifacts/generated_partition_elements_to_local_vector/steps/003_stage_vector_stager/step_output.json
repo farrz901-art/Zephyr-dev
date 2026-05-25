@@ -1,0 +1,322 @@
+{
+  "manifest": {
+    "compile_id": null,
+    "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+    "dimensions": 16,
+    "metadata": {
+      "intended_use": "destination_neutral_vector_payload_only",
+      "vector_db_upload": "not_implemented"
+    },
+    "module_id": "vector_stager",
+    "payload_format": "generic_vector_payload_v1",
+    "run_id": "run_pipe2_c",
+    "schema_version": 1,
+    "source_artifact_id": "embedded_chunks_v1_e43f699c0bc4ed85631c181d",
+    "source_artifact_kind": "embedded_chunks",
+    "vector_count": 2,
+    "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+    "vector_payload_sha256": "f4ae6db0d26f984942256707a82f31246f5cc0f17920e467769df30d523d6603",
+    "workflow_plan_id": null
+  },
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "vector_payload_v1_f4ae6db0d26f984942256707",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 2
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "f4ae6db0d26f984942256707a82f31246f5cc0f17920e467769df30d523d6603",
+        "size_bytes": 3955
+      },
+      {
+        "artifact_id": "vector_payload_manifest_v1_f4ae6db0d26f984942256707",
+        "artifact_kind": "vector_payload_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "vector_payload_sha256": "f4ae6db0d26f984942256707a82f31246f5cc0f17920e467769df30d523d6603"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+        "schema_version": 1,
+        "sha256": "0f471620fd5c1dcf34ddff68498f7cddbe00c6a621b7fbf25a4bbed274f48b2e",
+        "size_bytes": 851
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe2_c"
+        },
+        "module_id": "vector_stager",
+        "node_id": "003_stage",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_pipe2_c",
+        "schema_version": 1,
+        "workflow_id": "pipe2_c",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "input_ref": {
+        "artifact_id": "embedded_chunks_v1_e43f699c0bc4ed85631c181d",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "b8c8ec70f2f99f7ebb8c7b917d4064fe4e930c63ac03f27e0f09fa8d353a9819",
+        "size_bytes": 7662
+      },
+      "module_id": "vector_stager",
+      "parameters": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "schema_version": 1
+    },
+    "module_id": "vector_stager",
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json"
+      },
+      "module_id": "vector_stager",
+      "output_artifact_kind": "vector_payload",
+      "output_ref": {
+        "artifact_id": "vector_payload_v1_f4ae6db0d26f984942256707",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 2
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "f4ae6db0d26f984942256707a82f31246f5cc0f17920e467769df30d523d6603",
+        "size_bytes": 3955
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "records": [
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_28c8d75b55acc2b39a65b5ec221eb97ec0748ce0c511e5a6b7335223822b4536",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_bc1a0ed085453daf6e93d714254c3c31ba1b493f1b54c38714a7c2e886225541",
+        "embedded_chunk_metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1",
+          "el_2",
+          "el_3"
+        ],
+        "source_metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        }
+      },
+      "point_id": "point_v1_09010d60b4b1e2841480a850eefbde75",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_28c8d75b55acc2b39a65b5ec221eb97ec0748ce0c511e5a6b7335223822b4536",
+        "chunk_index": 0,
+        "embedded_chunk_id": "embchunk_v1_bc1a0ed085453daf6e93d714254c3c31ba1b493f1b54c38714a7c2e886225541",
+        "metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "page_number": null,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1",
+          "el_2",
+          "el_3"
+        ],
+        "text_sha256": "d4cdf3720e3d58a3a9284d2b194a0ce19c917dcb1e86b2f77a272c6f349822af"
+      },
+      "text": "Quarterly Report\nRevenue grew steadily across all segments.\nAsia Pacific led gro",
+      "text_sha256": "d4cdf3720e3d58a3a9284d2b194a0ce19c917dcb1e86b2f77a272c6f349822af",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.2055598765,
+          0.1223325863,
+          -0.0251686944,
+          -0.1895345625,
+          0.2466341235,
+          0.2539260815,
+          -0.2514594014,
+          0.4195728347,
+          -0.0564939198,
+          0.0831929618,
+          0.2756614274,
+          0.2372017023,
+          0.2579947712,
+          0.4259074093,
+          -0.1774758352,
+          0.3461508698
+        ],
+        "vector_sha256": "f28588cbec6553853102b2759b076afe9d11b83288c8067e0421c60a66fa181c"
+      },
+      "vector_payload_id": "vecpayload_v1_151b6521012405b4ab6f486c9ad8ed0bb3782fca49d79f266de81b5a1c2b9dd2"
+    },
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_7289bbd238dd0f45814a1533f91912369617205b10fa698cac0c33c77e5259d1",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_d8a59cc141f074f329f9c1edd4c8eaf69691f743bec7f1ca86079ed81c0bb8f4",
+        "embedded_chunk_metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "page_number": 2,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_3"
+        ],
+        "source_metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        }
+      },
+      "point_id": "point_v1_025cfb331e6a8d21c813257ba5a57cf0",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_7289bbd238dd0f45814a1533f91912369617205b10fa698cac0c33c77e5259d1",
+        "chunk_index": 1,
+        "embedded_chunk_id": "embchunk_v1_d8a59cc141f074f329f9c1edd4c8eaf69691f743bec7f1ca86079ed81c0bb8f4",
+        "metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "page_number": 2,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_3"
+        ],
+        "text_sha256": "99298c2e583fa9330bbcb8aa814e986ddb1803988baeaab5063f9fc8071efb46"
+      },
+      "text": "wth while EMEA remained stable.",
+      "text_sha256": "99298c2e583fa9330bbcb8aa814e986ddb1803988baeaab5063f9fc8071efb46",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          0.2137173447,
+          0.1182353382,
+          0.4922178974,
+          -0.1196295965,
+          0.0551159764,
+          -0.0275506249,
+          -0.0538553781,
+          0.0665587246,
+          -0.3791046505,
+          -0.247581927,
+          -0.1541788057,
+          0.1982853074,
+          0.3939493188,
+          -0.4725526579,
+          -0.1099843637,
+          0.1180015875
+        ],
+        "vector_sha256": "217b87d892d1ec309c905f2bebbd46d08bf9ec726e19411acd1eedcfa50a6917"
+      },
+      "vector_payload_id": "vecpayload_v1_f16b724b3701d1399f3205ae5084ac47afd687df0fff146af2f1f743b8c95c53"
+    }
+  ],
+  "schema_version": 1
+}

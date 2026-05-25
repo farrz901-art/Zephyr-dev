@@ -1,0 +1,299 @@
+{
+  "manifest": {
+    "compile_id": null,
+    "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+    "dimensions": 16,
+    "metadata": {
+      "intended_use": "destination_neutral_vector_payload_only",
+      "vector_db_upload": "not_implemented"
+    },
+    "module_id": "vector_stager",
+    "payload_format": "generic_vector_payload_v1",
+    "run_id": "run_pipe1_a",
+    "schema_version": 1,
+    "source_artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+    "source_artifact_kind": "embedded_chunks",
+    "vector_count": 3,
+    "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+    "vector_payload_sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+    "workflow_plan_id": null
+  },
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 3
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+        "size_bytes": 4653
+      },
+      {
+        "artifact_id": "vector_payload_manifest_v1_2f8d507b87c2847f07bff4d9",
+        "artifact_kind": "vector_payload_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "vector_payload_sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json",
+        "schema_version": 1,
+        "sha256": "cc211843e390f8138c9f9609d0c94f433cb885b500bcd3a2bf8bc6851d75e192",
+        "size_bytes": 857
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe1_a"
+        },
+        "module_id": "vector_stager",
+        "node_id": "002_stage",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_pipe1_a",
+        "schema_version": 1,
+        "workflow_id": "pipe1_a",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "input_ref": {
+        "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "f3e96e6e1618dcc6667156bf5b1bd0460ea6b1503587174b1af207b5767ad069",
+        "size_bytes": 8362
+      },
+      "module_id": "vector_stager",
+      "parameters": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "schema_version": 1
+    },
+    "module_id": "vector_stager",
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json"
+      },
+      "module_id": "vector_stager",
+      "output_artifact_kind": "vector_payload",
+      "output_ref": {
+        "artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 3
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+        "size_bytes": 4653
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "records": [
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_2e4347dc4f86eb17cbf6b35fbf8941f8ff7acb98264dd72d01a6ceadbd26b100",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_5ce1bed01048e260d563e3a8ec1b903b00997107749f1c38b0db255bfb47ffd9",
+        "embedded_chunk_metadata": {
+          "section": "alpha"
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "page_number": 1,
+        "source_artifact_id": "part_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1"
+        ]
+      },
+      "point_id": "point_v1_fee50e6e36b5905728529d77f3f0a40e",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_2e4347dc4f86eb17cbf6b35fbf8941f8ff7acb98264dd72d01a6ceadbd26b100",
+        "chunk_index": 0,
+        "embedded_chunk_id": "embchunk_v1_5ce1bed01048e260d563e3a8ec1b903b00997107749f1c38b0db255bfb47ffd9",
+        "page_number": 1,
+        "schema_version": 1,
+        "source_artifact_id": "part_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1"
+        ],
+        "text_sha256": "0d4532c501d106999188898d13cfe7d39934f3d0656139e439f60a5768b755a5"
+      },
+      "text": "Alpha growth held steady.",
+      "text_sha256": "0d4532c501d106999188898d13cfe7d39934f3d0656139e439f60a5768b755a5",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.2741023612,
+          -0.1261720798,
+          0.1895402799,
+          -0.1047384941,
+          -0.0819204299,
+          0.0279433587,
+          -0.3880780978,
+          -0.1134006261,
+          -0.3215603335,
+          0.2331361396,
+          -0.305841792,
+          -0.2246072414,
+          0.0910508004,
+          0.4267345087,
+          -0.4025475009,
+          -0.1921419526
+        ],
+        "vector_sha256": "218db56ee9031c1b4cb0ab77e87de7134432fdf4090a505c34619c000e6f2512"
+      },
+      "vector_payload_id": "vecpayload_v1_a4540d3eee02cfc98eb72106c430b3b418b6100b4f062771e8704690eb2924bb"
+    },
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_0b2dbaf0ee03f8543fe89054df6d79c6747c3272b804b89fb61f1d44f17bfdfd",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_0968d6dd088bb4c1ceee0a429575579c278aeb82da8f21f3db2b62b659426df2",
+        "embedded_chunk_metadata": {
+          "section": "beta"
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "page_number": 2,
+        "source_artifact_id": "part_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1"
+        ]
+      },
+      "point_id": "point_v1_80157ff91a8bb7c46d4f2a5834d8c3a6",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_0b2dbaf0ee03f8543fe89054df6d79c6747c3272b804b89fb61f1d44f17bfdfd",
+        "chunk_index": 1,
+        "embedded_chunk_id": "embchunk_v1_0968d6dd088bb4c1ceee0a429575579c278aeb82da8f21f3db2b62b659426df2",
+        "page_number": 2,
+        "schema_version": 1,
+        "source_artifact_id": "part_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1"
+        ],
+        "text_sha256": "89008f9b100067b42681d013279bb1f10df134902dd5ef7cb6caf42505d57dd3"
+      },
+      "text": "Beta demand remained stable.",
+      "text_sha256": "89008f9b100067b42681d013279bb1f10df134902dd5ef7cb6caf42505d57dd3",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.1194228517,
+          0.2395763762,
+          0.1745818509,
+          0.3398116508,
+          0.2002672294,
+          -0.1027294449,
+          0.3916994646,
+          0.2695745177,
+          0.3746984056,
+          0.2285637145,
+          -0.0261384501,
+          0.1365458032,
+          0.0682855635,
+          -0.3577167797,
+          0.224465737,
+          0.3326470309
+        ],
+        "vector_sha256": "c48afd46f55118efa07adbd544e09acee838800d6cd71a274ca6550342977b90"
+      },
+      "vector_payload_id": "vecpayload_v1_8889ed812956b55978ff2792b0f82d71f3c0166c9debf013f59856fdae432516"
+    },
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_1d3f7823ef55cb34769d40d9fa8365f1040ce9127d4fd0f44e7e3e34b4738f11",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_add067295d8afba90f5d87e8309843c439904923d67649432c67cee47d32cb5a",
+        "embedded_chunk_metadata": {
+          "section": "gamma"
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "source_artifact_id": "part_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1"
+        ]
+      },
+      "point_id": "point_v1_2122edf84634571dfa9b34a51d2ff88e",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_1d3f7823ef55cb34769d40d9fa8365f1040ce9127d4fd0f44e7e3e34b4738f11",
+        "chunk_index": 2,
+        "embedded_chunk_id": "embchunk_v1_add067295d8afba90f5d87e8309843c439904923d67649432c67cee47d32cb5a",
+        "page_number": null,
+        "schema_version": 1,
+        "source_artifact_id": "part_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1"
+        ],
+        "text_sha256": "d39e8027b4d68bae07efbf9a3e10e42d311011216629276be7b8ff801ea04c4b"
+      },
+      "text": "Gamma margin expanded slightly.",
+      "text_sha256": "d39e8027b4d68bae07efbf9a3e10e42d311011216629276be7b8ff801ea04c4b",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          0.3285951411,
+          -0.3608147492,
+          -0.1702387248,
+          -0.393992318,
+          -0.1232942249,
+          0.0334006981,
+          0.0192471151,
+          0.4050803268,
+          0.1523180647,
+          -0.0231913815,
+          0.3077850308,
+          0.2272527545,
+          -0.1328842045,
+          0.2579806625,
+          -0.3096759867,
+          -0.2159251293
+        ],
+        "vector_sha256": "1ee3d1b515d136366e890d6458771746ce3be9b3138528aa343a51e56fbbc66c"
+      },
+      "vector_payload_id": "vecpayload_v1_a08ea2017315feb7a841804997b6061989ca4da26a0561e48b668996995a3603"
+    }
+  ],
+  "schema_version": 1
+}

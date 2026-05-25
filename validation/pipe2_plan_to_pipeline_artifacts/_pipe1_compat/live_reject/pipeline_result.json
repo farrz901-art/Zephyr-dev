@@ -1,0 +1,59 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "pipeline_manifest_v1_c2945196b66cdc2f7f6670b6",
+      "artifact_kind": "pipeline_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "pipeline_id": "pipe1_j",
+        "status": "failed"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\live_reject\\pipeline_manifest.json",
+      "schema_version": 1,
+      "sha256": "eaa0fd8ec466121b9f3e86231a8b0cf4f54dc715ec5f9a2087a3adaf8baeb9cf",
+      "size_bytes": 647
+    },
+    {
+      "artifact_id": "pipeline_result_v1_c2945196b66cdc2f7f6670b6",
+      "artifact_kind": "pipeline_result",
+      "media_type": "application/json",
+      "metadata": {
+        "pipeline_id": "pipe1_j",
+        "status": "failed"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\live_reject\\pipeline_result.json",
+      "schema_version": 1,
+      "sha256": "de07e8e0f5a3e2d73555323656b616bcf8dcb6b411b75e5e5ef25623154474ee",
+      "size_bytes": 1081
+    }
+  ],
+  "error_code": "pipeline_preflight_failed",
+  "error_message": "PIPE1 embedder only supports deterministic_local or fake_semantic",
+  "final_artifact_kind": null,
+  "final_payload_ref": null,
+  "input_artifact_kind": "chunks",
+  "manifest": {
+    "failed_steps": 0,
+    "final_artifact_kind": null,
+    "input_artifact_kind": "chunks",
+    "metadata": {
+      "preflight_failed": true
+    },
+    "mode": "local_deterministic",
+    "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\live_reject",
+    "pipeline_id": "pipe1_j",
+    "pipeline_result_sha256": "c2945196b66cdc2f7f6670b63c4f41364c9531fa0d55d36a4974f133f0759698",
+    "run_id": "run_pipe1_j",
+    "schema_version": 1,
+    "skipped_steps": 0,
+    "status": "failed",
+    "step_count": 0,
+    "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "succeeded_steps": 0
+  },
+  "pipeline_id": "pipe1_j",
+  "run_id": "run_pipe1_j",
+  "schema_version": 1,
+  "status": "failed",
+  "step_results": []
+}

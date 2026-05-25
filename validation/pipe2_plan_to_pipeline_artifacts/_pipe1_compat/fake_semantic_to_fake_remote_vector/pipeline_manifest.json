@@ -1,0 +1,23 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": "remote_vector_destination_write_result",
+  "input_artifact_kind": "chunks",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\fake_semantic_to_fake_remote_vector",
+  "pipeline_id": "pipe1_b",
+  "pipeline_result_sha256": "650edc51461889d2e0f606bb35265c98c44e24c8bd131d191377df662dbd9b42",
+  "run_id": "run_pipe1_b",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "success",
+  "step_count": 3,
+  "step_result_sha256": "f7ab4165a2188b1d7a961b5654109445d61803d4b31d127c9665800b70d80fd0",
+  "succeeded_steps": 3
+}

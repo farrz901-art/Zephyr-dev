@@ -1,0 +1,128 @@
+{
+  "allow_credentials": false,
+  "allow_live_remote": false,
+  "allow_network": false,
+  "fail_fast": true,
+  "input_artifact": {
+    "artifact_id": "partition_elements_v1_demo",
+    "artifact_kind": "partition_elements",
+    "payload": {
+      "elements": [
+        {
+          "element_id": "el_1",
+          "metadata": {
+            "page_number": 1
+          },
+          "text": "Quarterly Report",
+          "type": "Title"
+        },
+        {
+          "element_id": "el_2",
+          "metadata": {
+            "page_number": 1
+          },
+          "text": "Revenue grew steadily across all segments.",
+          "type": "NarrativeText"
+        },
+        {
+          "element_id": "el_3",
+          "metadata": {
+            "page_number": 2
+          },
+          "text": "Asia Pacific led growth while EMEA remained stable.",
+          "type": "NarrativeText"
+        }
+      ]
+    },
+    "schema_version": 1
+  },
+  "metadata": {
+    "bridge_id": "bridge_c",
+    "destination_id": "local_vector",
+    "provider_mode": "deterministic_local",
+    "source_kind": "workflow_plan_diagnostic"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector",
+  "pipeline_id": "pipe2_c",
+  "run_id": "run_pipe2_c",
+  "schema_version": 1,
+  "steps": [
+    {
+      "config": {
+        "include_empty": false,
+        "max_chars": 80,
+        "overlap_chars": 0,
+        "preserve_metadata": true,
+        "schema_version": 1,
+        "strategy": "by_character",
+        "title_element_types": []
+      },
+      "input_artifact_kind": "partition_elements",
+      "output_artifact_kind": "chunks",
+      "required": true,
+      "runtime_id": "chunker",
+      "schema_version": 1,
+      "step_id": "chunk",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "deterministic-hash-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "deterministic_local",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "input_artifact_kind": "chunks",
+      "output_artifact_kind": "embedded_chunks",
+      "required": true,
+      "runtime_id": "embedder",
+      "schema_version": 1,
+      "step_id": "embed",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "output_artifact_kind": "vector_payload",
+      "required": true,
+      "runtime_id": "vector_stager",
+      "schema_version": 1,
+      "step_id": "stage",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "allow_overwrite": true,
+        "collection_name": "pipe2c",
+        "destination_kind": "local_vector",
+        "idempotency_mode": "upsert",
+        "index_format": "local_vector_index_jsonl_v1",
+        "metadata_mode": "preserve",
+        "schema_version": 1
+      },
+      "input_artifact_kind": "vector_payload",
+      "output_artifact_kind": "local_vector_destination_write_result",
+      "required": true,
+      "runtime_id": "local_vector",
+      "schema_version": 1,
+      "step_id": "write",
+      "step_kind": "destination"
+    }
+  ]
+}

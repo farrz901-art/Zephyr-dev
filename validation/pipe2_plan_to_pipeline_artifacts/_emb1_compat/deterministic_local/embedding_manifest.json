@@ -1,0 +1,30 @@
+{
+  "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+  "config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+  "dimensions": 16,
+  "embedded_chunk_count": 3,
+  "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_emb1_compat\\deterministic_local\\embedded_chunks.jsonl",
+  "embedded_chunks_sha256": "0fba724890e75ab03150252e176472fed34e7f990de951d4595bea39c3173850",
+  "metadata": {
+    "credentials_ready": true,
+    "intended_use": "local_dev_test_boundary_validation_only",
+    "live_enabled": false,
+    "model": "deterministic-hash-v1",
+    "provider_id": "deterministic_local",
+    "provider_request_count": 1,
+    "provider_response_item_count": 3,
+    "provider_runtime_ready": true,
+    "requires_credentials": false,
+    "requires_network": false,
+    "semantic_provider": false,
+    "semantic_quality": "not_semantic_production_embedding"
+  },
+  "model": "deterministic-hash-v1",
+  "module_id": "embedder",
+  "provider": "deterministic_local",
+  "run_id": "run_emb1_audit",
+  "schema_version": 1,
+  "source_artifact_id": "chunks_v1_demo",
+  "source_artifact_kind": "chunks",
+  "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+}

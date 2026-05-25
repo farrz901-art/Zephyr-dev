@@ -165,6 +165,22 @@ from zephyr_core.contracts.v2.package_manifest import (
     validate_package_manifest_v1,
     validate_package_run_meta_v1,
 )
+from zephyr_core.contracts.v2.pipeline_bridge import (
+    bridge_static_plan_to_pipeline_spec_v1,
+    build_pipeline_bridge_input_from_compiled_workflow_v1,
+    build_pipeline_bridge_input_from_planning_diagnostic_v1,
+)
+from zephyr_core.contracts.v2.pipeline_bridge_contracts import (
+    PIPELINE_BRIDGE_CONTRACT_SCHEMA_VERSION,
+    PipelineBridgeDecisionV1,
+    PipelineBridgeInputV1,
+    PipelineBridgeProviderModeV1,
+    PipelineBridgeResultV1,
+    PipelineBridgeSourceKindV1,
+    validate_pipeline_bridge_decision_v1,
+    validate_pipeline_bridge_input_v1,
+    validate_pipeline_bridge_result_v1,
+)
 from zephyr_core.contracts.v2.pipeline_execution_contracts import (
     PIPELINE_EXECUTION_CONTRACT_SCHEMA_VERSION,
     PipelineInputArtifactV1,
@@ -445,6 +461,12 @@ __all__ = [
     "PipelineRunSpecV1",
     "PipelineRunManifestV1",
     "PipelineRunResultV1",
+    "PIPELINE_BRIDGE_CONTRACT_SCHEMA_VERSION",
+    "PipelineBridgeSourceKindV1",
+    "PipelineBridgeProviderModeV1",
+    "PipelineBridgeInputV1",
+    "PipelineBridgeDecisionV1",
+    "PipelineBridgeResultV1",
     "canonical_pipeline_json_v1",
     "sha256_pipeline_text_v1",
     "validate_pipeline_input_artifact_v1",
@@ -453,6 +475,12 @@ __all__ = [
     "validate_pipeline_run_spec_v1",
     "validate_pipeline_run_manifest_v1",
     "validate_pipeline_run_result_v1",
+    "validate_pipeline_bridge_input_v1",
+    "validate_pipeline_bridge_decision_v1",
+    "validate_pipeline_bridge_result_v1",
+    "build_pipeline_bridge_input_from_planning_diagnostic_v1",
+    "build_pipeline_bridge_input_from_compiled_workflow_v1",
+    "bridge_static_plan_to_pipeline_spec_v1",
     "PACKAGE_MANIFEST_SCHEMA_VERSION",
     "ARTIFACT_DESCRIPTOR_SCHEMA_VERSION",
     "ArtifactDescriptorV1",

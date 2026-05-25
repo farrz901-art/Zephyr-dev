@@ -1,0 +1,31 @@
+{
+  "collection_name": "pipe2b",
+  "destination_id": "fake_remote_vector",
+  "response_records": [
+    {
+      "error_code": null,
+      "error_message": null,
+      "metadata": {
+        "dry_run": true
+      },
+      "point_id": "point_v1_9a845d01662afc489b38789834578363",
+      "remote_id": "fake_remote::point_v1_9a845d01662afc489b38789834578363",
+      "schema_version": 1,
+      "status": "accepted",
+      "vector_payload_id": "vecpayload_v1_2e9cde028bcf5c27bd596a655f92ad6ecbad2fa6ae69df81cbd27197880a934f"
+    },
+    {
+      "error_code": null,
+      "error_message": null,
+      "metadata": {
+        "dry_run": true
+      },
+      "point_id": "point_v1_0637820480e5d77ce76419dbd6861cb4",
+      "remote_id": "fake_remote::point_v1_0637820480e5d77ce76419dbd6861cb4",
+      "schema_version": 1,
+      "status": "accepted",
+      "vector_payload_id": "vecpayload_v1_d27b922eea3d9c51f95615f222006d93f06cdb1b36fa64b6473da479cae30891"
+    }
+  ],
+  "schema_version": 1
+}
