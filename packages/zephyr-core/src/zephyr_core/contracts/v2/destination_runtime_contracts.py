@@ -154,6 +154,37 @@ _DEFAULT_DESTINATION_RUNTIME_CONTRACTS_V1: dict[str, DestinationRuntimeContractV
             ),
         },
     ),
+    "fake_remote_vector": _runtime_contract(
+        destination_id="fake_remote_vector",
+        display_name="Fake Remote Vector Destination Runtime",
+        currently_implemented=True,
+        runtime_ready=True,
+        requires_network=False,
+        requires_credentials=False,
+        deterministic=True,
+        notes={
+            "status": "implemented_fake_remote_adapter",
+            "represented_by": (
+                "packages/zephyr-ingest/src/zephyr_ingest/destinations/remote_vector.py"
+            ),
+        },
+    ),
+    "weaviate_compatible": _runtime_contract(
+        destination_id="weaviate_compatible",
+        display_name="Weaviate-Compatible Vector Destination Runtime",
+        currently_implemented=True,
+        runtime_ready=False,
+        requires_network=True,
+        requires_credentials=True,
+        deterministic=False,
+        notes={
+            "status": "adapter_boundary_only",
+            "live_enabled_default": False,
+            "represented_by": (
+                "packages/zephyr-ingest/src/zephyr_ingest/destinations/weaviate_compatible.py"
+            ),
+        },
+    ),
 }
 
 

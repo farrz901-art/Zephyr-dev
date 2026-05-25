@@ -174,6 +174,34 @@ _DEFAULT_DESTINATION_INPUT_CONTRACTS_V1: dict[str, DestinationInputContractV1] =
         hidden_compensation_allowed=False,
         notes={"vector_like": True, "local_only": True},
     ),
+    "fake_remote_vector": _destination_contract(
+        destination_id="fake_remote_vector",
+        display_name="Fake Remote Vector Destination",
+        accepts=["vector_payload"],
+        preferred=["vector_payload"],
+        rejects=["partition_elements", "chunks", "embedded_chunks"],
+        currently_implemented=True,
+        current_runtime_notes=(
+            "Current runtime is a deterministic fake remote adapter for tests only; "
+            "no network, no hidden destination-side staging."
+        ),
+        hidden_compensation_allowed=False,
+        notes={"vector_like": True, "remote_adapter": True, "test_only": True},
+    ),
+    "weaviate_compatible": _destination_contract(
+        destination_id="weaviate_compatible",
+        display_name="Weaviate-Compatible Destination",
+        accepts=["vector_payload"],
+        preferred=["vector_payload"],
+        rejects=["partition_elements", "chunks", "embedded_chunks"],
+        currently_implemented=True,
+        current_runtime_notes=(
+            "Current runtime is an opt-in remote vector adapter boundary only; "
+            "default live readiness remains false and hidden destination-side staging is forbidden."
+        ),
+        hidden_compensation_allowed=False,
+        notes={"vector_like": True, "remote_adapter": True},
+    ),
 }
 
 

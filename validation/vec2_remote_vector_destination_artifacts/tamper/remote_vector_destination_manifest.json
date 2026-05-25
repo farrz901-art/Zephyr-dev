@@ -1,0 +1,27 @@
+{
+  "accepted_count": 3,
+  "attempted_count": 3,
+  "collection_name": "TamperCheck",
+  "compile_id": "wfcompile_v1_vec2",
+  "config_sha256": "7e0377397dae0e2f2708e7aac0478b28ed66d5c6ec68d3f3108aea5331e06cab",
+  "destination_id": "fake_remote_vector",
+  "dry_run": true,
+  "failed_count": 0,
+  "live_enabled": false,
+  "metadata": {
+    "batch_count": 1,
+    "credentials_ready": true,
+    "destination_runtime_ready": true,
+    "endpoint_ready": true,
+    "requires_credentials": false,
+    "requires_network": false
+  },
+  "request_sha256": "6bc4fcf1687f9e2234c39db7f95177e495f2fb991ddc39d8cdc8b2a03841f325",
+  "response_sha256": "d37ce019efdc96b9a60282bf17783264a90b0c92d85ade769c24c4ce6464849f",
+  "run_id": "run_fake_remote_vector",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_demo",
+  "source_artifact_kind": "vector_payload",
+  "workflow_plan_id": "wfplan_v1_vec2"
+}
