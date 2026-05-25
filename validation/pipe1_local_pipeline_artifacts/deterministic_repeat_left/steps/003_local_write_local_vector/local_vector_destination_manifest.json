@@ -1,0 +1,23 @@
+{
+  "collection_name": "pipe1",
+  "compile_id": null,
+  "config_sha256": "bb683f22ba83aa3d3efbd3f338afee9a466d308949d810e314dfcf0cddd9ec0f",
+  "destination_kind": "local_vector",
+  "index_format": "local_vector_index_jsonl_v1",
+  "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_repeat_left\\steps\\003_local_write_local_vector\\local_vector_index.jsonl",
+  "local_index_sha256": "03b3d21076efbbb30c18105e4000da4bb7598f1b86dd68c51e21d2660e91d629",
+  "metadata": {
+    "idempotency_mode": "upsert",
+    "input_payload_sha256": "8de3c812ae800f619b83b2ab69b4ec8ab93a72de070387181c019c414704b1ac",
+    "local_vector_destination": "deterministic_only"
+  },
+  "run_id": "run_pipe1_a",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+  "source_artifact_kind": "vector_payload",
+  "upsert_count": 3,
+  "vector_dimensions": 16,
+  "workflow_plan_id": null,
+  "write_count": 3
+}

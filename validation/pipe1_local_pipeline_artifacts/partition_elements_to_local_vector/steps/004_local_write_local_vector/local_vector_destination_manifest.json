@@ -1,0 +1,23 @@
+{
+  "collection_name": "pipe1c",
+  "compile_id": null,
+  "config_sha256": "cde5657bae38ab65fe995f7e7019333991f6798dd9a66843084f472c9514704a",
+  "destination_kind": "local_vector",
+  "index_format": "local_vector_index_jsonl_v1",
+  "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\local_vector_index.jsonl",
+  "local_index_sha256": "5a0a8734c9b81fdf497737d26b62a6815e85d70654a6f7317a52171ad9d40cfa",
+  "metadata": {
+    "idempotency_mode": "upsert",
+    "input_payload_sha256": "80ea2380908d3f1b8268aca1ee02059e39a7d13ed863abf78c9813fcbcc5f245",
+    "local_vector_destination": "deterministic_only"
+  },
+  "run_id": "run_pipe1_c",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+  "source_artifact_kind": "vector_payload",
+  "upsert_count": 3,
+  "vector_dimensions": 16,
+  "workflow_plan_id": null,
+  "write_count": 3
+}

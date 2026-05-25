@@ -1,0 +1,23 @@
+{
+  "failed_steps": 1,
+  "final_artifact_kind": null,
+  "input_artifact_kind": "chunks",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fail_fast",
+  "pipeline_id": "pipe1_g",
+  "pipeline_result_sha256": "224851ef39731ec9b0db3d5ea9f8a6b31f73e6a8cfdfd81648cc2043674725db",
+  "run_id": "run_pipe1_g",
+  "schema_version": 1,
+  "skipped_steps": 2,
+  "status": "failed",
+  "step_count": 3,
+  "step_result_sha256": "cadcd346749ece083c3946c3dde79375fe37aab573084679aeacd3a37bfc6613",
+  "succeeded_steps": 0
+}

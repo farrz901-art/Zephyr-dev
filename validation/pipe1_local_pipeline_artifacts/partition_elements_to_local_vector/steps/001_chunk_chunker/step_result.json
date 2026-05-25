@@ -1,0 +1,147 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+      "artifact_kind": "chunks",
+      "media_type": "application/jsonl",
+      "metadata": {
+        "chunk_count": 3,
+        "strategy": "by_character"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+      "schema_version": 1,
+      "sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7",
+      "size_bytes": 2530
+    },
+    {
+      "artifact_id": "chunk_manifest_v1_2123dcbeded215d86dc0987a",
+      "artifact_kind": "chunk_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "chunks_sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunk_manifest.json",
+      "schema_version": 1,
+      "sha256": "21b0bbc7a9750ffb821932138fb016a1a1582c8cc0b3a2857e4e3c0cbc18b11d",
+      "size_bytes": 623
+    }
+  ],
+  "duration_ms": 24,
+  "error_code": null,
+  "error_message": null,
+  "finished_at_utc": "2026-05-25T07:14:33Z",
+  "input_artifact_id": "partition_elements_v1_demo",
+  "input_artifact_kind": "partition_elements",
+  "output_artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+  "output_artifact_kind": "chunks",
+  "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\step_output.json",
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+        "artifact_kind": "chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "chunk_count": 3,
+          "strategy": "by_character"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7",
+        "size_bytes": 2530
+      },
+      {
+        "artifact_id": "chunk_manifest_v1_2123dcbeded215d86dc0987a",
+        "artifact_kind": "chunk_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "chunks_sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunk_manifest.json",
+        "schema_version": 1,
+        "sha256": "21b0bbc7a9750ffb821932138fb016a1a1582c8cc0b3a2857e4e3c0cbc18b11d",
+        "size_bytes": 623
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe1_c"
+        },
+        "module_id": "chunker",
+        "node_id": "001_chunk",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_pipe1_c",
+        "schema_version": 1,
+        "workflow_id": "pipe1_c",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "partition_elements",
+      "input_ref": {
+        "artifact_id": "partition_elements_v1_demo",
+        "artifact_kind": "partition_elements",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "3d3e55df0b3f0d7b26b7c2aa48d4b810db733c5884de770527738223abe7d3f7",
+        "size_bytes": 486
+      },
+      "module_id": "chunker",
+      "parameters": {
+        "include_empty": false,
+        "max_chars": 48,
+        "overlap_chars": 6,
+        "preserve_metadata": true,
+        "schema_version": 1,
+        "strategy": "by_character",
+        "title_element_types": [
+          "Title",
+          "Header",
+          "SectionHeader",
+          "Heading"
+        ]
+      },
+      "schema_version": 1
+    },
+    "module_id": "chunker",
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunk_manifest.json"
+      },
+      "module_id": "chunker",
+      "output_artifact_kind": "chunks",
+      "output_ref": {
+        "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+        "artifact_kind": "chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "chunk_count": 3,
+          "strategy": "by_character"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7",
+        "size_bytes": 2530
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "runtime_id": "chunker",
+  "schema_version": 1,
+  "started_at_utc": "2026-05-25T07:14:33Z",
+  "status": "success",
+  "step_id": "chunk",
+  "step_kind": "module"
+}

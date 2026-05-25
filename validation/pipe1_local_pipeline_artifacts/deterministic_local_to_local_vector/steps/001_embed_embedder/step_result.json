@@ -1,0 +1,157 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+      "artifact_kind": "embedded_chunks",
+      "media_type": "application/jsonl",
+      "metadata": {
+        "dimensions": 16,
+        "embedded_chunk_count": 3,
+        "model": "deterministic-hash-v1",
+        "provider": "deterministic_local"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+      "schema_version": 1,
+      "sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60",
+      "size_bytes": 3757
+    },
+    {
+      "artifact_id": "embedding_manifest_v1_dc6c49678e656aeb4dc9287a",
+      "artifact_kind": "embedding_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "embedded_chunks_sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedding_manifest.json",
+      "schema_version": 1,
+      "sha256": "ff1fa7d02b53deb1460ee0829aaf0a82af1c9baa64b0a89b70a8de673dceeaf7",
+      "size_bytes": 1189
+    }
+  ],
+  "duration_ms": 24,
+  "error_code": null,
+  "error_message": null,
+  "finished_at_utc": "2026-05-25T07:14:33Z",
+  "input_artifact_id": "chunks_v1_demo",
+  "input_artifact_kind": "chunks",
+  "output_artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+  "output_artifact_kind": "embedded_chunks",
+  "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\step_output.json",
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 3,
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60",
+        "size_bytes": 3757
+      },
+      {
+        "artifact_id": "embedding_manifest_v1_dc6c49678e656aeb4dc9287a",
+        "artifact_kind": "embedding_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "embedded_chunks_sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedding_manifest.json",
+        "schema_version": 1,
+        "sha256": "ff1fa7d02b53deb1460ee0829aaf0a82af1c9baa64b0a89b70a8de673dceeaf7",
+        "size_bytes": 1189
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe1_a"
+        },
+        "module_id": "embedder",
+        "node_id": "001_embed",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_pipe1_a",
+        "schema_version": 1,
+        "workflow_id": "pipe1_a",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "chunks",
+      "input_ref": {
+        "artifact_id": "chunks_v1_demo",
+        "artifact_kind": "chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "98cfdd6514dc40d1eeda7d56adc79fa0b6ab919970b4fc77f7aca252373dd520",
+        "size_bytes": 1525
+      },
+      "module_id": "embedder",
+      "parameters": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "deterministic-hash-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "deterministic_local",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "schema_version": 1
+    },
+    "module_id": "embedder",
+    "notes": {
+      "provider_id": "deterministic_local",
+      "provider_runtime_ready": true
+    },
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedding_manifest.json"
+      },
+      "module_id": "embedder",
+      "output_artifact_kind": "embedded_chunks",
+      "output_ref": {
+        "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 3,
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60",
+        "size_bytes": 3757
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "runtime_id": "embedder",
+  "schema_version": 1,
+  "started_at_utc": "2026-05-25T07:14:33Z",
+  "status": "success",
+  "step_id": "embed",
+  "step_kind": "module"
+}
