@@ -1,0 +1,14 @@
+{
+  "chunk_count": 1,
+  "chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\md_to_fake_remote_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+  "chunks_sha256": "5876d7f136dca28395a5f6728dd43d3e8016a5139a0b7496f1c6369e0f676fb6",
+  "compile_id": null,
+  "config_sha256": "ea079cfe9e74392e0d20c7025b8cb6e9fbb9ef4183ccc2f08ce14abefef0ed37",
+  "module_id": "chunker",
+  "run_id": "run_fake_remote_vector",
+  "schema_version": 1,
+  "source_artifact_id": "partition_elements_v1_5f9979a06a770db5475eb469",
+  "source_artifact_kind": "partition_elements",
+  "strategy": "by_character",
+  "workflow_plan_id": null
+}

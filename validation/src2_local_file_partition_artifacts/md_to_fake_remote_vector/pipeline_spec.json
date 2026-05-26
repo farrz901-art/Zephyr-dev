@@ -1,0 +1,162 @@
+{
+  "allow_credentials": false,
+  "allow_live_remote": false,
+  "allow_network": false,
+  "fail_fast": true,
+  "input_artifact": {
+    "artifact_id": "partition_elements_v1_5f9979a06a770db5475eb469",
+    "artifact_kind": "partition_elements",
+    "metadata": {
+      "file_artifact_id": "local_file_artifact_v1_d07fdb59281aa806439d027d39495f45c2f2a63ea8e0c578a45555930fd28a88",
+      "output_artifact_id": "partition_elements_v1_5f9979a06a770db5475eb469",
+      "source_id": "src2_md_demo"
+    },
+    "payload": {
+      "elements": [
+        {
+          "element_id": "element_v1_9b4aab8dc0a9e3b77d52746754aa03bd0a23ac0e094f01052006c2abfee3cdb1",
+          "metadata": {
+            "content_sha256": "7392937a73d953e8a91fd99dc5617664ef89ac844589ced15f866283172254c1",
+            "element_index": 0,
+            "extension": ".md",
+            "file_artifact_id": "local_file_artifact_v1_d07fdb59281aa806439d027d39495f45c2f2a63ea8e0c578a45555930fd28a88",
+            "filename": "demo.md",
+            "heading_level": 1,
+            "partition_strategy": "markdown_blocks",
+            "source_id": "src2_md_demo"
+          },
+          "text": "Demo",
+          "type": "Title"
+        },
+        {
+          "element_id": "element_v1_99c57cb4ab0c0778f0d35bb145950429e24d8206592a8383b350012800bf9cb2",
+          "metadata": {
+            "content_sha256": "7392937a73d953e8a91fd99dc5617664ef89ac844589ced15f866283172254c1",
+            "element_index": 1,
+            "extension": ".md",
+            "file_artifact_id": "local_file_artifact_v1_d07fdb59281aa806439d027d39495f45c2f2a63ea8e0c578a45555930fd28a88",
+            "filename": "demo.md",
+            "partition_strategy": "markdown_blocks",
+            "source_id": "src2_md_demo"
+          },
+          "text": "first",
+          "type": "ListItem"
+        },
+        {
+          "element_id": "element_v1_1590e7381c7f937becf3bd579882661314d22bda8ea6cb755d9597fe1321ec18",
+          "metadata": {
+            "content_sha256": "7392937a73d953e8a91fd99dc5617664ef89ac844589ced15f866283172254c1",
+            "element_index": 2,
+            "extension": ".md",
+            "file_artifact_id": "local_file_artifact_v1_d07fdb59281aa806439d027d39495f45c2f2a63ea8e0c578a45555930fd28a88",
+            "filename": "demo.md",
+            "partition_strategy": "markdown_blocks",
+            "source_id": "src2_md_demo"
+          },
+          "text": "alpha beta",
+          "type": "NarrativeText"
+        }
+      ]
+    },
+    "schema_version": 1
+  },
+  "metadata": {
+    "bridge_id": "bridge_fake_remote_vector",
+    "destination_id": "fake_remote_vector",
+    "provider_mode": "fake_semantic",
+    "source_kind": "workflow_plan_diagnostic"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "validation\\src2_local_file_partition_artifacts\\md_to_fake_remote_vector",
+  "pipeline_id": "pipe_fake_remote_vector",
+  "run_id": "run_fake_remote_vector",
+  "schema_version": 1,
+  "steps": [
+    {
+      "config": {
+        "include_empty": false,
+        "max_chars": 80,
+        "overlap_chars": 0,
+        "preserve_metadata": true,
+        "schema_version": 1,
+        "strategy": "by_character",
+        "title_element_types": []
+      },
+      "input_artifact_kind": "partition_elements",
+      "output_artifact_kind": "chunks",
+      "required": true,
+      "runtime_id": "chunker",
+      "schema_version": 1,
+      "step_id": "chunk",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "fake-semantic-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "fake_semantic",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "input_artifact_kind": "chunks",
+      "output_artifact_kind": "embedded_chunks",
+      "required": true,
+      "runtime_id": "embedder",
+      "schema_version": 1,
+      "step_id": "embed",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "output_artifact_kind": "vector_payload",
+      "required": true,
+      "runtime_id": "vector_stager",
+      "schema_version": 1,
+      "step_id": "stage",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "batch_size": 64,
+        "collection_name": "fake_remote_vector",
+        "create_collection_if_missing": false,
+        "destination_id": "fake_remote_vector",
+        "dry_run": true,
+        "endpoint_url": null,
+        "idempotency_mode": "upsert",
+        "live_enabled": false,
+        "metadata_field_name": "metadata",
+        "metadata_mode": "preserve",
+        "schema_version": 1,
+        "source_field_name": "source",
+        "text_field_name": "text",
+        "timeout_seconds": null,
+        "vector_field_name": "vector"
+      },
+      "input_artifact_kind": "vector_payload",
+      "output_artifact_kind": "remote_vector_destination_write_result",
+      "required": true,
+      "runtime_id": "fake_remote_vector",
+      "schema_version": 1,
+      "step_id": "write",
+      "step_kind": "destination"
+    }
+  ]
+}

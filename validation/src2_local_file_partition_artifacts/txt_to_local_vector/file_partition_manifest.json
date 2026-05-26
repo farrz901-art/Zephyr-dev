@@ -1,0 +1,20 @@
+{
+  "artifact_path": "file_partition_payload.json",
+  "compile_id": null,
+  "config_sha256": "c1d19373a541daefd286509f8b69e5e0c76c3e09a16e113ee8af1317f110716c",
+  "element_count": 2,
+  "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+  "input_content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+  "input_extension": ".txt",
+  "input_media_type": "text/plain",
+  "manifest_path": "file_partition_manifest.json",
+  "output_artifact_id": "partition_elements_v1_5b66b3f01fe927803ad6dc8b",
+  "output_artifact_kind": "partition_elements",
+  "partition_payload_sha256": "5b66b3f01fe927803ad6dc8be23fd6d6268685f90eb578795a0da0c6268ae404",
+  "partitioner_id": "safe_text_markdown_partitioner",
+  "run_id": null,
+  "schema_version": 1,
+  "source_id": "src2_txt_demo",
+  "strategy": "basic_text",
+  "workflow_plan_id": null
+}

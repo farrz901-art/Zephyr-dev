@@ -1,0 +1,144 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "vector_payload_v1_72d83457e66d5483da9312ab",
+      "artifact_kind": "vector_payload",
+      "media_type": "application/jsonl",
+      "metadata": {
+        "dimensions": 16,
+        "payload_format": "generic_vector_payload_v1",
+        "vector_count": 1
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+      "schema_version": 1,
+      "sha256": "72d83457e66d5483da9312ab874810d2487ed5237f894ba5d3db5e89bed3bed4",
+      "size_bytes": 4054
+    },
+    {
+      "artifact_id": "vector_payload_manifest_v1_72d83457e66d5483da9312ab",
+      "artifact_kind": "vector_payload_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "vector_payload_sha256": "72d83457e66d5483da9312ab874810d2487ed5237f894ba5d3db5e89bed3bed4"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+      "schema_version": 1,
+      "sha256": "40a814f2a4bff14b58b8355e54d1918e49f7dcbbf91f1a242860a92c5dd85064",
+      "size_bytes": 834
+    }
+  ],
+  "duration_ms": 24,
+  "error_code": null,
+  "error_message": null,
+  "finished_at_utc": "2026-05-26T08:07:50Z",
+  "input_artifact_id": "embedded_chunks_v1_805725dfde946f493dc854b8",
+  "input_artifact_kind": "embedded_chunks",
+  "output_artifact_id": "vector_payload_v1_72d83457e66d5483da9312ab",
+  "output_artifact_kind": "vector_payload",
+  "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\step_output.json",
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "vector_payload_v1_72d83457e66d5483da9312ab",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 1
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "72d83457e66d5483da9312ab874810d2487ed5237f894ba5d3db5e89bed3bed4",
+        "size_bytes": 4054
+      },
+      {
+        "artifact_id": "vector_payload_manifest_v1_72d83457e66d5483da9312ab",
+        "artifact_kind": "vector_payload_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "vector_payload_sha256": "72d83457e66d5483da9312ab874810d2487ed5237f894ba5d3db5e89bed3bed4"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+        "schema_version": 1,
+        "sha256": "40a814f2a4bff14b58b8355e54d1918e49f7dcbbf91f1a242860a92c5dd85064",
+        "size_bytes": 834
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe_local_vector"
+        },
+        "module_id": "vector_stager",
+        "node_id": "003_stage",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_local_vector",
+        "schema_version": 1,
+        "workflow_id": "pipe_local_vector",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "input_ref": {
+        "artifact_id": "embedded_chunks_v1_805725dfde946f493dc854b8",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "2f354406235414c3ba1598e6458413c42055a9ffb5c8de6111ceaad07dd3e1b2",
+        "size_bytes": 7385
+      },
+      "module_id": "vector_stager",
+      "parameters": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "schema_version": 1
+    },
+    "module_id": "vector_stager",
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\vector_payload_manifest.json"
+      },
+      "module_id": "vector_stager",
+      "output_artifact_kind": "vector_payload",
+      "output_ref": {
+        "artifact_id": "vector_payload_v1_72d83457e66d5483da9312ab",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 1
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "72d83457e66d5483da9312ab874810d2487ed5237f894ba5d3db5e89bed3bed4",
+        "size_bytes": 4054
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "runtime_id": "vector_stager",
+  "schema_version": 1,
+  "started_at_utc": "2026-05-26T08:07:50Z",
+  "status": "success",
+  "step_id": "stage",
+  "step_kind": "module"
+}

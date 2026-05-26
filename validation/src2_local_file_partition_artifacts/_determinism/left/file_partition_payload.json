@@ -1,0 +1,32 @@
+{
+  "elements": [
+    {
+      "element_id": "element_v1_50ac447eb01ebb3c93378421d3439dab946c65f11b5e6cb58abf30c008b25558",
+      "metadata": {
+        "content_sha256": "598f1c0f5b2c56760e90b72c43c8863ebad8bd2e1db45a5fa7dd14ddcb210c00",
+        "element_index": 0,
+        "extension": ".txt",
+        "file_artifact_id": "local_file_artifact_v1_d32e88137a79f1780f4dd14f48652d14878f7a1bdb601502a950bee7b349c787",
+        "filename": "demo.txt",
+        "partition_strategy": "basic_text",
+        "source_id": "src2_repeat"
+      },
+      "text": "repeat alpha",
+      "type": "NarrativeText"
+    },
+    {
+      "element_id": "element_v1_3a99274345f78ed3426a5c53344f19af108c46a205386a059d38da8ec77a1676",
+      "metadata": {
+        "content_sha256": "598f1c0f5b2c56760e90b72c43c8863ebad8bd2e1db45a5fa7dd14ddcb210c00",
+        "element_index": 1,
+        "extension": ".txt",
+        "file_artifact_id": "local_file_artifact_v1_d32e88137a79f1780f4dd14f48652d14878f7a1bdb601502a950bee7b349c787",
+        "filename": "demo.txt",
+        "partition_strategy": "basic_text",
+        "source_id": "src2_repeat"
+      },
+      "text": "repeat beta",
+      "type": "NarrativeText"
+    }
+  ]
+}

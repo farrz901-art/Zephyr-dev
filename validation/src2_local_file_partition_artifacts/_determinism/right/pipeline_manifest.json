@@ -1,0 +1,23 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": "local_vector_destination_write_result",
+  "input_artifact_kind": "partition_elements",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "489901e35bed9fab1565dc11394a4be688d5c346d9938161def9ade14ae70235"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\right",
+  "pipeline_id": "pipe_local_vector",
+  "pipeline_result_sha256": "a43bf2539db8b794312493159dbf758693d17ac472bf386deaa5b4fd5e1a96e0",
+  "run_id": "run_local_vector",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "success",
+  "step_count": 4,
+  "step_result_sha256": "128ad438f61274b398ac51c9fcbeb430e2480d63a60169eb06e2b6ccbdfd6478",
+  "succeeded_steps": 4
+}
