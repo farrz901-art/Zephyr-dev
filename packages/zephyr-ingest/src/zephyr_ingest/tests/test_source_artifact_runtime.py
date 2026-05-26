@@ -213,6 +213,16 @@ def test_read_source_artifact_v1_rejects_unsupported_files_and_unsafe_paths(tmp_
             output_dir=tmp_path / "traversal_reject",
         )
 
+    with pytest.raises(ValueError, match="path traversal"):
+        read_source_artifact_v1(
+            config=default_source_artifact_config_v1(
+                source_kind="local_text_file",
+                source_id="traversal_demo_posix",
+                path="../unsafe.txt",
+            ),
+            output_dir=tmp_path / "traversal_reject_posix",
+        )
+
     with pytest.raises(ValueError, match="exceeds max_bytes"):
         read_source_artifact_v1(
             config=default_source_artifact_config_v1(

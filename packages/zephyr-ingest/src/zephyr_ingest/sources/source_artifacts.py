@@ -230,6 +230,9 @@ def _local_path(config: SourceArtifactConfigV1) -> Path:
     path_value = config["path"]
     if path_value is None:
         raise ValueError("local_text_file requires path")
+    normalized_parts = path_value.replace("\\", "/").split("/")
+    if any(part == ".." for part in normalized_parts):
+        raise ValueError("SRC1 local_text_file path traversal is not allowed")
     candidate = Path(path_value)
     if any(part == ".." for part in candidate.parts):
         raise ValueError("SRC1 local_text_file path traversal is not allowed")
