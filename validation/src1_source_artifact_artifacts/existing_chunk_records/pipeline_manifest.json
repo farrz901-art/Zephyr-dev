@@ -1,0 +1,23 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": "remote_vector_destination_write_result",
+  "input_artifact_kind": "chunks",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "b5a8e0d2d6cd05a4b58af63c68364e09d61bf4e2c0fa5df240984a8cb3c82ab0"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records",
+  "pipeline_id": "pipe_fake_remote_vector",
+  "pipeline_result_sha256": "5f3a628a0d2c43cc45cef5ba6c12861c4ed11dc28aa106e21f8c28e1d350d496",
+  "run_id": "run_fake_remote_vector",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "success",
+  "step_count": 3,
+  "step_result_sha256": "dc4f3b48d55186d3c54fe35a044ea0fe0b102f49d6554c766112202ecd8c9dc6",
+  "succeeded_steps": 3
+}

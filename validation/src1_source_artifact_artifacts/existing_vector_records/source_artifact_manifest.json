@@ -1,0 +1,24 @@
+{
+  "artifact_count": 1,
+  "artifact_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_vector_records\\source_artifact_payload.json",
+  "compile_id": null,
+  "config_sha256": "46159fa5cc7902a3bbb3f9830d246de2467e452ad1199e971e89b9a0af9f8289",
+  "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_vector_records\\source_artifact_manifest.json",
+  "output_artifact_id": "existing_vector_v1_3ec383db9df57840cae4eafc",
+  "output_artifact_kind": "existing_vector",
+  "payload_sha256": "3ec383db9df57840cae4eafc5fa5dedc5df30c6345782dcdff852a29a6f3d332",
+  "run_id": null,
+  "schema_version": 1,
+  "source_id": "src_existing_vector_records",
+  "source_kind": "existing_vector_records",
+  "source_ref": {
+    "content_sha256": "3ec383db9df57840cae4eafc5fa5dedc5df30c6345782dcdff852a29a6f3d332",
+    "schema_version": 1,
+    "size_bytes": 378,
+    "source_id": "src_existing_vector_records",
+    "source_kind": "existing_vector_records",
+    "source_sha256": "b2b5abd0f7141c77caa3085f479dbb07600afcf6b163f1c2938a8f721a2b08c7",
+    "source_uri": "inline://existing_vector_records/src_existing_vector_records"
+  },
+  "workflow_plan_id": null
+}

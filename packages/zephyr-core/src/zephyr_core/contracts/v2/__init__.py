@@ -273,6 +273,25 @@ from zephyr_core.contracts.v2.source_artifact_contracts import (
     default_source_artifact_contract_registry_v1,
     validate_source_artifact_contract_v1,
 )
+from zephyr_core.contracts.v2.source_artifact_pipeline import (
+    source_artifact_read_result_to_pipeline_input_v1,
+)
+from zephyr_core.contracts.v2.source_artifact_runtime_contracts import (
+    SOURCE_ARTIFACT_RUNTIME_CONTRACT_SCHEMA_VERSION,
+    SourceArtifactConfigV1,
+    SourceArtifactManifestV1,
+    SourceArtifactReadResultV1,
+    SourceArtifactRefV1,
+    SourceArtifactRuntimeKindV1,
+    SourceToPipelineInputResultV1,
+    canonical_source_artifact_json_v1,
+    sha256_source_artifact_text_v1,
+    validate_source_artifact_config_v1,
+    validate_source_artifact_manifest_v1,
+    validate_source_artifact_read_result_v1,
+    validate_source_artifact_ref_v1,
+    validate_source_to_pipeline_input_result_v1,
+)
 from zephyr_core.contracts.v2.spec import ConnectorSpecV1, SpecFieldTypeV1, SpecFieldV1
 from zephyr_core.contracts.v2.vector_destination_contracts import (
     VECTOR_DESTINATION_CONTRACT_SCHEMA_VERSION,
@@ -361,6 +380,21 @@ __all__ = [
     "SourceArtifactContractV1",
     "validate_source_artifact_contract_v1",
     "default_source_artifact_contract_registry_v1",
+    "SOURCE_ARTIFACT_RUNTIME_CONTRACT_SCHEMA_VERSION",
+    "SourceArtifactRuntimeKindV1",
+    "SourceArtifactConfigV1",
+    "SourceArtifactRefV1",
+    "SourceArtifactManifestV1",
+    "SourceArtifactReadResultV1",
+    "SourceToPipelineInputResultV1",
+    "canonical_source_artifact_json_v1",
+    "sha256_source_artifact_text_v1",
+    "validate_source_artifact_config_v1",
+    "validate_source_artifact_ref_v1",
+    "validate_source_artifact_manifest_v1",
+    "validate_source_artifact_read_result_v1",
+    "validate_source_to_pipeline_input_result_v1",
+    "source_artifact_read_result_to_pipeline_input_v1",
     "MODULE_CONTRACT_SCHEMA_VERSION",
     "ModuleIOContractV1",
     "validate_module_io_contract_v1",

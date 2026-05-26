@@ -1,0 +1,23 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": "local_vector_destination_write_result",
+  "input_artifact_kind": "text_documents",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "6b421b51f165d32e42d55cc9a2e4503f8acdfb0d276dd2ad23a4bfa0717ebc0c"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\local_text_file",
+  "pipeline_id": "pipe_local_vector",
+  "pipeline_result_sha256": "e1cb176afefc608b3621ab70306113d8a6ba752eeb01072732c8db7f11bc5db9",
+  "run_id": "run_local_vector",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "success",
+  "step_count": 4,
+  "step_result_sha256": "450dfd8598c4b5ceea7beefc0ebcb90607ad7718fbe277b4997d84b358df5b93",
+  "succeeded_steps": 4
+}

@@ -1,0 +1,24 @@
+{
+  "artifact_count": 1,
+  "artifact_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\source_artifact_payload.json",
+  "compile_id": null,
+  "config_sha256": "9301217d0ca8da1a568c217e50f11ee57c22f0030de189333d36dc0be6378436",
+  "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\source_artifact_manifest.json",
+  "output_artifact_id": "chunks_v1_06dfb97a848f8c2e7469d320",
+  "output_artifact_kind": "chunks",
+  "payload_sha256": "06dfb97a848f8c2e7469d32013153225d5257aa888ac6816b558f542d202f3bd",
+  "run_id": null,
+  "schema_version": 1,
+  "source_id": "src_existing_chunk_records",
+  "source_kind": "existing_chunk_records",
+  "source_ref": {
+    "content_sha256": "06dfb97a848f8c2e7469d32013153225d5257aa888ac6816b558f542d202f3bd",
+    "schema_version": 1,
+    "size_bytes": 517,
+    "source_id": "src_existing_chunk_records",
+    "source_kind": "existing_chunk_records",
+    "source_sha256": "336b5442119c9f8dddbefb01990049ccbc5aa941482552071ad0629819678ea0",
+    "source_uri": "inline://existing_chunk_records/src_existing_chunk_records"
+  },
+  "workflow_plan_id": null
+}

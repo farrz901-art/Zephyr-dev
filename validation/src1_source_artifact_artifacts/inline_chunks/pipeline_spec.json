@@ -1,0 +1,113 @@
+{
+  "allow_credentials": false,
+  "allow_live_remote": false,
+  "allow_network": false,
+  "fail_fast": true,
+  "input_artifact": {
+    "artifact_id": "chunks_v1_995e82214259ec07b869f0a0",
+    "artifact_kind": "chunks",
+    "metadata": {
+      "output_artifact_id": "chunks_v1_995e82214259ec07b869f0a0",
+      "source_id": "src_inline_chunks"
+    },
+    "payload": {
+      "chunks": [
+        {
+          "char_end": 5,
+          "char_start": 0,
+          "chunk_id": "chunk_v1_src1_demo",
+          "chunk_index": 0,
+          "metadata": {
+            "section": "alpha"
+          },
+          "schema_version": 1,
+          "source": {
+            "page_number": 1,
+            "schema_version": 1,
+            "source_artifact_id": "part_demo",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_1"
+            ],
+            "source_sha256": null
+          },
+          "strategy": "by_character",
+          "text": "alpha",
+          "text_sha256": "8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccdda1ed4018e8f2223f8"
+        }
+      ]
+    },
+    "schema_version": 1
+  },
+  "metadata": {
+    "bridge_id": "bridge_local_vector",
+    "destination_id": "local_vector",
+    "provider_mode": "deterministic_local",
+    "source_kind": "workflow_plan_diagnostic"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "validation\\src1_source_artifact_artifacts\\inline_chunks",
+  "pipeline_id": "pipe_local_vector",
+  "run_id": "run_local_vector",
+  "schema_version": 1,
+  "steps": [
+    {
+      "config": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "deterministic-hash-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "deterministic_local",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "input_artifact_kind": "chunks",
+      "output_artifact_kind": "embedded_chunks",
+      "required": true,
+      "runtime_id": "embedder",
+      "schema_version": 1,
+      "step_id": "embed",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "output_artifact_kind": "vector_payload",
+      "required": true,
+      "runtime_id": "vector_stager",
+      "schema_version": 1,
+      "step_id": "stage",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "allow_overwrite": true,
+        "collection_name": "local_vector",
+        "destination_kind": "local_vector",
+        "idempotency_mode": "upsert",
+        "index_format": "local_vector_index_jsonl_v1",
+        "metadata_mode": "preserve",
+        "schema_version": 1
+      },
+      "input_artifact_kind": "vector_payload",
+      "output_artifact_kind": "local_vector_destination_write_result",
+      "required": true,
+      "runtime_id": "local_vector",
+      "schema_version": 1,
+      "step_id": "write",
+      "step_kind": "destination"
+    }
+  ]
+}

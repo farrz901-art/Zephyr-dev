@@ -1,0 +1,27 @@
+{
+  "chunks": [
+    {
+      "char_end": null,
+      "char_start": null,
+      "chunk_id": "chunk_v1_293dcebb827aba5c86a7293dfb8db12c46b2043441502d430dd68f6fe6e2ecc2",
+      "chunk_index": 0,
+      "metadata": {
+        "page_number": 2
+      },
+      "schema_version": 1,
+      "source": {
+        "page_number": 2,
+        "schema_version": 1,
+        "source_artifact_id": "src_existing_chunk_records",
+        "source_artifact_kind": "existing_chunk",
+        "source_element_ids": [
+          "legacy_chunk_1"
+        ],
+        "source_sha256": null
+      },
+      "strategy": "by_character",
+      "text": "beta",
+      "text_sha256": "f44e64e75f3948e9f73f8dfa94721c4ce8cbb4f265c4790c702b2d41cfbf2753"
+    }
+  ]
+}

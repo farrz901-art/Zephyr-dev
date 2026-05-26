@@ -1,0 +1,29 @@
+{
+  "artifact_count": 1,
+  "artifact_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\local_text_file\\source_artifact_payload.json",
+  "compile_id": null,
+  "config_sha256": "610d79b86b2a2a2f5f48dddb3f4d495c58e0109c7651a281f722c5d8f251c58e",
+  "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\local_text_file\\source_artifact_manifest.json",
+  "output_artifact_id": "text_documents_v1_9c8632aaa65b308609d2f87c",
+  "output_artifact_kind": "text_documents",
+  "payload_sha256": "9c8632aaa65b308609d2f87ca45e672685e7a226e528d0fc80c9d97bc5ed1e96",
+  "run_id": null,
+  "schema_version": 1,
+  "source_id": "src_local_text_file",
+  "source_kind": "local_text_file",
+  "source_ref": {
+    "content_sha256": "7adf0b60576f1085199be6725059a928df0bfa8f600e191372244219e58d19ea",
+    "metadata": {
+      "extension": ".md",
+      "filename": "demo.md",
+      "stem": "demo"
+    },
+    "schema_version": 1,
+    "size_bytes": 22,
+    "source_id": "src_local_text_file",
+    "source_kind": "local_text_file",
+    "source_sha256": "7adf0b60576f1085199be6725059a928df0bfa8f600e191372244219e58d19ea",
+    "source_uri": "local_text_file://demo.md"
+  },
+  "workflow_plan_id": null
+}
