@@ -1,0 +1,126 @@
+{
+  "audit_tool_added": true,
+  "base_changed": false,
+  "commercial_logic_added": false,
+  "core_runtime_suspicion_count": 2,
+  "dependency_changed": false,
+  "docs_lifecycle_classification_added": true,
+  "docs_lifecycle_summary": {
+    "architecture_doc": 1,
+    "archive_candidate": 7,
+    "developer_doc": 13,
+    "phase_doc": 68,
+    "transcript_or_scratch_candidate": 12
+  },
+  "docs_scratch_candidate_count": 12,
+  "epic_map": {
+    "EPIC-A": "docs/architecture/, docs/p6k/, tools/ architecture audits",
+    "EPIC-B": "packages/zephyr-ingest/src/zephyr_ingest/pipeline/ and workflow/",
+    "EPIC-C": "packages/zephyr-ingest/src/zephyr_ingest/sources/ plus core source contracts",
+    "EPIC-D": "packages/uns-stream/src/uns_stream/partitioning/ and element normalization helpers",
+    "EPIC-E": "packages/uns-stream/src/uns_stream/chunking/",
+    "EPIC-F": "packages/uns-stream/src/uns_stream/embedding/ plus zephyr-ingest destinations/",
+    "EPIC-G": "packages/uns-stream/src/uns_stream/extraction/, tables/, images/, ner/, ocr/, postprocess/",
+    "EPIC-H": "packages/it-stream/src/it_stream/",
+    "EPIC-I": "packages/zephyr-ingest/src/zephyr_ingest/obs/, replay/, delivery/, worker/runtime surfaces",
+    "EPIC-J": "core provider contracts plus future provider/runtime adapters outside core",
+    "EPIC-K": "future deployment/runtime package, not current core/ingest kernels"
+  },
+  "epic_map_included": true,
+  "external_reference_comparison_status": "skipped",
+  "external_reference_repos_optional": true,
+  "external_reference_repos_seen": [],
+  "it_stream_vector_bridge_rule_defined": true,
+  "naming_convention": {
+    "architecture_doc": "docs/architecture/<TOPIC>.md",
+    "audit_tool": "tools/p6k_<phase>_<name>_audit.py",
+    "compact_report": "validation/p6k_<phase>_<name>_report.json",
+    "package_tests": "packages/<owner>/src/<owner>/tests/test_<scope>.py",
+    "phase_doc": "docs/p6k/P6K_<PHASE>_<NAME>.md"
+  },
+  "naming_convention_defined": true,
+  "p0_findings": 0,
+  "p1_findings": 4,
+  "p2_findings": 4,
+  "p3_findings": 1,
+  "package_boundary_suspicion_count": 1,
+  "package_map_doc_added": true,
+  "package_ownership_map": {
+    "docs": "architecture, phase, operator, and developer documentation",
+    "packages/it-stream": "structured sync/checkpoint/runtime kernel; vector work must pass through explicit projection and bridge steps",
+    "packages/uns-stream": "UNS transform/enrich runtime modules and placement metadata; not orchestration or destination ownership",
+    "packages/zephyr-core": "stable contracts, validators, canonical JSON/hash, pure registries/policies; no runtime IO",
+    "packages/zephyr-ingest": "orchestration glue, source/destination runtime, pipeline executor, controlled workflow runner",
+    "tools": "audit, gate, and maintenance entrypoints only",
+    "validation": "compact JSON reports and lightweight release evidence"
+  },
+  "package_ownership_map_defined": true,
+  "phase": "P6K-ARCH1",
+  "phase_doc_added": true,
+  "previous_head_sha": "cde9da96a50528d0b39a5224f993d7ea0aed2cb1",
+  "recommended_next_phase": "P6K-ARCH6 Codex task output and validation budget policy",
+  "reference_summary": [],
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": false,
+  "tools_historical_candidate_count": 46,
+  "tools_lifecycle_classification_added": true,
+  "tools_lifecycle_summary": {
+    "active_audit": 25,
+    "active_gate": 12,
+    "historical_phase_tool": 46,
+    "local_only_candidate": 9
+  },
+  "top_findings": [
+    {
+      "category": "core_runtime_suspicion",
+      "id": "core-runtime-io-package_manifest_builder",
+      "path": "packages/zephyr-core/src/zephyr_core/contracts/v2/package_manifest_builder.py",
+      "recommendation": "Restrict `zephyr-core/contracts` to pure validators, canonical JSON, hashes, and policy helpers; keep file IO in runtime packages.",
+      "severity": "P1",
+      "summary": "`zephyr-core` contract file performs file-system style IO calls."
+    },
+    {
+      "category": "core_runtime_suspicion",
+      "id": "core-runtime-io-workflow_compile",
+      "path": "packages/zephyr-core/src/zephyr_core/contracts/v2/workflow_compile.py",
+      "recommendation": "Restrict `zephyr-core/contracts` to pure validators, canonical JSON, hashes, and policy helpers; keep file IO in runtime packages.",
+      "severity": "P1",
+      "summary": "`zephyr-core` contract file performs file-system style IO calls."
+    },
+    {
+      "category": "package_boundary_suspicion",
+      "id": "boundary-core-import-rule_based_chunker",
+      "path": "packages/zephyr-core/src/zephyr_core/contracts/v2/rule_based_chunker.py",
+      "recommendation": "Keep `zephyr-core` depending only on pure stdlib and stable contracts.",
+      "severity": "P1",
+      "summary": "`zephyr-core` imports runtime package code."
+    },
+    {
+      "category": "runtime_placement",
+      "id": "arch-source-ownership-ambiguity",
+      "path": "packages/uns-stream/src/uns_stream/sources, packages/it-stream/src/it_stream/sources, packages/zephyr-ingest/src/zephyr_ingest/sources",
+      "recommendation": "Treat current flow-local connectors as historical retained surfaces and use ARCH2 to write an explicit source-ownership charter before adding new connector/runtime families.",
+      "severity": "P1",
+      "summary": "Source runtime ownership is split across flow packages and `zephyr-ingest`, which can mislead future P6K placement decisions."
+    },
+    {
+      "category": "repository_hygiene",
+      "id": "arch-root-local-residue",
+      "path": ".",
+      "recommendation": "Leave historical material untouched in ARCH1, but use ARCH4 to define root-file policy and local-only cleanup rules.",
+      "severity": "P2",
+      "summary": "Root-level scratch Markdown or local-temp residue is present outside `docs/` and `validation/`."
+    }
+  ],
+  "total_findings": 9,
+  "transform_enrich_semantics_corrected": true,
+  "uv_lock_changed": false,
+  "validation_lifecycle_classification_added": true,
+  "validation_lifecycle_summary": {
+    "active_compact_report": 33,
+    "local_only_candidate": 13,
+    "release_evidence_candidate": 100,
+    "unknown_needs_review": 10
+  },
+  "validation_local_only_candidate_count": 13
+}
