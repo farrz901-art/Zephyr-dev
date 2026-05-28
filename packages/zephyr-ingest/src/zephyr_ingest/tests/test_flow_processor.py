@@ -259,15 +259,18 @@ def test_runner_routes_to_it_flow_kind(tmp_path: Path) -> None:
 
     assert stats.total == 1
     assert stats.success == 1
-    assert (tmp_path / "out").exists()
-    # out_dir = next((tmp_path / "out").iterdir())
-    output_subdirs = [p for p in (tmp_path / "out").iterdir() if p.is_dir()]
-    # 确保真的生成了目录
-    assert len(output_subdirs) > 0, (
-        f"Expected an output directory in {tmp_path / 'out'}, but found none."
+    out_root = tmp_path / "out"
+    assert out_root.exists()
+    run_meta_paths = sorted(
+        path
+        for path in out_root.glob("*/run_meta.json")
+        if path.parent.is_dir() and path.parent.name != "_runs"
     )
-    # 取第一个目录作为我们的目标
-    out_dir = output_subdirs[0]
+    assert len(run_meta_paths) == 1, (
+        f"Expected exactly one run_meta.json under {out_root}, "
+        f"excluding internal directories, but found {len(run_meta_paths)}."
+    )
+    out_dir = run_meta_paths[0].parent
     run_meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))
     checkpoint = json.loads((out_dir / "checkpoint.json").read_text(encoding="utf-8"))
     assert run_meta["engine"]["name"] == "it-stream"
