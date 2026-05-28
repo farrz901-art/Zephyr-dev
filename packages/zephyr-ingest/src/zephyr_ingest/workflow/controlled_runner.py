@@ -59,8 +59,8 @@ from zephyr_ingest.sources.source_artifacts import (
     read_source_artifact_v1,
 )
 
-_IDENTITY_PATH_FIELDS = {"output_ref", "final_payload_ref"}
-_IDENTITY_ARTIFACT_FIELDS = {"path", "sha256", "size_bytes"}
+_IDENTITY_PATH_FIELDS = {"bridge_id", "output_ref", "final_payload_ref", "output_artifact_id"}
+_IDENTITY_ARTIFACT_FIELDS = {"artifact_id", "path", "sha256", "size_bytes"}
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
@@ -76,6 +76,10 @@ def _write_json(path: Path, payload: object) -> None:
 
 def _write_pipeline_spec(path: Path, payload: object) -> None:
     _atomic_write_text(path, canonical_pipeline_json_v1(payload, pretty=True))
+
+
+def _write_controlled_run_spec(path: Path, payload: object) -> None:
+    _atomic_write_text(path, canonical_controlled_workflow_json_v1(payload, pretty=True))
 
 
 def _sha256_path(path: Path) -> str:
@@ -519,6 +523,17 @@ def run_controlled_workflow_v1(
     result_error_code: str | None = None
     result_error_message: str | None = None
 
+    controlled_spec_path = output_root / "controlled_workflow_run_spec.json"
+    _write_controlled_run_spec(controlled_spec_path, validated_spec)
+    artifact_descriptors.append(
+        _artifact_ref_for_path(
+            artifact_kind="controlled_workflow_run_spec",
+            artifact_id=f"{validated_spec['workflow_run_id']}_spec",
+            path=controlled_spec_path,
+            metadata={"role": "controlled_run_spec"},
+        )
+    )
+
     try:
         pipeline_input, source_stage_results, source_artifacts = _resolve_pipeline_input_artifact(
             spec=validated_spec,
@@ -663,7 +678,6 @@ def run_controlled_workflow_v1(
         canonical_controlled_workflow_json_v1(_normalize_for_identity(stage_results))
     )
     result_material = {
-        "workflow_run_id": validated_spec["workflow_run_id"],
         "workflow_id": validated_spec["workflow_id"],
         "status": status,
         "final_artifact_kind": final_artifact_kind,

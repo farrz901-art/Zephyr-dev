@@ -2,8 +2,30 @@ from zephyr_ingest.workflow.controlled_runner import (
     default_controlled_workflow_run_spec_v1,
     run_controlled_workflow_v1,
 )
+from zephyr_ingest.workflow.replay_runner import (
+    decide_controlled_workflow_resume_v1,
+    default_workflow_run_replay_request_v1,
+    default_workflow_run_resume_request_v1,
+    replay_controlled_workflow_run_v1,
+)
+from zephyr_ingest.workflow.run_manifest_store import (
+    build_workflow_run_evidence_bundle_v1,
+    read_controlled_workflow_manifest_v1,
+    read_controlled_workflow_result_v1,
+    verify_workflow_run_manifest_v1,
+    write_workflow_run_evidence_bundle_v1,
+)
 
 __all__ = [
     "default_controlled_workflow_run_spec_v1",
     "run_controlled_workflow_v1",
+    "default_workflow_run_replay_request_v1",
+    "replay_controlled_workflow_run_v1",
+    "default_workflow_run_resume_request_v1",
+    "decide_controlled_workflow_resume_v1",
+    "read_controlled_workflow_manifest_v1",
+    "read_controlled_workflow_result_v1",
+    "build_workflow_run_evidence_bundle_v1",
+    "write_workflow_run_evidence_bundle_v1",
+    "verify_workflow_run_manifest_v1",
 ]

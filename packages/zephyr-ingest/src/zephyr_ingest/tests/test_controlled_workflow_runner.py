@@ -228,6 +228,7 @@ def test_controlled_runner_direct_and_inline_paths(tmp_path: Path) -> None:
     direct_result = run_controlled_workflow_v1(spec=cast("Any", direct_spec))
     assert direct_result["status"] == "success"
     assert direct_result["final_artifact_kind"] == "local_vector_destination_write_result"
+    assert (tmp_path / "direct" / "controlled_workflow_run_spec.json").exists()
     assert (tmp_path / "direct" / "controlled_workflow_manifest.json").exists()
     assert (tmp_path / "direct" / "pipeline" / "pipeline_manifest.json").exists()
 
