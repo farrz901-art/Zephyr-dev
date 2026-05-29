@@ -22,6 +22,9 @@ from zephyr_core.contracts.v2 import (
     validate_workflow_run_resume_decision_v1,
     validate_workflow_run_resume_request_v1,
 )
+from zephyr_core.contracts.v2.controlled_workflow_runner_contracts import (
+    canonical_controlled_workflow_json_v1,
+)
 from zephyr_core.contracts.v2.workflow_run_replay_contracts import (
     WORKFLOW_RUN_REPLAY_CONTRACT_SCHEMA_VERSION,
 )
@@ -31,7 +34,19 @@ from zephyr_ingest.workflow.run_manifest_store import (
     read_controlled_workflow_manifest_v1,
     read_controlled_workflow_result_v1,
     verify_workflow_run_manifest_v1,
+    write_workflow_run_evidence_bundle_v1,
 )
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(content, encoding="utf-8", newline="\n")
+    tmp_path.replace(path)
+
+
+def _write_json(path: Path, payload: object) -> None:
+    _atomic_write_text(path, canonical_controlled_workflow_json_v1(payload, pretty=True))
 
 
 def _read_controlled_workflow_run_spec_v1(
@@ -266,7 +281,7 @@ def replay_controlled_workflow_run_v1(
         replay_status = "failed"
         error_code = "deterministic_mismatch"
         error_message = "Replay completed but logical result hashes did not match."
-    return _replay_result(
+    final_result = _replay_result(
         request=validated_request,
         status=replay_status,
         replay_executed=True,
@@ -280,6 +295,11 @@ def replay_controlled_workflow_run_v1(
         error_code=error_code,
         error_message=error_message,
     )
+    replay_output_root = Path(validated_request["replay_output_dir"])
+    _write_json(replay_output_root / "workflow_run_replay_request.json", validated_request)
+    write_workflow_run_evidence_bundle_v1(bundle=replay_bundle, output_dir=replay_output_root)
+    _write_json(replay_output_root / "workflow_run_replay_result.json", final_result)
+    return final_result
 
 
 def decide_controlled_workflow_resume_v1(
