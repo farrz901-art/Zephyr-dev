@@ -1,0 +1,42 @@
+{
+  "baseline_sha": "0fdf1aa42affd09431bf403f1b4e46095010297f",
+  "cloud_k8s_helm_added": false,
+  "commercial_logic_added": false,
+  "contract_tests_added": true,
+  "current_route": [
+    "P6K-EL1",
+    "P6K-CH2"
+  ],
+  "dependency_changed": false,
+  "fixtures_defined": true,
+  "followups": [
+    "P6K-CH2"
+  ],
+  "internal_element_artifact_v1_defined": true,
+  "it_stream_changed": false,
+  "known_global_diff_check_dirty_files": [
+    "docs/PHASE.md",
+    "docs/archive/legacy-p0-p4/PHASE.md",
+    "docs/archive/transcripts/3.md"
+  ],
+  "latest_completed_phase": "P6K-OSS1",
+  "machine_evidence_ref_v1_defined": true,
+  "machine_evidence_refs_internal_only": true,
+  "ocr_vlm_model_gpu_runtime_added": false,
+  "phase": "P6K-EL1",
+  "plat_shell_runtime_added": false,
+  "public_chunk_v1_defined": true,
+  "public_element_v1_defined": true,
+  "public_top_level_machine_evidence_forbidden": true,
+  "remote_provider_default_added": false,
+  "runtime_behavior_changed": false,
+  "scoped_diff_check_required": true,
+  "source_code_changed": true,
+  "task_type": "core_contract_validator_fixture_contract_test",
+  "tests_changed": true,
+  "tools_changed": false,
+  "unstructured_dependency_changed": false,
+  "uns_stream_changed": false,
+  "uv_lock_changed": false,
+  "zephyr_ingest_changed": false
+}
