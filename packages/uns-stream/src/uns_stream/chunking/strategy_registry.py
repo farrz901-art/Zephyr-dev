@@ -179,7 +179,9 @@ def default_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
                 supports_overlap=True,
                 deferred_reason=None,
                 metadata={
-                    "implemented_in": ("packages/uns-stream/src/uns_stream/chunking/rule_based.py")
+                    "implemented_in": (
+                        "packages/uns-stream/src/uns_stream/chunking/rule_based_strategies.py"
+                    )
                 },
             ),
             placement=_placement(
@@ -215,7 +217,9 @@ def default_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
                 supports_overlap=True,
                 deferred_reason=None,
                 metadata={
-                    "implemented_in": ("packages/uns-stream/src/uns_stream/chunking/rule_based.py")
+                    "implemented_in": (
+                        "packages/uns-stream/src/uns_stream/chunking/rule_based_strategies.py"
+                    )
                 },
             ),
             placement=_placement(strategy_id="by_character"),
@@ -244,7 +248,9 @@ def default_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
                 supports_overlap=True,
                 deferred_reason=None,
                 metadata={
-                    "implemented_in": ("packages/uns-stream/src/uns_stream/chunking/rule_based.py")
+                    "implemented_in": (
+                        "packages/uns-stream/src/uns_stream/chunking/rule_based_strategies.py"
+                    )
                 },
             ),
             placement=_placement(strategy_id="by_page"),

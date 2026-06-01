@@ -1,0 +1,49 @@
+{
+  "phase": "P6K-CH2",
+  "baseline_sha": "ed2530f34c9e8701392fcde9cac7e9a93cd94fc0",
+  "task_type": "uns_stream_runtime_refactor_behavior_preserving_registry_integration",
+  "latest_completed_phase": "P6K-EL1",
+  "current_route": [
+    "P6K-CH2"
+  ],
+  "rule_based_strategy_split_done": true,
+  "registry_resolution_gate_added": true,
+  "runtime_ready_strategies": [
+    "by_title",
+    "by_character",
+    "by_page"
+  ],
+  "deferred_strategies_remain_deferred": [
+    "similarity",
+    "contextual",
+    "table_aware",
+    "table_merging",
+    "semantic_section",
+    "model_contextual",
+    "image_or_table_description_aware"
+  ],
+  "public_chunk_adapter_added": false,
+  "new_chunking_algorithms_added": false,
+  "scoped_diff_check_required": true,
+  "known_global_diff_check_dirty_files": [
+    "docs/PHASE.md",
+    "docs/archive/legacy-p0-p4/PHASE.md",
+    "docs/archive/transcripts/3.md"
+  ],
+  "runtime_behavior_changed": false,
+  "behavior_preserved_for_existing_strategies": true,
+  "dependency_changed": false,
+  "uv_lock_changed": false,
+  "zephyr_core_changed": false,
+  "zephyr_ingest_changed": false,
+  "it_stream_changed": false,
+  "tools_changed": false,
+  "commercial_logic_added": false,
+  "ocr_vlm_model_gpu_runtime_added": false,
+  "remote_provider_default_added": false,
+  "plat_shell_runtime_added": false,
+  "cloud_k8s_helm_added": false,
+  "followups": [
+    "P6K-CH3"
+  ]
+}
