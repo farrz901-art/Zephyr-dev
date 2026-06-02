@@ -25,6 +25,10 @@ SKIP_DIRS = {
     ".ruff_cache",
     ".pytest_cache",
 }
+GENERATED_TEMP_DIRS = {
+    ".pytest_tmp_artifacts",
+}
+GENERATED_TEMP_DIR_PREFIXES = (".codex_tmp",)
 
 Classification = Literal["boundary_tooling", "review_required", "blocked_runtime"]
 
@@ -106,8 +110,16 @@ def load_rules(path: Path) -> list[RuleDict]:
     return _load_rules(path)
 
 
+def _is_skipped_path_part(part: str) -> bool:
+    return (
+        part in SKIP_DIRS
+        or part in GENERATED_TEMP_DIRS
+        or any(part.startswith(prefix) for prefix in GENERATED_TEMP_DIR_PREFIXES)
+    )
+
+
 def _has_skipped_relative_part(path: Path) -> bool:
-    return any(part in SKIP_DIRS for part in path.parts)
+    return any(_is_skipped_path_part(part) for part in path.parts)
 
 
 def _iter_files(root: Path) -> list[Path]:
@@ -117,11 +129,7 @@ def _iter_files(root: Path) -> list[Path]:
         rel_dir = current_dir.relative_to(root)
         if _has_skipped_relative_part(rel_dir):
             continue
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if not _has_skipped_relative_part(rel_dir / name)
-        ]
+        dirnames[:] = [name for name in dirnames if not _has_skipped_relative_part(rel_dir / name)]
         for filename in filenames:
             path = current_dir / filename
             if _has_skipped_relative_part(path.relative_to(root)):

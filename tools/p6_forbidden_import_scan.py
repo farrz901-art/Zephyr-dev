@@ -25,6 +25,10 @@ SKIP_DIRS = {
     ".ruff_cache",
     ".pytest_cache",
 }
+GENERATED_TEMP_DIRS = {
+    ".pytest_tmp_artifacts",
+}
+GENERATED_TEMP_DIR_PREFIXES = (".codex_tmp",)
 BOUNDARY_PATHS = ("docs/p6/",)
 TOOL_SUFFIXES = ("tools/",)
 TEXT_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".json", ".toml", ".md"}
@@ -122,8 +126,16 @@ def load_rules(path: Path) -> list[RuleDict]:
     return _load_rules(path)
 
 
+def _is_skipped_path_part(part: str) -> bool:
+    return (
+        part in SKIP_DIRS
+        or part in GENERATED_TEMP_DIRS
+        or any(part.startswith(prefix) for prefix in GENERATED_TEMP_DIR_PREFIXES)
+    )
+
+
 def _has_skipped_relative_part(path: Path) -> bool:
-    return any(part in SKIP_DIRS for part in path.parts)
+    return any(_is_skipped_path_part(part) for part in path.parts)
 
 
 def _iter_files(root: Path) -> list[Path]:
@@ -133,11 +145,7 @@ def _iter_files(root: Path) -> list[Path]:
         rel_dir = current_dir.relative_to(root)
         if _has_skipped_relative_part(rel_dir):
             continue
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if not _has_skipped_relative_part(rel_dir / name)
-        ]
+        dirnames[:] = [name for name in dirnames if not _has_skipped_relative_part(rel_dir / name)]
         for filename in filenames:
             path = current_dir / filename
             if _has_skipped_relative_part(path.relative_to(root)):
@@ -231,7 +239,7 @@ def scan_repo(*, root: Path, rules: list[RuleDict]) -> ReportDict:
         "generated_at_utc": _generated_at_utc(),
         "root": str(root.resolve()),
         "map_path": str(DEFAULT_MAP),
-        "skipped_directories": sorted(SKIP_DIRS),
+        "skipped_directories": sorted((*SKIP_DIRS, *GENERATED_TEMP_DIRS, ".codex_tmp*")),
         "summary": {
             "scanned_files": scanned_files,
             "allowed_boundary_hits": sum(
@@ -280,17 +288,13 @@ def render_markdown(report: ReportDict) -> str:
         lines.append("- none")
     else:
         for item in blocked[:100]:
-            lines.append(
-                f"- {item['path']}:{item['line']} | {item['pattern']} | {item['rule_id']}"
-            )
+            lines.append(f"- {item['path']}:{item['line']} | {item['pattern']} | {item['rule_id']}")
     lines.extend(["", "## Review required findings"])
     if not review:
         lines.append("- none")
     else:
         for item in review[:100]:
-            lines.append(
-                f"- {item['path']}:{item['line']} | {item['pattern']} | {item['rule_id']}"
-            )
+            lines.append(f"- {item['path']}:{item['line']} | {item['pattern']} | {item['rule_id']}")
     lines.extend(["", "## Allowed boundary findings"])
     if not allowed:
         lines.append("- none")

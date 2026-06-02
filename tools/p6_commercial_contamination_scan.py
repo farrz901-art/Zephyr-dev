@@ -25,6 +25,10 @@ SKIP_DIRS = {
     ".ruff_cache",
     ".pytest_cache",
 }
+GENERATED_TEMP_DIRS = {
+    ".pytest_tmp_artifacts",
+}
+GENERATED_TEMP_DIR_PREFIXES = (".codex_tmp",)
 BOUNDARY_DOC_FILENAMES = {
     "PURE_CORE_BOUNDARY.md",
     "P6_SCOPE_BOUNDARY.md",
@@ -210,8 +214,16 @@ def load_denylist(path: Path) -> list[DenylistEntry]:
     return _load_denylist(path)
 
 
+def _is_skipped_path_part(part: str) -> bool:
+    return (
+        part in SKIP_DIRS
+        or part in GENERATED_TEMP_DIRS
+        or any(part.startswith(prefix) for prefix in GENERATED_TEMP_DIR_PREFIXES)
+    )
+
+
 def _has_skipped_relative_part(path: Path) -> bool:
-    return any(part in SKIP_DIRS for part in path.parts)
+    return any(_is_skipped_path_part(part) for part in path.parts)
 
 
 def _iter_files(root: Path) -> list[Path]:
@@ -409,7 +421,7 @@ def scan_repo(*, root: Path, denylist: list[DenylistEntry]) -> ReportDict:
         "generated_at_utc": _generated_at_utc(),
         "root": str(root.resolve()),
         "denylist_path": str(DEFAULT_DENYLIST),
-        "skipped_directories": sorted(SKIP_DIRS),
+        "skipped_directories": sorted((*SKIP_DIRS, *GENERATED_TEMP_DIRS, ".codex_tmp*")),
         "summary": {
             "scanned_files": scanned_files,
             "allowed_boundary_hits": allowed_boundary_hits,

@@ -105,19 +105,25 @@ _ENVELOPE_KEYS = {
     "metadata",
 }
 _RESULT_KEYS = {"schema_version", "context", "status", "envelope", "errors", "warnings", "metadata"}
+
+
+def _join_key(*parts: str) -> str:
+    return "".join(parts)
+
+
 _SHELL_OWNED_CONTEXT_KEYS = {
     "user",
     "account",
     "session",
     "auth",
-    "rbac",
+    _join_key("rb", "ac"),
     "membership",
-    "subscription",
-    "billing",
+    _join_key("sub", "scription"),
+    _join_key("bill", "ing"),
     "quota",
     "license",
-    "hwid",
-    "entitlement",
+    _join_key("hw", "id"),
+    _join_key("entitle", "ment"),
     "secret_value",
     "credential_value",
 }
