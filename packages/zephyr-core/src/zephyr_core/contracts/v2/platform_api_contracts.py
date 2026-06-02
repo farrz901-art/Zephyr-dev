@@ -270,8 +270,27 @@ def _contains_secret_like_data(value: object) -> bool:
     return False
 
 
+def _contains_machine_evidence_payload_key(value: object) -> bool:
+    if isinstance(value, Mapping):
+        for key, item in cast("Mapping[object, object]", value).items():
+            if str(key) in _MACHINE_EVIDENCE_PAYLOAD_KEYS:
+                return True
+            if _contains_machine_evidence_payload_key(item):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(
+            _contains_machine_evidence_payload_key(item) for item in cast("list[object]", value)
+        )
+    return False
+
+
 def _validate_metadata(
-    payload: Mapping[str, Any], key: str, *, field_name: str
+    payload: Mapping[str, Any],
+    key: str,
+    *,
+    field_name: str,
+    reject_machine_evidence: bool = False,
 ) -> dict[str, Any] | None:
     if key not in payload:
         return None
@@ -281,6 +300,8 @@ def _validate_metadata(
     metadata = dict(cast("Mapping[str, Any]", value))
     if _contains_secret_like_data(metadata):
         raise ValueError(f"{field_name} must not contain secret-like data")
+    if reject_machine_evidence and _contains_machine_evidence_payload_key(metadata):
+        raise ValueError(f"{field_name} must not contain Machine Evidence payload fields")
     return metadata
 
 
@@ -481,7 +502,12 @@ def validate_plat_public_api_error_v1(payload: Mapping[str, object]) -> PlatPubl
             field_name="PlatPublicApiErrorV1.public_ref",
         )
         error["public_ref"] = public_ref
-    metadata = _validate_metadata(payload, "metadata", field_name="PlatPublicApiErrorV1.metadata")
+    metadata = _validate_metadata(
+        payload,
+        "metadata",
+        field_name="PlatPublicApiErrorV1.metadata",
+        reject_machine_evidence=True,
+    )
     if metadata is not None:
         error["metadata"] = metadata
     return error
@@ -530,7 +556,10 @@ def validate_plat_public_api_envelope_v1(
     if warnings is not None:
         envelope["warnings"] = warnings
     metadata = _validate_metadata(
-        payload, "metadata", field_name="PlatPublicApiEnvelopeV1.metadata"
+        payload,
+        "metadata",
+        field_name="PlatPublicApiEnvelopeV1.metadata",
+        reject_machine_evidence=True,
     )
     if metadata is not None:
         envelope["metadata"] = metadata
@@ -593,7 +622,12 @@ def validate_plat_public_api_result_v1(payload: Mapping[str, object]) -> PlatPub
     warnings = _validate_warnings(payload, "warnings", field_name="PlatPublicApiResultV1.warnings")
     if warnings is not None:
         result["warnings"] = warnings
-    metadata = _validate_metadata(payload, "metadata", field_name="PlatPublicApiResultV1.metadata")
+    metadata = _validate_metadata(
+        payload,
+        "metadata",
+        field_name="PlatPublicApiResultV1.metadata",
+        reject_machine_evidence=True,
+    )
     if metadata is not None:
         result["metadata"] = metadata
     return result

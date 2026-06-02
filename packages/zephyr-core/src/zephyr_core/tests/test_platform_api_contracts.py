@@ -100,6 +100,22 @@ def test_envelope_rejects_raw_machine_evidence_payload_fields(field: str) -> Non
         validate_plat_public_api_envelope_v1(payload)
 
 
+def test_envelope_metadata_rejects_machine_evidence_key() -> None:
+    payload = _envelope_payload()
+    payload["metadata"] = {"diagnostics": {"status": "internal"}}
+
+    with pytest.raises(ValueError, match="Machine Evidence"):
+        validate_plat_public_api_envelope_v1(payload)
+
+
+def test_envelope_metadata_rejects_nested_machine_evidence_key() -> None:
+    payload = _envelope_payload()
+    payload["metadata"] = {"nested": {"pipeline_result": {"ok": True}}}
+
+    with pytest.raises(ValueError, match="Machine Evidence"):
+        validate_plat_public_api_envelope_v1(payload)
+
+
 def test_envelope_uses_object_kind_and_object_ref_without_embedded_payload() -> None:
     envelope = _envelope_payload()
     envelope.pop("pagination")
@@ -172,6 +188,22 @@ def test_error_rejects_secret_like_metadata() -> None:
     payload["metadata"] = {"api_key": "not_allowed"}
 
     with pytest.raises(ValueError, match="secret-like"):
+        validate_plat_public_api_error_v1(payload)
+
+
+def test_result_metadata_rejects_machine_evidence_key() -> None:
+    payload = _result_payload()
+    payload["metadata"] = {"run_manifest": {"run_id": "internal"}}
+
+    with pytest.raises(ValueError, match="Machine Evidence"):
+        validate_plat_public_api_result_v1(payload)
+
+
+def test_error_metadata_rejects_machine_evidence_key() -> None:
+    payload = dict(valid_plat_public_api_error_fixture_v1())
+    payload["metadata"] = {"backend_request": {"url": "internal"}}
+
+    with pytest.raises(ValueError, match="Machine Evidence"):
         validate_plat_public_api_error_v1(payload)
 
 

@@ -11,6 +11,7 @@
   "fixtures_defined": true,
   "contract_tests_added": true,
   "machine_evidence_payloads_forbidden_in_public_api": true,
+  "recursive_machine_evidence_metadata_guard_added": true,
   "shell_owned_fields_forbidden_in_kernel_context": true,
   "opaque_refs_only": true,
   "scoped_diff_check_required": true,

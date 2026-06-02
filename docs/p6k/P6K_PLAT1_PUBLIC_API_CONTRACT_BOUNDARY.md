@@ -18,6 +18,13 @@ trees.
 PLAT1 is a pure contract phase. It does not implement Web routes, an API server, auth, billing,
 secret resolution, shell runtime, cloud deployment, or source/destination runtime.
 
+## FIX0 note
+
+P6K-PLAT1-FIX0 hardened recursive Machine Evidence rejection in public API metadata and error
+metadata. PlatPublicApiEnvelopeV1.metadata, PlatPublicApiResultV1.metadata, and
+PlatPublicApiErrorV1.metadata now reject Machine Evidence payload keys such as diagnostics,
+pipeline_result, run_manifest, and backend_request even when nested under public metadata objects.
+
 ## Files created/modified
 
 - packages/zephyr-core/src/zephyr_core/contracts/v2/platform_api_contracts.py
@@ -84,6 +91,8 @@ bill, enforce subscription, resolve secrets, provision tenants, or make commerci
 - git diff --stat: PASS
 - global git diff --check: FAIL_GLOBAL_KNOWN_LOCAL_DIRTY
 - scoped PLAT1 diff check: PASS
+- scoped PLAT1-FIX0 diff check: PASS
+- focused PLAT1 tests: PASS
 - make test-core: FAIL_LOCAL_TEMP_ARTIFACT
 - make test-contracts: PASS
 - make test-fixtures: PASS
