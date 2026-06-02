@@ -1,0 +1,43 @@
+{
+  "phase": "P6K-IT1",
+  "baseline_sha": "3a4adec2bbe8cc2ff89fd9f27fd30d1facc0cbca",
+  "task_type": "it_stream_pure_contract_validator_fixture_contract_test",
+  "latest_completed_phase": "P6K-ARCH7",
+  "it_stream_catalog_contract_defined": true,
+  "it_stream_discover_contract_defined": true,
+  "it_stream_schema_contract_defined": true,
+  "fixtures_defined": true,
+  "contract_tests_added": true,
+  "connector_io_added": false,
+  "source_runtime_added": false,
+  "sync_runtime_added": false,
+  "checkpoint_runtime_added": false,
+  "destination_runtime_added": false,
+  "partition_added": false,
+  "hidden_embed_added": false,
+  "vector_db_call_added": false,
+  "scoped_diff_check_required": true,
+  "known_global_diff_check_dirty_files": [
+    "docs/PHASE.md",
+    "docs/archive/legacy-p0-p4/PHASE.md",
+    "docs/archive/transcripts/3.md"
+  ],
+  "dependency_changed": false,
+  "uv_lock_changed": false,
+  "zephyr_core_changed": false,
+  "uns_stream_changed": false,
+  "zephyr_ingest_changed": false,
+  "tools_changed": false,
+  "commercial_logic_added": false,
+  "web_auth_billing_tenant_logic_added": false,
+  "ocr_vlm_model_gpu_runtime_added": false,
+  "remote_provider_default_added": false,
+  "plat_shell_runtime_added": false,
+  "cloud_k8s_helm_added": false,
+  "ch3_implemented": false,
+  "followups": [
+    "P6K-IT2",
+    "P6K-PLAT1",
+    "P6K-IT-QA1"
+  ]
+}
