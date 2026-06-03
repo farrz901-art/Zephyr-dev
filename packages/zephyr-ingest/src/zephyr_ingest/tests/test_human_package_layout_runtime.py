@@ -55,45 +55,6 @@ def _uns_result(filename: str) -> PartitionResult:
     )
 
 
-def _it_result(filename: str) -> PartitionResult:
-    return PartitionResult(
-        document=DocumentMetadata(
-            filename=filename,
-            mime_type="application/json",
-            sha256=f"sha-{filename}",
-            size_bytes=20,
-            created_at_utc="2026-05-19T00:00:00Z",
-        ),
-        engine=EngineInfo(
-            name="it-stream",
-            backend="airbyte-message-json",
-            version="0.1.0",
-            strategy=PartitionStrategy.AUTO,
-        ),
-        elements=[
-            ZephyrElement(
-                element_id="r1",
-                type="StructuredRecord",
-                text='{"id":1}',
-                metadata={"data": {"id": 1}},
-            ),
-            ZephyrElement(
-                element_id="s1",
-                type="StructuredState",
-                text='{"cursor":"c1"}',
-                metadata={"data": {"cursor": "c1"}},
-            ),
-            ZephyrElement(
-                element_id="l1",
-                type="StructuredLog",
-                text="processed",
-                metadata={"level": "info"},
-            ),
-        ],
-        normalized_text='{"id":1}',
-    )
-
-
 def test_run_documents_creates_human_readable_run_view_for_uns_and_it(tmp_path: Path) -> None:
     out_root = tmp_path / "out"
     ctx = RunContext.new(
@@ -128,18 +89,26 @@ def test_run_documents_creates_human_readable_run_view_for_uns_and_it(tmp_path: 
         strategy=PartitionStrategy.AUTO,
         destination=FilesystemDestination(),
     )
-    it_doc = _doc(tmp_path, name="work1.json", text='{"id":1}', source="kafka_partition_offset_v1")
-
-    def fake_it_partition(**kwargs: Any) -> PartitionResult:
-        del kwargs
-        return _it_result("work1.json")
+    it_doc = _doc(
+        tmp_path,
+        name="work1.json",
+        text=json.dumps(
+            {
+                "messages": [
+                    {"type": "RECORD", "record": {"stream": "work", "data": {"id": 1}}},
+                    {"type": "STATE", "state": {"data": {"cursor": "c1"}}},
+                    {"type": "LOG", "log": {"level": "info", "message": "processed"}},
+                ]
+            }
+        ),
+        source="airbyte_message_json_v1",
+    )
 
     it_stats = run_documents(
         docs=[it_doc],
         cfg=it_cfg,
         ctx=ctx,
         flow_kind="it",
-        partition_fn=fake_it_partition,
         destination=FilesystemDestination(),
     )
     assert it_stats.success == 1
@@ -154,26 +123,24 @@ def test_run_documents_creates_human_readable_run_view_for_uns_and_it(tmp_path: 
 
     run_index = cast("dict[str, object]", json.loads(run_index_path.read_text(encoding="utf-8")))
     entries = cast("list[dict[str, object]]", run_index["entries"])
-    assert len(entries) == 2
+    assert len(entries) == 1
     safe_names = [cast(str, entry["safe_package_name"]) for entry in entries]
     assert any(name.startswith("jobs_pdf__txt__uns__success__pkg_") for name in safe_names)
-    assert any(name.startswith("work1__json__it__success__pkg_") for name in safe_names)
     summary_text = run_summary_path.read_text(encoding="utf-8")
     assert "jobs pdf.txt" in summary_text
-    assert "work1.json" in summary_text
     assert "pkg_v1_" in summary_text
 
     package_lines = [
         line for line in package_index_path.read_text(encoding="utf-8").splitlines() if line
     ]
-    assert len(package_lines) == 2
+    assert len(package_lines) == 1
     parsed_entries = [cast("dict[str, object]", json.loads(line)) for line in package_lines]
     assert all("package_id" in entry for entry in parsed_entries)
     assert all("manifest_path" in entry for entry in parsed_entries)
 
     packages_root = run_root / "packages"
     package_dirs = [path for path in packages_root.iterdir() if path.is_dir()]
-    assert len(package_dirs) == 2
+    assert len(package_dirs) == 1
     for package_dir in package_dirs:
         assert (package_dir / "README.md").exists()
         assert (package_dir / "package_view.json").exists()
@@ -184,7 +151,17 @@ def test_run_documents_creates_human_readable_run_view_for_uns_and_it(tmp_path: 
 
     sha_dirs = [path for path in out_root.iterdir() if path.is_dir() and path.name != "_runs"]
     assert len(sha_dirs) == 2
-    assert all((sha_dir / "package_manifest.json").exists() for sha_dir in sha_dirs)
+    uns_dirs = [path for path in sha_dirs if (path / "elements.json").exists()]
+    it_dirs = [path for path in sha_dirs if (path / "records.jsonl").exists()]
+    assert len(uns_dirs) == 1
+    assert len(it_dirs) == 1
+    assert (uns_dirs[0] / "package_manifest.json").exists()
+    assert (uns_dirs[0] / "normalized.txt").exists()
+    assert not (it_dirs[0] / "package_manifest.json").exists()
+    assert not (it_dirs[0] / "elements.json").exists()
+    assert not (it_dirs[0] / "normalized.txt").exists()
+    assert (it_dirs[0] / "logs.jsonl").exists()
+    assert (it_dirs[0] / "checkpoint.json").exists()
 
 
 def test_delivery_payload_package_summary_uses_run_view_when_available(tmp_path: Path) -> None:

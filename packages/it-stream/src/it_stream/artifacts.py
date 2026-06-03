@@ -11,7 +11,7 @@ from it_stream.identity import (
     normalize_it_checkpoint_identity_key,
     normalize_it_task_identity_key,
 )
-from zephyr_core import PartitionResult
+from it_stream.service import ItProcessResultV1
 from zephyr_core.contracts.v1.run_meta import (
     DeliveryOriginV1,
     ExecutionModeV1,
@@ -525,22 +525,6 @@ def _write_json(path: Path, row: dict[str, object]) -> None:
     )
 
 
-def _read_required_str(*, metadata: dict[str, object], key: str) -> str:
-    value = metadata.get(key)
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"it-stream element metadata field '{key}' must be a non-empty string")
-    return value
-
-
-def _read_optional_str(*, metadata: dict[str, object], key: str) -> str | None:
-    value = metadata.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"it-stream element metadata field '{key}' must be a string")
-    return value
-
-
 def _read_required_int(*, metadata: dict[str, object], key: str) -> int:
     value = metadata.get(key)
     if not isinstance(value, int) or isinstance(value, bool):
@@ -563,57 +547,42 @@ def _read_required_object_dict(*, metadata: dict[str, object], key: str) -> dict
 
 def build_it_artifacts(
     *,
-    result: PartitionResult,
+    result: ItProcessResultV1,
     pipeline_version: str,
     run_provenance: RunProvenanceV1 | None = None,
     resume_provenance: ItCheckpointResumeProvenanceV1 | None = None,
 ) -> ItArtifactsV1:
-    records: list[ItArtifactRecordV1] = []
-    states: list[ItArtifactStateV1] = []
-    logs: list[ItArtifactLogV1] = []
-
-    for element in result.elements:
-        metadata = element.metadata
-        flow_kind = metadata.get("flow_kind")
-        artifact_kind = metadata.get("artifact_kind")
-        if flow_kind != "it" or not isinstance(artifact_kind, str):
-            continue
-
-        if artifact_kind == "record":
-            records.append(
-                ItArtifactRecordV1(
-                    stream=_read_required_str(metadata=metadata, key="stream"),
-                    record_index=_read_required_int(metadata=metadata, key="record_index"),
-                    emitted_at=_read_optional_str(metadata=metadata, key="emitted_at"),
-                    data=_read_required_object_dict(metadata=metadata, key="data"),
-                )
-            )
-            continue
-
-        if artifact_kind == "state":
-            states.append(
-                ItArtifactStateV1(
-                    state_index=_read_required_int(metadata=metadata, key="state_index"),
-                    data=_read_required_object_dict(metadata=metadata, key="data"),
-                )
-            )
-            continue
-
-        if artifact_kind == "log":
-            logs.append(
-                ItArtifactLogV1(
-                    log_index=_read_required_int(metadata=metadata, key="log_index"),
-                    level=_read_required_str(metadata=metadata, key="level"),
-                    message=element.text,
-                )
-            )
+    records = [
+        ItArtifactRecordV1(
+            stream=result.stream or "it",
+            record_index=index,
+            emitted_at=record.emitted_at,
+            data=record.data,
+        )
+        for index, record in enumerate(result.records)
+    ]
+    states = [
+        ItArtifactStateV1(
+            state_index=index,
+            data=state.data,
+        )
+        for index, state in enumerate(result.states)
+    ]
+    logs = [
+        ItArtifactLogV1(
+            log_index=index,
+            level=log.level,
+            message=log.message,
+        )
+        for index, log in enumerate(result.logs)
+    ]
 
     task_identity = ItTaskIdentityV1(
         pipeline_version=pipeline_version,
-        sha256=result.document.sha256,
+        sha256=result.sha256,
     )
     task_identity_key = normalize_it_task_identity_key(identity=task_identity)
-    stream = records[0].stream if records else None
+    stream = result.stream or (records[0].stream if records else None)
     checkpoint_entries: list[ItCheckpointEntryV1] = []
     parent_checkpoint_identity_key: str | None = None
     for state in states:
@@ -656,7 +625,7 @@ def build_it_artifacts(
 def dump_it_artifacts(
     *,
     out_dir: Path,
-    result: PartitionResult,
+    result: ItProcessResultV1,
     pipeline_version: str,
     run_provenance: RunProvenanceV1 | None = None,
     resume_provenance: ItCheckpointResumeProvenanceV1 | None = None,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from it_stream import ItLogV1, ItProcessResultV1, ItRecordV1, ItStateV1
 from zephyr_core import (
     DocumentMetadata,
     EngineInfo,
@@ -45,7 +46,7 @@ def _require_records_preview(evidence: DeliveryContentEvidenceV1) -> list[dict[s
     return value
 
 
-def _build_result(*, flow: str, marker: str) -> PartitionResult:
+def _build_result(*, flow: str, marker: str) -> PartitionResult | ItProcessResultV1:
     if flow == "uns":
         return PartitionResult(
             document=DocumentMetadata(
@@ -77,68 +78,60 @@ def _build_result(*, flow: str, marker: str) -> PartitionResult:
             ],
             normalized_text=f"UNS normalized {marker}",
         )
-    return PartitionResult(
-        document=DocumentMetadata(
-            filename="it.json",
-            mime_type="application/json",
-            sha256="it123",
-            size_bytes=42,
-            created_at_utc="2026-03-24T00:00:00Z",
-        ),
-        engine=EngineInfo(
-            name="it-stream",
-            backend="http-json-cursor",
-            version="0.1.0",
-            strategy=PartitionStrategy.AUTO,
-        ),
-        elements=[
-            ZephyrElement(
-                element_id="r1",
-                type="StructuredRecord",
-                text=json.dumps({"marker": marker, "index": 1}, ensure_ascii=False),
-                metadata={"data": {"marker": marker, "index": 1}},
-            ),
-            ZephyrElement(
-                element_id="r2",
-                type="StructuredRecord",
-                text=json.dumps({"marker": marker, "index": 2}, ensure_ascii=False),
-                metadata={"data": {"marker": marker, "index": 2}},
-            ),
-            ZephyrElement(
-                element_id="s1",
-                type="StructuredState",
-                text=json.dumps({"cursor": "c2"}, ensure_ascii=False),
-                metadata={"data": {"cursor": "c2"}},
-            ),
-            ZephyrElement(
-                element_id="l1",
-                type="StructuredLog",
-                text=f"processed {marker}",
-                metadata={"level": "info"},
-            ),
+    return ItProcessResultV1(
+        filename="it.json",
+        sha256="it123",
+        size_bytes=42,
+        backend="http-json-cursor",
+        stream="customers",
+        records=[
+            ItRecordV1(data={"marker": marker, "index": 1}),
+            ItRecordV1(data={"marker": marker, "index": 2}),
         ],
-        normalized_text=f"IT normalized {marker}",
+        states=[ItStateV1(data={"cursor": "c2"})],
+        logs=[ItLogV1(level="info", message=f"processed {marker}")],
+        warnings=[],
     )
 
 
-def _build_meta_for_result(*, result: PartitionResult, run_id: str) -> RunMetaV1:
+def _build_meta_for_result(
+    *,
+    result: PartitionResult | ItProcessResultV1,
+    run_id: str,
+) -> RunMetaV1:
+    if isinstance(result, ItProcessResultV1):
+        engine = EngineMetaV1(
+            name="it-stream",
+            backend=result.backend,
+            version="0",
+            strategy="structured",
+        )
+        metrics = MetricsV1(
+            duration_ms=0,
+            elements_count=len(result.records) + len(result.states) + len(result.logs),
+            normalized_text_len=0,
+            attempts=1,
+        )
+    else:
+        engine = EngineMetaV1(
+            name=result.engine.name,
+            backend=result.engine.backend,
+            version=result.engine.version,
+            strategy=str(result.engine.strategy),
+        )
+        metrics = MetricsV1(
+            duration_ms=0,
+            elements_count=len(result.elements),
+            normalized_text_len=len(result.normalized_text),
+            attempts=1,
+        )
     return RunMetaV1(
         run_id=run_id,
         pipeline_version="p1",
         timestamp_utc="2026-03-24T00:00:00Z",
         schema_version=RUN_META_SCHEMA_VERSION,
-        engine=EngineMetaV1(
-            name=result.engine.name,
-            backend=result.engine.backend,
-            version=result.engine.version,
-            strategy=str(result.engine.strategy),
-        ),
-        metrics=MetricsV1(
-            duration_ms=0,
-            elements_count=len(result.elements),
-            normalized_text_len=len(result.normalized_text),
-            attempts=1,
-        ),
+        engine=engine,
+        metrics=metrics,
         provenance=RunProvenanceV1(
             run_origin="intake",
             delivery_origin="primary",
@@ -296,9 +289,9 @@ def test_build_delivery_payload_v1_prefers_result_content_evidence_for_it_withou
     )
 
     evidence = _require_content_evidence(payload)
-    assert _require_str(evidence, "evidence_kind") == "normalized_text_and_records_preview_v1"
-    assert _require_str(evidence, "normalized_text_status") == "available"
-    assert marker in _require_str(evidence, "normalized_text_preview")
+    assert _require_str(evidence, "evidence_kind") == "records_preview_v1"
+    assert evidence.get("normalized_text_status") is None
+    assert evidence.get("normalized_text_preview") is None
     assert _require_str(evidence, "records_status") == "available"
     records_preview = _require_records_preview(evidence)
     assert records_preview[0]["marker"] == marker

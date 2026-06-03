@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from it_stream import ItProcessResultV1
 from zephyr_core import ErrorCode, PartitionResult, RunMetaV1
 from zephyr_ingest._internal.artifacts import dump_partition_artifacts
 from zephyr_ingest.destinations.base import DeliveryReceipt
@@ -27,7 +28,7 @@ class FilesystemDestination:
         out_root: Path,
         sha256: str,
         meta: RunMetaV1,
-        result: PartitionResult | None = None,
+        result: PartitionResult | ItProcessResultV1 | None = None,
     ) -> DeliveryReceipt:
         try:
             out_dir = dump_partition_artifacts(

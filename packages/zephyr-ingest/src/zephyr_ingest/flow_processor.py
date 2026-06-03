@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from inspect import Parameter, signature
 from typing import Any, Literal, Mapping, Protocol, cast
 
-from it_stream import normalize_it_input_identity_sha
+from it_stream import ItProcessResultV1, normalize_it_input_identity_sha
 from it_stream.service import process_file as process_it_file
 from uns_stream.backends.base import PartitionBackend
 from uns_stream.sources import normalize_uns_input_identity_sha
@@ -14,6 +14,9 @@ from zephyr_core import DocumentRef, PartitionResult, PartitionStrategy
 FlowKind = Literal["uns", "it"]
 DEFAULT_FLOW_KIND: FlowKind = "uns"
 SharedFieldSemantics = Literal["applied", "orchestration_context_only"]
+UnsFlowResult = PartitionResult
+ItFlowResult = ItProcessResultV1
+FlowResult = UnsFlowResult | ItFlowResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +53,7 @@ class FlowProcessor(Protocol):
         run_id: str | None,
         pipeline_version: str | None,
         sha256: str,
-    ) -> PartitionResult: ...
+    ) -> FlowResult: ...
 
 
 def _empty_partition_options() -> dict[str, object]:
@@ -165,7 +168,7 @@ class ItFlowProcessor:
         run_id: str | None,
         pipeline_version: str | None,
         sha256: str,
-    ) -> PartitionResult:
+    ) -> ItProcessResultV1:
         _acknowledge_it_orchestration_context(
             unique_element_ids=unique_element_ids,
             run_id=run_id,
@@ -173,7 +176,6 @@ class ItFlowProcessor:
         )
         return process_it_file(
             filename=doc.uri,
-            strategy=strategy,
             sha256=sha256,
             size_bytes=doc.size_bytes,
         )

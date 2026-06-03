@@ -58,14 +58,9 @@ def test_p45_m4_http_json_cursor_recovery_drill_preserves_state_only_resume_prov
     )
     first_checkpoint, second_checkpoint = initial_artifacts.checkpoint.checkpoints
 
-    assert [element.metadata["artifact_kind"] for element in initial.elements] == [
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-        "log",
-    ]
+    assert initial.records == []
+    assert len(initial.states) == 2
+    assert len(initial.logs) == 4
     assert first_checkpoint.parent_checkpoint_identity_key is None
     assert second_checkpoint.parent_checkpoint_identity_key == (
         first_checkpoint.checkpoint_identity_key
@@ -103,8 +98,10 @@ def test_p45_m4_http_json_cursor_recovery_drill_preserves_state_only_resume_prov
     assert selection.continuation is not None
     assert selection.continuation.progress_kind == "cursor_v1"
     assert selection.continuation.exclusive_after_cursor == "page-2"
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == ["state"]
-    assert resumed.elements[0].metadata["data"] == {
+    assert resumed.records == []
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.states[0].data == {
         "cursor": "page-3",
         "page_number": 2,
         "source_url": f"{http_fixture_base(p45_env)}/records/cursor-empty",
@@ -204,17 +201,16 @@ def test_p45_m4_postgresql_incremental_recovery_drill_preserves_checkpoint_linea
     )
     assert selection.continuation is not None
     assert selection.continuation.exclusive_after_cursor == "cust-0002"
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "customer_id": "cust-3",
         "doc_cursor": "cust-0003",
         "name": "Cy",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "cust-0003"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "cust-0003"
+    assert resumed.records[0].emitted_at == "cust-0003"
+    assert resumed.states[0].data["cursor"] == "cust-0003"
     assert loaded_resumed.provenance == ItCheckpointProvenanceV1(
         task_identity_key=initial_artifacts.checkpoint.task_identity_key,
         run_origin="resume",
@@ -311,17 +307,16 @@ def test_p45_m4_clickhouse_incremental_recovery_drill_preserves_checkpoint_linea
     )
     assert selection.continuation is not None
     assert selection.continuation.exclusive_after_cursor == "cust-0002"
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "customer_id": "cust-3",
         "doc_cursor": "cust-0003",
         "segment": "bronze",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "cust-0003"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "cust-0003"
+    assert resumed.records[0].emitted_at == "cust-0003"
+    assert resumed.states[0].data["cursor"] == "cust-0003"
     assert loaded_resumed.provenance == ItCheckpointProvenanceV1(
         task_identity_key=initial_artifacts.checkpoint.task_identity_key,
         run_origin="resume",

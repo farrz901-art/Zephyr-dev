@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
+from it_stream import ItProcessResultV1
 from zephyr_core import PartitionResult
 from zephyr_core.contracts.v1.run_meta import RunMetaV1
 from zephyr_core.contracts.v2.delivery_payload import (
@@ -142,7 +143,7 @@ def _normalized_text_evidence(*, normalized_text: str) -> DeliveryContentEvidenc
     return evidence
 
 
-def _result_records_preview(
+def _partition_result_records_preview(
     *,
     result: PartitionResult,
 ) -> tuple[list[dict[str, object]], int, bool, str]:
@@ -171,15 +172,48 @@ def _result_records_preview(
     )
 
 
+def _it_result_records_preview(
+    *,
+    result: ItProcessResultV1,
+) -> tuple[list[dict[str, object]], int, bool, str]:
+    if not result.records:
+        return ([], 0, False, "missing")
+    record_payloads = [dict(record.data) for record in result.records]
+    count = len(record_payloads)
+    return (
+        record_payloads[:DELIVERY_RECORDS_PREVIEW_MAX_RECORDS],
+        count,
+        count > DELIVERY_RECORDS_PREVIEW_MAX_RECORDS,
+        "available",
+    )
+
+
 def build_delivery_content_evidence_v1_from_result(
     *,
-    result: PartitionResult,
+    result: PartitionResult | ItProcessResultV1,
 ) -> DeliveryContentEvidenceV1:
+    if isinstance(result, ItProcessResultV1):
+        evidence: DeliveryContentEvidenceV1 = {}
+        records_preview, records_count, records_truncated, records_status = (
+            _it_result_records_preview(result=result)
+        )
+        evidence["records_status"] = records_status
+        if records_status == "available":
+            evidence["records_preview"] = records_preview
+            evidence["records_count"] = records_count
+            evidence["records_truncated"] = records_truncated
+        evidence["structured_state_visibility"] = "available" if result.states else "not_available"
+        evidence["structured_log_visibility"] = "available" if result.logs else "not_available"
+        evidence["evidence_kind"] = (
+            "records_preview_v1" if records_status == "available" else "artifact_reference_only_v1"
+        )
+        return evidence
+
     evidence = _normalized_text_evidence(normalized_text=result.normalized_text)
     evidence["elements_count"] = len(result.elements)
 
-    records_preview, records_count, records_truncated, records_status = _result_records_preview(
-        result=result
+    records_preview, records_count, records_truncated, records_status = (
+        _partition_result_records_preview(result=result)
     )
     if records_status == "available":
         evidence["records_status"] = records_status
@@ -215,7 +249,7 @@ def build_delivery_content_evidence_v1_from_result(
 def build_delivery_content_evidence_v1(
     *,
     artifacts: ArtifactsPathsV1,
-    result: PartitionResult | None = None,
+    result: PartitionResult | ItProcessResultV1 | None = None,
 ) -> DeliveryContentEvidenceV1:
     if result is not None:
         return build_delivery_content_evidence_v1_from_result(result=result)
@@ -393,7 +427,7 @@ def build_delivery_payload_v1(
     out_root: Path,
     sha256: str,
     meta: RunMetaV1,
-    result: PartitionResult | None = None,
+    result: PartitionResult | ItProcessResultV1 | None = None,
 ) -> DeliveryPayloadV1:
     run_meta = meta.to_dict()
     if result is not None:

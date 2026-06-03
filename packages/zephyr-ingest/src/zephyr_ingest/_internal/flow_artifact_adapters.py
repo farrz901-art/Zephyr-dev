@@ -4,7 +4,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Protocol, cast
 
-from zephyr_core import PartitionResult
+from it_stream import ItProcessResultV1
 from zephyr_core.contracts.v1.run_meta import RunProvenanceV1
 
 
@@ -13,7 +13,7 @@ class _ItArtifactAdapter(Protocol):
         self,
         *,
         out_dir: Path,
-        result: PartitionResult,
+        result: ItProcessResultV1,
         pipeline_version: str,
         run_provenance: RunProvenanceV1 | None,
     ) -> None: ...
@@ -22,13 +22,10 @@ class _ItArtifactAdapter(Protocol):
 def dump_flow_specific_artifacts(
     *,
     out_dir: Path,
-    result: PartitionResult,
+    result: ItProcessResultV1,
     pipeline_version: str,
     run_provenance: RunProvenanceV1 | None,
 ) -> None:
-    if result.engine.name != "it-stream":
-        return
-
     adapter = cast(
         _ItArtifactAdapter,
         import_module("it_stream.artifact_adapter"),

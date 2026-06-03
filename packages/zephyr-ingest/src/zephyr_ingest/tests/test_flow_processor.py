@@ -160,7 +160,7 @@ def test_runner_defaults_to_uns_flow_kind(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert captured["processor_used"] is True
 
 
-def test_it_flow_processor_returns_real_partition_result(tmp_path: Path) -> None:
+def test_it_flow_processor_returns_it_native_result(tmp_path: Path) -> None:
     f = tmp_path / "records.json"
     f.write_text(
         json_dumps_messages(
@@ -204,15 +204,17 @@ def test_it_flow_processor_returns_real_partition_result(tmp_path: Path) -> None
         sha256="sha-test",
     )
 
-    assert result.document.sha256 == "sha-test"
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "airbyte-message-json"
-    assert len(result.elements) == 3
-    assert result.elements[0].metadata["flow_kind"] == "it"
-    assert result.elements[0].metadata["stream"] == "customers"
-    assert result.elements[1].metadata["artifact_kind"] == "state"
-    assert result.elements[2].metadata["artifact_kind"] == "log"
-    assert '"name": "Ada"' in result.normalized_text
+    assert result.sha256 == "sha-test"
+    assert result.backend == "airbyte-message-json"
+    assert result.stream == "customers"
+    assert len(result.records) == 1
+    assert len(result.states) == 1
+    assert len(result.logs) == 1
+    assert result.records[0].data == {"id": 1, "name": "Ada"}
+    assert result.states[0].data == {"cursor": "c-1"}
+    assert result.logs[0].message == "processed page"
+    assert not hasattr(result, "elements")
+    assert not hasattr(result, "normalized_text")
 
 
 def test_runner_routes_to_it_flow_kind(tmp_path: Path) -> None:
@@ -274,9 +276,12 @@ def test_runner_routes_to_it_flow_kind(tmp_path: Path) -> None:
     run_meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))
     checkpoint = json.loads((out_dir / "checkpoint.json").read_text(encoding="utf-8"))
     assert run_meta["engine"]["name"] == "it-stream"
+    assert run_meta["engine"]["backend"] == "airbyte-message-json"
     assert (out_dir / "records.jsonl").read_text(encoding="utf-8") == (
         '{"data":{"amount":12,"order_id":"o-1"},"emitted_at":null,"record_index":0,"stream":"orders"}'
     )
+    assert not (out_dir / "elements.json").exists()
+    assert not (out_dir / "normalized.txt").exists()
     assert checkpoint["flow_kind"] == "it"
     assert checkpoint["task_identity_key"] == (
         '{"kind":"it","pipeline_version":"p-test","sha256":"'

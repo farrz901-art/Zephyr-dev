@@ -5,6 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+from it_stream import ItProcessResultV1
 from zephyr_core import PartitionResult
 from zephyr_core.contracts.v1.run_meta import RunMetaV1
 from zephyr_ingest._internal.flow_artifact_adapters import dump_flow_specific_artifacts
@@ -24,7 +25,7 @@ def dump_partition_artifacts(
     out_root: Path,
     sha256: str,
     meta: RunMetaV1,
-    result: PartitionResult | None = None,
+    result: PartitionResult | ItProcessResultV1 | None = None,
 ) -> Path:
     out_root.mkdir(parents=True, exist_ok=True)
     out_dir = out_root / sha256
@@ -32,7 +33,7 @@ def dump_partition_artifacts(
 
     manifest_run_meta = meta.to_dict()
 
-    if result is not None:
+    if isinstance(result, PartitionResult):
         _write_json(out_dir / "elements.json", [asdict(cast(Any, e)) for e in result.elements])
         _write_text(out_dir / "normalized.txt", result.normalized_text)
         if manifest_run_meta.get("document") is None:
@@ -50,6 +51,7 @@ def dump_partition_artifacts(
                 "version": result.engine.version,
                 "strategy": str(result.engine.strategy),
             }
+    elif isinstance(result, ItProcessResultV1):
         dump_flow_specific_artifacts(
             out_dir=out_dir,
             result=result,
@@ -58,7 +60,7 @@ def dump_partition_artifacts(
         )
 
     _write_json(out_dir / "run_meta.json", meta.to_dict())
-    if result is not None:
+    if isinstance(result, PartitionResult):
         write_package_manifest_for_run(
             out_dir=out_dir,
             source_sha256=sha256,

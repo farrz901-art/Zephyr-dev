@@ -16,12 +16,12 @@ from it_stream.artifacts import (
 from it_stream.identity import ItTaskIdentityV1, normalize_it_task_identity_key
 from it_stream.service import (
     ItNormalizedInputDocumentV1,
+    ItProcessResultV1,
     ItRecordV1,
     ItStateV1,
+    build_it_process_result,
     load_input_document,
-    partition_input_document,
 )
-from zephyr_core import PartitionResult, PartitionStrategy
 from zephyr_core.contracts.v1.run_meta import ExecutionModeV1, RunProvenanceV1
 
 ItResumeSelectionModeV1 = Literal["latest_checkpoint", "explicit_checkpoint_identity"]
@@ -323,9 +323,10 @@ def resume_file(
     pipeline_version: str,
     sha256: str,
     checkpoint_identity_key: str | None = None,
-    strategy: PartitionStrategy = PartitionStrategy.AUTO,
+    strategy: object | None = None,
     size_bytes: int | None = None,
-) -> PartitionResult:
+) -> ItProcessResultV1:
+    _ = strategy
     path = Path(filename)
     selection = load_it_resume_selection(
         checkpoint_path=Path(checkpoint_path),
@@ -336,10 +337,9 @@ def resume_file(
     doc = load_input_document(path)
     resumed_doc = _resume_input_document(doc=doc, selection=selection)
     size = size_bytes if size_bytes is not None else path.stat().st_size
-    return partition_input_document(
+    return build_it_process_result(
         doc=resumed_doc,
         filename=path.name,
-        strategy=strategy,
         sha256=sha256,
         size_bytes=size,
     )

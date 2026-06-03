@@ -9,13 +9,9 @@ from tools import _p6k_m0_common as benchmark_common
 from tools import p6k_qa1_fix0_p1_boundary_cleanup_audit as fix0_audit
 from tools import p6k_qa1_repository_architecture_debt_audit as qa1_audit
 
+from it_stream import ItLogV1, ItProcessResultV1, ItRecordV1, ItStateV1
 from zephyr_core import (
-    DocumentMetadata,
-    EngineInfo,
-    PartitionResult,
-    PartitionStrategy,
     RunMetaV1,
-    ZephyrElement,
 )
 from zephyr_core.versioning import RUN_META_SCHEMA_VERSION
 from zephyr_ingest._internal import artifacts as artifacts_mod
@@ -92,14 +88,14 @@ def test_dump_partition_artifacts_uses_flow_adapter_hook(
     def fake_dump_flow_specific_artifacts(
         *,
         out_dir: Path,
-        result: PartitionResult,
+        result: ItProcessResultV1,
         pipeline_version: str,
         run_provenance: object,
     ) -> None:
         calls.append(
             {
                 "out_dir": out_dir,
-                "engine_name": result.engine.name,
+                "backend": result.backend,
                 "pipeline_version": pipeline_version,
                 "run_provenance": run_provenance,
             }
@@ -135,29 +131,15 @@ def test_dump_partition_artifacts_uses_flow_adapter_hook(
         engine=None,
         error=None,
     )
-    result = PartitionResult(
-        document=DocumentMetadata(
-            filename="records.json",
-            mime_type="application/json",
-            sha256="sha-it",
-            size_bytes=12,
-            created_at_utc="2026-05-23T00:00:00Z",
-        ),
-        engine=EngineInfo(
-            name="it-stream",
-            backend="airbyte-message-json",
-            version="0.0.0",
-            strategy=PartitionStrategy.AUTO,
-        ),
-        elements=[
-            ZephyrElement(
-                element_id="1",
-                type="Record",
-                text='{"id": 1}',
-                metadata={"flow_kind": "it"},
-            )
-        ],
-        normalized_text='{"id": 1}',
+    result = ItProcessResultV1(
+        filename="records.json",
+        sha256="sha-it",
+        size_bytes=12,
+        backend="airbyte-message-json",
+        stream="customers",
+        records=[ItRecordV1(data={"id": 1})],
+        states=[],
+        logs=[],
         warnings=[],
     )
 
@@ -170,11 +152,11 @@ def test_dump_partition_artifacts_uses_flow_adapter_hook(
 
     assert out_dir == tmp_path / "out" / "sha-it"
     assert len(calls) == 1
-    assert calls[0]["engine_name"] == "it-stream"
+    assert calls[0]["backend"] == "airbyte-message-json"
     assert calls[0]["pipeline_version"] == "p-it"
     assert (out_dir / "run_meta.json").exists()
-    assert (out_dir / "elements.json").exists()
-    assert (out_dir / "normalized.txt").read_text(encoding="utf-8") == '{"id": 1}'
+    assert not (out_dir / "elements.json").exists()
+    assert not (out_dir / "normalized.txt").exists()
 
 
 def test_it_flow_artifact_adapter_lazy_import(
@@ -188,14 +170,14 @@ def test_it_flow_artifact_adapter_lazy_import(
             self,
             *,
             out_dir: Path,
-            result: PartitionResult,
+            result: ItProcessResultV1,
             pipeline_version: str,
             run_provenance: object,
         ) -> None:
             calls.append(
                 {
                     "out_dir": out_dir,
-                    "engine_name": result.engine.name,
+                    "backend": result.backend,
                     "pipeline_version": pipeline_version,
                     "run_provenance": run_provenance,
                 }
@@ -207,40 +189,15 @@ def test_it_flow_artifact_adapter_lazy_import(
 
     monkeypatch.setattr(adapters_mod, "import_module", fake_import_module)
 
-    it_result = PartitionResult(
-        document=DocumentMetadata(
-            filename="records.json",
-            mime_type="application/json",
-            sha256="sha-it",
-            size_bytes=10,
-            created_at_utc="2026-05-23T00:00:00Z",
-        ),
-        engine=EngineInfo(
-            name="it-stream",
-            backend="airbyte-message-json",
-            version="0.0.0",
-            strategy=PartitionStrategy.AUTO,
-        ),
-        elements=[ZephyrElement(element_id="1", type="Record", text="x", metadata={})],
-        normalized_text="x",
-        warnings=[],
-    )
-    uns_result = PartitionResult(
-        document=DocumentMetadata(
-            filename="doc.txt",
-            mime_type="text/plain",
-            sha256="sha-uns",
-            size_bytes=3,
-            created_at_utc="2026-05-23T00:00:00Z",
-        ),
-        engine=EngineInfo(
-            name="unstructured",
-            backend="local",
-            version="0.0.0",
-            strategy=PartitionStrategy.AUTO,
-        ),
-        elements=[ZephyrElement(element_id="1", type="Text", text="abc", metadata={})],
-        normalized_text="abc",
+    it_result = ItProcessResultV1(
+        filename="records.json",
+        sha256="sha-it",
+        size_bytes=10,
+        backend="airbyte-message-json",
+        stream="customers",
+        records=[ItRecordV1(data={"id": 1})],
+        states=[ItStateV1(data={"cursor": "c1"})],
+        logs=[ItLogV1(level="INFO", message="ok")],
         warnings=[],
     )
 
@@ -250,15 +207,9 @@ def test_it_flow_artifact_adapter_lazy_import(
         pipeline_version="p-it",
         run_provenance=None,
     )
-    adapters_mod.dump_flow_specific_artifacts(
-        out_dir=tmp_path / "uns-out",
-        result=uns_result,
-        pipeline_version="p-uns",
-        run_provenance=None,
-    )
 
     assert len(calls) == 1
-    assert calls[0]["engine_name"] == "it-stream"
+    assert calls[0]["backend"] == "airbyte-message-json"
     assert calls[0]["pipeline_version"] == "p-it"
 
 

@@ -13,42 +13,17 @@
   "validation_report_added": true,
   "runtime_behavior_changed": false,
   "contract_logic_changed": false,
-  "partition_boundary_blockers_found": true,
+  "partition_boundary_blockers_found": false,
   "hidden_embed_blockers_found": false,
   "ocr_vlm_model_blockers_found": false,
   "destination_runtime_blockers_found": false,
   "contract_purity_blockers_found": false,
-  "partition_boundary_blocker_count": 12,
+  "partition_boundary_blocker_count": 0,
   "hidden_embed_blocker_count": 0,
   "ocr_vlm_model_blocker_count": 0,
   "destination_runtime_blocker_count": 0,
   "contract_purity_blocker_count": 0,
-  "known_p1_findings": [
-    {
-      "severity": "P1",
-      "category": "it_stream_partition_boundary",
-      "path": "packages/it-stream/src/it_stream/service.py",
-      "reason": "legacy it-stream runtime imports or constructs PartitionResult / ZephyrElement and returns partition-shaped output"
-    },
-    {
-      "severity": "P1",
-      "category": "it_stream_partition_boundary",
-      "path": "packages/it-stream/src/it_stream/resume.py",
-      "reason": "legacy it-stream resume path returns PartitionResult and calls partition_input_document"
-    },
-    {
-      "severity": "P1",
-      "category": "it_stream_partition_boundary",
-      "path": "packages/it-stream/src/it_stream/artifacts.py",
-      "reason": "legacy it-stream artifact path accepts PartitionResult"
-    },
-    {
-      "severity": "P1",
-      "category": "it_stream_partition_boundary",
-      "path": "packages/it-stream/src/it_stream/artifact_adapter.py",
-      "reason": "legacy it-stream artifact adapter accepts PartitionResult"
-    }
-  ],
+  "known_p1_findings": [],
   "secret_embedding_vector_runtime_added": false,
   "ocr_vlm_model_runtime_added": false,
   "destination_runtime_added": false,
@@ -61,20 +36,14 @@
   "dependency_changed": false,
   "uv_lock_changed": false,
   "future_production_it_boundary_strengthened": true,
-  "ideal_kernel_route_health": "conditional",
+  "ideal_kernel_route_health": "healthy",
   "task_realization": "real/substantive",
-  "downstream_impact": "Blocks hidden partition-shaped behavior before SRC3, DEST3, IT3, MODEL1, OCR1, and VLM1 planning.",
-  "productionization_value": "Adds deterministic audit coverage while preserving runtime code for a focused FIX0 phase.",
-  "known_px_issues": [
-    {
-      "severity": "P1",
-      "title": "it-stream legacy service still exposes partition-shaped output",
-      "followup": "P6K-IT-QA1-FIX0"
-    }
-  ],
+  "downstream_impact": "P6K-IT-QA1-FIX1 removed the partition-shaped it-stream blocker and split ingest IT handoff from UNS PartitionResult.",
+  "productionization_value": "Static audit coverage now guards the IT boundary while runtime handoff preserves native structured records, states, logs, and checkpoints.",
+  "known_px_issues": [],
   "followups": [
-    "P6K-IT-QA1-FIX0",
     "P6K-SRC3",
-    "P6K-DEST3"
+    "P6K-DEST3",
+    "P6K-IT3"
   ]
 }

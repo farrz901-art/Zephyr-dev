@@ -6,7 +6,7 @@
 - baseline SHA: dc9d52eb5daf99cd60080c0ddbdc7df4a6cc278c
 - task type: audit-only / static it-stream boundary tests / docs-report
 - latest completed phase: P6K-PLAT-QA1
-- current route: P6K-IT-QA1 -> P6K-IT-QA1-FIX0
+- current route: P6K-IT-QA1 -> P6K-IT-QA1-FIX1 -> P6K-SRC3 / P6K-DEST3 / P6K-IT3
 
 ## Why IT-QA1 Follows PLAT-QA1
 
@@ -26,13 +26,13 @@ PLAT-QA1 audited the shell-core public boundary. IT-QA1 audits the structured it
 
 ## Findings
 
-- partition_boundary_findings: 12
+- partition_boundary_findings: 0
 - hidden_embed_findings: 0
 - ocr_vlm_model_findings: 0
 - destination_runtime_findings: 0
 - contract_purity_findings: 0
 
-P1 blocker: existing it-stream runtime paths still expose partition-shaped behavior. The audit found `PartitionResult` use in `artifact_adapter.py` and `artifacts.py`, `PartitionResult` / `PartitionStrategy` / `partition_input_document` use in `resume.py`, and `DocumentMetadata` / `EngineInfo` / `PartitionResult` / `PartitionStrategy` / `ZephyrElement` / `partition_input_document` / `process_file` returning `PartitionResult` in `service.py`.
+Post-FIX1 status: the previous P1 partition-shaped blocker is resolved. it-stream runtime no longer imports or returns `PartitionResult`, no longer imports `PartitionStrategy` for runtime output, no longer constructs `ZephyrElement`, and no longer exposes `partition_input_document`.
 
 No hidden embed, vector DB, OCR, document VLM, model provider, destination write, or IT contract purity blockers were found.
 
@@ -49,8 +49,7 @@ No hidden embed, vector DB, OCR, document VLM, model provider, destination write
 
 ## Follow-Up Route
 
-- P6K-IT-QA1-FIX0: remove the legacy `PartitionResult` / `ZephyrElement` path from it-stream or isolate it behind an explicit deprecated compatibility boundary.
-- Then continue to P6K-SRC3 / P6K-DEST3 or IT3 depending on route sequencing.
+- P6K-SRC3 / P6K-DEST3 or IT3 depending on route sequencing.
 - Keep IT5 projection and IT6 vector gate separate from this audit and from any FIX0 partition cleanup.
 
 ## Validation Commands Run
@@ -68,4 +67,4 @@ No hidden embed, vector DB, OCR, document VLM, model provider, destination write
 
 ## Engineering Health Note
 
-The task is real and substantive because it converts an architectural concern into a deterministic static audit. Downstream impact is high: future SRC3, DEST3, IT3, MODEL1, OCR1, and VLM1 work now has a clear blocker map for avoiding hidden partition, embedding, vector, OCR, and destination behavior in it-stream. Productionization value is conditional: the audit strengthens the boundary, but the existing P1 partition-shaped it-stream path must be removed or explicitly isolated before the route is healthy.
+The task is real and substantive because it converts an architectural concern into a deterministic static audit. Downstream impact is high: future SRC3, DEST3, IT3, MODEL1, OCR1, and VLM1 work now has a clear guard against hidden partition, embedding, vector, OCR, and destination behavior in it-stream. Productionization value is healthy after FIX1 because the audit now passes with zero P1/P2 blockers and ingest handles IT native results separately from UNS `PartitionResult`.

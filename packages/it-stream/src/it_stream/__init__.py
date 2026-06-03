@@ -30,6 +30,7 @@ from it_stream.resume import (
 from it_stream.service import (
     ItInputDocumentV1,
     ItLogV1,
+    ItProcessResultV1,
     ItRecordV1,
     ItStateV1,
     normalize_it_input_identity_sha,
@@ -123,6 +124,7 @@ __all__ = [
     "ItDiscoverStatusV1",
     "ItInputDocumentV1",
     "ItLogV1",
+    "ItProcessResultV1",
     "ItReadBatchKindV1",
     "ItReadBatchV1",
     "ItReadRequestV1",

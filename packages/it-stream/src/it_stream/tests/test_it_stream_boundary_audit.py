@@ -42,15 +42,6 @@ _PARTITION_MARKERS = {
     "partition_input_document": "partition-style service entrypoint",
     "uns_stream": "UNS package import or reference",
 }
-_KNOWN_SERVICE_PARTITION_MARKERS = set(_PARTITION_MARKERS) | {
-    "process_file_returns_partition_result",
-}
-_KNOWN_PARTITION_BOUNDARY_PATHS = {
-    "packages/it-stream/src/it_stream/artifact_adapter.py",
-    "packages/it-stream/src/it_stream/artifacts.py",
-    "packages/it-stream/src/it_stream/resume.py",
-    "packages/it-stream/src/it_stream/service.py",
-}
 _HIDDEN_EMBED_MARKERS = {
     "embed",
     "embedding",
@@ -326,19 +317,10 @@ def test_it_stream_boundary_audit_scans_required_sources() -> None:
     assert not any("/tests/" in path for path in scanned)
 
 
-def test_it_stream_boundary_audit_detects_and_scopes_known_partition_blockers() -> None:
+def test_it_stream_boundary_audit_finds_no_partition_boundary_blockers() -> None:
     result = _audit_it_stream_boundary()
-    findings = result["partition_boundary_findings"]
-    markers = {finding["marker"] for finding in findings}
-    paths = {finding["path"] for finding in findings}
 
-    assert "PartitionResult" in markers
-    assert "PartitionStrategy" in markers
-    assert "ZephyrElement" in markers
-    assert "partition_input_document" in markers
-    assert "process_file_returns_partition_result" in markers
-    assert paths == _KNOWN_PARTITION_BOUNDARY_PATHS
-    assert markers.issubset(_KNOWN_SERVICE_PARTITION_MARKERS)
+    assert result["partition_boundary_findings"] == []
 
 
 def test_it_stream_boundary_audit_finds_no_hidden_embed_vector_runtime() -> None:

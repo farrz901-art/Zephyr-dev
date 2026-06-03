@@ -150,20 +150,12 @@ def test_postgresql_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "postgresql-incremental"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "2026-01-02T00:00:00Z"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "postgresql-incremental"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "2026-01-02T00:00:00Z"
+    assert result.states[0].data == {
         "cursor": "2026-01-03T00:00:00Z",
         "connection_name": "warehouse-primary",
         "schema": "public",
@@ -206,17 +198,16 @@ def test_postgresql_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "id": "cust-3",
         "updated_at": "2026-01-04T00:00:00Z",
         "name": "Cy",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "2026-01-04T00:00:00Z"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "2026-01-04T00:00:00Z"
+    assert resumed.records[0].emitted_at == "2026-01-04T00:00:00Z"
+    assert resumed.states[0].data["cursor"] == "2026-01-04T00:00:00Z"
 
     resumed_artifacts = dump_it_artifacts(
         out_dir=tmp_path / "resumed-artifacts",

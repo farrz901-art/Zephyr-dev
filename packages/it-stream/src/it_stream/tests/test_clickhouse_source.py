@@ -143,20 +143,12 @@ def test_clickhouse_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "clickhouse-incremental"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "2026-02-02T00:00:00Z"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "clickhouse-incremental"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "2026-02-02T00:00:00Z"
+    assert result.states[0].data == {
         "cursor": "2026-02-03T00:00:00Z",
         "connection_name": "analytics-primary",
         "database": "analytics",
@@ -200,17 +192,16 @@ def test_clickhouse_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "customer_id": "cust-3",
         "event_ts": "2026-02-04T00:00:00Z",
         "segment": "bronze",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "2026-02-04T00:00:00Z"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "2026-02-04T00:00:00Z"
+    assert resumed.records[0].emitted_at == "2026-02-04T00:00:00Z"
+    assert resumed.states[0].data["cursor"] == "2026-02-04T00:00:00Z"
 
     resumed_artifacts = dump_it_artifacts(
         out_dir=tmp_path / "resumed-artifacts",

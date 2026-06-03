@@ -92,16 +92,11 @@ def test_p45_m4_http_json_cursor_live_success_failure_and_identity_stability(
     )
     checkpoint_row = read_json_dict(tmp_path / "http-artifacts" / "checkpoint.json")
 
-    assert result.engine.backend == "http-json-cursor"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[2].metadata["data"] == {
+    assert result.backend == "http-json-cursor"
+    assert len(result.records) == 2
+    assert len(result.states) == 1
+    assert len(result.logs) == 3
+    assert result.states[0].data == {
         "cursor": "page-2",
         "page_number": 1,
         "source_url": f"{base_url}/records/cursor",
@@ -260,19 +255,12 @@ def test_p45_m4_postgresql_incremental_live_success_failure_and_identity_stabili
     )
     checkpoint_row = read_json_dict(tmp_path / "postgres-artifacts" / "checkpoint.json")
 
-    assert result.engine.backend == "postgresql-incremental"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "cust-0001"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "postgresql-incremental"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "cust-0001"
+    assert result.states[0].data == {
         "cursor": "cust-0002",
         "connection_name": "warehouse-primary",
         "schema": "public",
@@ -480,19 +468,12 @@ def test_p45_m4_clickhouse_incremental_live_success_failure_and_identity_stabili
     )
     checkpoint_row = read_json_dict(tmp_path / "clickhouse-artifacts" / "checkpoint.json")
 
-    assert result.engine.backend == "clickhouse-incremental"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "cust-0001"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "clickhouse-incremental"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "cust-0001"
+    assert result.states[0].data == {
         "cursor": "cust-0002",
         "connection_name": "analytics-primary",
         "database": p45_env.require("ZEPHYR_P45_CLICKHOUSE_DATABASE"),

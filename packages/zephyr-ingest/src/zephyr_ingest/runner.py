@@ -10,9 +10,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, cast
 
+from it_stream import ItProcessResultV1
 from zephyr_core import (
+    DocumentMetadata,
     DocumentRef,
     ErrorCode,
+    PartitionResult,
     PartitionStrategy,
     RunContext,
     RunMetaV1,
@@ -40,6 +43,7 @@ from zephyr_ingest.flow_processor import (
     CallableFlowProcessor,
     FlowKind,
     FlowProcessor,
+    FlowResult,
     PartitionFn,
     build_processor_for_flow_kind,
     normalize_flow_input_identity_sha,
@@ -313,6 +317,78 @@ def _build_task_for_document(
     )
 
 
+def _build_success_run_meta(
+    *,
+    ctx: RunContext,
+    task: TaskV1,
+    result: FlowResult,
+    duration_ms: int,
+    attempts: int,
+    execution_mode: ExecutionModeV1,
+) -> RunMetaV1:
+    if isinstance(result, PartitionResult):
+        return RunMetaV1(
+            run_id=ctx.run_id,
+            pipeline_version=ctx.pipeline_version,
+            timestamp_utc=ctx.timestamp_utc,
+            schema_version=ctx.run_meta_schema_version,
+            outcome=RunOutcome.SUCCESS,
+            document=result.document,
+            engine=EngineMetaV1(
+                name=result.engine.name,
+                backend=result.engine.backend,
+                version=result.engine.version,
+                strategy=str(result.engine.strategy),
+            ),
+            metrics=MetricsV1(
+                duration_ms=duration_ms,
+                elements_count=len(result.elements),
+                normalized_text_len=len(result.normalized_text),
+                attempts=attempts,
+            ),
+            warnings=list(result.warnings),
+            error=None,
+            provenance=_build_task_run_provenance(
+                task=task,
+                execution_mode=execution_mode,
+            ),
+        )
+
+    structured_count = len(result.records) + len(result.states) + len(result.logs)
+    return RunMetaV1(
+        run_id=ctx.run_id,
+        pipeline_version=ctx.pipeline_version,
+        timestamp_utc=ctx.timestamp_utc,
+        schema_version=ctx.run_meta_schema_version,
+        outcome=RunOutcome.SUCCESS,
+        document=DocumentMetadata(
+            filename=result.filename,
+            mime_type="application/json",
+            sha256=result.sha256,
+            size_bytes=result.size_bytes,
+            created_at_utc=ctx.timestamp_utc,
+        ),
+        engine=EngineMetaV1(
+            name="it-stream",
+            backend=result.backend,
+            version="0",
+            strategy="structured",
+        ),
+        metrics=MetricsV1(
+            duration_ms=duration_ms,
+            elements_count=structured_count,
+            normalized_text_len=0,
+            attempts=attempts,
+        ),
+        warnings=list(result.warnings),
+        error=None,
+        provenance=_build_task_run_provenance(
+            task=task,
+            execution_mode=execution_mode,
+        ),
+    )
+
+
 def process_task(
     *,
     task: TaskV1,
@@ -352,31 +428,13 @@ def process_task(
             )
             partition_ms_total += int((time.perf_counter() - t_part0) * 1000)
             duration_ms = int((time.perf_counter() - t0) * 1000)
-            meta = RunMetaV1(
-                run_id=ctx.run_id,
-                pipeline_version=ctx.pipeline_version,
-                timestamp_utc=ctx.timestamp_utc,
-                schema_version=ctx.run_meta_schema_version,
-                outcome=RunOutcome.SUCCESS,
-                document=res.document,
-                engine=EngineMetaV1(
-                    name=res.engine.name,
-                    backend=res.engine.backend,
-                    version=res.engine.version,
-                    strategy=str(res.engine.strategy),
-                ),
-                metrics=MetricsV1(
-                    duration_ms=duration_ms,
-                    elements_count=len(res.elements),
-                    normalized_text_len=len(res.normalized_text),
-                    attempts=attempts,
-                ),
-                warnings=list(res.warnings),
-                error=None,
-                provenance=_build_task_run_provenance(
-                    task=task,
-                    execution_mode=execution_mode,
-                ),
+            meta = _build_success_run_meta(
+                ctx=ctx,
+                task=task,
+                result=res,
+                duration_ms=duration_ms,
+                attempts=attempts,
+                execution_mode=execution_mode,
             )
             dump_partition_artifacts(
                 out_root=resolved_out_root,
@@ -399,7 +457,28 @@ def process_task(
 
             t_del0 = time.perf_counter()
             try:
-                receipt = destination(out_root=resolved_out_root, sha256=sha, meta=meta, result=res)
+                if isinstance(res, ItProcessResultV1):
+                    if isinstance(destination, FilesystemDestination):
+                        receipt = destination(
+                            out_root=resolved_out_root,
+                            sha256=sha,
+                            meta=meta,
+                            result=res,
+                        )
+                    else:
+                        receipt = destination(
+                            out_root=resolved_out_root,
+                            sha256=sha,
+                            meta=meta,
+                            result=None,
+                        )
+                else:
+                    receipt = destination(
+                        out_root=resolved_out_root,
+                        sha256=sha,
+                        meta=meta,
+                        result=res,
+                    )
             except Exception as de:
                 receipt = DeliveryReceipt(
                     destination=destination.name,
@@ -421,13 +500,14 @@ def process_task(
 
             _write_delivery_receipt(out_dir, receipt)
             write_usage_record_v1(out_dir=out_dir, task=task, meta=meta, receipt=receipt)
-            _refresh_package_manifest(
-                out_dir=out_dir,
-                sha256=sha,
-                run_meta=meta,
-                cfg=cfg,
-                task=task,
-            )
+            if isinstance(res, PartitionResult):
+                _refresh_package_manifest(
+                    out_dir=out_dir,
+                    sha256=sha,
+                    run_meta=meta,
+                    cfg=cfg,
+                    task=task,
+                )
             refresh_run_index_for_run(out_root=resolved_out_root, run_id=ctx.run_id)
 
             dlq_written = False

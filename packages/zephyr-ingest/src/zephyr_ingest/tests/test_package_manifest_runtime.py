@@ -87,7 +87,9 @@ def test_filesystem_destination_writes_uns_package_manifest(tmp_path: Path) -> N
         assert "\\" not in artifact["relative_path"]
 
 
-def test_filesystem_destination_writes_it_package_manifest(tmp_path: Path) -> None:
+def test_filesystem_destination_writes_it_native_artifacts_without_package_manifest(
+    tmp_path: Path,
+) -> None:
     dest = FilesystemDestination()
     input_path = tmp_path / "messages.json"
     input_path.write_text(
@@ -118,19 +120,14 @@ def test_filesystem_destination_writes_it_package_manifest(tmp_path: Path) -> No
     )
 
     assert receipt.ok is True
-    manifest_path = tmp_path / "out" / "sha-it" / "package_manifest.json"
-    manifest = validate_package_manifest_v1(
-        cast("dict[str, object]", json.loads(manifest_path.read_text(encoding="utf-8")))
-    )
-    assert manifest["package_run_meta"]["flow_kind"] == "it"
-    assert {artifact["artifact_kind"] for artifact in manifest["artifacts"]} >= {
-        "run_meta",
-        "elements",
-        "normalized_text",
-        "it_records",
-        "checkpoint",
-        "structured_logs",
-    }
+    out_dir = tmp_path / "out" / "sha-it"
+    assert (out_dir / "run_meta.json").exists()
+    assert (out_dir / "records.jsonl").exists()
+    assert (out_dir / "logs.jsonl").exists()
+    assert (out_dir / "checkpoint.json").exists()
+    assert not (out_dir / "package_manifest.json").exists()
+    assert not (out_dir / "elements.json").exists()
+    assert not (out_dir / "normalized.txt").exists()
 
 
 def test_delivery_payload_adds_package_manifest_path_and_manifest_evidence(tmp_path: Path) -> None:
