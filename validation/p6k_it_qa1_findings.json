@@ -1,0 +1,81 @@
+{
+  "phase": "P6K-IT-QA1",
+  "partition_boundary_findings": [
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/artifact_adapter.py",
+      "marker": "PartitionResult",
+      "reason": "partition-shaped result type"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/artifacts.py",
+      "marker": "PartitionResult",
+      "reason": "partition-shaped result type"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/resume.py",
+      "marker": "PartitionResult",
+      "reason": "partition-shaped result type"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/resume.py",
+      "marker": "PartitionStrategy",
+      "reason": "partition strategy type"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/resume.py",
+      "marker": "partition_input_document",
+      "reason": "partition-style service entrypoint"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "DocumentMetadata",
+      "reason": "partition document metadata"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "EngineInfo",
+      "reason": "partition engine metadata"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "PartitionResult",
+      "reason": "partition-shaped result type"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "PartitionStrategy",
+      "reason": "partition strategy type"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "ZephyrElement",
+      "reason": "UNS element-shaped output"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "partition_input_document",
+      "reason": "partition-style service entrypoint"
+    },
+    {
+      "category": "partition_boundary",
+      "path": "packages/it-stream/src/it_stream/service.py",
+      "marker": "process_file_returns_partition_result",
+      "reason": "process_file returns partition-shaped output"
+    }
+  ],
+  "hidden_embed_findings": [],
+  "ocr_vlm_model_findings": [],
+  "destination_runtime_findings": [],
+  "contract_purity_findings": []
+}
