@@ -104,6 +104,16 @@ from it_stream.structured_sync_fixtures import (
     valid_it_stream_fixture_v1,
     valid_it_stream_schema_fixture_v1,
 )
+from it_stream.sync_runtime import (
+    ItSyncRuntimeError,
+    build_it_read_batch_v1,
+    build_it_read_request_v1,
+    build_it_read_result_v1,
+    build_it_record_envelope_v1,
+    build_it_state_checkpoint_v1,
+    build_it_sync_batches_v1,
+    run_it_sync_from_process_result_v1,
+)
 
 __all__ = [
     "IT_STRUCTURED_READ_CONTRACT_SCHEMA_VERSION",
@@ -147,9 +157,16 @@ __all__ = [
     "ItStreamSchemaV1",
     "ItStreamSyncModeV1",
     "ItStreamV1",
+    "ItSyncRuntimeError",
     "ItTaskIdentityV1",
     "build_it_checkpoint_provenance",
     "build_it_artifacts",
+    "build_it_read_batch_v1",
+    "build_it_read_request_v1",
+    "build_it_read_result_v1",
+    "build_it_record_envelope_v1",
+    "build_it_state_checkpoint_v1",
+    "build_it_sync_batches_v1",
     "canonical_it_read_batch_json_v1",
     "canonical_it_read_request_json_v1",
     "canonical_it_read_result_json_v1",
@@ -167,6 +184,7 @@ __all__ = [
     "normalize_it_task_identity_key",
     "process_file",
     "resume_file",
+    "run_it_sync_from_process_result_v1",
     "sha256_it_read_batch_v1",
     "sha256_it_read_request_v1",
     "sha256_it_read_result_v1",
