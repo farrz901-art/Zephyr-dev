@@ -16,6 +16,7 @@
   "deterministic_record_id_supported": true,
   "deterministic_record_hash_supported": true,
   "checkpoint_only_empty_batch_supported": true,
+  "empty_incremental_preserves_previous_cursor": true,
   "it_read_contract_validators_used": true,
   "partition_boundary_blockers_found": false,
   "hidden_embed_blockers_found": false,

@@ -30,6 +30,10 @@ IT-stream native result handling is healthy after P6K-IT-QA1-FIX1. SRC3 added so
 - deterministic batch splitting
 - final checkpoint construction
 
+## FIX0 Note
+
+P6K-IT3-FIX0 resolves a P2 cursor-state issue: incremental syncs with `previous_cursor` and no newer records now preserve `previous_cursor` in the final cursor checkpoint instead of emitting a `none` checkpoint with empty state.
+
 ## Boundary Assertions
 
 - no PartitionResult
@@ -70,5 +74,5 @@ IT3 creates the first structured sync runtime layer for IT read batches and curs
 - task_realization: real/substantive
 - downstream_impact: adds validated IT read batching and cursor checkpoint runtime without widening flow boundaries
 - productionization_value: strengthens future structured staging, destination handoff, and vector handoff work
-- px_issues: none known
+- px_issues: P2 empty incremental cursor-state issue resolved by P6K-IT3-FIX0
 - kernel_route_health: healthy

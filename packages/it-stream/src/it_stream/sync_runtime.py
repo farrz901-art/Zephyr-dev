@@ -479,6 +479,8 @@ def run_it_sync_from_process_result_v1(
         )
         if cursor is not None:
             final_cursor = cursor
+    if sync_mode == "incremental" and final_cursor is None and previous_cursor is not None:
+        final_cursor = previous_cursor
     final_checkpoint = build_it_state_checkpoint_v1(
         request_id=request_id,
         connector_ref=connector_ref,

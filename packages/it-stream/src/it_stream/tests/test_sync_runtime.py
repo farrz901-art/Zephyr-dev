@@ -259,6 +259,46 @@ def test_no_included_records_returns_checkpoint_only_final_batch() -> None:
     assert result["batches"][0]["is_final"] is True
 
 
+def test_incremental_empty_batch_preserves_previous_cursor_checkpoint() -> None:
+    previous_cursor = "2026-06-04T00:00:00Z"
+
+    result = run_it_sync_from_process_result_v1(
+        result=_process_result(),
+        request_id="request_it_sync_demo",
+        connector_ref="connector_ref_http_json_demo",
+        sync_mode="incremental",
+        previous_cursor=previous_cursor,
+        cursor_field="updated_at",
+        batch_size=2,
+    )
+    final_checkpoint = result.get("final_checkpoint")
+
+    assert final_checkpoint is not None
+    assert len(result["batches"]) == 1
+    assert result["batches"][0].get("batch_kind") == "checkpoint_only"
+    assert final_checkpoint["checkpoint_kind"] == "cursor"
+    assert final_checkpoint["state"] == {"cursor": previous_cursor}
+    assert result["batches"][0].get("checkpoint") == final_checkpoint
+
+
+def test_incremental_with_new_records_advances_beyond_previous_cursor() -> None:
+    previous_cursor = "2026-06-01T00:00:00Z"
+
+    result = run_it_sync_from_process_result_v1(
+        result=_process_result(),
+        request_id="request_it_sync_demo",
+        connector_ref="connector_ref_http_json_demo",
+        sync_mode="incremental",
+        previous_cursor=previous_cursor,
+        cursor_field="updated_at",
+    )
+    final_checkpoint = result.get("final_checkpoint")
+
+    assert final_checkpoint is not None
+    assert final_checkpoint["state"] == {"cursor": "2026-06-03T00:00:00Z"}
+    assert final_checkpoint["state"] != {"cursor": previous_cursor}
+
+
 def test_checkpoint_state_includes_final_cursor() -> None:
     result = run_it_sync_from_process_result_v1(
         result=_process_result(),
