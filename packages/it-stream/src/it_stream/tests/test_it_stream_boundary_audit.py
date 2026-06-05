@@ -315,6 +315,7 @@ def test_it_stream_boundary_audit_scans_required_sources() -> None:
     assert "packages/it-stream/src/it_stream/staging.py" in scanned
     assert "packages/it-stream/src/it_stream/structured_sync_contracts.py" in scanned
     assert "packages/it-stream/src/it_stream/structured_read_contracts.py" in scanned
+    assert "packages/it-stream/src/it_stream/vector_handoff.py" in scanned
     assert "packages/it-stream/src/it_stream/sources/http_source.py" in scanned
     assert not any("/tests/" in path for path in scanned)
 
