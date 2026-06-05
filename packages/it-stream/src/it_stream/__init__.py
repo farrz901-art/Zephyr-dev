@@ -36,6 +36,19 @@ from it_stream.service import (
     normalize_it_input_identity_sha,
     process_file,
 )
+from it_stream.staging import (
+    IT_STRUCTURED_STAGING_SCHEMA_VERSION,
+    ItStagingArtifactKindV1,
+    ItStagingArtifactRefV1,
+    ItStagingManifestV1,
+    ItStagingResultV1,
+    ItStagingRuntimeError,
+    ItStagingSummaryV1,
+    build_it_staging_manifest_v1,
+    build_it_staging_ref_v1,
+    build_it_staging_summary_v1,
+    write_it_read_result_staging_v1,
+)
 from it_stream.structured_read_contracts import (
     IT_STRUCTURED_READ_CONTRACT_SCHEMA_VERSION,
     ItCheckpointKindV1,
@@ -117,6 +130,7 @@ from it_stream.sync_runtime import (
 
 __all__ = [
     "IT_STRUCTURED_READ_CONTRACT_SCHEMA_VERSION",
+    "IT_STRUCTURED_STAGING_SCHEMA_VERSION",
     "IT_STRUCTURED_SYNC_CONTRACT_SCHEMA_VERSION",
     "ItArtifactsV1",
     "ItCatalogV1",
@@ -150,6 +164,12 @@ __all__ = [
     "ItResumeSelectionV1",
     "ItStateV1",
     "ItStateCheckpointV1",
+    "ItStagingArtifactKindV1",
+    "ItStagingArtifactRefV1",
+    "ItStagingManifestV1",
+    "ItStagingResultV1",
+    "ItStagingRuntimeError",
+    "ItStagingSummaryV1",
     "ItStreamCursorKindV1",
     "ItStreamFieldTypeV1",
     "ItStreamFieldV1",
@@ -166,6 +186,9 @@ __all__ = [
     "build_it_read_result_v1",
     "build_it_record_envelope_v1",
     "build_it_state_checkpoint_v1",
+    "build_it_staging_manifest_v1",
+    "build_it_staging_ref_v1",
+    "build_it_staging_summary_v1",
     "build_it_sync_batches_v1",
     "canonical_it_read_batch_json_v1",
     "canonical_it_read_request_json_v1",
@@ -214,4 +237,5 @@ __all__ = [
     "validate_it_stream_field_v1",
     "validate_it_stream_schema_v1",
     "validate_it_stream_v1",
+    "write_it_read_result_staging_v1",
 ]
