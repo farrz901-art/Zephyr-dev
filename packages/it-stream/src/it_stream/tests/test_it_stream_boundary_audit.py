@@ -310,6 +310,7 @@ def test_it_stream_boundary_audit_scans_required_sources() -> None:
     assert "packages/it-stream/src/it_stream/service.py" in scanned
     assert "packages/it-stream/src/it_stream/artifacts.py" in scanned
     assert "packages/it-stream/src/it_stream/identity.py" in scanned
+    assert "packages/it-stream/src/it_stream/projection.py" in scanned
     assert "packages/it-stream/src/it_stream/resume.py" in scanned
     assert "packages/it-stream/src/it_stream/staging.py" in scanned
     assert "packages/it-stream/src/it_stream/structured_sync_contracts.py" in scanned
