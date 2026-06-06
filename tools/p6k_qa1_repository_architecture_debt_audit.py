@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,6 +97,25 @@ SAFE_CORE_HELPER_FILES = {
     "packages/zephyr-core/src/zephyr_core/contracts/v2/workflow_compile.py",
 }
 SAFE_CORE_MARKERS = {"Path(", "open(", "write_text", "read_text", "replace("}
+MODEL_PROVIDER_CONTRACT_PATH = (
+    "packages/zephyr-core/src/zephyr_core/contracts/v2/model_provider_contracts.py"
+)
+MODEL_PROVIDER_CONTRACT_SAFE_RUNTIME_MARKERS = {"docker", "paddle", "torch"}
+MODEL_PROVIDER_CONTRACT_UNSAFE_RUNTIME_PATTERNS = (
+    "subprocess",
+    "requests.",
+    "httpx.",
+    "open(",
+    "Path(",
+    "read_text",
+    "write_text",
+    "os.environ",
+    "download(",
+)
+MODEL_PROVIDER_CONTRACT_UNSAFE_FIELD_PATTERN = re.compile(
+    r"^\s+(endpoint_url|local_path|weights_path|model_binary|tokenizer_bytes):",
+    re.MULTILINE,
+)
 WORKFLOW_RUNTIME_MARKERS = [
     "def execute_workflow(",
     "execute_workflow(",
@@ -182,6 +202,29 @@ def _read_text(path: Path) -> str | None:
 
 def _contains_any(text: str, patterns: list[str]) -> bool:
     return any(pattern in text for pattern in patterns)
+
+
+def _is_model_provider_contract_safe_runtime_marker(
+    *,
+    rel_path: str,
+    marker: str,
+    text: str,
+) -> bool:
+    if rel_path != MODEL_PROVIDER_CONTRACT_PATH:
+        return False
+    if marker not in MODEL_PROVIDER_CONTRACT_SAFE_RUNTIME_MARKERS:
+        return False
+
+    runtime_patterns = (
+        f"import {marker}",
+        f"from {marker}",
+        f"{marker}.",
+        f"{marker}(",
+        *MODEL_PROVIDER_CONTRACT_UNSAFE_RUNTIME_PATTERNS,
+    )
+    if any(pattern in text for pattern in runtime_patterns):
+        return False
+    return MODEL_PROVIDER_CONTRACT_UNSAFE_FIELD_PATTERN.search(text) is None
 
 
 def _make_finding(
@@ -309,7 +352,14 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
         unsafe_markers = [
             marker
             for marker in matched_markers
-            if rel_path not in SAFE_CORE_HELPER_FILES or marker not in SAFE_CORE_MARKERS
+            if (
+                (rel_path not in SAFE_CORE_HELPER_FILES or marker not in SAFE_CORE_MARKERS)
+                and not _is_model_provider_contract_safe_runtime_marker(
+                    rel_path=rel_path,
+                    marker=marker,
+                    text=text,
+                )
+            )
         ]
         if unsafe_markers:
             suspicious_core_hits.append(f"{rel_path} [{', '.join(sorted(unsafe_markers[:5]))}]")
