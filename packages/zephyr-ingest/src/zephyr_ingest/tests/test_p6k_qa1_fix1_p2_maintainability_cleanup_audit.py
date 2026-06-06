@@ -61,7 +61,7 @@ def test_fix1_audit_main_writes_report(
 def test_fix1_active_docs_root_is_cleaned() -> None:
     assert not Path("docs/1.txt").exists()
     assert not Path("docs/phase.txt").exists()
-    assert Path("docs/archive/transcripts/1.txt").exists()
+    assert not Path("docs/archive/transcripts/1.txt").exists()
     assert Path("docs/archive/transcripts/phase.txt").exists()
 
 

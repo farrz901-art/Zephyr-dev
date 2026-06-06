@@ -30,6 +30,15 @@ tidy:
 	uv run --locked --no-sync ruff check --fix-only --show-fixes packages
 
 PYTEST_MARKER_EXCLUSION = not auth_local_real and not auth_service_live and not auth_recovery_drill and not slow
+# GitHub Actions sets CI=true. Keep CI serial by default, but make local runs parallel.
+PYTEST_WORKERS ?= $(if $(CI),0,auto)
+PYTEST_DIST ?= loadscope
+PYTEST_XDIST_ARGS = --pytest-arg=-n --pytest-arg=$(PYTEST_WORKERS)
+
+ifneq ($(PYTEST_WORKERS),0)
+PYTEST_XDIST_ARGS += --pytest-arg=--dist=$(PYTEST_DIST)
+endif
+
 P45_PYTEST = uv run --locked --no-sync pytest -n 0
 P45_HEALTHCHECK = uv run --locked --no-sync python tools/p45_substrate_healthcheck.py
 P45_RUNTIME_HOME = $(shell uv run --locked --no-sync python tools/p45_substrate_healthcheck.py --print-runtime-home)
@@ -63,23 +72,23 @@ test-core:
 
 .PHONY: test-contracts
 test-contracts:
-	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(contract) and ($(PYTEST_MARKER_EXCLUSION))" --pytest-arg=-n --pytest-arg=0 --pytest-arg=--basetemp=.pytest_tmp_artifacts/contracts
+	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(contract) and ($(PYTEST_MARKER_EXCLUSION))" $(PYTEST_XDIST_ARGS) --pytest-arg=--basetemp=.pytest_tmp_artifacts/contracts
 
 .PHONY: test-fixtures
 test-fixtures:
-	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(fixture) and ($(PYTEST_MARKER_EXCLUSION))" --pytest-arg=-n --pytest-arg=0 --pytest-arg=--basetemp=.pytest_tmp_artifacts/fixtures
+	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(fixture) and ($(PYTEST_MARKER_EXCLUSION))" $(PYTEST_XDIST_ARGS) --pytest-arg=--basetemp=.pytest_tmp_artifacts/fixtures
 
 .PHONY: test-uns
 test-uns:
-	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(uns) and ($(PYTEST_MARKER_EXCLUSION))" --pytest-arg=-n --pytest-arg=0 --pytest-arg=--basetemp=.pytest_tmp_artifacts/uns
+	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(uns) and ($(PYTEST_MARKER_EXCLUSION))" $(PYTEST_XDIST_ARGS) --pytest-arg=--basetemp=.pytest_tmp_artifacts/uns
 
 .PHONY: test-it
 test-it:
-	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(it) and ($(PYTEST_MARKER_EXCLUSION))" --pytest-arg=-n --pytest-arg=0 --pytest-arg=--basetemp=.pytest_tmp_artifacts/it
+	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(it) and ($(PYTEST_MARKER_EXCLUSION))" $(PYTEST_XDIST_ARGS) --pytest-arg=--basetemp=.pytest_tmp_artifacts/it
 
 .PHONY: test-connectors
 test-connectors:
-	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(connector) and ($(PYTEST_MARKER_EXCLUSION))" --pytest-arg=-n --pytest-arg=0 --pytest-arg=--basetemp=.pytest_tmp_artifacts/connectors
+	uv run --locked --no-sync python tools/pytest_target.py --allow-no-tests --marker-expr "(connector) and ($(PYTEST_MARKER_EXCLUSION))" $(PYTEST_XDIST_ARGS) --pytest-arg=--basetemp=.pytest_tmp_artifacts/connectors
 
 .PHONY: pytest-clean
 pytest-clean:

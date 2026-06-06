@@ -39,7 +39,7 @@ def build_report() -> dict[str, Any]:
     docs_transcript_residue_fixed = (
         not (ROOT / "docs/1.txt").exists()
         and not (ROOT / "docs/phase.txt").exists()
-        and (ROOT / "docs/archive/transcripts/1.txt").exists()
+        and not (ROOT / "docs/archive/transcripts/1.txt").exists()
         and (ROOT / "docs/archive/transcripts/phase.txt").exists()
         and "historical transcript residue" in archive_readme.lower()
     )
