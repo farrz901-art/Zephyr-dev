@@ -429,6 +429,188 @@ def _finding(path: str, detail: str) -> dict[str, str]:
     return {"path": path, "detail": detail}
 
 
+def _audit_inert_zephyr_vlm_skeleton() -> list[dict[str, str]]:
+    if not os.path.exists(_repo_path("packages/zephyr-vlm")):
+        return []
+
+    findings: list[dict[str, str]] = []
+    required_files = {
+        "packages/zephyr-vlm/README.md",
+        "packages/zephyr-vlm/pyproject.toml",
+        "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+    }
+    for path in sorted(required_files):
+        if not os.path.isfile(_repo_path(path)):
+            findings.append(_finding(path, "missing inert skeleton file"))
+
+    forbidden_paths = {
+        "packages/zephyr-vlm/tests",
+        "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/model.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/gpu.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/cli.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/config.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/assets.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/eval.py",
+        "packages/zephyr-vlm/src/zephyr_vlm/redteam.py",
+    }
+    for path in sorted(forbidden_paths):
+        if os.path.exists(_repo_path(path)):
+            findings.append(_finding(path, "forbidden runtime skeleton drift"))
+
+    source_root = _repo_path("packages/zephyr-vlm/src/zephyr_vlm")
+    allowed_source_files = {
+        os.path.normpath(_repo_path("packages/zephyr-vlm/src/zephyr_vlm/__init__.py")),
+        os.path.normpath(_repo_path("packages/zephyr-vlm/src/zephyr_vlm/py.typed")),
+    }
+    if os.path.isdir(source_root):
+        for root, _dirs, files in os.walk(source_root):
+            for filename in files:
+                source_file = os.path.normpath(os.path.join(root, filename))
+                if source_file not in allowed_source_files:
+                    relative = os.path.relpath(source_file, _REPO_ROOT).replace(os.sep, "/")
+                    findings.append(_finding(relative, "forbidden package source file"))
+
+    pyproject_path = "packages/zephyr-vlm/pyproject.toml"
+    if os.path.isfile(_repo_path(pyproject_path)):
+        pyproject_text = _read_text(pyproject_path)
+        pyproject_lowered = pyproject_text.lower()
+        if 'name = "zephyr-vlm"' not in pyproject_text:
+            findings.append(_finding(pyproject_path, "missing project name"))
+        if "dependencies = []" not in pyproject_text:
+            findings.append(_finding(pyproject_path, "dependencies not empty"))
+        for marker in (
+            "optional-dependencies",
+            "[project.scripts]",
+            "[project.entry-points]",
+            "[project.entry_points]",
+            "dependency-groups",
+            "[tool.uv.sources]",
+            "[tool.uv.workspace]",
+            "[build-system]",
+            "torch",
+            "paddle",
+            "transformers",
+            "vllm",
+            "cuda",
+            "deepseek",
+            "paddleocr",
+            "requests",
+            "httpx",
+        ):
+            if marker in pyproject_lowered:
+                findings.append(_finding(pyproject_path, f"forbidden {marker}"))
+
+    init_path = "packages/zephyr-vlm/src/zephyr_vlm/__init__.py"
+    if os.path.isfile(_repo_path(init_path)):
+        tree = _parse(init_path)
+        non_future_imports = [
+            node
+            for node in tree.body
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+            and not (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "__future__"
+                and [alias.name for alias in node.names] == ["annotations"]
+            )
+        ]
+        if non_future_imports:
+            findings.append(_finding(init_path, "non-future import present"))
+        if any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for node in tree.body
+        ):
+            findings.append(_finding(init_path, "runtime callable/class present"))
+        constants = {
+            target.id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance((target := node.targets[0]), ast.Name)
+            and isinstance(node.value, ast.Constant)
+        }
+        expected_false_flags = {
+            "RUNTIME_AVAILABLE",
+            "WORKER_AVAILABLE",
+            "PROVIDER_ADAPTER_AVAILABLE",
+            "DEPENDENCIES_DECLARED",
+            "MODEL_DOWNLOAD_AVAILABLE",
+            "GPU_RUNTIME_AVAILABLE",
+        }
+        if constants.get("PACKAGE_STATUS") != "skeleton_only":
+            findings.append(_finding(init_path, "package status is not inert"))
+        for flag in sorted(expected_false_flags):
+            if constants.get(flag) is not False:
+                findings.append(_finding(init_path, f"{flag} is not false"))
+        expected_exports = expected_false_flags | {
+            "PACKAGE_NAME",
+            "PACKAGE_STATUS",
+            "PACKAGE_PHASE",
+        }
+        exported_symbols: list[str] | None = None
+        for node in tree.body:
+            if not isinstance(node, ast.Assign):
+                continue
+            if not any(
+                isinstance(target_node, ast.Name) and target_node.id == "__all__"
+                for target_node in node.targets
+            ):
+                continue
+            exported = ast.literal_eval(node.value)
+            if isinstance(exported, list):
+                exported_items = cast("list[object]", exported)
+                if all(isinstance(item, str) for item in exported_items):
+                    exported_symbols = cast("list[str]", exported_items)
+        if exported_symbols is None or set(exported_symbols) != expected_exports:
+            findings.append(_finding(init_path, "__all__ exposes non-inert symbol"))
+
+    readme_path = "packages/zephyr-vlm/README.md"
+    if os.path.isfile(_repo_path(readme_path)):
+        readme = _read_text(readme_path).lower()
+        for marker in (
+            "inert uv-compatible skeleton only",
+            "no runtime",
+            "no worker",
+            "no provider adapter",
+            "no model download",
+            "no dependencies",
+            "no optional dependencies",
+            "no scripts or entrypoints",
+            "no gpu runtime",
+            "no provider calls",
+            "no red-team or eval runtime",
+            "no root dependency wiring",
+        ):
+            if marker not in readme:
+                findings.append(_finding(readme_path, f"missing README marker {marker}"))
+
+    for path in required_files:
+        if not os.path.isfile(_repo_path(path)):
+            continue
+        text = _read_text(path).lower()
+        for marker in (
+            "endpoint_url",
+            "download_url",
+            "clone_url",
+            "local_path",
+            "model_weights",
+            "provider_response",
+            "vlm_output",
+            "runtime_config",
+            "launch_config",
+            "api_key",
+            "access_token",
+            "secret",
+        ):
+            if marker in text:
+                findings.append(_finding(path, f"forbidden material {marker}"))
+    return findings
+
+
 def _import_names(tree: ast.Module) -> list[str]:
     names: list[str] = []
     for node in ast.walk(tree):
@@ -644,8 +826,7 @@ def _audit_fixture_safety() -> list[dict[str, str]]:
     for token in _FIXTURE_ALIGNMENT_TOKENS:
         if token not in fixture_text:
             findings.append(_finding(_FIXTURE_PATH, f"missing fixture alignment token: {token}"))
-    if os.path.isdir(_repo_path("packages/zephyr-vlm")):
-        findings.append(_finding("packages/zephyr-vlm", "package directory must not exist"))
+    findings.extend(_audit_inert_zephyr_vlm_skeleton())
     if os.path.isdir(_repo_path("packages/zephyr-ocr")):
         findings.append(_finding("packages/zephyr-ocr", "package directory must not exist"))
     return findings
