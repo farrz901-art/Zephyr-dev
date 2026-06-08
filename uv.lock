@@ -18,6 +18,7 @@ members = [
     "zephyr-api",
     "zephyr-core",
     "zephyr-ingest",
+    "zephyr-vlm",
 ]
 
 [[package]]
@@ -4838,6 +4839,11 @@ requires-dist = [
     { name = "zephyr-core", editable = "packages/zephyr-core" },
 ]
 provides-extras = ["kafka", "weaviate", "s3"]
+
+[[package]]
+name = "zephyr-vlm"
+version = "0.1.0"
+source = { virtual = "packages/zephyr-vlm" }
 
 [[package]]
 name = "zstandard"
