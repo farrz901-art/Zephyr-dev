@@ -177,7 +177,7 @@ def _as_sequence(value: object) -> Sequence[object]:
 def _section_for_package(lock_text: str, package_name: str) -> str | None:
     marker = f'name = "{package_name}"'
     for section in lock_text.split("[[package]]"):
-        if marker in section:
+        if section.lstrip().startswith(marker):
             return section
     return None
 
@@ -223,21 +223,6 @@ def _init_exports() -> list[str]:
     return []
 
 
-def _root_dependency_text() -> str:
-    root = _read_toml(_ROOT_PYPROJECT_PATH)
-    project = _as_mapping(root["project"])
-    dependency_groups = _as_mapping(root["dependency-groups"])
-    tool = _as_mapping(root["tool"])
-    uv = _as_mapping(tool["uv"])
-    sources = _as_mapping(uv["sources"])
-    dependency_values = [str(value) for value in _as_sequence(project["dependencies"])]
-    for group_value in dependency_groups.values():
-        for dependency in _as_sequence(group_value):
-            dependency_values.append(str(dependency))
-    dependency_values.extend(f"{key}={value}" for key, value in sources.items())
-    return "\n".join(dependency_values)
-
-
 def _uv_lock_data() -> Mapping[str, object]:
     return _read_toml(_UV_LOCK_PATH)
 
@@ -278,13 +263,22 @@ def test_vlm_package_skeleton_qa1_pyproject_is_inert() -> None:
     assert not any(marker in pyproject_text for marker in _RUNTIME_DEPENDENCY_MARKERS)
 
 
-def test_vlm_package_skeleton_qa1_root_pyproject_has_no_root_dependency_wiring() -> None:
-    dependency_text = _root_dependency_text()
+def test_vlm_package_skeleton_qa1_root_pyproject_has_only_internal_zephyr_vlm_wiring() -> None:
+    root = _read_toml(_ROOT_PYPROJECT_PATH)
+    project = _as_mapping(root["project"])
+    dependency_groups = _as_mapping(root["dependency-groups"])
+    dev_group = _as_sequence(dependency_groups["dev"])
+    lint_group = _as_sequence(dependency_groups["lint"])
+    test_group = _as_sequence(dependency_groups["test"])
+    sources = _as_mapping(_as_mapping(_as_mapping(root["tool"])["uv"])["sources"])
     root_text = _read_text(_ROOT_PYPROJECT_PATH)
 
-    assert "zephyr-vlm" not in dependency_text
-    assert "zephyr_vlm" not in dependency_text
-    assert "zephyr-vlm = { workspace = true }" not in root_text
+    assert "zephyr-vlm" not in _as_sequence(project["dependencies"])
+    assert "zephyr-vlm" in dev_group
+    assert "zephyr-vlm" not in lint_group
+    assert "zephyr-vlm" not in test_group
+    assert sources["zephyr-vlm"] == {"workspace": True}
+    assert "zephyr-vlm = { workspace = true }" in root_text
 
 
 def test_vlm_package_skeleton_qa1_uv_lock_workspace_metadata_only() -> None:
@@ -299,7 +293,7 @@ def test_vlm_package_skeleton_qa1_uv_lock_workspace_metadata_only() -> None:
     assert "zephyr-vlm" in members
     assert package["name"] == "zephyr-vlm"
     assert package["version"] == "0.1.0"
-    assert source == {"virtual": "packages/zephyr-vlm"}
+    assert source == {"editable": "packages/zephyr-vlm"}
     assert package_section is not None
     assert "dependencies =" not in package_section
     assert "requires-dist" not in package_section

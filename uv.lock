@@ -4732,6 +4732,7 @@ dev = [
     { name = "zephyr-api" },
     { name = "zephyr-core" },
     { name = "zephyr-ingest" },
+    { name = "zephyr-vlm" },
 ]
 lint = [
     { name = "mypy" },
@@ -4765,6 +4766,7 @@ dev = [
     { name = "zephyr-api", editable = "packages/zephyr-api" },
     { name = "zephyr-core", editable = "packages/zephyr-core" },
     { name = "zephyr-ingest", editable = "packages/zephyr-ingest" },
+    { name = "zephyr-vlm", editable = "packages/zephyr-vlm" },
 ]
 lint = [
     { name = "mypy", specifier = ">=1.19.1,<2.0.0" },
@@ -4843,7 +4845,7 @@ provides-extras = ["kafka", "weaviate", "s3"]
 [[package]]
 name = "zephyr-vlm"
 version = "0.1.0"
-source = { virtual = "packages/zephyr-vlm" }
+source = { editable = "packages/zephyr-vlm" }
 
 [[package]]
 name = "zstandard"

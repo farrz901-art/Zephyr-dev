@@ -30,6 +30,7 @@ dev = [
   "zephyr-core",          # 联动：让根环境包含核心库
   "zephyr-ingest",
   "zephyr-api",
+  "zephyr-vlm",
   "pyright>=1.1.408",
 ]
 
@@ -43,6 +44,7 @@ uns-stream = { workspace = true }
 zephyr-core = { workspace = true }
 zephyr-api = { workspace = true }
 zephyr-ingest = { workspace = true }
+zephyr-vlm = { workspace = true }
 
 # 参考 unstructured / unstructured-api：pyright 严格模式写在 pyproject <!--citation:1-->
 [tool.pyright]

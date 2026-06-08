@@ -195,12 +195,24 @@ def test_vlm_package_skeleton_pyproject_is_minimal_and_inert() -> None:
     )
 
 
-def test_vlm_package_skeleton_root_project_is_not_wired_to_zephyr_vlm() -> None:
-    root_pyproject = _read_text(_ROOT_PYPROJECT_PATH)
+def test_vlm_package_skeleton_root_project_has_only_internal_zephyr_vlm_wiring() -> None:
+    root_pyproject = _read_toml(_ROOT_PYPROJECT_PATH)
+    root_text = _read_text(_ROOT_PYPROJECT_PATH)
+    project = cast("Mapping[str, object]", root_pyproject["project"])
+    dependency_groups = cast("Mapping[str, object]", root_pyproject["dependency-groups"])
+    dev_group = cast("list[object]", dependency_groups["dev"])
+    lint_group = cast("list[object]", dependency_groups["lint"])
+    test_group = cast("list[object]", dependency_groups["test"])
+    tool = cast("Mapping[str, object]", root_pyproject["tool"])
+    uv = cast("Mapping[str, object]", tool["uv"])
+    sources = cast("Mapping[str, object]", uv["sources"])
 
-    assert "zephyr-vlm" not in root_pyproject
-    assert "zephyr_vlm" not in root_pyproject
-    assert "zephyr-vlm = { workspace = true }" not in root_pyproject
+    assert "zephyr-vlm" not in cast("list[object]", project["dependencies"])
+    assert "zephyr-vlm" in dev_group
+    assert "zephyr-vlm" not in lint_group
+    assert "zephyr-vlm" not in test_group
+    assert sources["zephyr-vlm"] == {"workspace": True}
+    assert "zephyr-vlm = { workspace = true }" in root_text
 
 
 def test_vlm_package_skeleton_uv_lock_has_no_new_third_party_dependencies() -> None:
@@ -210,10 +222,13 @@ def test_vlm_package_skeleton_uv_lock_has_no_new_third_party_dependencies() -> N
 
     package_sections = lock_text.split("[[package]]")
     zephyr_vlm_sections = [
-        section for section in package_sections if 'name = "zephyr-vlm"' in section
+        section
+        for section in package_sections
+        if section.lstrip().startswith('name = "zephyr-vlm"')
     ]
     assert len(zephyr_vlm_sections) == 1
     zephyr_vlm_section = zephyr_vlm_sections[0]
+    assert 'source = { editable = "packages/zephyr-vlm" }' in zephyr_vlm_section
     assert "dependencies =" not in zephyr_vlm_section
     assert "requires-dist" not in zephyr_vlm_section
     assert not any(marker in zephyr_vlm_section for marker in _RUNTIME_DEPENDENCY_NAME_MARKERS)

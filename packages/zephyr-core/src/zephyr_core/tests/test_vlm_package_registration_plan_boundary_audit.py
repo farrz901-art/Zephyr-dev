@@ -478,8 +478,16 @@ def _root_wiring_findings() -> list[str]:
         if any("zephyr-vlm" in dependency for dependency in dependencies):
             findings.append("root project dependencies include zephyr-vlm")
     dependency_groups = root_pyproject.get("dependency-groups", {})
-    if any("zephyr-vlm" in item for item in _iter_dependency_group_strings(dependency_groups)):
-        findings.append("root dependency groups include zephyr-vlm")
+    dependency_group_mapping: Mapping[str, object] = {}
+    if isinstance(dependency_groups, Mapping):
+        dependency_group_mapping = cast("Mapping[str, object]", dependency_groups)
+    dev_group = _as_string_list(dependency_group_mapping.get("dev"))
+    lint_group = _as_string_list(dependency_group_mapping.get("lint"))
+    test_group = _as_string_list(dependency_group_mapping.get("test"))
+    if "zephyr-vlm" not in dev_group:
+        findings.append("root dev group missing internal zephyr-vlm wiring")
+    if "zephyr-vlm" in lint_group or "zephyr-vlm" in test_group:
+        findings.append("root lint/test groups include direct zephyr-vlm wiring")
     tool = root_pyproject.get("tool", {})
     uv: object = {}
     if isinstance(tool, Mapping):
@@ -487,8 +495,10 @@ def _root_wiring_findings() -> list[str]:
     sources: object = {}
     if isinstance(uv, Mapping):
         sources = cast("Mapping[str, object]", uv).get("sources", {})
-    if isinstance(sources, Mapping) and "zephyr-vlm" in sources:
-        findings.append("root tool.uv.sources includes zephyr-vlm")
+    if not isinstance(sources, Mapping) or cast("Mapping[str, object]", sources).get(
+        "zephyr-vlm"
+    ) != {"workspace": True}:
+        findings.append("root tool.uv.sources missing internal zephyr-vlm workspace mapping")
 
     lock = _read_toml(_UV_LOCK_FILE)
     manifest = lock.get("manifest", {})
@@ -501,9 +511,9 @@ def _root_wiring_findings() -> list[str]:
     source = vlm_package.get("source")
     if (
         not isinstance(source, Mapping)
-        or cast("Mapping[str, object]", source).get("virtual") != "packages/zephyr-vlm"
+        or cast("Mapping[str, object]", source).get("editable") != "packages/zephyr-vlm"
     ):
-        findings.append("uv.lock zephyr-vlm source is not virtual packages/zephyr-vlm")
+        findings.append("uv.lock zephyr-vlm source is not editable packages/zephyr-vlm")
     for edge_key in ("dependencies", "requires-dist", "dev-dependencies", "optional-dependencies"):
         if edge_key in vlm_package:
             findings.append(f"uv.lock zephyr-vlm package has dependency edge {edge_key}")
