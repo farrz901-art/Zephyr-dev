@@ -139,6 +139,10 @@ def _repo_path(relative_path: str) -> str:
     return os.path.join(_REPO_ROOT, *relative_path.split("/"))
 
 
+def _is_generated_package_metadata_path(relative_path: str) -> bool:
+    return any(part.endswith(".egg-info") for part in os.path.normpath(relative_path).split(os.sep))
+
+
 def _read_text(relative_path: str) -> str:
     with open(_repo_path(relative_path), encoding="utf-8") as handle:
         return handle.read()
@@ -236,13 +240,24 @@ def test_vlm_package_skeleton_uv_lock_has_no_new_third_party_dependencies() -> N
 
 def test_vlm_package_skeleton_has_no_source_files_except_inert_init_and_marker() -> None:
     source_files: set[str] = set()
+    generated_metadata_files: set[str] = set()
     source_root = _repo_path("packages/zephyr-vlm/src")
+    for root, dirs, files in os.walk(source_root):
+        dirs[:] = [dirname for dirname in dirs if not dirname.endswith(".egg-info")]
+        for filename in files:
+            relative = os.path.normpath(os.path.relpath(os.path.join(root, filename), _REPO_ROOT))
+            if _is_generated_package_metadata_path(relative):
+                generated_metadata_files.add(relative)
+                continue
+            source_files.add(relative)
     for root, _dirs, files in os.walk(source_root):
         for filename in files:
             relative = os.path.normpath(os.path.relpath(os.path.join(root, filename), _REPO_ROOT))
-            source_files.add(relative)
+            if _is_generated_package_metadata_path(relative):
+                generated_metadata_files.add(relative)
 
     assert source_files == _ALLOWED_SOURCE_FILES
+    assert all(_is_generated_package_metadata_path(path) for path in generated_metadata_files)
 
 
 def test_vlm_package_skeleton_init_has_only_future_import_and_inert_metadata() -> None:

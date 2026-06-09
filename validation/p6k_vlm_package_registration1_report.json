@@ -1,10 +1,16 @@
 {
-  "phase": "P6K-VLM-PACKAGE-REGISTRATION1",
-  "baseline_sha": "7349ce6ddb74ccd2a5ed991122ae3c1af878038b",
-  "task_type": "actual_inert_zephyr_vlm_root_workspace_registration_no_runtime_no_third_party_dependency",
-  "latest_completed_phase": "P6K-VLM-PACKAGE-REGISTRATION-PLAN-QA1",
-  "root_pyproject_changed": true,
-  "uv_lock_changed": true,
+  "phase": "P6K-VLM-PACKAGE-REGISTRATION1-FIX0",
+  "baseline_sha": "abd32e17cfaa66b3ee5877fdbd25abfdef166ad0",
+  "task_type": "test_audit_fix_for_generated_editable_install_metadata_no_runtime_no_dependency",
+  "latest_completed_phase": "P6K-VLM-PACKAGE-REGISTRATION1",
+  "previous_registration1_result": "CONDITIONAL",
+  "previous_blocker": "generated_zephyr_vlm_egg_info_flagged_as_unexpected_source",
+  "generated_egg_info_ignored_as_metadata": true,
+  "egg_info_committed": false,
+  "source_scan_filters_generated_metadata_only": true,
+  "runtime_source_drift_still_forbidden": true,
+  "root_pyproject_changed": false,
+  "uv_lock_changed": false,
   "zephyr_vlm_added_to_root_dev_group": true,
   "zephyr_vlm_workspace_source_added": true,
   "zephyr_vlm_added_to_project_dependencies": false,
@@ -50,6 +56,7 @@
   "uns_stream_changed": false,
   "zephyr_ingest_changed": false,
   "tools_changed": false,
+  "tests_changed": true,
   "registration_static_tests_added": true,
   "stale_audits_retargeted_if_needed": true,
   "future_registration_qa_boundary_strengthened": true,
@@ -59,9 +66,9 @@
   "future_gpu_runtime_boundary_strengthened": true,
   "ideal_kernel_route_health": "healthy",
   "known_p3_notes": [
-    "registration_adds_internal_workspace_wiring_only",
-    "registration_does_not_add_third_party_dependencies",
-    "registration_does_not_create_runtime_readiness"
+    "editable_workspace_registration_may_generate_egg_info_metadata",
+    "egg_info_metadata_is_not_runtime_source",
+    "runtime_dependency_source_drift_remains_forbidden"
   ],
   "known_px_issues": [],
   "followups": ["P6K-VLM-PACKAGE-REGISTRATION-QA1"]

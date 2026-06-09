@@ -97,6 +97,10 @@ def _repo_path(relative_path: str) -> str:
     return os.path.join(_REPO_ROOT, *relative_path.split("/"))
 
 
+def _is_generated_package_metadata_path(relative_path: str) -> bool:
+    return any(part.endswith(".egg-info") for part in os.path.normpath(relative_path).split(os.sep))
+
+
 def _read_text(relative_path: str) -> str:
     with open(_repo_path(relative_path), encoding="utf-8") as handle:
         return handle.read()
@@ -247,15 +251,51 @@ def test_vlm_package_registration_skeleton_init_remains_inert() -> None:
 
 def test_vlm_package_registration_has_no_runtime_files_or_ocr_package() -> None:
     source_root = _repo_path("packages/zephyr-vlm/src/zephyr_vlm")
+    package_src_root = _repo_path("packages/zephyr-vlm/src")
     runtime_files = [
         filename
         for filename in sorted(_FORBIDDEN_RUNTIME_FILES)
         if os.path.exists(os.path.join(source_root, filename))
     ]
+    source_files: set[str] = set()
+    generated_metadata_files: set[str] = set()
+    for root, dirs, files in os.walk(package_src_root):
+        dirs[:] = [dirname for dirname in dirs if not dirname.endswith(".egg-info")]
+        for filename in files:
+            relative = os.path.normpath(os.path.relpath(os.path.join(root, filename), _REPO_ROOT))
+            if _is_generated_package_metadata_path(relative):
+                generated_metadata_files.add(relative)
+                continue
+            source_files.add(relative)
+    for root, _dirs, files in os.walk(package_src_root):
+        for filename in files:
+            relative = os.path.normpath(os.path.relpath(os.path.join(root, filename), _REPO_ROOT))
+            if _is_generated_package_metadata_path(relative):
+                generated_metadata_files.add(relative)
 
     assert runtime_files == []
+    assert source_files == {
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/__init__.py"),
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/py.typed"),
+    }
+    assert all(_is_generated_package_metadata_path(path) for path in generated_metadata_files)
     assert not os.path.exists(_repo_path("packages/zephyr-vlm/tests"))
     assert not os.path.exists(_repo_path("packages/zephyr-ocr"))
+
+
+def test_vlm_package_registration_generated_egg_info_is_metadata_not_source() -> None:
+    assert _is_generated_package_metadata_path(
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm.egg-info/PKG-INFO")
+    )
+    assert _is_generated_package_metadata_path(
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm.egg-info/SOURCES.txt")
+    )
+    assert not _is_generated_package_metadata_path(
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/runtime.py")
+    )
+    assert not _is_generated_package_metadata_path(
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/provider.py")
+    )
 
 
 def test_vlm_package_registration_skeleton_files_have_no_forbidden_material_strings() -> None:

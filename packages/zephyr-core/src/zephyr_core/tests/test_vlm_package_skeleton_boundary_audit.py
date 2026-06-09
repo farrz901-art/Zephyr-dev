@@ -154,6 +154,10 @@ def _rel(path: Path) -> str:
     return path.relative_to(_ROOT).as_posix()
 
 
+def _is_generated_package_metadata_path(path: Path | str) -> bool:
+    return any(part.endswith(".egg-info") for part in Path(path).parts)
+
+
 def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
@@ -337,11 +341,19 @@ def test_vlm_package_skeleton_qa1_has_no_forbidden_runtime_files() -> None:
         if (_SKELETON_ROOT / "src/zephyr_vlm" / filename).exists()
     ]
     source_files = {
-        path.as_posix() for path in (_SKELETON_ROOT / "src/zephyr_vlm").rglob("*") if path.is_file()
+        path.as_posix()
+        for path in (_SKELETON_ROOT / "src").rglob("*")
+        if path.is_file() and not _is_generated_package_metadata_path(path)
+    }
+    generated_metadata_files = {
+        path.as_posix()
+        for path in (_SKELETON_ROOT / "src").rglob("*")
+        if path.is_file() and _is_generated_package_metadata_path(path)
     }
 
     assert forbidden_paths == []
     assert source_files == _ALLOWED_SOURCE_FILES
+    assert all(_is_generated_package_metadata_path(path) for path in generated_metadata_files)
     assert not (_SKELETON_ROOT / "tests").exists()
 
 

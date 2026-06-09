@@ -293,6 +293,10 @@ def _repo_path(relative_path: str) -> str:
     return os.path.join(_REPO_ROOT, *relative_path.split("/"))
 
 
+def _is_generated_package_metadata_path(relative_path: str) -> bool:
+    return any(part.endswith(".egg-info") for part in os.path.normpath(relative_path).split(os.sep))
+
+
 def _read_text(relative_path: str) -> str:
     with open(_repo_path(relative_path), encoding="utf-8") as handle:
         return handle.read()
@@ -540,14 +544,28 @@ def _skeleton_immutability_findings() -> list[str]:
         if os.path.exists(os.path.join(source_root, filename)):
             findings.append(f"forbidden skeleton runtime file exists: {filename}")
     actual_files: set[str] = set()
+    generated_metadata_files: set[str] = set()
+    for root, dirs, files in os.walk(skeleton_root):
+        dirs[:] = [dirname for dirname in dirs if not dirname.endswith(".egg-info")]
+        for filename in files:
+            absolute_path = os.path.join(root, filename)
+            relative_path = os.path.relpath(absolute_path, _REPO_ROOT).replace(os.sep, "/")
+            if _is_generated_package_metadata_path(relative_path):
+                generated_metadata_files.add(relative_path)
+                continue
+            actual_files.add(relative_path)
     for root, _, files in os.walk(skeleton_root):
         for filename in files:
             absolute_path = os.path.join(root, filename)
             relative_path = os.path.relpath(absolute_path, _REPO_ROOT).replace(os.sep, "/")
-            actual_files.add(relative_path)
+            if _is_generated_package_metadata_path(relative_path):
+                generated_metadata_files.add(relative_path)
     unexpected = actual_files - required_files
     if unexpected:
         findings.append(f"unexpected skeleton files: {sorted(unexpected)}")
+    for metadata_file in generated_metadata_files:
+        if not _is_generated_package_metadata_path(metadata_file):
+            findings.append(f"unexpected generated metadata path: {metadata_file}")
 
     skeleton_pyproject = _read_toml(_SKELETON_PYPROJECT_FILE)
     project = skeleton_pyproject.get("project")

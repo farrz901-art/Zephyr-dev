@@ -37,6 +37,14 @@ REGISTRATION1 makes the inert `zephyr-vlm` skeleton visible to the root dev envi
 
 Future dependency, runtime, model, GPU, provider, worker, and package implementation work remains separate.
 
+## FIX0 Note
+
+CI/local editable workspace registration may generate `packages/zephyr-vlm/src/*.egg-info` metadata. Generated egg-info metadata is not package source, is not runtime code, and must not be committed as package source.
+
+FIX0 retargets skeleton immutability audits to ignore only generated `*.egg-info` metadata while continuing to reject runtime modules, worker modules, provider adapters, dependency specs, package source drift, model/GPU/provider behavior, and `packages/zephyr-ocr`.
+
+FIX0 does not change root `pyproject.toml`, `uv.lock`, skeleton source files, dependencies, runtime modules, model/GPU/provider behavior, or package readiness.
+
 ## Validation Commands Run
 
 - git status --short
