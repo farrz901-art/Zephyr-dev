@@ -32,8 +32,8 @@ _EXPECTED_FALSE_FLAGS = {
     "MODEL_DOWNLOAD_AVAILABLE",
     "GPU_RUNTIME_AVAILABLE",
 }
+_RUNTIME_SKELETON_PATH = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 _RUNTIME_DRIFT_FILES = {
-    "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
     "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
     "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
@@ -189,6 +189,21 @@ def _contains_executable_zephyr_vlm_import(relative_path: str) -> bool:
     return False
 
 
+def _runtime_skeleton_is_inert() -> bool:
+    tree = _parse(_RUNTIME_SKELETON_PATH)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            return False
+        if isinstance(node, ast.Import):
+            return False
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                return False
+    return True
+
+
 def test_vlm_package_import_exposure_imports_only_inert_metadata() -> None:
     module = _import_zephyr_vlm_metadata_module()
 
@@ -210,6 +225,8 @@ def test_vlm_package_import_exposure_does_not_import_runtime_submodules() -> Non
     ]
 
     assert missing_runtime_files == []
+    assert os.path.exists(_repo_path(_RUNTIME_SKELETON_PATH))
+    assert _runtime_skeleton_is_inert()
     assert not os.path.exists(_repo_path("packages/zephyr-vlm/tests"))
     assert not os.path.exists(_repo_path("packages/zephyr-ocr"))
 
@@ -300,6 +317,7 @@ def test_vlm_package_import_exposure_generated_egg_info_is_not_tracked_or_source
     allowed_source_files = [
         "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
         "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+        _RUNTIME_SKELETON_PATH,
     ]
     generated_metadata_files: list[str] = []
     for root, dirs, filenames in os.walk(_repo_path("packages/zephyr-vlm/src")):

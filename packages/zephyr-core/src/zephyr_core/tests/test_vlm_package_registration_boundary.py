@@ -17,6 +17,7 @@ _SKELETON_PYPROJECT = "packages/zephyr-vlm/pyproject.toml"
 _SKELETON_README = "packages/zephyr-vlm/README.md"
 _SKELETON_INIT = "packages/zephyr-vlm/src/zephyr_vlm/__init__.py"
 _SKELETON_PY_TYPED = "packages/zephyr-vlm/src/zephyr_vlm/py.typed"
+_SKELETON_RUNTIME = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 
 _EXISTING_ROOT_PROJECT_DEPENDENCIES = {
     "boto3>=1.42.97",
@@ -68,7 +69,6 @@ _FORBIDDEN_SKELETON_STRINGS = {
     "secret",
 }
 _FORBIDDEN_RUNTIME_FILES = {
-    "runtime.py",
     "worker.py",
     "provider.py",
     "adapter.py",
@@ -277,7 +277,9 @@ def test_vlm_package_registration_has_no_runtime_files_or_ocr_package() -> None:
     assert source_files == {
         os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/__init__.py"),
         os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/py.typed"),
+        os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/runtime.py"),
     }
+    assert _runtime_skeleton_is_inert()
     assert all(_is_generated_package_metadata_path(path) for path in generated_metadata_files)
     assert not os.path.exists(_repo_path("packages/zephyr-vlm/tests"))
     assert not os.path.exists(_repo_path("packages/zephyr-ocr"))
@@ -305,10 +307,26 @@ def test_vlm_package_registration_skeleton_files_have_no_forbidden_material_stri
             _read_text(_SKELETON_PYPROJECT),
             _read_text(_SKELETON_INIT),
             _read_text(_SKELETON_PY_TYPED),
+            _read_text(_SKELETON_RUNTIME),
         ]
     ).lower()
 
     assert not any(marker in skeleton_text for marker in _FORBIDDEN_SKELETON_STRINGS)
+
+
+def _runtime_skeleton_is_inert() -> bool:
+    tree = ast.parse(_read_text(_SKELETON_RUNTIME), filename=_SKELETON_RUNTIME)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            return False
+        if isinstance(node, ast.Import):
+            return False
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                return False
+    return True
 
 
 def test_vlm_package_registration_retargeted_audits_keep_runtime_denial_checks() -> None:

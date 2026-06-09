@@ -13,6 +13,7 @@ pytestmark = [pytest.mark.contract]
 _CONTRACTS_MODULE = "zephyr_core.contracts.v2.vlm_package_import_exposure_plan_contracts"
 _FIXTURES_MODULE = "zephyr_core.contracts.v2.vlm_package_import_exposure_plan_fixtures"
 _REGISTRATION_MODULE = "zephyr_core.contracts.v2.vlm_package_registration_plan_contracts"
+_RUNTIME_SKELETON_PATH = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 
 _REQUIRED_FILES = (
     "packages/zephyr-core/src/zephyr_core/contracts/v2/"
@@ -30,6 +31,7 @@ _REQUIRED_FILES = (
     "packages/zephyr-vlm/pyproject.toml",
     "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
     "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+    _RUNTIME_SKELETON_PATH,
 )
 _NEW_QA_FILES = (
     "packages/zephyr-core/src/zephyr_core/tests/"
@@ -286,7 +288,6 @@ _FORBIDDEN_FIXTURE_VALUE_MARKERS = (
     "runtime_object",
 )
 _RUNTIME_DRIFT_FILES = {
-    "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
     "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
     "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
@@ -709,9 +710,11 @@ def _root_lock_skeleton_mutation_findings() -> list[str]:
     allowed_source_files = [
         "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
         "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+        _RUNTIME_SKELETON_PATH,
     ]
     if _filtered_zephyr_vlm_source_files() != allowed_source_files:
         findings.append("zephyr-vlm source files drifted beyond inert source files")
+    findings.extend(_runtime_skeleton_inertness_findings())
     for path in sorted(_RUNTIME_DRIFT_FILES):
         if os.path.exists(_repo_path(path)):
             findings.append(f"forbidden VLM runtime/source file exists: {path}")
@@ -735,6 +738,24 @@ def _root_lock_skeleton_mutation_findings() -> list[str]:
     ):
         if marker not in readme_text:
             findings.append(f"zephyr-vlm README missing inert marker: {marker}")
+    return findings
+
+
+def _runtime_skeleton_inertness_findings() -> list[str]:
+    findings: list[str] = []
+    if not os.path.exists(_repo_path(_RUNTIME_SKELETON_PATH)):
+        return ["runtime.py skeleton is missing"]
+    tree = _parse(_RUNTIME_SKELETON_PATH)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            findings.append("runtime.py defines executable runtime symbol")
+        if isinstance(node, ast.Import):
+            findings.append("runtime.py has forbidden import")
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                findings.append("runtime.py has non-Final import")
     return findings
 
 

@@ -20,6 +20,7 @@ _SKELETON_README = "packages/zephyr-vlm/README.md"
 _SKELETON_PYPROJECT = "packages/zephyr-vlm/pyproject.toml"
 _SKELETON_INIT = "packages/zephyr-vlm/src/zephyr_vlm/__init__.py"
 _SKELETON_PY_TYPED = "packages/zephyr-vlm/src/zephyr_vlm/py.typed"
+_SKELETON_RUNTIME = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 _REGISTRATION_TEST = (
     "packages/zephyr-core/src/zephyr_core/tests/test_vlm_package_registration_boundary.py"
 )
@@ -50,9 +51,9 @@ _REQUIRED_SCANNED_FILES = {
 _ALLOWED_FILTERED_SOURCE_FILES = {
     os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/__init__.py"),
     os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/py.typed"),
+    os.path.normpath("packages/zephyr-vlm/src/zephyr_vlm/runtime.py"),
 }
 _FORBIDDEN_RUNTIME_FILES = {
-    "runtime.py",
     "worker.py",
     "provider.py",
     "adapter.py",
@@ -390,6 +391,24 @@ def _source_drift_findings() -> list[str]:
     return [f"unexpected source files {sorted(source_files)}"]
 
 
+def _runtime_skeleton_inertness_findings() -> list[str]:
+    findings: list[str] = []
+    if not os.path.exists(_repo_path(_SKELETON_RUNTIME)):
+        return ["runtime.py skeleton is missing"]
+    tree = ast.parse(_read_text(_SKELETON_RUNTIME), filename=_SKELETON_RUNTIME)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            findings.append("runtime.py defines executable runtime symbol")
+        if isinstance(node, ast.Import):
+            findings.append("runtime.py has forbidden import")
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                findings.append("runtime.py has non-Final import")
+    return findings
+
+
 def _provider_model_gpu_findings() -> list[str]:
     findings: list[str] = []
     lock_section = _uv_lock_package_section("zephyr-vlm").lower()
@@ -399,6 +418,7 @@ def _provider_model_gpu_findings() -> list[str]:
             _read_text(_SKELETON_PYPROJECT),
             _read_text(_SKELETON_INIT),
             _read_text(_SKELETON_PY_TYPED),
+            _read_text(_SKELETON_RUNTIME),
         )
     ).lower()
     for marker in _FORBIDDEN_MATERIAL_STRINGS:
@@ -480,6 +500,7 @@ def test_vlm_package_registration_qa_generated_egg_info_is_metadata_only() -> No
 
 def test_vlm_package_registration_qa_no_runtime_worker_provider_model_gpu_files() -> None:
     assert _runtime_file_findings() == []
+    assert _runtime_skeleton_inertness_findings() == []
     assert _source_drift_findings() == []
 
 

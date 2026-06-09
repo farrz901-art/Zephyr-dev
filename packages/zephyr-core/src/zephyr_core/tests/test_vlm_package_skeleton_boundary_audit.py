@@ -17,6 +17,7 @@ _README_PATH = _ROOT / "packages/zephyr-vlm/README.md"
 _PACKAGE_PYPROJECT_PATH = _ROOT / "packages/zephyr-vlm/pyproject.toml"
 _INIT_PATH = _ROOT / "packages/zephyr-vlm/src/zephyr_vlm/__init__.py"
 _PY_TYPED_PATH = _ROOT / "packages/zephyr-vlm/src/zephyr_vlm/py.typed"
+_RUNTIME_PATH = _ROOT / "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 _ROOT_PYPROJECT_PATH = _ROOT / "pyproject.toml"
 _UV_LOCK_PATH = _ROOT / "uv.lock"
 
@@ -40,7 +41,6 @@ _STALE_AUDIT_PATHS = (
 )
 
 _FORBIDDEN_RUNTIME_FILES = (
-    "runtime.py",
     "worker.py",
     "provider.py",
     "adapter.py",
@@ -56,6 +56,7 @@ _FORBIDDEN_RUNTIME_FILES = (
 _ALLOWED_SOURCE_FILES = {
     (_ROOT / "packages/zephyr-vlm/src/zephyr_vlm/__init__.py").as_posix(),
     (_ROOT / "packages/zephyr-vlm/src/zephyr_vlm/py.typed").as_posix(),
+    (_ROOT / "packages/zephyr-vlm/src/zephyr_vlm/runtime.py").as_posix(),
 }
 
 _FORBIDDEN_MATERIAL_STRINGS = (
@@ -227,6 +228,21 @@ def _init_exports() -> list[str]:
     return []
 
 
+def _runtime_skeleton_is_inert() -> bool:
+    tree = ast.parse(_read_text(_RUNTIME_PATH), filename=_rel(_RUNTIME_PATH))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return False
+        if isinstance(node, ast.Import):
+            return False
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                return False
+    return True
+
+
 def _uv_lock_data() -> Mapping[str, object]:
     return _read_toml(_UV_LOCK_PATH)
 
@@ -353,13 +369,15 @@ def test_vlm_package_skeleton_qa1_has_no_forbidden_runtime_files() -> None:
 
     assert forbidden_paths == []
     assert source_files == _ALLOWED_SOURCE_FILES
+    assert _RUNTIME_PATH.is_file()
+    assert _runtime_skeleton_is_inert()
     assert all(_is_generated_package_metadata_path(path) for path in generated_metadata_files)
     assert not (_SKELETON_ROOT / "tests").exists()
 
 
 def test_vlm_package_skeleton_qa1_has_no_forbidden_material_strings() -> None:
     findings: list[str] = []
-    for path in (_README_PATH, _PACKAGE_PYPROJECT_PATH, _INIT_PATH, _PY_TYPED_PATH):
+    for path in (_README_PATH, _PACKAGE_PYPROJECT_PATH, _INIT_PATH, _PY_TYPED_PATH, _RUNTIME_PATH):
         text = _read_text(path).lower()
         for marker in _FORBIDDEN_MATERIAL_STRINGS:
             if marker in text:

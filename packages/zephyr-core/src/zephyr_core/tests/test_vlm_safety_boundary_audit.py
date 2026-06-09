@@ -317,6 +317,7 @@ def _audit_inert_zephyr_vlm_skeleton() -> list[dict[str, str]]:
         "packages/zephyr-vlm/pyproject.toml",
         "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
         "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+        "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     }
     for path in sorted(required_files):
         if not os.path.isfile(_repo_path(path)):
@@ -324,7 +325,6 @@ def _audit_inert_zephyr_vlm_skeleton() -> list[dict[str, str]]:
 
     forbidden_paths = {
         "packages/zephyr-vlm/tests",
-        "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
         "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
         "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
         "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
@@ -344,6 +344,7 @@ def _audit_inert_zephyr_vlm_skeleton() -> list[dict[str, str]]:
     allowed_source_files = {
         os.path.normpath(_repo_path("packages/zephyr-vlm/src/zephyr_vlm/__init__.py")),
         os.path.normpath(_repo_path("packages/zephyr-vlm/src/zephyr_vlm/py.typed")),
+        os.path.normpath(_repo_path("packages/zephyr-vlm/src/zephyr_vlm/runtime.py")),
     }
     if os.path.isdir(source_root):
         for root, _dirs, files in os.walk(source_root):
@@ -352,6 +353,7 @@ def _audit_inert_zephyr_vlm_skeleton() -> list[dict[str, str]]:
                 if source_file not in allowed_source_files:
                     relative = os.path.relpath(source_file, _REPO_ROOT).replace(os.sep, "/")
                     findings.append(_finding(relative, "forbidden package source file"))
+    findings.extend(_audit_runtime_skeleton_inertness())
 
     pyproject_path = "packages/zephyr-vlm/pyproject.toml"
     if os.path.isfile(_repo_path(pyproject_path)):
@@ -486,6 +488,25 @@ def _audit_inert_zephyr_vlm_skeleton() -> list[dict[str, str]]:
         ):
             if marker in text:
                 findings.append(_finding(path, f"forbidden material {marker}"))
+    return findings
+
+
+def _audit_runtime_skeleton_inertness() -> list[dict[str, str]]:
+    runtime_path = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
+    if not os.path.exists(_repo_path(runtime_path)):
+        return [_finding(runtime_path, "missing runtime skeleton file")]
+    findings: list[dict[str, str]] = []
+    tree = _parse(runtime_path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            findings.append(_finding(runtime_path, "runtime.py defines executable runtime symbol"))
+        if isinstance(node, ast.Import):
+            findings.append(_finding(runtime_path, "runtime.py has forbidden import"))
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                findings.append(_finding(runtime_path, "runtime.py has non-Final import"))
     return findings
 
 

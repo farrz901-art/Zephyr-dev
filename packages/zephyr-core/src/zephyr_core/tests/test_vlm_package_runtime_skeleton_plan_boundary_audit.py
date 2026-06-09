@@ -32,6 +32,7 @@ _FIXTURE_TEST_PATH = (
 _IMPORT_EXPOSURE_TEST_PATH = (
     "packages/zephyr-core/src/zephyr_core/tests/test_vlm_package_import_exposure_boundary.py"
 )
+_RUNTIME_SKELETON_PATH = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 _REQUIRED_FILES = (
     _CONTRACT_PATH,
     _FIXTURE_PATH,
@@ -46,6 +47,7 @@ _REQUIRED_FILES = (
     "packages/zephyr-vlm/pyproject.toml",
     "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
     "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+    _RUNTIME_SKELETON_PATH,
 )
 _QA_FILES = (
     "packages/zephyr-core/src/zephyr_core/tests/"
@@ -312,7 +314,6 @@ _FORBIDDEN_VALUE_MARKERS = (
     "runtime_object",
 )
 _RUNTIME_FILES = {
-    "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
     "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
     "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
@@ -705,6 +706,7 @@ def _fixture_safety_findings() -> list[str]:
 
 def _actual_runtime_skeleton_findings() -> list[str]:
     findings: list[str] = []
+    findings.extend(_runtime_skeleton_inertness_findings())
     for runtime_path in sorted(_RUNTIME_FILES):
         if os.path.exists(_repo_path(runtime_path)):
             findings.append(f"runtime skeleton file exists: {runtime_path}")
@@ -731,6 +733,24 @@ def _actual_runtime_skeleton_findings() -> list[str]:
     ):
         if report.get(key) is not False:
             findings.append(f"runtime skeleton plan report does not keep {key}=false")
+    return findings
+
+
+def _runtime_skeleton_inertness_findings() -> list[str]:
+    findings: list[str] = []
+    if not os.path.exists(_repo_path(_RUNTIME_SKELETON_PATH)):
+        return ["runtime.py skeleton is missing"]
+    tree = _parse(_RUNTIME_SKELETON_PATH)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            findings.append("runtime.py defines executable runtime symbol")
+        if isinstance(node, ast.Import):
+            findings.append("runtime.py has forbidden import")
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                findings.append("runtime.py has non-Final import")
     return findings
 
 
@@ -816,6 +836,7 @@ def _root_lock_skeleton_mutation_findings() -> list[str]:
     if _filtered_zephyr_vlm_source_files() != [
         "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
         "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+        _RUNTIME_SKELETON_PATH,
     ]:
         findings.append("zephyr-vlm filtered source files are not inert skeleton files only")
     if os.path.exists(_repo_path("packages/zephyr-vlm/tests")):

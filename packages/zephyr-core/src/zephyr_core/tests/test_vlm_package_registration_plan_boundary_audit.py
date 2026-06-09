@@ -31,6 +31,7 @@ _SKELETON_README_FILE = "packages/zephyr-vlm/README.md"
 _SKELETON_PYPROJECT_FILE = "packages/zephyr-vlm/pyproject.toml"
 _SKELETON_INIT_FILE = "packages/zephyr-vlm/src/zephyr_vlm/__init__.py"
 _SKELETON_PY_TYPED_FILE = "packages/zephyr-vlm/src/zephyr_vlm/py.typed"
+_SKELETON_RUNTIME_FILE = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 
 _REQUIRED_SCANNED_FILES = {
     _CONTRACT_FILE,
@@ -44,6 +45,7 @@ _REQUIRED_SCANNED_FILES = {
     _SKELETON_PYPROJECT_FILE,
     _SKELETON_INIT_FILE,
     _SKELETON_PY_TYPED_FILE,
+    _SKELETON_RUNTIME_FILE,
 }
 _FORBIDDEN_IMPORTS = {
     "it_stream",
@@ -250,7 +252,6 @@ _FORBIDDEN_FIXTURE_VALUE_MARKERS = (
     "runtime_object",
 )
 _FORBIDDEN_SKELETON_RUNTIME_FILES = {
-    "runtime.py",
     "worker.py",
     "provider.py",
     "adapter.py",
@@ -531,6 +532,7 @@ def _skeleton_immutability_findings() -> list[str]:
         _SKELETON_PYPROJECT_FILE,
         _SKELETON_INIT_FILE,
         _SKELETON_PY_TYPED_FILE,
+        _SKELETON_RUNTIME_FILE,
     }
     for relative_path in required_files:
         if not os.path.exists(_repo_path(relative_path)):
@@ -563,6 +565,7 @@ def _skeleton_immutability_findings() -> list[str]:
     unexpected = actual_files - required_files
     if unexpected:
         findings.append(f"unexpected skeleton files: {sorted(unexpected)}")
+    findings.extend(_runtime_skeleton_inertness_findings())
     for metadata_file in generated_metadata_files:
         if not _is_generated_package_metadata_path(metadata_file):
             findings.append(f"unexpected generated metadata path: {metadata_file}")
@@ -615,6 +618,24 @@ def _skeleton_immutability_findings() -> list[str]:
     ):
         if phrase not in readme:
             findings.append(f"skeleton README missing boundary phrase: {phrase}")
+    return findings
+
+
+def _runtime_skeleton_inertness_findings() -> list[str]:
+    findings: list[str] = []
+    if not os.path.exists(_repo_path(_SKELETON_RUNTIME_FILE)):
+        return ["runtime.py skeleton is missing"]
+    tree = ast.parse(_read_text(_SKELETON_RUNTIME_FILE), filename=_SKELETON_RUNTIME_FILE)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            findings.append("runtime.py defines executable runtime symbol")
+        if isinstance(node, ast.Import):
+            findings.append("runtime.py has forbidden import")
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                findings.append("runtime.py has non-Final import")
     return findings
 
 

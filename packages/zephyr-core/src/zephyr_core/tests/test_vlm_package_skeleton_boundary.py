@@ -16,15 +16,16 @@ _README_PATH = "packages/zephyr-vlm/README.md"
 _PACKAGE_PYPROJECT_PATH = "packages/zephyr-vlm/pyproject.toml"
 _INIT_PATH = "packages/zephyr-vlm/src/zephyr_vlm/__init__.py"
 _PY_TYPED_PATH = "packages/zephyr-vlm/src/zephyr_vlm/py.typed"
+_RUNTIME_PATH = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 _ROOT_PYPROJECT_PATH = "pyproject.toml"
 _UV_LOCK_PATH = "uv.lock"
 
 _ALLOWED_SOURCE_FILES = {
     os.path.normpath(_INIT_PATH),
     os.path.normpath(_PY_TYPED_PATH),
+    os.path.normpath(_RUNTIME_PATH),
 }
 _FORBIDDEN_RUNTIME_FILES = {
-    "runtime.py",
     "worker.py",
     "provider.py",
     "adapter.py",
@@ -258,6 +259,7 @@ def test_vlm_package_skeleton_has_no_source_files_except_inert_init_and_marker()
 
     assert source_files == _ALLOWED_SOURCE_FILES
     assert all(_is_generated_package_metadata_path(path) for path in generated_metadata_files)
+    assert _runtime_skeleton_is_inert()
 
 
 def test_vlm_package_skeleton_init_has_only_future_import_and_inert_metadata() -> None:
@@ -352,11 +354,28 @@ def test_vlm_package_skeleton_has_no_forbidden_runtime_files() -> None:
     ]
 
     assert forbidden_paths == []
+    assert os.path.exists(_repo_path(_RUNTIME_PATH))
+    assert _runtime_skeleton_is_inert()
+
+
+def _runtime_skeleton_is_inert() -> bool:
+    tree = _parse(_RUNTIME_PATH)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            return False
+        if isinstance(node, ast.Import):
+            return False
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                return False
+    return True
 
 
 def test_vlm_package_skeleton_files_contain_no_runtime_or_secret_material() -> None:
     findings: list[str] = []
-    for path in (_README_PATH, _PACKAGE_PYPROJECT_PATH, _INIT_PATH, _PY_TYPED_PATH):
+    for path in (_README_PATH, _PACKAGE_PYPROJECT_PATH, _INIT_PATH, _PY_TYPED_PATH, _RUNTIME_PATH):
         text = _read_text(path).lower()
         for marker in _FORBIDDEN_SKELETON_STRINGS:
             if marker in text:

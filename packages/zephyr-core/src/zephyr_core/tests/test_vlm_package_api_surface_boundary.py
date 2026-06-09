@@ -30,6 +30,7 @@ _FALSE_FLAGS = {
     "MODEL_DOWNLOAD_AVAILABLE",
     "GPU_RUNTIME_AVAILABLE",
 }
+_RUNTIME_SKELETON_PATH = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
 _RUNTIME_MARKERS = {
     "runtime",
     "worker",
@@ -81,7 +82,6 @@ _FORBIDDEN_DEPENDENCY_MARKERS = {
     "secret",
 }
 _RUNTIME_DRIFT_FILES = {
-    "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
     "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
     "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
@@ -207,6 +207,21 @@ def _contains_executable_zephyr_vlm_import(relative_path: str) -> bool:
             ):
                 return True
     return False
+
+
+def _runtime_skeleton_is_inert() -> bool:
+    tree = _parse(_RUNTIME_SKELETON_PATH)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            return False
+        if isinstance(node, ast.Import):
+            return False
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                return False
+    return True
 
 
 def _is_generated_package_metadata_path(relative_path: str) -> bool:
@@ -374,6 +389,8 @@ def test_vlm_package_api_surface_no_new_zephyr_vlm_imports() -> None:
 
 def test_vlm_package_api_surface_no_runtime_worker_provider_model_gpu_files() -> None:
     assert [path for path in sorted(_RUNTIME_DRIFT_FILES) if os.path.exists(_repo_path(path))] == []
+    assert os.path.exists(_repo_path(_RUNTIME_SKELETON_PATH))
+    assert _runtime_skeleton_is_inert()
     assert not os.path.exists(_repo_path("packages/zephyr-vlm/tests"))
     assert not os.path.exists(_repo_path("packages/zephyr-ocr"))
 
@@ -382,6 +399,7 @@ def test_vlm_package_api_surface_generated_egg_info_is_not_tracked_or_source() -
     allowed_source_files = [
         "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
         "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+        _RUNTIME_SKELETON_PATH,
     ]
     generated_metadata_files: list[str] = []
     for root, dirs, filenames in os.walk(_repo_path("packages/zephyr-vlm/src")):

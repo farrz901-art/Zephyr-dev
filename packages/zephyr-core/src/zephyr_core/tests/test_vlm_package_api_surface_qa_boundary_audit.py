@@ -61,6 +61,7 @@ _REQUIRED_FILES = (
     "packages/zephyr-vlm/pyproject.toml",
     "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
     "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+    "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
 )
 _API_BODY_MARKERS = {
     "package_api_body",
@@ -132,7 +133,6 @@ _MODEL_DOWNLOAD_GPU_MARKERS = {
     "deepseek",
 }
 _RUNTIME_DRIFT_FILES = {
-    "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     "packages/zephyr-vlm/src/zephyr_vlm/worker.py",
     "packages/zephyr-vlm/src/zephyr_vlm/provider.py",
     "packages/zephyr-vlm/src/zephyr_vlm/adapter.py",
@@ -538,6 +538,7 @@ def _root_lock_skeleton_mutation_findings() -> list[str]:
     if _filtered_zephyr_vlm_source_files() != [
         "packages/zephyr-vlm/src/zephyr_vlm/__init__.py",
         "packages/zephyr-vlm/src/zephyr_vlm/py.typed",
+        "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
     ]:
         findings.append("zephyr-vlm filtered source files are not inert skeleton files only")
     if _read_text("packages/zephyr-vlm/src/zephyr_vlm/py.typed") != "":
@@ -576,6 +577,25 @@ def _runtime_worker_provider_model_gpu_findings() -> list[str]:
         findings.append("packages/zephyr-vlm/tests exists")
     if os.path.exists(_repo_path("packages/zephyr-ocr")):
         findings.append("packages/zephyr-ocr exists")
+    return findings
+
+
+def _runtime_skeleton_inertness_findings() -> list[str]:
+    findings: list[str] = []
+    runtime_path = "packages/zephyr-vlm/src/zephyr_vlm/runtime.py"
+    if not os.path.exists(_repo_path(runtime_path)):
+        return ["runtime.py skeleton is missing"]
+    tree = _parse(runtime_path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            findings.append("runtime.py defines executable runtime symbol")
+        if isinstance(node, ast.Import):
+            findings.append("runtime.py has forbidden import")
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            if node.module != "typing" or [alias.name for alias in node.names] != ["Final"]:
+                findings.append("runtime.py has non-Final import")
     return findings
 
 
@@ -721,6 +741,7 @@ def test_vlm_package_api_surface_qa_root_lock_and_skeleton_are_unchanged() -> No
 def test_vlm_package_api_surface_qa_no_dependency_runtime_provider_model_gpu_drift() -> None:
     assert _dependency_surface_findings() == []
     assert _runtime_worker_provider_model_gpu_findings() == []
+    assert _runtime_skeleton_inertness_findings() == []
 
 
 def test_vlm_package_api_surface_qa_no_model_connection_download_or_gpu_runtime() -> None:
