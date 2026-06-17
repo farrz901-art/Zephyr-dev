@@ -1,13 +1,23 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import cast
+from pathlib import Path
+from typing import Literal, cast
 
 from uns_stream._internal.enhanced_partition import accepted_partition_profiles
 from uns_stream.backends.base import PartitionBackend
 from uns_stream.backends.http_uns_api import HttpUnsApiBackend
+from uns_stream.partitioning.local_file_partition import (
+    default_file_partition_config_v1,
+    run_safe_local_file_partition_v1,
+)
 from uns_stream.sources import normalize_uns_input_identity_sha, process_file
 from zephyr_core import PartitionResult, PartitionStrategy
+from zephyr_core.contracts.v2.file_artifact_partition_contracts import (
+    FilePartitionConfigV1,
+    FilePartitionResultV1,
+    LocalFileArtifactV1,
+)
 
 
 def accepted_partition_profiles_for_ingest() -> tuple[str, ...]:
@@ -40,6 +50,44 @@ def normalize_uns_input_identity_sha_for_ingest(
     """Normalize UNS input identity using the supported uns-stream source dispatcher."""
 
     return normalize_uns_input_identity_sha(filename=filename, default_sha=default_sha)
+
+
+def default_local_file_partition_config_for_ingest(
+    *,
+    strategy: Literal["basic_text", "markdown_blocks"] = "basic_text",
+    max_bytes: int = 5 * 1024 * 1024,
+    encoding: str = "utf-8",
+    include_metadata: bool = True,
+) -> FilePartitionConfigV1:
+    """Build the controlled-runner local file partition config through the ingest seam."""
+
+    return default_file_partition_config_v1(
+        strategy=strategy,
+        max_bytes=max_bytes,
+        encoding=encoding,
+        include_metadata=include_metadata,
+    )
+
+
+def run_safe_local_file_partition_for_ingest(
+    *,
+    input_artifact: LocalFileArtifactV1,
+    config: FilePartitionConfigV1,
+    output_dir: str | Path,
+    run_id: str | None = None,
+    workflow_plan_id: str | None = None,
+    compile_id: str | None = None,
+) -> FilePartitionResultV1:
+    """Run the existing local file partition path without exposing partitioning internals."""
+
+    return run_safe_local_file_partition_v1(
+        input_artifact=input_artifact,
+        config=config,
+        output_dir=output_dir,
+        run_id=run_id,
+        workflow_plan_id=workflow_plan_id,
+        compile_id=compile_id,
+    )
 
 
 def process_uns_file_for_ingest(
@@ -110,6 +158,8 @@ def _as_partition_backend(backend: object) -> PartitionBackend:
 __all__ = [
     "accepted_partition_profiles_for_ingest",
     "build_http_uns_api_backend_for_ingest",
+    "default_local_file_partition_config_for_ingest",
     "normalize_uns_input_identity_sha_for_ingest",
     "process_uns_file_for_ingest",
+    "run_safe_local_file_partition_for_ingest",
 ]

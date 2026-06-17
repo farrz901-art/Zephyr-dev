@@ -5,9 +5,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from uns_stream.partitioning.local_file_partition import (
-    default_file_partition_config_v1,
-    run_safe_local_file_partition_v1,
+from uns_stream import (
+    default_local_file_partition_config_for_ingest,
+    run_safe_local_file_partition_for_ingest,
 )
 from zephyr_core.contracts.v2.controlled_workflow_runner_contracts import (
     CONTROLLED_WORKFLOW_RUNNER_CONTRACT_SCHEMA_VERSION,
@@ -253,9 +253,9 @@ def _resolve_src2_pipeline_input(
         if input_value["input_kind"] == "src2_local_text_file_partition"
         else "markdown_blocks"
     )
-    partition_result = run_safe_local_file_partition_v1(
+    partition_result = run_safe_local_file_partition_for_ingest(
         input_artifact=file_artifact,
-        config=default_file_partition_config_v1(strategy=strategy),
+        config=default_local_file_partition_config_for_ingest(strategy=strategy),
         output_dir=output_root / "partition",
         run_id=spec["workflow_run_id"],
     )

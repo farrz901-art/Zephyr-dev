@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -12,6 +12,11 @@ from zephyr_core import (
     PartitionResult,
     PartitionStrategy,
     ZephyrElement,
+)
+from zephyr_core.contracts.v2.file_artifact_partition_contracts import (
+    FilePartitionConfigV1,
+    FilePartitionResultV1,
+    LocalFileArtifactV1,
 )
 
 
@@ -105,6 +110,78 @@ def test_ingest_adapter_exposes_partition_profiles_as_stable_tuple() -> None:
 
     assert isinstance(profiles, tuple)
     assert "invoice-paddle" in profiles
+
+
+def test_ingest_adapter_builds_controlled_runner_partition_config() -> None:
+    config = ingest_adapter.default_local_file_partition_config_for_ingest(
+        strategy="markdown_blocks",
+        max_bytes=1234,
+        encoding="utf-8",
+        include_metadata=False,
+    )
+
+    assert config["partitioner_id"] == "safe_text_markdown_partitioner"
+    assert config["strategy"] == "markdown_blocks"
+    assert config["max_bytes"] == 1234
+    assert config["encoding"] == "utf-8"
+    assert config["include_metadata"] is False
+    assert config["allow_ocr"] is False
+    assert config["allow_network"] is False
+
+
+def test_ingest_adapter_runs_controlled_runner_partition_path_by_delegation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    captured: dict[str, object] = {}
+    artifact = cast(
+        "LocalFileArtifactV1",
+        {
+            "schema_version": 1,
+            "artifact_kind": "local_file_artifact",
+            "file_artifact_id": "file-1",
+            "source_id": "source-1",
+            "filename": "doc.txt",
+            "stem": "doc",
+            "extension": ".txt",
+            "media_type": "text/plain",
+            "size_bytes": 5,
+            "content_sha256": "0" * 64,
+            "path": str(tmp_path / "doc.txt"),
+            "path_identity_sha256": None,
+        },
+    )
+    config = cast("FilePartitionConfigV1", {"strategy": "basic_text"})
+    expected = cast("FilePartitionResultV1", {"output_artifact_id": "partition-1"})
+
+    def fake_run_safe_local_file_partition_v1(**kwargs: object) -> FilePartitionResultV1:
+        captured.update(kwargs)
+        return expected
+
+    monkeypatch.setattr(
+        ingest_adapter,
+        "run_safe_local_file_partition_v1",
+        fake_run_safe_local_file_partition_v1,
+    )
+
+    result = ingest_adapter.run_safe_local_file_partition_for_ingest(
+        input_artifact=artifact,
+        config=config,
+        output_dir=tmp_path / "partition",
+        run_id="run-1",
+        workflow_plan_id="workflow-1",
+        compile_id="compile-1",
+    )
+
+    assert result is expected
+    assert captured == {
+        "input_artifact": artifact,
+        "config": config,
+        "output_dir": tmp_path / "partition",
+        "run_id": "run-1",
+        "workflow_plan_id": "workflow-1",
+        "compile_id": "compile-1",
+    }
 
 
 def test_ingest_adapter_normalizes_identity_through_existing_uns_dispatcher(

@@ -74,3 +74,26 @@ def test_cli_uses_public_uns_ingest_adapter() -> None:
         module.startswith("uns_stream._internal") or module.startswith("uns_stream.backends")
         for module in imports
     )
+
+
+def test_controlled_runner_uses_public_uns_ingest_adapter() -> None:
+    controlled_runner_path = (
+        _repo_root()
+        / "packages"
+        / "zephyr-ingest"
+        / "src"
+        / "zephyr_ingest"
+        / "workflow"
+        / "controlled_runner.py"
+    )
+
+    imports = _read_imported_modules(controlled_runner_path)
+
+    assert "uns_stream" in imports
+    assert "uns_stream.partitioning.local_file_partition" not in imports
+    assert not any(
+        module.startswith("uns_stream._internal")
+        or module.startswith("uns_stream.backends")
+        or module.startswith("uns_stream.partitioning")
+        for module in imports
+    )
