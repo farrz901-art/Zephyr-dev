@@ -9,8 +9,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence, cast
 
-from uns_stream._internal.enhanced_partition import accepted_partition_profiles
-from uns_stream.backends.http_uns_api import HttpUnsApiBackend
+from uns_stream import (
+    accepted_partition_profiles_for_ingest,
+    build_http_uns_api_backend_for_ingest,
+)
 from zephyr_core import RunContext
 from zephyr_core.contracts.v1.document_ref import DocumentRef
 from zephyr_core.contracts.v1.enums import PartitionStrategy
@@ -292,7 +294,7 @@ def _add_runlike_args(*, p: argparse.ArgumentParser, paths_required: bool) -> No
     p.add_argument(
         "--profile",
         default=None,
-        choices=list(accepted_partition_profiles()),
+        choices=list(accepted_partition_profiles_for_ingest()),
         help="Enhanced partition profile. Heavy profiles are opt-in.",
     )
     p.add_argument(
@@ -2601,11 +2603,10 @@ def _build_backend(*, cmd: RunCmd) -> object | None:
     if cmd.backend != "uns-api":
         return None
 
-    return HttpUnsApiBackend(
+    return build_http_uns_api_backend_for_ingest(
         url=cmd.uns_api_url,
         api_key=cmd.uns_api_key,
         timeout_s=cmd.uns_api_timeout_s,
-        transport=None,
     )
 
 

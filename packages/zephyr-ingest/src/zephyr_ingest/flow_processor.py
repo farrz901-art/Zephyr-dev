@@ -6,9 +6,10 @@ from typing import Any, Literal, Mapping, Protocol, cast
 
 from it_stream import ItProcessResultV1, normalize_it_input_identity_sha
 from it_stream.service import process_file as process_it_file
-from uns_stream.backends.base import PartitionBackend
-from uns_stream.sources import normalize_uns_input_identity_sha
-from uns_stream.sources import process_file as process_uns_file
+from uns_stream import (
+    normalize_uns_input_identity_sha_for_ingest,
+    process_uns_file_for_ingest,
+)
 from zephyr_core import DocumentRef, PartitionResult, PartitionStrategy
 
 FlowKind = Literal["uns", "it"]
@@ -141,11 +142,11 @@ class UnsFlowProcessor:
         sha256: str,
     ) -> PartitionResult:
         partition_kwargs = cast("dict[str, Any]", dict(self.partition_options))
-        return process_uns_file(
+        return process_uns_file_for_ingest(
             filename=doc.uri,
             strategy=strategy if self.strategy_was_explicit else None,
             unique_element_ids=unique_element_ids,
-            backend=cast("PartitionBackend | None", self.backend),
+            backend=self.backend,
             run_id=run_id,
             pipeline_version=pipeline_version,
             sha256=sha256,
@@ -206,7 +207,10 @@ def normalize_flow_input_identity_sha(
     if flow_kind == "it":
         return normalize_it_input_identity_sha(filename=filename, default_sha=default_sha)
     if flow_kind == "uns":
-        return normalize_uns_input_identity_sha(filename=filename, default_sha=default_sha)
+        return normalize_uns_input_identity_sha_for_ingest(
+            filename=filename,
+            default_sha=default_sha,
+        )
     return default_sha
 
 
