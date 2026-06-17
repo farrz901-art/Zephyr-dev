@@ -1,0 +1,218 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT2-PACKAGE-DEEPDIVE",
+  "baseline_sha": "6034409c892074eef1a90c4e4f77631d511cef16",
+  "inventory_type": "package_deepdive_kernel_reality_inventory",
+  "packages_audited": [
+    "zephyr-ingest",
+    "uns-stream",
+    "it-stream",
+    "zephyr-core"
+  ],
+  "ingest_inventory": [
+    {
+      "area": "package_manifest",
+      "paths": [
+        "packages/zephyr-ingest/pyproject.toml"
+      ],
+      "evidence": "Depends on httpx, it-stream, uns-stream, zephyr-core; optional kafka, weaviate, and s3 extras; exposes zephyr-ingest CLI script.",
+      "classification": "real orchestration package with optional destination/runtime extras"
+    },
+    {
+      "area": "runner_worker_queue",
+      "paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/worker_runtime.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/spool_queue.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_queue.py"
+      ],
+      "evidence": "TaskV1 -> FlowProcessor -> Delivery path exists with local runner artifacts and polling worker runtime.",
+      "classification": "real local kernel behavior, not production scheduler"
+    },
+    {
+      "area": "delivery",
+      "paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations",
+        "packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/delivery_idempotency.py"
+      ],
+      "evidence": "Ten destination families plus replay and idempotency normalization are present.",
+      "classification": "real delivery adapters with local/operator reliability boundaries"
+    },
+    {
+      "area": "config_spec_observability",
+      "paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/config",
+        "packages/zephyr-ingest/src/zephyr_ingest/spec",
+        "packages/zephyr-ingest/src/zephyr_ingest/obs",
+        "packages/zephyr-ingest/src/zephyr_ingest/health_server.py"
+      ],
+      "evidence": "Config snapshots, spec registry, Prometheus export, batch reports, and health endpoints exist.",
+      "classification": "real operator/config support with mixed validation residue"
+    }
+  ],
+  "uns_stream_inventory": [
+    {
+      "area": "package_manifest",
+      "paths": [
+        "packages/uns-stream/pyproject.toml"
+      ],
+      "evidence": "Depends on unstructured==0.22.28, pydantic, tenacity, httpx, en-core-web-sm, zephyr-core; many optional unstructured extras.",
+      "classification": "real document processing package with dependency-heavy local backend"
+    },
+    {
+      "area": "partition_runtime",
+      "paths": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/backends/local_unstructured.py",
+        "packages/uns-stream/src/uns_stream/partition"
+      ],
+      "evidence": "Partition service and local Unstructured backend invoke unstructured partition functions and normalize to Zephyr elements.",
+      "classification": "real document partition behavior"
+    },
+    {
+      "area": "sources_chunk_embedding_vector",
+      "paths": [
+        "packages/uns-stream/src/uns_stream/sources",
+        "packages/uns-stream/src/uns_stream/chunking",
+        "packages/uns-stream/src/uns_stream/embedding",
+        "packages/uns-stream/src/uns_stream/vector_staging"
+      ],
+      "evidence": "Bounded source specs, rule-based chunking, deterministic/provider embedding helpers, and vector payload staging exist.",
+      "classification": "real modules with bounded support and output-adjacent artifacts"
+    },
+    {
+      "area": "ocr_boundary",
+      "paths": [
+        "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+        "packages/uns-stream/src/uns_stream/_internal/ocr_agents.py"
+      ],
+      "evidence": "PaddleOCR/Tesseract runtime helper behavior is internal and backend-local.",
+      "classification": "real OCR seam, not VLM/provider runtime"
+    }
+  ],
+  "it_stream_inventory": [
+    {
+      "area": "package_manifest",
+      "paths": [
+        "packages/it-stream/pyproject.toml"
+      ],
+      "evidence": "Depends only on zephyr-core.",
+      "classification": "lightweight structured-flow package"
+    },
+    {
+      "area": "local_v1_read_checkpoint_resume",
+      "paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/it-stream/src/it_stream/resume.py"
+      ],
+      "evidence": "Record/state/log normalization, structured read envelopes, checkpoints, and resume compatibility exist.",
+      "classification": "real local V1 structured semantics"
+    },
+    {
+      "area": "source_adapters",
+      "paths": [
+        "packages/it-stream/src/it_stream/sources"
+      ],
+      "evidence": "HTTP cursor, PostgreSQL incremental, ClickHouse incremental, Kafka partition, and MongoDB incremental source modules exist.",
+      "classification": "real bounded source adapters, not generic connector platform"
+    },
+    {
+      "area": "discover_catalog_vector_handoff",
+      "paths": [
+        "packages/it-stream/src/it_stream/structured_sync_contracts.py",
+        "packages/it-stream/src/it_stream/vector_handoff.py"
+      ],
+      "evidence": "Discover/catalog contracts and vector handoff artifacts exist, but runtime discover/catalog and vector DB execution are not present.",
+      "classification": "contract/artifact boundary"
+    }
+  ],
+  "core_inventory": [
+    {
+      "area": "package_manifest",
+      "paths": [
+        "packages/zephyr-core/pyproject.toml"
+      ],
+      "evidence": "No runtime dependencies.",
+      "classification": "dependency-light contract package"
+    },
+    {
+      "area": "stable_top_level",
+      "paths": [
+        "packages/zephyr-core/src/zephyr_core/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/run_context.py",
+        "packages/zephyr-core/src/zephyr_core/versioning.py"
+      ],
+      "evidence": "Exports core partition/document/run/error primitives.",
+      "classification": "stable core public surface"
+    },
+    {
+      "area": "contracts_v2",
+      "paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "evidence": "127 v2 files; v2 __init__.py has 4128 lines and a large flat export list including runtime, planning, and fixture families.",
+      "classification": "mixed stable/runtime/planning/test support surface"
+    }
+  ],
+  "cross_package_coupling_inventory": [
+    {
+      "coupling": "ingest imports uns internals",
+      "paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/workflow/controlled_runner.py"
+      ],
+      "evidence": "Imports uns_stream._internal.enhanced_partition and uns_stream.partitioning.local_file_partition."
+    },
+    {
+      "coupling": "ingest hard-codes it/uns processors",
+      "paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py"
+      ],
+      "evidence": "Direct imports from it_stream.service and uns_stream.sources and string flow_kind switch."
+    },
+    {
+      "coupling": "core planning contracts exported next to runtime contracts",
+      "paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py"
+      ],
+      "evidence": "Flat v2 export contains P6K/doc-runtime/VLM planning symbols and real runtime contract symbols."
+    }
+  ],
+  "test_signal_inventory": [
+    {
+      "package": "zephyr-ingest",
+      "src_py": 106,
+      "test_py": 160,
+      "signal": "substantial real behavior tests plus many validation/runtime-boundary and P45 helper tests"
+    },
+    {
+      "package": "uns-stream",
+      "src_py": 75,
+      "test_py": 37,
+      "signal": "real partition/source/chunk/vector tests with dependency/runtime optionality checks"
+    },
+    {
+      "package": "it-stream",
+      "src_py": 20,
+      "test_py": 22,
+      "signal": "real source/checkpoint/sync/vector-handoff tests with bounded local V1 semantics"
+    },
+    {
+      "package": "zephyr-core",
+      "src_py": 139,
+      "test_py": 198,
+      "signal": "many contract/fixture/boundary tests; runtime behavior tests are less dominant"
+    }
+  ],
+  "validation_policy": [
+    "git status --short",
+    "git diff --stat",
+    "git diff --check",
+    "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+    "make check",
+    "make test-core"
+  ]
+}

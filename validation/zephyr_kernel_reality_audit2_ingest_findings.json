@@ -1,0 +1,349 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT2-PACKAGE-DEEPDIVE",
+  "package": "zephyr-ingest",
+  "baseline_sha": "6034409c892074eef1a90c4e4f77631d511cef16",
+  "seed_items_checked": 22,
+  "findings": [
+    {
+      "id": "AUDIT2-INGEST-001",
+      "area": "runner",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py"
+      ],
+      "evidence": "RunnerConfig owns local out_root/destination/retry/partition options; run_documents/process_task write run_meta and delivery_receipt artifacts under out_root and retry with time.sleep backoff. The runner still supports the legacy partition_fn adapter path.",
+      "real_kernel_impact": "Runner is a real local orchestration kernel, not a production scheduler. It mixes processing, artifact layout, retry, delivery, and reporting concerns in one module.",
+      "recommended_next_step": "Split production-neutral task execution semantics from local artifact runner concerns before adding wider runtime behavior.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-002",
+      "area": "cli",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py"
+      ],
+      "evidence": "cli.py defines run, worker, replay-delivery, config, spec, dlq-prune, bench, metrics export, and queue commands; it also constructs destination clients and imports uns_stream._internal.enhanced_partition.",
+      "real_kernel_impact": "CLI is a large dev/operator surface and current behavior composition point, not a final product/API boundary. Public CLI flags risk becoming accidental platform contracts.",
+      "recommended_next_step": "Classify CLI commands as operator, dev, validation, or public before stabilizing any command or output shape.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-003",
+      "area": "sqlite",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_queue.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_lock_provider.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations/sqlite.py"
+      ],
+      "evidence": "sqlite_queue.py and sqlite_lock_provider.py use sqlite3.connect(self.db_path), CREATE TABLE IF NOT EXISTS, and row-level status updates; sqlite destination upserts one delivery record by identity key.",
+      "real_kernel_impact": "SQLite is a useful local durable backend, but no explicit migration, WAL/timeout policy, or production concurrency profile is visible in the backend layer.",
+      "recommended_next_step": "Document SQLite as local/optional or add explicit WAL, timeout, migration, and concurrency policy if it is retained as a production backend.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-004",
+      "area": "queue_spool",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/spool_queue.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_queue.py"
+      ],
+      "evidence": "QueueBackendWorkSource can claim one task and optionally wrap a LockProvider. CLI queue inspect/requeue is explicitly local. SQLite and spool backends exist, but semantics remain process/local-backend shaped.",
+      "real_kernel_impact": "Queueing is real and testable but not yet a distributed scheduler queue. Multi-worker safety depends on backend and lock-provider details.",
+      "recommended_next_step": "Define local queue support level and explicit guarantees for duplicate prevention, redrive, poison, and multi-worker claims.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-005",
+      "area": "worker_runtime",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/worker_runtime.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/health_server.py"
+      ],
+      "evidence": "WorkerRuntime.run polls a WorkSource in a while loop, sleeps by poll_interval_ms, and supports request_draining/request_stopping. Health/metrics are bound by the worker command, not a supervisor.",
+      "real_kernel_impact": "Worker runtime is real single-process polling with drain/stop hooks, but not a full production process model with fleet coordination or backpressure ownership.",
+      "recommended_next_step": "Separate single-process worker guarantees from future multi-worker/fleet guarantees and add explicit backpressure policy.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-006",
+      "area": "source_layer",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/sources/local_file.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sources/source_artifacts.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/source_contracts.py"
+      ],
+      "evidence": "LocalFileSource iter_documents yields DocumentRef for local paths. source_artifacts.py normalizes local_text_file and inline payloads into source_artifact_payload.json/source_artifact_manifest.json.",
+      "real_kernel_impact": "The source layer has real local artifact support but is not a complete source lifecycle/discovery abstraction. Incremental discovery is delegated to flow-specific sources.",
+      "recommended_next_step": "Keep source-artifact local support, but clarify which source abstraction belongs in ingest versus flow packages.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-007",
+      "area": "flow_processor",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py"
+      ],
+      "evidence": "flow_processor.py imports process_file from uns_stream.sources and it_stream.service directly, defines DEFAULT_FLOW_KIND='uns', and builds UnsFlowProcessor/ItFlowProcessor by string flow_kind.",
+      "real_kernel_impact": "Flow dispatch is real but narrow: it is a two-branch implementation rather than a generalized capability routing system.",
+      "recommended_next_step": "Define a stable flow processor plugin boundary before adding more flow families or capability routing.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-008",
+      "area": "destination_delivery",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations",
+        "packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/delivery_idempotency.py"
+      ],
+      "evidence": "Destinations cover filesystem, webhook, sqlite, kafka, weaviate, s3, opensearch, clickhouse, mongodb, loki, and fanout. Replay sinks normalize delivery payloads and idempotency keys.",
+      "real_kernel_impact": "Delivery coverage is substantial, but transactional compensation and cross-destination partial-failure policy are not platform-owned beyond receipt summaries.",
+      "recommended_next_step": "Separate per-destination reliable single-payload semantics from future fanout/transaction semantics.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-009",
+      "area": "config_spec",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/config",
+        "packages/zephyr-ingest/src/zephyr_ingest/spec",
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py"
+      ],
+      "evidence": "Config is TOML/env/CLI driven with ConfigSnapshotV1 and spec registry. CLI merges CLI > file > default and records ConfigValueSource for many fields.",
+      "real_kernel_impact": "Config/spec are real local runtime configuration surfaces, but ownership between platform config, connector spec, validation env, and CLI defaults is still mixed.",
+      "recommended_next_step": "Create a config ownership map before treating V1 config/spec as production configuration API.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-010",
+      "area": "observability",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/obs",
+        "packages/zephyr-ingest/src/zephyr_ingest/health_server.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py"
+      ],
+      "evidence": "batch_report_v1 wrappers, Prometheus text rendering, healthz endpoints, and run report counters exist; traces are not a first-class runtime system.",
+      "real_kernel_impact": "Observability is useful for local/operator inspection but not yet a complete production telemetry layer.",
+      "recommended_next_step": "Preserve batch_report and health facts, then define event/metric/tracing boundaries separately.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-011",
+      "area": "artifact_storage",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/package_manifest.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/run_index.py"
+      ],
+      "evidence": "Runner writes per-task directories under out_root, run_meta.json, delivery_receipt.json, package manifests, and batch_report.json. CLI defaults include .cache/out.",
+      "real_kernel_impact": "Artifact storage is concrete but local-filesystem oriented; lifecycle, retention, cleanup, and durable storage mapping need explicit policy.",
+      "recommended_next_step": "Define artifact-store contract and retention policy before treating out_root layout as production storage.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-012",
+      "area": "bench_acceptance",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/testing/p5_benchmark.py"
+      ],
+      "evidence": "CLI bench command is described as 'Run a local benchmark' and defaults bench output to .cache/bench. p5_benchmark.py drives local benchmark/validation scenarios.",
+      "real_kernel_impact": "Benchmarking exists as local tooling and should not be mistaken for production scoring or acceptance.",
+      "recommended_next_step": "Rename or index local bench outputs as operator/dev evidence until production benchmark policy exists.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-013",
+      "area": "legacy_partition_fn_adapter",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py"
+      ],
+      "evidence": "CallableFlowProcessor is documented as a compatibility adapter for legacy partition_fn call sites; runner still accepts partition_fn and maps it into the processor path.",
+      "real_kernel_impact": "Compatibility is useful but keeps old UNS-centered invocation shape alive inside the orchestrator.",
+      "recommended_next_step": "Deprecate or fence partition_fn compatibility once all supported callers use FlowProcessor.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-014",
+      "area": "contract_schema_version_mixing",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/config",
+        "packages/zephyr-core/src/zephyr_core/contracts/v1",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "evidence": "Runner uses RunMetaV1, TaskV1, ConfigSnapshotV1, delivery payload v2, and module runtime v2 contracts in one execution/reporting path.",
+      "real_kernel_impact": "Mixed V1/V2 is workable but version intent is difficult to infer, especially for what is public, runtime-internal, or planning-only.",
+      "recommended_next_step": "Add a contract-version ownership note to DEBT-CUT-PLAN1 inputs.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-015",
+      "area": "ingest_uns_coupling",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/workflow/controlled_runner.py"
+      ],
+      "evidence": "cli.py imports uns_stream._internal.enhanced_partition; flow_processor.py imports uns_stream.backends.base and uns_stream.sources; controlled_runner.py imports uns_stream.partitioning.local_file_partition.",
+      "real_kernel_impact": "Ingest depends on uns internals and concrete entrypoints, which weakens package boundaries and complicates document-runtime substrate work.",
+      "recommended_next_step": "Replace internal UNS imports with public adapter functions or protocols.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-016",
+      "area": "p45_local_validation_residue",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/spec/registry.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/testing/p45.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/testing/p45_matrix.py"
+      ],
+      "evidence": "spec/registry.py contains ZEPHYR_P45_* env hints. testing/p45.py defines P45_HOME, default P4.5 home, service-live/local-real/recovery-drill tiers, and many local substrate env defaults.",
+      "real_kernel_impact": "P4.5 validation environment facts are valuable but pollute runtime/spec interpretation if not clearly categorized.",
+      "recommended_next_step": "Move or label P45 helpers as validation/support tooling, not production config registry.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-017",
+      "area": "lock_idempotency",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/lock_provider.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_lock_provider.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/task_idempotency.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/delivery_idempotency.py"
+      ],
+      "evidence": "LockProvider and SQLite lock provider exist; task and delivery idempotency key normalization exists. Stale lock break and lock contention metrics are backend-local.",
+      "real_kernel_impact": "Duplicate protection is real but cross-process and stale-lock semantics require a precise support statement.",
+      "recommended_next_step": "Define task lock/idempotency invariants per backend before expanding worker concurrency.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-018",
+      "area": "fanout_delivery",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations/fanout.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py"
+      ],
+      "evidence": "Fanout delivery returns a parent DeliveryReceipt with children details and ok=true only if all child receipts are ok; no compensation or transaction model is evident.",
+      "real_kernel_impact": "Fanout is best-effort multi-send, not atomic multi-destination delivery.",
+      "recommended_next_step": "Document fanout as best-effort or design an explicit transaction/compensation model.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-019",
+      "area": "delivery_receipt_details",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations/base.py"
+      ],
+      "evidence": "DeliveryReceipt is dataclass(frozen=True) with destination, ok, and details: dict[str, Any] | None; summary properties infer retryable/failure_kind/error_code from details keys.",
+      "real_kernel_impact": "Shared receipt summary is typed, but backend details remain loose dict payloads that can drift by destination.",
+      "recommended_next_step": "Create typed destination-detail subcontracts or isolate details as non-public diagnostics.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-020",
+      "area": "max_inflight_rate_limit",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/config/models.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations"
+      ],
+      "evidence": "CLI parses max_inflight/rate_limit for many destinations and records config source fields. Enforcement is destination/config specific rather than a global runtime scheduler policy.",
+      "real_kernel_impact": "Operators may assume global concurrency/rate control, but the current model is partial and destination-local.",
+      "recommended_next_step": "Rename or document these knobs as destination-local until global enforcement exists.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-INGEST-021",
+      "area": "public_job_view_internal_report",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/run_index.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/queue_inspect.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/job_worker_public_status_plan_contracts.py"
+      ],
+      "evidence": "Run index/package view, queue inspection, governance reports, and planning-only public job status contracts all exist, but public status is not clearly separated from internal diagnostics.",
+      "real_kernel_impact": "Job status surfaces may become accidental public API before diagnostic/internal fields are curated.",
+      "recommended_next_step": "Define a stable public job view separate from run-index and queue-inspection internals.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-INGEST-022",
+      "area": "local_bench_command_risk",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/testing/p5_benchmark.py"
+      ],
+      "evidence": "CLI bench prints JSON and writes to .cache/bench; p5_benchmark names local benchmark scenarios but does not define production SLO/scoring authority.",
+      "real_kernel_impact": "Local benchmark output can be mistaken for production benchmark/scoring evidence.",
+      "recommended_next_step": "Fence bench output under local-dev naming and add production benchmark terminology only in a later explicit phase.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    }
+  ]
+}

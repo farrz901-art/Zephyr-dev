@@ -1,0 +1,74 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT2-PACKAGE-DEEPDIVE",
+  "baseline_sha": "6034409c892074eef1a90c4e4f77631d511cef16",
+  "total_findings_by_severity": {
+    "P0": 0,
+    "P1": 32,
+    "P2": 17,
+    "P3": 1
+  },
+  "package_finding_counts": {
+    "zephyr-ingest": 22,
+    "uns-stream": 7,
+    "it-stream": 11,
+    "zephyr-core": 10
+  },
+  "cross_package_debt_themes": [
+    {
+      "theme": "local runtime behavior versus production scheduler/platform claims",
+      "packages": [
+        "zephyr-ingest",
+        "it-stream"
+      ],
+      "evidence": "Ingest runner/worker/queue are real local kernels; it-stream sync/checkpoint is real local V1; neither is a full production scheduler or Airbyte-like platform."
+    },
+    {
+      "theme": "package boundary leakage",
+      "packages": [
+        "zephyr-ingest",
+        "uns-stream",
+        "it-stream"
+      ],
+      "evidence": "Ingest imports uns internals and hard-codes uns/it processors; it service directly imports each source module."
+    },
+    {
+      "theme": "planning/export bloat versus real runtime contracts",
+      "packages": [
+        "zephyr-core"
+      ],
+      "evidence": "Large flat v2 export mixes consumed runtime contracts, fixtures, and P6K planning-only symbols."
+    },
+    {
+      "theme": "test signal dilution",
+      "packages": [
+        "zephyr-ingest",
+        "zephyr-core"
+      ],
+      "evidence": "Boundary/report/contract existence checks are numerous and should be separated from behavior tests for kernel enhancement work."
+    },
+    {
+      "theme": "output and artifact ownership still local-file oriented",
+      "packages": [
+        "zephyr-ingest",
+        "uns-stream",
+        "it-stream"
+      ],
+      "evidence": "out_root, JSON manifests, chunks.jsonl/vector payload artifacts, and handoff manifests are concrete but local artifact-store semantics dominate."
+    }
+  ],
+  "recommended_order_for_DEBT_CUT_PLAN1_input": [
+    "Define production/local/operator support boundaries for ingest runner, worker, queue, SQLite, artifact storage, and bench.",
+    "Fence cross-package internal imports, especially ingest -> uns_stream._internal and ingest hard-coded processor construction.",
+    "Split zephyr-core contracts/v2 exports into stable runtime, fixture/test support, and planning/governance namespaces.",
+    "Separate behavior tests from boundary/report/audit tests and create test taxonomy for local Codex validation versus CI.",
+    "Clarify public output/PublicElement runtime adapter and job/public status surfaces before product/API work.",
+    "Preserve it-stream cursor/checkpoint/resume as the structured-flow core while explicitly deferring broader Airbyte-like runtime claims.",
+    "Preserve uns-stream partition/chunk/vector-staging behavior while classifying OCR/provider/model boundaries."
+  ],
+  "aggregate_findings_refs": [
+    "validation/zephyr_kernel_reality_audit2_ingest_findings.json",
+    "validation/zephyr_kernel_reality_audit2_uns_stream_findings.json",
+    "validation/zephyr_kernel_reality_audit2_it_stream_findings.json",
+    "validation/zephyr_kernel_reality_audit2_core_findings.json"
+  ]
+}

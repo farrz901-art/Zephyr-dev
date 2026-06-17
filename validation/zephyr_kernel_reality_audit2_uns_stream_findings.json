@@ -1,0 +1,116 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT2-PACKAGE-DEEPDIVE",
+  "package": "uns-stream",
+  "baseline_sha": "6034409c892074eef1a90c4e4f77631d511cef16",
+  "findings": [
+    {
+      "id": "AUDIT2-UNS-001",
+      "area": "source_dispatcher",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/sources/__init__.py"
+      ],
+      "evidence": "Dispatcher detects JSON source specs by suffix and source.kind, supports five explicit source kinds, otherwise treats input as non-source file and routes to http_source.process_file.",
+      "real_kernel_impact": "Source dispatch is real but file/spec-suffix based and not a generalized document runtime source lifecycle.",
+      "recommended_next_step": "Create a narrow public source dispatcher contract before adding broader document runtime behavior.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-UNS-002",
+      "area": "unstructured_adapter",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/backends/local_unstructured.py",
+        "packages/uns-stream/src/uns_stream/service.py"
+      ],
+      "evidence": "LocalUnstructuredBackend dynamically imports unstructured.partition.<kind>, maps missing extras to Zephyr errors, converts results through to_zephyr_elements, and carries backend runtime notes.",
+      "real_kernel_impact": "Unstructured is encapsulated behind a backend, but local dependency behavior and OCR fallback details are still in the backend implementation.",
+      "recommended_next_step": "Keep the backend boundary, then split local runtime dependency policy from normalized partition behavior.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-UNS-003",
+      "area": "partition_options",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/_internal/enhanced_partition.py"
+      ],
+      "evidence": "partition_file accepts many option fields including profile, languages, table inference, image block extraction, model names, OCR agents, data_source_metadata, and extra_partition_kwargs.",
+      "real_kernel_impact": "Partition options are powerful but broad enough to leak backend-specific behavior into callers unless aggressively documented.",
+      "recommended_next_step": "Reduce or classify partition options into stable public, backend-local, and experimental groups.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-UNS-004",
+      "area": "chunk_embed_vector_staging",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/chunking/rule_based.py",
+        "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+        "packages/uns-stream/src/uns_stream/embedding/provider_embedder.py",
+        "packages/uns-stream/src/uns_stream/vector_staging/payload.py"
+      ],
+      "evidence": "Rule-based chunker writes chunks.jsonl and chunk_manifest.json. Deterministic/provider embedders and vector stager produce embedded chunk/vector payload artifacts.",
+      "real_kernel_impact": "Chunking and vector staging are real module behavior, but embedding/provider capability is not the same as production vector runtime or model/provider readiness.",
+      "recommended_next_step": "Preserve module artifacts while separating deterministic/local staging from provider-backed production paths.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-UNS-005",
+      "area": "public_element_output",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/_internal/serde.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/public_element.py"
+      ],
+      "evidence": "Partition service returns Zephyr-owned PartitionResult/ZephyrElement values. P6K PublicElement/elements.jsonl assumptions exist in zephyr-core planning/contracts, but uns service output is still partition-result centered.",
+      "real_kernel_impact": "Public element output is conceptually present but not yet a single concrete runtime output contract across packages.",
+      "recommended_next_step": "Define one runtime public element/output adapter if document output becomes a real kernel capability.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-UNS-006",
+      "area": "ocr_vlm_entry_points",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+        "packages/uns-stream/src/uns_stream/_internal/ocr_agents.py",
+        "packages/uns-stream/src/uns_stream/backends/local_unstructured.py"
+      ],
+      "evidence": "PaddleOCR runtime helpers preload torch, normalize languages, ensure PADDLE_OCR_BASE_DIR, and fallback to Tesseract. No VLM provider runtime is present in uns-stream.",
+      "real_kernel_impact": "OCR integration seams exist and are real for the local Unstructured backend path; VLM remains absent as runtime capability.",
+      "recommended_next_step": "Keep OCR as backend-local until an explicit OCR runtime contract is approved; do not treat this as VLM substrate.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-UNS-007",
+      "area": "internal_api_coupling",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/_internal",
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/workflow/controlled_runner.py"
+      ],
+      "evidence": "Ingest imports uns_stream._internal.enhanced_partition and uns_stream.partitioning.local_file_partition. uns-stream uses many internal helpers for retry, serde, OCR, image preflight, and options.",
+      "real_kernel_impact": "Internal imports make it harder to use uns-stream as a stable document-runtime substrate without refactoring boundaries.",
+      "recommended_next_step": "Promote only the minimal stable uns public API needed by ingest and fence _internal imports from external packages.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    }
+  ]
+}

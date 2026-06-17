@@ -1,0 +1,176 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT2-PACKAGE-DEEPDIVE",
+  "package": "it-stream",
+  "baseline_sha": "6034409c892074eef1a90c4e4f77631d511cef16",
+  "findings": [
+    {
+      "id": "AUDIT2-IT-001",
+      "area": "discover_semantics",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/structured_sync_contracts.py"
+      ],
+      "evidence": "structured_sync_contracts.py defines validate_it_discover_request_v1 and validate_it_discover_result_v1 with catalog output requirements.",
+      "real_kernel_impact": "Discover semantics exist as contracts, but no source-backed discover runtime was found in the package service path.",
+      "recommended_next_step": "Decide whether discover is contract-only or implement a bounded source-backed discover phase.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-002",
+      "area": "catalog_semantics",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/structured_sync_contracts.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "evidence": "ItCatalogV1 and catalog_id fields exist. sync_runtime accepts optional catalog_id but does not appear to select streams/schemas/destinations from a full catalog model.",
+      "real_kernel_impact": "Catalog is a typed contract and reference field, not a complete Airbyte-like selection/runtime layer.",
+      "recommended_next_step": "Mark catalog as planning/contract-only or wire it to source selection in a later capability phase.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-003",
+      "area": "read_semantics",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/structured_read_contracts.py"
+      ],
+      "evidence": "service.py loads legacy, message, and source-specific input documents into ItRecordV1/ItStateV1/ItLogV1. sync_runtime builds ItReadRequestV1, ItRecordEnvelopeV1, batches, and final checkpoints.",
+      "real_kernel_impact": "Read semantics are real for local V1 flows, but not a full connector protocol engine.",
+      "recommended_next_step": "Keep local V1 read semantics and define which Airbyte-like behaviors are intentionally out of scope.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-004",
+      "area": "state_semantics",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "evidence": "ItStateV1 stores data dicts from message STATE items. Checkpoints store state such as {'cursor': final_cursor}.",
+      "real_kernel_impact": "State is modeled for local messages/checkpoints, but not as a durable connector-owned state store.",
+      "recommended_next_step": "Define distinction between connector state, checkpoint state, and processing logs before widening sync.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-IT-005",
+      "area": "checkpoint_semantics",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/it-stream/src/it_stream/resume.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "evidence": "artifacts.py defines checkpoint schema version, checkpoint identity key, parent_checkpoint_identity_key, progress_kind, and compatibility inspection; sync_runtime builds final checkpoints.",
+      "real_kernel_impact": "Checkpoint semantics are one of the strongest real it-stream capabilities, but mostly within the cursor/local artifact model.",
+      "recommended_next_step": "Use checkpoint semantics as the stable core and avoid adding non-cursor progress families without explicit design.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-006",
+      "area": "cursor_semantics",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/sources"
+      ],
+      "evidence": "sync_runtime filters incremental records by previous_cursor and cursor_field, requires included incremental records to have cursors, and source configs include cursor/offset fields.",
+      "real_kernel_impact": "Cursor progression is real and should remain the bounded support family.",
+      "recommended_next_step": "Formalize cursor-only support and add separate design for any non-cursor family.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-007",
+      "area": "resume_semantics",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/resume.py",
+        "packages/it-stream/src/it_stream/artifacts.py"
+      ],
+      "evidence": "Resume selection/provenance and checkpoint compatibility helpers exist. Current support is bounded to recognized cursor/state shapes rather than a full source-native recovery system.",
+      "real_kernel_impact": "Resume is meaningful for current V1 artifacts but should not be oversold as backend-native recovery.",
+      "recommended_next_step": "Keep resume policy in it-stream and document unsupported source-native recovery families.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-IT-008",
+      "area": "incremental_semantics",
+      "severity": "P1",
+      "status": "partial",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/sources/postgresql_source.py",
+        "packages/it-stream/src/it_stream/sources/clickhouse_source.py",
+        "packages/it-stream/src/it_stream/sources/kafka_source.py",
+        "packages/it-stream/src/it_stream/sources/mongodb_source.py"
+      ],
+      "evidence": "sync_runtime supports full_refresh and incremental; source modules include incremental/cursor/offset configs for PostgreSQL, ClickHouse, Kafka, and MongoDB.",
+      "real_kernel_impact": "Incremental sync exists in bounded form, not as generalized CDC/changefeed/consumer-group semantics.",
+      "recommended_next_step": "Keep the current incremental subset explicit and avoid adding CDC/log-native claims.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-009",
+      "area": "local_v1_message_record_state_log",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py"
+      ],
+      "evidence": "service.py supports legacy stream/records input and message input with RECORD, STATE, and LOG message types, requiring a single record stream for message subset.",
+      "real_kernel_impact": "The preserved Airbyte-message-json path is real but narrow and normalized into Zephyr-owned local dataclasses.",
+      "recommended_next_step": "Document this as preserved local compatibility, not broad Airbyte protocol support.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-010",
+      "area": "vector_handoff",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/vector_handoff.py",
+        "packages/it-stream/src/it_stream/tests/test_vector_handoff.py"
+      ],
+      "evidence": "vector_handoff.py builds handoff items, manifests, and summaries with gate_status 'ready' or 'blocked' and explicitly forbids metadata that looks like provider/destination/vector runtime payloads.",
+      "real_kernel_impact": "Vector handoff is a real artifact boundary, not vector DB execution.",
+      "recommended_next_step": "Retain as output-adjacent handoff and avoid treating it as destination/provider runtime.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-IT-011",
+      "area": "source_specific_input",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sources"
+      ],
+      "evidence": "service.py imports each source module directly and has per-source loader functions for HTTP cursor, Kafka, MongoDB, PostgreSQL, and ClickHouse specs.",
+      "real_kernel_impact": "Source-specific handling is real but hard-coded, with no generic connector abstraction yet.",
+      "recommended_next_step": "Introduce a small source adapter registry/protocol only after current source semantics are consolidated.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    }
+  ]
+}
