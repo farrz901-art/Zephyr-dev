@@ -1,0 +1,124 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT1",
+  "baseline_sha": "47465fe9807aa4241f91c467735498a512aeb0b9",
+  "findings": [
+    {
+      "id": "KRA1-P1-001",
+      "severity": "P1",
+      "title": "P6K boundary artifacts now outweigh document-runtime capability",
+      "affected_paths": [
+        "docs/p6k",
+        "validation",
+        "packages/zephyr-core/src/zephyr_core/tests/test_doc_runtime_*",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/doc_runtime_*"
+      ],
+      "evidence": "docs/p6k has 168 files, validation has 198 P6K-named files, and zephyr-core has 124 boundary-like tests, while no new document runtime implementation module exists.",
+      "why_it_matters": "The project can appear highly verified while the actual kernel capability has not advanced.",
+      "recommended_next_step": "Run ZEPHYR-KERNEL-DEBT-CUT-PLAN1 to freeze boundary expansion and prioritize real kernel debt and capability work.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "KRA1-P1-002",
+      "severity": "P1",
+      "title": "Contract export surface is too large for the real kernel shape",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "evidence": "contracts/v2/__init__.py is 4133 lines with about 1938 __all__ entries; 1265 lines match doc_runtime/VLM/readiness/implementation/plan patterns.",
+      "why_it_matters": "Large export surfaces make real API ownership hard to reason about and increase accidental compatibility commitments.",
+      "recommended_next_step": "Run ZEPHYR-KERNEL-CONTRACT-EXPORT-CLEANUP1 to split real public contracts from planning-only exports.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "KRA1-P1-003",
+      "severity": "P1",
+      "title": "Test signal is diluted by boundary/report existence tests",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/tests",
+        "packages/zephyr-ingest/src/zephyr_ingest/tests"
+      ],
+      "evidence": "zephyr-core has 198 tests with 124 boundary-like tests; zephyr-ingest has 160 tests with 46 boundary-like tests.",
+      "why_it_matters": "Local confidence can skew toward artifact presence rather than kernel behavior correctness.",
+      "recommended_next_step": "Run ZEPHYR-KERNEL-TEST-SIGNAL-CLEANUP1 to classify tests and reduce mandatory local validation to make check plus make test-core.",
+      "safe_to_batch": true,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "KRA1-P1-004",
+      "severity": "P1",
+      "title": "API package is a dependency-bearing empty shell",
+      "affected_paths": [
+        "packages/zephyr-api/src/zephyr_api/__init__.py",
+        "packages/zephyr-api/pyproject.toml"
+      ],
+      "evidence": "zephyr-api depends on FastAPI/Uvicorn but currently exposes only hello().",
+      "why_it_matters": "The package suggests service capability that does not exist and can confuse runtime/product planning.",
+      "recommended_next_step": "Include zephyr-api in ZEPHYR-KERNEL-MODULE-SKELETON-AUDIT1 and decide whether to freeze, remove from active claims, or define a minimal real API slice.",
+      "safe_to_batch": true,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "KRA1-P2-001",
+      "severity": "P2",
+      "title": "VLM package is correctly inert but still creates perceived runtime surface",
+      "affected_paths": [
+        "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
+        "packages/zephyr-vlm/pyproject.toml",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/vlm_*"
+      ],
+      "evidence": "zephyr-vlm has dependencies=[] and an inert runtime skeleton with all runtime flags false, while contracts/v2 contains 26 VLM-related files.",
+      "why_it_matters": "Planning and skeleton symbols can be mistaken for runtime readiness unless indexed as inert.",
+      "recommended_next_step": "Cover zephyr-vlm in ZEPHYR-KERNEL-MODULE-SKELETON-AUDIT1 and docs/validation indexing.",
+      "safe_to_batch": true,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "KRA1-P2-002",
+      "severity": "P2",
+      "title": "Docs and validation artifacts need an index and freeze policy",
+      "affected_paths": [
+        "docs/p6k",
+        "validation"
+      ],
+      "evidence": "docs/p6k has 168 files; validation has 298 top-level files including 198 P6K-named files and 40 doc-runtime files.",
+      "why_it_matters": "Without an index, future work spends time re-auditing repeated plan/QA/lock/matrix artifacts instead of improving kernel modules.",
+      "recommended_next_step": "Run ZEPHYR-KERNEL-DOCS-VALIDATION-INDEX1 to summarize, freeze, and index P6K artifacts.",
+      "safe_to_batch": true,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "KRA1-P2-003",
+      "severity": "P2",
+      "title": "Local validation prompts are over-specified",
+      "affected_paths": [
+        "Makefile",
+        "packages/zephyr-core/src/zephyr_core/tests"
+      ],
+      "evidence": "make test-core runs broad pytest coverage; make test-contracts and make test-fixtures overlap with it for local validation.",
+      "why_it_matters": "Over-validation slows Codex cycles and encourages mechanical boundary work over real kernel changes.",
+      "recommended_next_step": "Adopt local policy: git status, git diff stat/check, egg-info check, make check, and make test-core. Keep contract/fixture shard checks in CI or targeted debugging.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "KRA1-P3-001",
+      "severity": "P3",
+      "title": "Known workspace residue remains noisy but non-blocking",
+      "affected_paths": [
+        "docs/*.md deleted legacy docs",
+        ".codex_tmp_*",
+        ".idea/",
+        "validation/* artifact directories",
+        "untracked py.typed markers"
+      ],
+      "evidence": "git status --short reports known deleted docs, modified local notes/validation, temporary dirs, untracked docs/tools/validation artifacts, and package marker noise.",
+      "why_it_matters": "The noise complicates review hygiene but is already classified as non-blocking local workspace state.",
+      "recommended_next_step": "Leave untouched in this audit; handle only in a dedicated workspace cleanup confirmation phase.",
+      "safe_to_batch": true,
+      "requires_separate_phase": true
+    }
+  ]
+}

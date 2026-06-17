@@ -1,0 +1,309 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT1",
+  "baseline_sha": "47465fe9807aa4241f91c467735498a512aeb0b9",
+  "inventory_type": "static_kernel_reality_inventory",
+  "packages": [
+    {
+      "name": "zephyr-core",
+      "py_files": 337,
+      "src_py": 139,
+      "test_py": 198,
+      "classification": "contract_center_with_large_planning_surface",
+      "reality_summary": "Core exports real v1/v2 contracts, run context, lifecycle, and error vocabulary; it also contains high-volume P6K planning contracts, fixtures, and boundary tests that do not add runtime capability."
+    },
+    {
+      "name": "zephyr-ingest",
+      "py_files": 268,
+      "src_py": 106,
+      "test_py": 162,
+      "classification": "real_kernel_execution_code",
+      "reality_summary": "Contains real orchestration kernel surfaces including TaskV1, FlowProcessor, worker runtime, queue/lock backends, delivery/replay/DLQ, CLI, source/destination config, and governance helpers."
+    },
+    {
+      "name": "uns-stream",
+      "py_files": 114,
+      "src_py": 75,
+      "test_py": 39,
+      "classification": "real_document_flow_code",
+      "reality_summary": "Contains real document flow code using Unstructured-backed partitioning, chunking, embedding, sources, processing, and vector staging."
+    },
+    {
+      "name": "it-stream",
+      "py_files": 45,
+      "src_py": 20,
+      "test_py": 22,
+      "classification": "real_structured_flow_code",
+      "reality_summary": "Contains real structured flow code for record normalization, state/log projection, source-specific input handling, resume, sync runtime, staging, and vector handoff."
+    },
+    {
+      "name": "zephyr-api",
+      "py_files": 1,
+      "src_py": 1,
+      "test_py": 0,
+      "classification": "empty_shell",
+      "reality_summary": "Package depends on FastAPI/Uvicorn but currently exposes only a hello function and no service kernel."
+    },
+    {
+      "name": "zephyr-vlm",
+      "py_files": 2,
+      "src_py": 2,
+      "test_py": 0,
+      "classification": "sentinel_inert",
+      "reality_summary": "Package has empty dependencies and an inert runtime skeleton with all runtime/provider/model/GPU flags false."
+    }
+  ],
+  "module_inventory": [
+    {
+      "area": "core_public_surface",
+      "paths": [
+        "packages/zephyr-core/src/zephyr_core/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/run_context.py",
+        "packages/zephyr-core/src/zephyr_core/versioning.py"
+      ],
+      "classification": "real_module_code",
+      "notes": "Small stable public surface for core contracts, run context, versioning, and lifecycle vocabulary."
+    },
+    {
+      "area": "core_contracts_v2",
+      "paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "classification": "mixed_real_contracts_and_planning_only_contracts",
+      "notes": "127 v2 contract files; 38 plan-family files; 34 fixture files; 10 doc_runtime files; 26 VLM-related files."
+    },
+    {
+      "area": "core_contract_exports",
+      "paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py"
+      ],
+      "classification": "export_bloat_risk",
+      "notes": "4133 lines, about 1938 __all__ entries, and 1265 lines matching doc_runtime/VLM/readiness/implementation/plan patterns."
+    },
+    {
+      "area": "ingest_kernel",
+      "paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/task_v1.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/worker_runtime.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/lock_provider.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py"
+      ],
+      "classification": "real_module_code",
+      "notes": "Real task, processor, queue, lock, worker, replay, DLQ, delivery, and CLI functionality exists here."
+    },
+    {
+      "area": "document_flow",
+      "paths": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/partition",
+        "packages/uns-stream/src/uns_stream/partitioning",
+        "packages/uns-stream/src/uns_stream/sources",
+        "packages/uns-stream/src/uns_stream/vector_staging"
+      ],
+      "classification": "real_module_code",
+      "notes": "Real document partition and staging capability exists, but it is not the new P6K document runtime implementation."
+    },
+    {
+      "area": "structured_flow",
+      "paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/sources",
+        "packages/it-stream/src/it_stream/vector_handoff.py"
+      ],
+      "classification": "real_module_code",
+      "notes": "Real structured source normalization, sync/runtime handoff, resume, projection, and vector handoff capability exists."
+    },
+    {
+      "area": "api_package",
+      "paths": [
+        "packages/zephyr-api/src/zephyr_api/__init__.py"
+      ],
+      "classification": "empty_shell",
+      "notes": "Only hello() exists despite FastAPI/Uvicorn dependencies."
+    },
+    {
+      "area": "vlm_package",
+      "paths": [
+        "packages/zephyr-vlm/src/zephyr_vlm/runtime.py",
+        "packages/zephyr-vlm/pyproject.toml"
+      ],
+      "classification": "sentinel_inert",
+      "notes": "Runtime skeleton is intentionally false-only; dependencies remain []."
+    }
+  ],
+  "test_inventory": [
+    {
+      "package": "zephyr-core",
+      "tests": 198,
+      "p6k_boundary_like_tests": 124,
+      "classification": "contract_and_boundary_heavy",
+      "signal": "Strong validator/anti-drift coverage, but high volume of validation JSON/doc/report presence tests relative to real kernel behavior."
+    },
+    {
+      "package": "zephyr-ingest",
+      "tests": 160,
+      "p6k_boundary_like_tests": 46,
+      "classification": "real_behavior_plus_boundary_tests",
+      "signal": "Contains meaningful behavior tests around task, queue, worker, flow, delivery, replay, and governance; also has boundary/control-plane inflation."
+    },
+    {
+      "package": "uns-stream",
+      "tests": 37,
+      "p6k_boundary_like_tests": 0,
+      "classification": "real_flow_tests",
+      "signal": "More directly connected to document flow behavior than P6K boundary tests."
+    },
+    {
+      "package": "it-stream",
+      "tests": 22,
+      "p6k_boundary_like_tests": 2,
+      "classification": "real_flow_tests",
+      "signal": "Covers structured flow behavior and source-specific normalization."
+    },
+    {
+      "package": "zephyr-api",
+      "tests": 0,
+      "p6k_boundary_like_tests": 0,
+      "classification": "untested_empty_shell",
+      "signal": "No real API behavior to test."
+    },
+    {
+      "package": "zephyr-vlm",
+      "tests": 0,
+      "p6k_boundary_like_tests": 0,
+      "classification": "inert_sentinel_no_behavior_tests",
+      "signal": "No runtime behavior exists."
+    }
+  ],
+  "contract_inventory": [
+    {
+      "family": "real_shared_kernel_contracts",
+      "examples": [
+        "task/run/provenance contracts",
+        "artifact contracts",
+        "source/destination contracts",
+        "lifecycle/health contracts",
+        "public element contracts"
+      ],
+      "classification": "used_by_real_code_or_real_tests"
+    },
+    {
+      "family": "P6K_document_runtime_planning_contracts",
+      "examples": [
+        "doc_runtime_readiness_plan_contracts.py",
+        "doc_runtime_implementation_plan_contracts.py",
+        "doc_runtime_actual_implementation_plan_contracts.py",
+        "doc_runtime_runtime_implementation_plan_contracts.py"
+      ],
+      "classification": "planning_only_contracts"
+    },
+    {
+      "family": "VLM_package_planning_contracts",
+      "examples": [
+        "vlm_package_plan_contracts.py",
+        "vlm_package_runtime_skeleton_plan_contracts.py",
+        "vlm_runtime_plan_contracts.py"
+      ],
+      "classification": "planning_only_or_sentinel_related"
+    },
+    {
+      "family": "fixtures",
+      "examples": [
+        "34 *_fixtures.py files in contracts/v2"
+      ],
+      "classification": "fixture_only"
+    }
+  ],
+  "docs_validation_inventory": [
+    {
+      "area": "docs/p6k",
+      "count": 168,
+      "runtime_named_count": 43,
+      "classification": "high_volume_control_plane_docs",
+      "notes": "Useful as governance anchors, but too large to serve as a concise reality map."
+    },
+    {
+      "area": "validation",
+      "count": 298,
+      "p6k_count": 198,
+      "doc_runtime_count": 40,
+      "classification": "high_volume_validation_reports",
+      "notes": "Repeated plan/QA/lock/matrix/report artifacts now need indexing, freezing, or summarization."
+    }
+  ],
+  "workspace_residue_inventory": [
+    {
+      "category": "pre_existing_deleted_legacy_docs",
+      "paths": [
+        "docs/BENCH.md",
+        "docs/CI_TOOLING.md",
+        "docs/CONFIG.md",
+        "docs/CONTRACTS_INDEX.md",
+        "docs/DLQ.md",
+        "docs/ENGINEERING_INVARIANTS.md",
+        "docs/ITSTREAM_SCOPE.md",
+        "docs/MAINTAINER_GUIDE.md",
+        "docs/OBSERVABILITY_INVARIANTS.md",
+        "docs/OPS_READY.md",
+        "docs/RUNBOOK.md",
+        "docs/SESSION_RESET_PROMPT.md",
+        "docs/UNS_API.md"
+      ],
+      "blocking": false
+    },
+    {
+      "category": "modified_local_validation_and_notes",
+      "paths": [
+        "validation/p6k_qa1_fix0_p1_boundary_cleanup_report.json",
+        "项目执行记录（Zephyr）.md"
+      ],
+      "blocking": false
+    },
+    {
+      "category": "untracked_temp_and_tooling_artifacts",
+      "paths": [
+        ".codex_tmp_*",
+        ".idea/",
+        "tools/*.py untracked helpers",
+        "validation/* artifact directories"
+      ],
+      "blocking": false
+    },
+    {
+      "category": "untracked_package_markers",
+      "paths": [
+        "packages/*/src/*/py.typed"
+      ],
+      "blocking": false
+    }
+  ],
+  "make_target_inventory": [
+    {
+      "target": "make check",
+      "classification": "local_required",
+      "notes": "Runs ruff format check, ruff lint, pyright, mypy, and tool compile checks."
+    },
+    {
+      "target": "make test-core",
+      "classification": "local_required",
+      "notes": "Runs the full package pytest set excluding live/auth/slow markers; subsumes the meaningful local pytest coverage."
+    },
+    {
+      "target": "make test-contracts",
+      "classification": "ci_or_targeted_only",
+      "notes": "Overlaps with make test-core for local Codex validation and should not be required in every prompt."
+    },
+    {
+      "target": "make test-fixtures",
+      "classification": "ci_or_targeted_only",
+      "notes": "Overlaps with make test-core for local Codex validation and should not be required in every prompt."
+    },
+    {
+      "target": "focused pytest suites",
+      "classification": "do_not_require_for_local_codex_by_default",
+      "notes": "Useful while developing a focused change but redundant as mandatory final validation when make test-core passes."
+    }
+  ]
+}
