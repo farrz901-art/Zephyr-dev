@@ -1,0 +1,150 @@
+{
+  "subtask": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-TESTMAP1",
+  "baseline_sha": "edfbede7bbcc121cb94a52d4d80698578498482a",
+  "selected_slice_id": "local_uns_text_partition_capability",
+  "behavior_tests": [
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_local_file_partition.py",
+      "coverage_role": "Exercises the current local file partition behavior and safe wrapper path.",
+      "local_confidence": "high"
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_artifacts_writer.py",
+      "coverage_role": "Covers local artifact writer behavior around partition success/error outputs.",
+      "local_confidence": "high"
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py",
+      "coverage_role": "Covers the public ingest adapter seam that can route local partition behavior without exposing broad internals.",
+      "local_confidence": "medium"
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_text_smoke.py",
+      "coverage_role": "Provides smoke confidence for text-oriented UNS processing.",
+      "local_confidence": "medium"
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_service_smoke.py",
+      "coverage_role": "Provides service-path smoke confidence if the future wave chooses the service entrypoint.",
+      "local_confidence": "medium"
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_source_dispatch.py",
+      "coverage_role": "Useful only if the future wave runs the selected fixture through existing source dispatch rather than direct local partition.",
+      "local_confidence": "medium"
+    }
+  ],
+  "contract_validator_tests": [
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_public_element_contracts.py",
+      "coverage_role": "Validates PublicElementV1 shape and canonical contract behavior for elements.jsonl rows."
+    },
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_artifact_registry_contracts.py",
+      "coverage_role": "Useful for artifact registry/lineage contract confidence if the future wave records local artifacts."
+    },
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_artifact_lineage_policy.py",
+      "coverage_role": "Useful for artifact lineage policy confidence, not direct partition behavior coverage."
+    }
+  ],
+  "fixture_tests": [
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_public_element_fixtures.py",
+      "coverage_role": "Protects stable PublicElementV1 fixture examples."
+    }
+  ],
+  "boundary_guard_tests": [
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_document_runtime_substrate_boundary.py",
+      "coverage_role": "Prevents the selected slice from being overclaimed as VLM, provider/model/GPU, Markdown canonical export, vector runtime platform, API/product, dependency, or benchmark behavior."
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_missing_extras_contract.py",
+      "coverage_role": "Protects optional-extra/dependency boundaries relevant to keeping the slice dependency-neutral."
+    }
+  ],
+  "import_policy_tests": [
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_contract_export_policy_fence.py",
+      "coverage_role": "Protects contract export classification; useful context for PublicElementV1 being stable runtime/public output rather than planning-only governance."
+    }
+  ],
+  "report_validation_tests": [
+    {
+      "path": "validation/zephyr_kernel_minimal_capability_slice_plan1.json",
+      "coverage_role": "Static wave artifact only; must not be treated as behavior coverage."
+    },
+    {
+      "path": "validation/zephyr_kernel_minimal_capability_slice_acceptance1.json",
+      "coverage_role": "Static acceptance artifact only; must not be treated as behavior coverage."
+    },
+    {
+      "path": "validation/zephyr_kernel_minimal_capability_slice_testmap1.json",
+      "coverage_role": "Static test map artifact only; must not be treated as behavior coverage."
+    },
+    {
+      "path": "validation/zephyr_kernel_minimal_capability_slice_risk_gates1.json",
+      "coverage_role": "Static risk gate artifact only; must not be treated as behavior coverage."
+    }
+  ],
+  "audit_governance_tests": [
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_document_runtime_substrate_boundary.py",
+      "coverage_role": "Governance guard for document runtime substrate claims; retain but do not count as end-to-end capability proof."
+    },
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_test_signal_taxonomy_guard.py",
+      "coverage_role": "Taxonomy guard confirming test signal categories; not direct capability coverage."
+    }
+  ],
+  "unknown_or_missing_tests": [
+    {
+      "missing_test": "single-fixture end-to-end local .txt to elements.jsonl deterministic test",
+      "why_missing_matters": "This is the clearest future behavior test for the selected slice.",
+      "future_priority": "high"
+    },
+    {
+      "missing_test": "explicit assertion that Markdown-like input remains document input and not canonical Markdown output",
+      "why_missing_matters": "Prevents output overclaim drift while allowing .md files as local text fixtures.",
+      "future_priority": "medium"
+    },
+    {
+      "missing_test": "negative check that selected slice imports no OCR/VLM/provider/model/API modules",
+      "why_missing_matters": "Keeps the future implementation wave inside the selected low-risk boundary.",
+      "future_priority": "medium"
+    },
+    {
+      "missing_test": "local artifact directory deterministic manifest/content assertion",
+      "why_missing_matters": "Turns local operator artifact observability into concrete acceptance evidence.",
+      "future_priority": "medium"
+    }
+  ],
+  "recommended_new_tests_for_future_implementation": [
+    {
+      "test_target": "packages/uns-stream/src/uns_stream/tests/test_minimal_capability_slice_local_partition.py",
+      "purpose": "Run a checked-in or temporary local UTF-8 text fixture through existing local partition behavior and assert deterministic PublicElementV1/elements.jsonl output."
+    },
+    {
+      "test_target": "packages/uns-stream/src/uns_stream/tests/test_minimal_capability_slice_local_partition.py",
+      "purpose": "Assert local operator artifacts are present when the existing artifact writer is used and remain non-public diagnostics/operator evidence."
+    },
+    {
+      "test_target": "packages/uns-stream/src/uns_stream/tests/test_minimal_capability_slice_local_partition.py",
+      "purpose": "Assert no Markdown canonical output, OCR/VLM/provider/model/API behavior, dependency install, or vector runtime platform is required."
+    },
+    {
+      "test_target": "packages/zephyr-core/src/zephyr_core/tests/test_public_element_contracts.py",
+      "purpose": "Add only additive PublicElementV1 validation if the future slice reveals a real missing contract assertion; otherwise leave existing contract tests unchanged."
+    }
+  ],
+  "tests_not_to_overinterpret": [
+    "P6K plan/QA/lock/matrix/report tests prove governance boundaries, not runnable UNS capability.",
+    "Contract export policy tests prove classification/import compatibility, not local partition behavior.",
+    "Boundary registry tests prove forbidden claims stay fenced, not that the selected slice runs end-to-end.",
+    "Ingest delivery and worker tests prove local orchestration/delivery behavior, not the selected UNS-only canonical output slice.",
+    "IT checkpoint/resume/vector handoff tests prove structured-flow behavior, not UNS document partition output.",
+    "Local benchmark or acceptance artifacts are local-dev evidence only and not production benchmark/scoring authority."
+  ],
+  "moves_kernel_toward_runnable_capability": true
+}

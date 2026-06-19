@@ -1,0 +1,70 @@
+{
+  "wave": "ZEPHYR-KERNEL-CAPABILITY-SLICE-WAVE1",
+  "baseline_sha": "edfbede7bbcc121cb94a52d4d80698578498482a",
+  "wave_type": "controlled_multi_task_planning_wave",
+  "subtasks": [
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-PLAN1",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-ACCEPTANCE1",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-TESTMAP1",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-RISK-GATES1"
+  ],
+  "selected_slice_id": "local_uns_text_partition_capability",
+  "selected_slice_name": "Local UNS Text Partition To Public Elements",
+  "subtask_results": {
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-PLAN1": "PASS",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-ACCEPTANCE1": "PASS",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-TESTMAP1": "PASS",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-RISK-GATES1": "PASS"
+  },
+  "all_subtasks_completed": true,
+  "mainline_check_passed": true,
+  "moves_kernel_toward_runnable_capability": true,
+  "code_modified": false,
+  "tests_modified": false,
+  "source_runtime_modified": false,
+  "contracts_modified": false,
+  "existing_docs_modified": false,
+  "existing_validation_modified": false,
+  "dependencies_changed": false,
+  "root_pyproject_changed": false,
+  "uv_lock_changed": false,
+  "package_manifests_changed": false,
+  "packages_zephyr_vlm_changed": false,
+  "packages_zephyr_ocr_created": false,
+  "provider_model_added": false,
+  "api_web_added": false,
+  "output_behavior_changed": false,
+  "runtime_behavior_changed": false,
+  "makefile_changed": false,
+  "ci_changed": false,
+  "workspace_residue_cleaned": false,
+  "minimal_capability_slice_plan_created": true,
+  "acceptance_matrix_created": true,
+  "testmap_created": true,
+  "risk_gates_created": true,
+  "human_doc_created": true,
+  "touched_files": [
+    "validation/zephyr_kernel_capability_slice_wave1_report.json",
+    "validation/zephyr_kernel_minimal_capability_slice_plan1.json",
+    "validation/zephyr_kernel_minimal_capability_slice_acceptance1.json",
+    "validation/zephyr_kernel_minimal_capability_slice_testmap1.json",
+    "validation/zephyr_kernel_minimal_capability_slice_risk_gates1.json",
+    "docs/kernel/ZEPHYR_KERNEL_CAPABILITY_SLICE_WAVE1.md"
+  ],
+  "forbidden_files_touched": [],
+  "validation_policy": [
+    "git status --short",
+    "git diff --stat",
+    "git diff --check",
+    "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+    "make check",
+    "make test-core"
+  ],
+  "recommended_next_wave": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-UNS-LOCAL-PARTITION1",
+  "alternative_next_waves": [
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-IT-LOCAL-CURSOR1",
+    "ZEPHYR-KERNEL-INGEST-LOCAL-DELIVERY-CAPABILITY-SLICE1"
+  ],
+  "next_wave_rationale": "The next wave should be real code/test tightening for one local UNS text document to PublicElementV1/elements.jsonl. That path best converts the recent boundary work into a runnable kernel capability while avoiding provider/model, OCR/VLM, API/Web, delivery/fanout, queue/worker/scheduler, dependency, and output-schema expansion.",
+  "conditions_or_blockers": []
+}
