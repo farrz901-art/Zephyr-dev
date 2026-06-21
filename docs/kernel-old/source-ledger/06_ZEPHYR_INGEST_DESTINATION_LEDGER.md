@@ -30,16 +30,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -55,7 +57,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, production_not_supported_from_source
+package_entrypoint, source_entry_exists_only
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -97,16 +99,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,RunMetaV1
@@ -122,7 +126,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -164,16 +168,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: send_delivery_payload_v1_to_clickhouse
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: httpx\.; Client\(; \.get\(; \.post\(
-- database IO: INSERT INTO
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: re.compile
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1; zephyr_core.contracts.v2.delivery_payload import DeliveryPayloadV1
@@ -189,7 +195,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -231,16 +237,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,RunMetaV1
@@ -256,7 +264,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -298,16 +306,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1
@@ -323,7 +333,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, real_local_implementation_observed, production_not_supported_from_source
+destination_connector_observed, local_implementation_observed, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -365,16 +375,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: inflight
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: logging.getLogger
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring; queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,RunMetaV1; zephyr_core.contracts.v1.models import PartitionResult
@@ -390,7 +402,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -432,16 +444,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(; \.read_bytes\(; \.exists\(; \.stat\(
-- filesystem writes: \.write_text\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: local_vector_destination_manifest.json; local_vector_index.jsonl
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,ModuleRunContextV1,validate_module_artifact_ref_v1,validate_module_run_context_v1; zephyr_core.contracts.v2.vector_destination_contracts import VECTOR_DESTINATION_CONTRACT_SCHEMA_VERSION,LocalVectorDestinationConfigV1,LocalVectorDestinationManifestV1,LocalVectorDestinationWriteResultV1,LocalVectorIndexRecordV1,validate_local_vector_destination_config_v1,validate_local_vector_destination_manifest_v1,validate_local_vector_destination_write_result_v1,validate_local_vector_index_record_v1; zephyr_core.contracts.v2.vector_payload_contracts import VectorPayloadRecordV1,validate_vector_payload_record_v1
@@ -457,7 +471,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: _config_sha256; default_local_vector_destination_config_v1; default_local_vector_destination_config_v1; config_sha256; config metadata
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -499,16 +513,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: \.replace\(
-- network IO: httpx\.; Client\(; \.get\(; \.post\(
-- database IO: None observed from source.
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: confirmed_filesystem_write
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1; zephyr_core.contracts.v2.delivery_payload import DeliveryPayloadV1
@@ -524,7 +540,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -566,16 +582,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: pymongo
-- database IO: pymongo
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1; zephyr_core.contracts.v2.delivery_payload import DeliveryPayloadV1
@@ -591,7 +609,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -633,16 +651,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: httpx\.; Client\(; \.get\(
-- database IO: None observed from source.
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: response.json
+- false-positive patterns removed: queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1; zephyr_core.contracts.v2.delivery_payload import DeliveryPayloadV1
@@ -658,7 +678,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -700,16 +720,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(; \.read_bytes\(; \.exists\(; \.stat\(
-- filesystem writes: \.write_text\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: remote_vector_destination_manifest.json; remote_vector_request.json; remote_vector_response.json
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,ModuleRunContextV1,validate_module_artifact_ref_v1,validate_module_run_context_v1; zephyr_core.contracts.v2.remote_vector_destination_contracts import REMOTE_VECTOR_DESTINATION_CONTRACT_SCHEMA_VERSION,RemoteVectorDestinationBatchRequestV1,RemoteVectorDestinationConfigV1,RemoteVectorDestinationManifestV1,RemoteVectorDestinationRequestRecordV1,RemoteVectorDestinationResponseRecordV1,RemoteVectorDestinationWriteResultV1,validate_remote_vector_destination_batch_request_v1,validate_remote_vector_destination_config_v1,validate_remote_vector_destination_manifest_v1,validate_remote_vector_destination_request_record_v1,validate_remote_vector_destination_response_record_v1,validate_remote_vector_destination_write_result_v1; zephyr_core.contracts.v2.remote_vector_destination_registry import resolve_remote_vector_destination_readiness_v1; zephyr_core.contracts.v2.vector_payload_contracts import VectorPayloadRecordV1,validate_vector_payload_record_v1
@@ -725,7 +747,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: _config_sha256; default_remote_vector_destination_config_v1; default_remote_vector_destination_config_v1; config_sha256; config metadata
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -767,16 +789,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1; zephyr_core.contracts.v2.delivery_payload import DeliveryPayloadV1
@@ -792,7 +816,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -834,16 +858,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: \.mkdir\(
-- network IO: \.get\(
-- database IO: sqlite3; CREATE TABLE; INSERT INTO; UPDATE ; SELECT
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: re.compile
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: confirmed_database_io
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: self.db
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1; zephyr_core.contracts.v2.delivery_payload import DeliveryPayloadV1
@@ -859,7 +885,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -901,16 +927,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: logging.getLogger
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1
@@ -926,7 +954,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -968,16 +996,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: _coerce_client_response
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.remote_vector_destination_contracts import RemoteVectorDestinationBatchRequestV1,RemoteVectorDestinationConfigV1,RemoteVectorDestinationResponseRecordV1,validate_remote_vector_destination_batch_request_v1,validate_remote_vector_destination_config_v1,validate_remote_vector_destination_response_record_v1
@@ -993,7 +1023,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.
@@ -1035,16 +1065,18 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: httpx\.; Client\(; \.get\(; \.post\(
-- database IO: None observed from source.
-- queue IO: inflight
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: elements.json; normalized.txt; run_meta.json
+- false-positive patterns removed: queue bucket words
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,RunMetaV1
@@ -1060,7 +1092,7 @@ Ingest destination connector module that can produce DeliveryReceipt-shaped resu
 - config-like symbols/strings: DeliveryRetryConfig
 
 ### 10. Current support status
-destination_connector_observed, external_service_gated, production_not_supported_from_source
+destination_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a destination connector class/function exists with the imports and side effects listed here.

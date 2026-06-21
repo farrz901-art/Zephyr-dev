@@ -30,16 +30,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -55,7 +57,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-inert_sentinel, vlm_not_current, production_not_supported_from_source
+package_entrypoint, intra_package_reexport
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -97,16 +99,18 @@ PEP 561 type marker; no runtime symbols.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -122,7 +126,7 @@ PEP 561 type marker; no runtime symbols.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-inert_sentinel, vlm_not_current, production_not_supported_from_source
+inert_sentinel
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -164,16 +168,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -189,7 +195,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-inert_sentinel, vlm_not_current, production_not_supported_from_source, runtime_component_observed
+inert_sentinel, vlm_not_current, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.

@@ -4,6 +4,40 @@ Every tracked source file under `packages/uns-stream/src/uns_stream/partition`. 
 
 Ledgered files: 29
 
+## QA-Corrected Compact Partition Classification
+
+| file | defines callable | callable name | fixed kind | delegates_to_service_partition_file | raises_not_implemented | imports optional dependency | has OCR logic in file | has table/layout logic in file | has PublicElementV1 mapping in file | current source status | overclaim guard |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `packages/uns-stream/src/uns_stream/partition/__init__.py` | no | None | None | no | no | no | no | no | no | package_entry_only | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/api.py` | yes | partition_api | None | no | yes | no | no | no | no | explicit_stub | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/audio.py` | yes | partition_audio | None | no | yes | no | no | no | no | explicit_stub | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/auto.py` | yes | partition | None | yes | no | no | yes | yes | no | special_router | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/csv.py` | yes | partition_csv | csv | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/doc.py` | yes | partition_doc | doc | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/docx.py` | yes | partition_docx | docx | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/email.py` | yes | partition_email | email | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/epub.py` | yes | partition_epub | epub | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/html.py` | yes | partition_html | html | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/image.py` | yes | partition_image | image | yes | no | no | yes | yes | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/json.py` | yes | partition_json | json | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/md.py` | yes | partition_md | md | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/model_init.py` | yes | partition_model_init | None | no | yes | no | no | no | no | explicit_stub | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/msg.py` | yes | partition_msg | msg | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/ndjson.py` | yes | partition_ndjson | ndjson | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/odt.py` | yes | partition_odt | odt | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/org.py` | yes | partition_org | org | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/pdf.py` | yes | partition_pdf | pdf | yes | no | no | no | yes | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/ppt.py` | yes | partition_ppt | ppt | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/pptx.py` | yes | partition_pptx | pptx | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/rst.py` | yes | partition_rst | rst | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/rtf.py` | yes | partition_rtf | rtf | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/strategies.py` | yes | partition_strategies | None | no | yes | no | no | no | no | explicit_stub | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/text.py` | yes | partition_text | text | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/text_type.py` | yes | partition_text_type | None | no | yes | no | no | no | no | explicit_stub | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/tsv.py` | yes | partition_tsv | tsv | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/xlsx.py` | yes | partition_xlsx | xlsx | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+| `packages/uns-stream/src/uns_stream/partition/xml.py` | yes | partition_xml | xml | yes | no | no | no | no | no | real_delegating_wrapper | module/callable existence is not parser quality or dependency readiness |
+
 ## `packages/uns-stream/src/uns_stream/partition/__init__.py`
 
 ### 1. Path
@@ -30,16 +64,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -55,7 +91,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+package_entrypoint, source_entry_exists_only
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -112,16 +148,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -137,7 +175,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, unknown_needs_verification
+source_entry_exists_only, explicit_stub, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a callable stub exists and raises NotImplementedError; it does not prove runtime capability.
@@ -194,16 +232,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -219,7 +259,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, unknown_needs_verification
+source_entry_exists_only, explicit_stub, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a callable stub exists and raises NotImplementedError; it does not prove runtime capability.
@@ -276,16 +316,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,PartitionStrategy,ZephyrError
@@ -301,7 +343,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -358,16 +400,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -383,7 +427,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -440,16 +484,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -465,7 +511,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -522,16 +568,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -547,7 +595,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -604,16 +652,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -629,7 +679,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -686,16 +736,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -711,7 +763,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -768,16 +820,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -793,7 +847,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -850,16 +904,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -875,7 +931,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, ocr_gated
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -932,16 +988,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -957,7 +1015,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1014,16 +1072,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1039,7 +1099,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1096,16 +1156,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1121,7 +1183,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, unknown_needs_verification
+source_entry_exists_only, explicit_stub, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a callable stub exists and raises NotImplementedError; it does not prove runtime capability.
@@ -1178,16 +1240,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1203,7 +1267,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1260,16 +1324,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1285,7 +1351,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1342,16 +1408,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1367,7 +1435,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1424,16 +1492,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1449,7 +1519,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1506,16 +1576,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1531,7 +1603,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1588,16 +1660,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1613,7 +1687,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1670,16 +1744,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1695,7 +1771,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1752,16 +1828,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1777,7 +1855,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1834,16 +1912,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -1859,7 +1939,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1916,16 +1996,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1941,7 +2023,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, unknown_needs_verification
+source_entry_exists_only, explicit_stub, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a callable stub exists and raises NotImplementedError; it does not prove runtime capability.
@@ -1998,16 +2080,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -2023,7 +2107,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2080,16 +2164,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -2105,7 +2191,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed, unknown_needs_verification
+source_entry_exists_only, explicit_stub, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a callable stub exists and raises NotImplementedError; it does not prove runtime capability.
@@ -2162,16 +2248,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -2187,7 +2275,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2244,16 +2332,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -2269,7 +2359,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2326,16 +2416,18 @@ UNS partition API wrapper or stub for a file/content type.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy
@@ -2351,7 +2443,7 @@ UNS partition API wrapper or stub for a file/content type.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-parser_wrapper_observed
+parser_wrapper_observed, wrapper_exists_but_quality_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.

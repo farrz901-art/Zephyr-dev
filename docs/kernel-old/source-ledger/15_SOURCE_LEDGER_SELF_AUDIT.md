@@ -50,3 +50,18 @@
 - `13_CURRENT_CAPABILITY_EVIDENCE_LEDGER.md`
 - `14_UNKNOWNS_AND_UNPROVEN_CLAIMS.md`
 - `15_SOURCE_LEDGER_SELF_AUDIT.md`
+
+## QA Correction Self-Audit
+
+| question | answer | evidence |
+| --- | --- | --- |
+| Were regex-only IO findings demoted or removed? | yes | `12_IO_ARTIFACT_SIDE_EFFECT_LEDGER.md` uses confirmed/candidate/false-positive classifications. |
+| Are `.get(` and similar patterns no longer treated as network IO without object evidence? | yes | `.get(` and `.post(` require HTTP/client source evidence. |
+| Are package `__init__.py` files no longer mislabeled as parser/destination/runtime unless source proves behavior? | yes | support labels now use `package_entrypoint` / re-export wording. |
+| Is cross-package import ledger separated from intra-package re-exports? | yes | `11_CROSS_PACKAGE_IMPORT_LEDGER.md` has separate sections. |
+| Are core v2 usage claims no longer marked `no` solely because consumption is not visible in the contract file? | yes | `09_ZEPHYR_CORE_V2_CONTRACT_LEDGER.md` uses usage evidence categories and `unknown_consumption_not_proven`. |
+| Are UNS partition stubs separated from real delegating wrappers? | yes | `03_UNS_PARTITION_TYPE_LEDGER.md` has a QA-corrected compact partition table. |
+| Are local-only, dependency-gated, and external-service-gated statuses separated? | yes | support status and capability rows distinguish local, dependency, and live-service gates. |
+| Are unknowns more specific than before? | yes | `14_UNKNOWNS_AND_UNPROVEN_CLAIMS.md` uses named unknown categories. |
+| Was any source code changed? | no | only source-ledger Markdown files changed. |
+| Was any roadmap or NEXT_RECOMMENDED added? | no | no `NEXT_RECOMMENDED` section or roadmap recommendation was added. |

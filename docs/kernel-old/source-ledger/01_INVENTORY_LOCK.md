@@ -334,3 +334,7 @@ This inventory was generated from `git ls-files` for the scoped source roots and
 | `packages/zephyr-vlm/src/zephyr_vlm/__init__.py` | zephyr-vlm | `<package-root>` | package entrypoint | fully_ledgered | source parsed/scanned and ledgered | `10_ZEPHYR_VLM_FILE_LEDGER.md` |
 | `packages/zephyr-vlm/src/zephyr_vlm/py.typed` | zephyr-vlm | `<package-root>` | sentinel | fully_ledgered | source parsed/scanned and ledgered | `10_ZEPHYR_VLM_FILE_LEDGER.md` |
 | `packages/zephyr-vlm/src/zephyr_vlm/runtime.py` | zephyr-vlm | `<package-root>` | runtime | fully_ledgered | source parsed/scanned and ledgered | `10_ZEPHYR_VLM_FILE_LEDGER.md` |
+
+## QA Correction Note
+
+Inventory count remains unchanged. QA correction adjusted ledger classifications only; every scoped file remains `fully_ledgered`.

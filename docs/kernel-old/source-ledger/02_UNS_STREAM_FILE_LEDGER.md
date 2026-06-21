@@ -30,16 +30,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -55,7 +57,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: accepted_partition_profiles_for_ingest; default_local_file_partition_config_for_ingest
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, adapter_or_facade_observed
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -97,16 +99,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -122,7 +126,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, source_entry_exists_only
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -164,16 +168,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: \.write_text\(; \.mkdir\(
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: elements.json; normalized.txt; run_meta.json
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult; zephyr_core.contracts.v1.run_meta import RunMetaV1
@@ -231,16 +237,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: object; frozenset; tuple
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionStrategy,ZephyrError
@@ -256,7 +264,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: PartitionOptionKind; ResolvedPartitionOptions; PartitionOptionSpec; supported_partition_profiles; accepted_partition_profiles; _coerce_profile; _coerce_int_option; resolve_partition_options; profile; profile; Unsupported partition profile: ; profile; supported_profiles
 
 ### 10. Current support status
-external_service_gated, ocr_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -298,16 +306,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,ZephyrError
@@ -365,16 +375,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.exists\(; \.stat\(
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: frozenset; frozenset
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -390,7 +402,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -432,16 +444,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -457,7 +471,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -499,16 +513,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,ZephyrError
@@ -524,7 +540,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-external_service_gated, ocr_gated, production_not_supported_from_source
+ocr_gated, vlm_not_current, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -566,16 +582,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: \.replace\(
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -591,7 +609,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-ocr_gated
+ocr_gated, vlm_not_current, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -633,16 +651,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: \.mkdir\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: os\.environ; ZEPHYR_[A-Z0-9_]+
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: confirmed_env_input
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -658,7 +678,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-runtime_component_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+runtime_component_observed, local_operator_supported, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -700,16 +720,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,ZephyrError
@@ -725,7 +747,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+contract_or_policy_only, support_boundary_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -767,16 +789,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ZephyrElement
@@ -792,7 +816,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -834,16 +858,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.open\([^\)]*[\"']r; open\([^\)]*[\"']r
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -901,16 +927,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -926,7 +954,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-backend_wrapper_observed
+package_entrypoint, source_entry_exists_only
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -968,16 +996,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionStrategy,ZephyrElement
@@ -993,7 +1023,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-backend_wrapper_observed
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1035,16 +1065,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.open\([^\)]*[\"']r; open\([^\)]*[\"']r
-- filesystem writes: None observed from source.
-- network IO: httpx\.; Client\(; \.get\(; \.post\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: None confirmed.
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: resp.json
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionStrategy,ZephyrElement,ZephyrError
@@ -1060,7 +1092,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-backend_wrapper_observed, external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1102,16 +1134,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionStrategy,ZephyrElement,ZephyrError
@@ -1127,7 +1161,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-backend_wrapper_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1169,16 +1203,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1194,7 +1230,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: default_chunking_config_v1
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, adapter_or_facade_observed
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1236,16 +1272,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(; \.open\([^\)]*[\"']r; open\([^\)]*[\"']r; \.exists\(; \.stat\(
-- filesystem writes: \.write_bytes\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: chunk_manifest.json; chunks.jsonl
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.chunk_contracts import CHUNK_CONTRACT_SCHEMA_VERSION,ChunkingConfigV1,ChunkingResultV1,ChunkingStrategyV1,ChunkManifestV1,ChunkV1,validate_chunk_manifest_v1,validate_chunk_v1,validate_chunking_config_v1,validate_chunking_result_v1; zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,ModuleRunContextV1,ModuleRunInputV1,ModuleRunOutputV1,ModuleRunReceiptV1,validate_module_artifact_ref_v1,validate_module_run_context_v1,validate_module_run_input_v1,validate_module_run_output_v1,validate_module_run_receipt_v1
@@ -1261,7 +1299,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: _require_optional_mapping; _coerce_optional_str; _coerce_optional_page_number; _config_sha256; default_chunking_config_v1; default_chunking_config_v1; config_sha256
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1303,16 +1341,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.chunk_contracts import CHUNK_CONTRACT_SCHEMA_VERSION,ChunkingConfigV1,ChunkingStrategyV1,ChunkSourceRefV1,ChunkV1,validate_chunk_v1
@@ -1370,16 +1410,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2 import CHUNKING_STRATEGY_REGISTRY_CONTRACT_SCHEMA_VERSION,ChunkingStrategyCapabilityV1,ChunkingStrategyCategoryV1,ChunkingStrategyDependencyClassV1,ChunkingStrategyIdV1,ChunkingStrategyPlacementRuleV1,ChunkingStrategyReadinessV1,ChunkingStrategyRegistryEntryV1,ChunkingStrategyRegistryV1,ChunkingStrategyResolutionResultV1,ChunkingStrategyRiskLevelV1,ChunkingStrategyRuntimeOwnerV1,build_chunking_strategy_registry_sha256_v1,list_deferred_chunking_strategies_v1,list_runtime_ready_chunking_strategies_v1,resolve_chunking_strategy_v1,validate_chunking_strategy_capability_v1,validate_chunking_strategy_placement_rule_v1,validate_chunking_strategy_registry_entry_v1,validate_chunking_strategy_registry_v1
@@ -1437,16 +1479,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1462,7 +1506,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, source_entry_exists_only
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1504,16 +1548,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1571,16 +1617,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1638,16 +1686,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1705,16 +1755,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1772,16 +1824,18 @@ Declarative boundary/support classification registry; not a behavior implementat
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: elements.jsonl
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1797,7 +1851,7 @@ Declarative boundary/support classification registry; not a behavior implementat
 - config-like symbols/strings: Safe local text and Markdown file partition path with local artifact writes and explicit OCR-disabled default config.; partition_option_surface; Broad partition options stay backend-internal until a phase promotes them.; public_partition_options_api; packages/uns-stream/src/uns_stream/tests/test_enhanced_partition_profiles.py
 
 ### 10. Current support status
-runtime_component_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+contract_or_policy_only, support_boundary_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1839,16 +1893,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -1864,7 +1920,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: default_embedding_config_v1; default_embedding_provider_config_v1
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, adapter_or_facade_observed
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1906,16 +1962,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(; \.read_bytes\(; \.exists\(; \.stat\(
-- filesystem writes: \.write_text\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: embedded_chunks.jsonl; embedding_manifest.json
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.chunk_contracts import ChunkV1,validate_chunk_v1; zephyr_core.contracts.v2.embedding_contracts import EMBEDDING_CONTRACT_SCHEMA_VERSION,EmbeddedChunkSourceRefV1,EmbeddedChunkV1,EmbeddingConfigV1,EmbeddingManifestV1,EmbeddingResultV1,EmbeddingVectorV1,validate_embedded_chunk_v1,validate_embedding_config_v1,validate_embedding_manifest_v1,validate_embedding_result_v1; zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,ModuleRunContextV1,ModuleRunInputV1,ModuleRunOutputV1,ModuleRunReceiptV1,validate_module_artifact_ref_v1,validate_module_run_context_v1,validate_module_run_input_v1,validate_module_run_output_v1,validate_module_run_receipt_v1
@@ -1931,7 +1989,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: _config_sha256; default_embedding_config_v1; default_embedding_config_v1; embedding_config_sha256; config_sha256; embedding_config_sha256
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -1973,16 +2031,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_bytes\(; \.stat\(
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: embedded_chunks.jsonl; embedding_manifest.json
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.chunk_contracts import ChunkV1,validate_chunk_v1; zephyr_core.contracts.v2.embedding_contracts import EMBEDDING_CONTRACT_SCHEMA_VERSION,EmbeddedChunkSourceRefV1,EmbeddedChunkV1,EmbeddingManifestV1,validate_embedded_chunk_v1,validate_embedding_manifest_v1; zephyr_core.contracts.v2.embedding_provider_contracts import EMBEDDING_PROVIDER_CONTRACT_SCHEMA_VERSION,EmbeddingProviderConfigV1,EmbeddingProviderReadinessV1,SemanticEmbeddingResultV1,validate_embedding_provider_config_v1,validate_semantic_embedding_result_v1; zephyr_core.contracts.v2.embedding_provider_registry import resolve_embedding_provider_readiness_v1; zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,ModuleRunContextV1,ModuleRunInputV1,ModuleRunOutputV1,ModuleRunReceiptV1,validate_module_artifact_ref_v1,validate_module_run_context_v1,validate_module_run_input_v1,validate_module_run_output_v1,validate_module_run_receipt_v1
@@ -1998,7 +2058,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: _config_sha256; default_embedding_provider_config_v1; config_sha256; embedding_config_sha256
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2040,16 +2100,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.embedding_contracts import EMBEDDING_CONTRACT_SCHEMA_VERSION,EmbeddingVectorV1,validate_embedding_vector_v1; zephyr_core.contracts.v2.embedding_provider_contracts import EMBEDDING_PROVIDER_CONTRACT_SCHEMA_VERSION,EmbeddingProviderConfigV1,EmbeddingProviderRequestV1,EmbeddingProviderResponseItemV1,EmbeddingProviderResponseV1,validate_embedding_provider_config_v1,validate_embedding_provider_request_v1,validate_embedding_provider_response_v1; zephyr_core.contracts.v2.embedding_provider_registry import resolve_embedding_provider_readiness_v1
@@ -2065,7 +2127,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: default_embedding_provider_config_v1; default_embedding_provider_config_v1; Embedding provider request provider_id must match config provider_id; Embedding provider request model must match config model; Embedding provider request dimensions must match config dimensions; Embedding provider request normalize must match config normalize
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2107,16 +2169,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import PartitionResult,PartitionStrategy; zephyr_core.contracts.v2.file_artifact_partition_contracts import FilePartitionConfigV1,FilePartitionResultV1,LocalFileArtifactV1
@@ -2132,7 +2196,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: accepted_partition_profiles_for_ingest; default_local_file_partition_config_for_ingest; Return the supported enhanced partition profiles for ingest CLI validation.; Build the controlled-runner local file partition config through the ingest seam.; accepted_partition_profiles_for_ingest; default_local_file_partition_config_for_ingest
 
 ### 10. Current support status
-adapter_or_facade_observed
+adapter_or_facade_observed, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2174,16 +2238,18 @@ Narrow PublicElementV1/elements.jsonl bridge for local file partition results.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: \.write_text\(; \.mkdir\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: elements.jsonl
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.file_artifact_partition_contracts import FilePartitionResultV1,validate_file_partition_result_v1; zephyr_core.contracts.v2.public_element_contracts import PUBLIC_ELEMENT_CONTRACT_SCHEMA_VERSION,PublicElementV1,canonical_public_element_json_v1,validate_public_element_v1
@@ -2199,7 +2265,7 @@ Narrow PublicElementV1/elements.jsonl bridge for local file partition results.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-external_service_gated, real_local_implementation_observed, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves conversion from FilePartitionResultV1 payload elements into validated PublicElementV1 JSONL.
@@ -2241,16 +2307,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -2266,7 +2334,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: default_file_partition_config_v1
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, adapter_or_facade_observed
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2308,16 +2376,18 @@ Safe local UNS file partition runtime for UTF-8 text/Markdown-like files.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(; \.read_bytes\(; \.stat\(
-- filesystem writes: \.write_text\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: re.compile; re.compile
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: file_partition_manifest.json; file_partition_payload.json
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.file_artifact_partition_contracts import FILE_ARTIFACT_PARTITION_CONTRACT_SCHEMA_VERSION,FilePartitionConfigV1,FilePartitionManifestV1,FilePartitionResultV1,LocalFileArtifactV1,canonical_file_partition_json_v1,sha256_file_partition_text_v1,validate_file_partition_config_v1,validate_file_partition_manifest_v1,validate_file_partition_result_v1,validate_local_file_artifact_v1; zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,validate_module_artifact_ref_v1
@@ -2333,7 +2403,7 @@ Safe local UNS file partition runtime for UTF-8 text/Markdown-like files.
 - config-like symbols/strings: _config_sha256; default_file_partition_config_v1; default_file_partition_config_v1; config_sha256
 
 ### 10. Current support status
-external_service_gated, real_local_implementation_observed, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves a safe local partition implementation for text/Markdown-like files with payload/manifest artifacts.
@@ -2375,16 +2445,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -2400,7 +2472,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, source_entry_exists_only
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2442,16 +2514,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -2509,16 +2583,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -2576,16 +2652,18 @@ Primary service/runtime conversion module for the package.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.stat\(
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: logging.getLogger
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import DocumentMetadata,EngineInfo,ErrorCode,PartitionResult,PartitionStrategy,ZephyrElement,ZephyrError
@@ -2601,7 +2679,7 @@ Primary service/runtime conversion module for the package.
 - config-like symbols/strings: profile
 
 ### 10. Current support status
-external_service_gated, ocr_gated, production_not_supported_from_source
+unknown_needs_verification
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -2643,16 +2721,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(
-- filesystem writes: None observed from source.
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: frozenset
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import ErrorCode,PartitionResult,PartitionStrategy,ZephyrError
@@ -2668,7 +2748,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: None observed from source.
 
 ### 10. Current support status
-source_connector_observed, external_service_gated, production_not_supported_from_source
+package_entrypoint, adapter_or_facade_observed
 
 ### 11. What source proves
 Source proves a bounded source reader/adapter module exists with the imports and IO listed here.
@@ -2710,16 +2790,18 @@ Flow-local source connector/reader module; source proves bounded local implement
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(
-- filesystem writes: \.write_bytes\(; \.mkdir\(
-- network IO: httpx\.; Client\(; \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import DocumentMetadata,ErrorCode,PartitionResult,PartitionStrategy,ZephyrElement,ZephyrError
@@ -2735,7 +2817,7 @@ Flow-local source connector/reader module; source proves bounded local implement
 - config-like symbols/strings: ConfluenceDocumentSourceConfigV1; load_confluence_document_source_config; _load_confluence_document_source_config_from_path
 
 ### 10. Current support status
-source_connector_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+source_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a bounded source reader/adapter module exists with the imports and IO listed here.
@@ -2777,16 +2859,18 @@ Flow-local source connector/reader module; source proves bounded local implement
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(
-- filesystem writes: \.write_bytes\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: subprocess\.; run\(
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: confirmed_subprocess
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import DocumentMetadata,ErrorCode,PartitionResult,PartitionStrategy,ZephyrElement,ZephyrError
@@ -2802,7 +2886,7 @@ Flow-local source connector/reader module; source proves bounded local implement
 - config-like symbols/strings: GitDocumentSourceConfigV1; load_git_document_source_config; _load_git_document_source_config_from_path
 
 ### 10. Current support status
-source_connector_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+source_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a bounded source reader/adapter module exists with the imports and IO listed here.
@@ -2844,16 +2928,18 @@ Flow-local source connector/reader module; source proves bounded local implement
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(
-- filesystem writes: \.write_bytes\(; \.mkdir\(
-- network IO: httpx\.; Client\(; \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import DocumentMetadata,ErrorCode,PartitionResult,PartitionStrategy,ZephyrElement,ZephyrError
@@ -2869,7 +2955,7 @@ Flow-local source connector/reader module; source proves bounded local implement
 - config-like symbols/strings: GoogleDriveDocumentSourceConfigV1; load_google_drive_document_source_config; _load_google_drive_document_source_config_from_path
 
 ### 10. Current support status
-source_connector_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+source_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a bounded source reader/adapter module exists with the imports and IO listed here.
@@ -2911,16 +2997,18 @@ Flow-local source connector/reader module; source proves bounded local implement
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(
-- filesystem writes: \.write_bytes\(; \.mkdir\(
-- network IO: httpx\.; \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: confirmed_network_io: confirmed HTTP/client call
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import DocumentMetadata,ErrorCode,PartitionResult,PartitionStrategy,ZephyrElement,ZephyrError
@@ -2936,7 +3024,7 @@ Flow-local source connector/reader module; source proves bounded local implement
 - config-like symbols/strings: HttpDocumentSourceConfigV1; load_http_document_source_config; _load_http_document_source_config_from_path
 
 ### 10. Current support status
-source_connector_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+source_connector_observed, dependency_gated, external_service_gated, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a bounded source reader/adapter module exists with the imports and IO listed here.
@@ -2978,16 +3066,18 @@ Flow-local source connector/reader module; source proves bounded local implement
 - CLI/runtime entrypoints if any: _build_s3_document_source_client
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(
-- filesystem writes: \.write_bytes\(; \.mkdir\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: lock
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: .get(; lock substring
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core import DocumentMetadata,ErrorCode,PartitionResult,PartitionStrategy,ZephyrElement,ZephyrError
@@ -3003,7 +3093,7 @@ Flow-local source connector/reader module; source proves bounded local implement
 - config-like symbols/strings: S3DocumentSourceConfigV1; load_s3_document_source_config; _load_s3_document_source_config_from_path; botocore.config; Config; config
 
 ### 10. Current support status
-source_connector_observed, external_service_gated, ocr_gated, production_not_supported_from_source
+source_connector_observed, local_or_adapter_only, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves a bounded source reader/adapter module exists with the imports and IO listed here.
@@ -3045,16 +3135,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -3112,16 +3204,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -3179,16 +3273,18 @@ Package import/export surface for this package or subpackage.
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: None observed from source.
-- filesystem writes: None observed from source.
-- network IO: None observed from source.
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: None confirmed.
+- filesystem writes: None confirmed.
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: None observed.
+- false-positive patterns removed: None.
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: None observed from source.
@@ -3204,7 +3300,7 @@ Package import/export surface for this package or subpackage.
 - config-like symbols/strings: default_vector_payload_config_v1
 
 ### 10. Current support status
-unknown_needs_verification
+package_entrypoint, adapter_or_facade_observed
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.
@@ -3246,16 +3342,18 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - CLI/runtime entrypoints if any: None observed from source.
 
 ### 6. IO and side effects
-- filesystem reads: \.read_text\(; \.read_bytes\(; \.exists\(; \.stat\(
-- filesystem writes: \.write_text\(; \.mkdir\(; \.replace\(
-- network IO: \.get\(
-- database IO: None observed from source.
-- queue IO: None observed from source.
-- lock IO: None observed from source.
-- subprocess calls: None observed from source.
-- environment variables: None observed from source.
-- import-time side effects: None observed from source.
-- runtime side effects: Observed only if the listed entrypoints are executed; source scan does not execute them.
+- filesystem reads: confirmed_filesystem_read
+- filesystem writes: confirmed_filesystem_write
+- network IO: None confirmed.
+- database IO: None confirmed.
+- queue IO: None confirmed.
+- lock IO: None confirmed.
+- subprocess calls: None confirmed.
+- environment variables: None confirmed.
+- artifacts observed: vector_payload.jsonl; vector_payload_manifest.json
+- false-positive patterns removed: .get(
+- import-time side effects: definitions/imports only unless source explicitly says otherwise.
+- runtime side effects: confirmed only when listed entrypoints execute.
 
 ### 7. Contracts and data shapes
 - contracts imported: zephyr_core.contracts.v2.embedding_contracts import EmbeddedChunkV1,validate_embedded_chunk_v1; zephyr_core.contracts.v2.module_runtime_contracts import MODULE_RUNTIME_CONTRACT_SCHEMA_VERSION,ModuleArtifactRefV1,ModuleRunContextV1,ModuleRunInputV1,ModuleRunOutputV1,ModuleRunReceiptV1,validate_module_artifact_ref_v1,validate_module_run_context_v1,validate_module_run_input_v1,validate_module_run_output_v1,validate_module_run_receipt_v1; zephyr_core.contracts.v2.vector_payload_contracts import VECTOR_PAYLOAD_CONTRACT_SCHEMA_VERSION,VectorPayloadConfigV1,VectorPayloadManifestV1,VectorPayloadRecordV1,VectorPayloadResultV1,VectorPayloadSourceRefV1,VectorPayloadVectorV1,validate_vector_payload_config_v1,validate_vector_payload_manifest_v1,validate_vector_payload_record_v1,validate_vector_payload_result_v1
@@ -3271,7 +3369,7 @@ Source module; factual role derived from defined symbols/imports in this ledger 
 - config-like symbols/strings: _config_sha256; default_vector_payload_config_v1; default_vector_payload_config_v1; config_sha256; config_sha256; config metadata
 
 ### 10. Current support status
-external_service_gated, production_not_supported_from_source
+diagnostics_only, vector_runtime_not_proven, production_not_supported_from_source
 
 ### 11. What source proves
 Source proves the listed symbols, imports, error paths, and direct side-effect expressions exist.

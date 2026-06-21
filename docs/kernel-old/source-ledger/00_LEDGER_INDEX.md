@@ -40,6 +40,10 @@ Excluded: tests, validation, docs outside this collection, tools, temp/cache/gen
 - `14_UNKNOWNS_AND_UNPROVEN_CLAIMS.md`
 - `15_SOURCE_LEDGER_SELF_AUDIT.md`
 
+## QA Correction Note
+
+`ZEPHYR-KERNEL-OLD-SOURCE-LEDGER-QA-CORRECTION1` corrected regex-only IO classifications, support labels, import-edge categories, v2 usage language, UNS partition precision, capability evidence, and unknown categories. No source code was changed.
+
 ## Ledger Discipline
 
 - A module entry is not treated as capability readiness.
