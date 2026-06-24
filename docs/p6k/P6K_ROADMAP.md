@@ -1,4 +1,4 @@
-# P6K Roadmap
+# P6K Roadmap（Pro计划废弃，只保留web）
 
 P6K is a Zephyr-dev core hardening sequence that prepares a stronger common kernel for later Pro
 and Web layers.

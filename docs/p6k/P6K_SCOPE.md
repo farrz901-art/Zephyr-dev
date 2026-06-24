@@ -1,4 +1,4 @@
-# P6K Scope
+# P6K Scope（Pro计划废弃，只保留web）
 
 P6K is the Zephyr-dev Pro-pre core hardening line.
 

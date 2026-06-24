@@ -1,4 +1,4 @@
-# P6K-M1 Enhanced Partition Profile
+# P6K-M1 Enhanced Partition Profile（Pro计划废弃，只保留web）
 
 ## Scope
 

@@ -1,4 +1,4 @@
-# P6K Execution Plan
+# P6K Execution Plan（Pro计划废弃，只保留web）
 
 P6K is a Zephyr-dev core hardening line for future Pro/Web common-kernel needs.
 It does not modify Zephyr-base and does not add commercial logic.
