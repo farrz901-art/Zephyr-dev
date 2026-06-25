@@ -51,6 +51,7 @@ _PLANNING_MODULE_PREFIXES: Final[tuple[str, ...]] = (
 
 _STABLE_RUNTIME_MODULES: Final[tuple[str, ...]] = (
     "batch_report",
+    "artifact_manifest",
     "chunk_contracts",
     "config_snapshot",
     "controlled_workflow_runner_contracts",
