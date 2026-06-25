@@ -65,6 +65,7 @@ _STABLE_RUNTIME_MODULES: Final[tuple[str, ...]] = (
     "failure_retry_policy",
     "healthz",
     "lifecycle",
+    "minimal_workflow_runtime",
     "module_contracts",
     "module_runtime_contracts",
     "package_display",
