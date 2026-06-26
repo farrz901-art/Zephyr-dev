@@ -53,7 +53,7 @@ class _LocalSourceFileFacts:
 
 
 def _require_non_empty_text(value: str, *, field_name: str) -> str:
-    if value == "":
+    if value.strip() == "":
         raise ValueError(f"{field_name} must be non-empty")
     return value
 

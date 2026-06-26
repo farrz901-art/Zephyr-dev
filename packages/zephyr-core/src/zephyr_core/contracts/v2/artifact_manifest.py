@@ -19,6 +19,31 @@ MinimalArtifactProfileV1 = Literal["minimal", "operator", "golden", "debug", "be
 _VISIBILITY_VALUES: set[str] = {"public", "operator", "internal", "evidence"}
 _HASH_STATUS_VALUES: set[str] = {"hashed", "missing", "not_hashed"}
 _PROFILE_VALUES: set[str] = {"minimal", "operator", "golden", "debug", "benchmark"}
+_SECRET_KEY_MARKERS = (
+    "api_key",
+    "apikey",
+    "access_token",
+    "refresh_token",
+    "client_secret",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "private_key",
+    "bearer",
+    "authorization",
+)
+_SECRET_VALUE_MARKERS = (
+    "sk-",
+    "bearer ",
+    "authorization:",
+    "api_key=",
+    "password=",
+    "secret=",
+    "token=",
+    "access_token=",
+    "refresh_token=",
+)
 
 
 class MinimalArtifactSourceRefV1(TypedDict):
@@ -104,12 +129,54 @@ def _require_optional_mapping(data: Mapping[str, object], key: str) -> dict[str,
     return dict(cast("Mapping[str, Any]", value))
 
 
+def _contains_secret_like_data(value: object) -> bool:
+    if isinstance(value, Mapping):
+        for key, item in cast("Mapping[object, object]", value).items():
+            key_text = str(key).lower()
+            if any(marker in key_text for marker in _SECRET_KEY_MARKERS):
+                return True
+            if _contains_secret_like_data(item):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(_contains_secret_like_data(item) for item in cast("list[object]", value))
+    if isinstance(value, tuple):
+        return any(_contains_secret_like_data(item) for item in cast("tuple[object, ...]", value))
+    if isinstance(value, str):
+        lowered = value.lower()
+        return any(marker in lowered for marker in _SECRET_VALUE_MARKERS)
+    return False
+
+
+def _require_optional_metadata(
+    data: Mapping[str, object], key: str, *, field_name: str
+) -> dict[str, Any] | None:
+    metadata = _require_optional_mapping(data, key)
+    if metadata is not None and _contains_secret_like_data(metadata):
+        raise ValueError(f"{field_name} must not contain secret-like data")
+    return metadata
+
+
 def _validate_sha256(value: str | None, *, field_name: str) -> str | None:
     if value is None:
         return None
     if len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value):
         raise ValueError(f"{field_name} must be a lowercase sha256 hex digest")
     return value
+
+
+def _appears_absolute_local_path(value: str) -> bool:
+    stripped = value.strip()
+    if stripped.lower().startswith("file://"):
+        return True
+    if stripped.startswith("/") or stripped.startswith("\\"):
+        return True
+    return (
+        len(stripped) >= 3
+        and stripped[0].isalpha()
+        and stripped[1] == ":"
+        and stripped[2] in {"/", "\\"}
+    )
 
 
 def validate_minimal_artifact_source_ref_v1(
@@ -127,7 +194,11 @@ def validate_minimal_artifact_source_ref_v1(
         "source_id": _require_optional_str(payload, "source_id"),
         "source_kind": _require_optional_str(payload, "source_kind"),
     }
-    metadata = _require_optional_mapping(payload, "metadata")
+    metadata = _require_optional_metadata(
+        payload,
+        "metadata",
+        field_name="MinimalArtifactSourceRefV1.metadata",
+    )
     if metadata is not None:
         source_ref["metadata"] = metadata
     return source_ref
@@ -158,11 +229,15 @@ def validate_minimal_artifact_descriptor_v1(
     if hash_status == "not_hashed" and sha256 is not None:
         raise ValueError("Not-hashed minimal artifact descriptors must not carry sha256")
 
+    path = _require_str(payload, "path")
+    if visibility == "public" and _appears_absolute_local_path(path):
+        raise ValueError("Public minimal artifact descriptor path must not be absolute local path")
+
     descriptor: MinimalArtifactDescriptorV1 = {
         "schema_version": MINIMAL_ARTIFACT_DESCRIPTOR_SCHEMA_VERSION,
         "artifact_id": _require_str(payload, "artifact_id"),
         "artifact_kind": _require_str(payload, "artifact_kind"),
-        "path": _require_str(payload, "path"),
+        "path": path,
         "relative_path": _require_str(payload, "relative_path"),
         "media_type": _require_optional_str(payload, "media_type"),
         "visibility": cast("MinimalArtifactVisibilityV1", visibility),
@@ -173,7 +248,11 @@ def validate_minimal_artifact_descriptor_v1(
         "required": _require_bool(payload, "required"),
         "producer": _require_str(payload, "producer"),
     }
-    metadata = _require_optional_mapping(payload, "metadata")
+    metadata = _require_optional_metadata(
+        payload,
+        "metadata",
+        field_name="MinimalArtifactDescriptorV1.metadata",
+    )
     if metadata is not None:
         descriptor["metadata"] = metadata
     return descriptor
@@ -227,7 +306,11 @@ def validate_minimal_artifact_manifest_v1(
         ),
         "created_at_utc": _require_str(payload, "created_at_utc"),
     }
-    metadata = _require_optional_mapping(payload, "metadata")
+    metadata = _require_optional_metadata(
+        payload,
+        "metadata",
+        field_name="MinimalArtifactManifestV1.metadata",
+    )
     if metadata is not None:
         manifest["metadata"] = metadata
     return manifest

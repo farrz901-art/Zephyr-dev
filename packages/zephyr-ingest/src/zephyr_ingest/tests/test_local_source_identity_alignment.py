@@ -151,6 +151,28 @@ def test_source_identity_rejects_secret_metadata(tmp_path: Path) -> None:
         )
 
 
+def test_local_source_identity_rejects_whitespace_source_id(tmp_path: Path) -> None:
+    path = _write_text(tmp_path / "source-id.txt", "safe content\n")
+
+    with pytest.raises(ValueError, match="source_id"):
+        build_local_text_file_source_identity_set_v1(
+            path=path,
+            source_id="   ",
+            discovered_at_utc=_DISCOVERED_AT,
+        )
+
+
+def test_local_source_identity_rejects_whitespace_discovered_at_utc(tmp_path: Path) -> None:
+    path = _write_json(tmp_path / "records.json", [{"id": "001"}])
+
+    with pytest.raises(ValueError, match="discovered_at_utc"):
+        build_local_json_file_source_identity_set_v1(
+            path=path,
+            source_id="local_json_fixture",
+            discovered_at_utc="\t  ",
+        )
+
+
 def test_local_text_rejects_path_traversal_url_scheme_symlink_directory_or_unsupported_extension(
     tmp_path: Path,
 ) -> None:

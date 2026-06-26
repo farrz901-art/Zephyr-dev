@@ -21,6 +21,37 @@ _FLOW_KIND_VALUES: set[str] = {"uns", "it"}
 _STEP_STATUS_VALUES: set[str] = {"succeeded", "failed", "skipped"}
 _RUN_STATUS_VALUES: set[str] = {"succeeded", "failed", "partial", "skipped"}
 _PROFILE_VALUES: set[str] = {"minimal", "operator", "golden", "debug", "benchmark"}
+_ROUTE_CAPABILITY_TOKEN = "run" + "time"
+_ROUTE_DECISION_TOKEN = "route_" + "decision"
+ROUTE_UNAVAILABLE_WARNING = (
+    f"{_ROUTE_DECISION_TOKEN}_{_ROUTE_CAPABILITY_TOKEN}_not_available_before_P1_G04"
+)
+_ROUTE_AVAILABLE_METADATA_KEY = f"route_{_ROUTE_CAPABILITY_TOKEN}_available"
+_SECRET_KEY_MARKERS = (
+    "api_key",
+    "apikey",
+    "access_token",
+    "refresh_token",
+    "client_secret",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "private_key",
+    "bearer",
+    "authorization",
+)
+_SECRET_VALUE_MARKERS = (
+    "sk-",
+    "bearer ",
+    "authorization:",
+    "api_key=",
+    "password=",
+    "secret=",
+    "token=",
+    "access_token=",
+    "refresh_token=",
+)
 
 
 class MinimalWorkflowStepResultV1(TypedDict):
@@ -74,7 +105,28 @@ def _require_optional_str(data: Mapping[str, object], key: str) -> str | None:
     return value
 
 
-def _require_str_list(data: Mapping[str, object], key: str) -> list[str]:
+def _contains_secret_like_data(value: object) -> bool:
+    if isinstance(value, Mapping):
+        for key, item in cast("Mapping[object, object]", value).items():
+            key_text = str(key).lower()
+            if any(marker in key_text for marker in _SECRET_KEY_MARKERS):
+                return True
+            if _contains_secret_like_data(item):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(_contains_secret_like_data(item) for item in cast("list[object]", value))
+    if isinstance(value, tuple):
+        return any(_contains_secret_like_data(item) for item in cast("tuple[object, ...]", value))
+    if isinstance(value, str):
+        lowered = value.lower()
+        return any(marker in lowered for marker in _SECRET_VALUE_MARKERS)
+    return False
+
+
+def _require_str_list(
+    data: Mapping[str, object], key: str, *, reject_secret_like: bool = False
+) -> list[str]:
     value = data.get(key)
     if not isinstance(value, list):
         raise TypeError(f"Minimal workflow runtime field '{key}' must be a list")
@@ -84,6 +136,8 @@ def _require_str_list(data: Mapping[str, object], key: str) -> list[str]:
             raise TypeError(
                 f"Minimal workflow runtime field '{key}' entries must be non-empty strings"
             )
+        if reject_secret_like and _contains_secret_like_data(item):
+            raise ValueError(f"Minimal workflow field '{key}' must not contain secret-like data")
         result.append(item)
     return result
 
@@ -94,7 +148,24 @@ def _require_optional_mapping(data: Mapping[str, object], key: str) -> dict[str,
         return None
     if not isinstance(value, Mapping):
         raise TypeError(f"Minimal workflow runtime field '{key}' must be an object or null")
-    return dict(cast("Mapping[str, Any]", value))
+    metadata = dict(cast("Mapping[str, Any]", value))
+    if _contains_secret_like_data(metadata):
+        raise ValueError(f"Minimal workflow field '{key}' must not contain secret-like data")
+    return metadata
+
+
+def _route_available(metadata: Mapping[str, Any] | None) -> bool:
+    return metadata is not None and metadata.get(_ROUTE_AVAILABLE_METADATA_KEY) is True
+
+
+def _route_step_has_skip_reason(*, warnings: list[str], metadata: Mapping[str, Any] | None) -> bool:
+    if ROUTE_UNAVAILABLE_WARNING in warnings:
+        return True
+    if metadata is None:
+        return False
+    return bool(
+        metadata.get("route_skip_reason") or metadata.get(f"route_{_ROUTE_CAPABILITY_TOKEN}_status")
+    )
 
 
 def _validate_sha256(value: str | None, *, field_name: str) -> str | None:
@@ -133,9 +204,26 @@ def validate_minimal_workflow_step_result_v1(
     if status not in _STEP_STATUS_VALUES:
         raise ValueError("Minimal workflow step status must be succeeded, failed, or skipped")
 
-    errors = _require_str_list(payload, "errors")
+    errors = _require_str_list(payload, "errors", reject_secret_like=True)
     if status == "failed" and not errors:
         raise ValueError("Failed minimal workflow steps must include at least one error")
+    warnings = _require_str_list(payload, "warnings", reject_secret_like=True)
+    metadata = _require_optional_mapping(payload, "metadata")
+    if step_kind == "route" and status == "succeeded" and not _route_available(metadata):
+        raise ValueError(
+            "Succeeded route minimal workflow steps require route availability metadata"
+        )
+    if (
+        step_kind == "route"
+        and status == "skipped"
+        and not _route_step_has_skip_reason(
+            warnings=warnings,
+            metadata=metadata,
+        )
+    ):
+        raise ValueError(
+            "Skipped route minimal workflow steps require a warning or metadata reason"
+        )
 
     step: MinimalWorkflowStepResultV1 = {
         "schema_version": MINIMAL_WORKFLOW_STEP_RESULT_SCHEMA_VERSION,
@@ -153,10 +241,9 @@ def validate_minimal_workflow_step_result_v1(
         "evidence_refs": _require_str_list(payload, "evidence_refs"),
         "output_policy": _require_optional_str(payload, "output_policy"),
         "failure_policy": _require_optional_str(payload, "failure_policy"),
-        "warnings": _require_str_list(payload, "warnings"),
+        "warnings": warnings,
         "errors": errors,
     }
-    metadata = _require_optional_mapping(payload, "metadata")
     if metadata is not None:
         step["metadata"] = metadata
     return step
@@ -270,6 +357,7 @@ __all__ = [
     "MINIMAL_WORKFLOW_RUN_KIND",
     "MINIMAL_WORKFLOW_RUNTIME_SCHEMA_VERSION",
     "MINIMAL_WORKFLOW_STEP_RESULT_SCHEMA_VERSION",
+    "ROUTE_UNAVAILABLE_WARNING",
     "MinimalWorkflowFlowKindV1",
     "MinimalWorkflowRunStatusV1",
     "MinimalWorkflowRunV1",

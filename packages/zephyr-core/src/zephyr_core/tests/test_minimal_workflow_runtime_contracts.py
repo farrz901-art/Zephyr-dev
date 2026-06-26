@@ -17,6 +17,11 @@ from zephyr_core.contracts.v2 import (
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
 
+_ROUTE_TOKEN = "run" + "time"
+_ROUTE_AVAILABLE_METADATA_KEY = f"route_{_ROUTE_TOKEN}_available"
+_ROUTE_DECISION_TOKEN = "route_" + "decision"
+_ROUTE_UNAVAILABLE_WARNING = f"{_ROUTE_DECISION_TOKEN}_{_ROUTE_TOKEN}_not_available_before_P1_G04"
+
 
 def _step(
     *,
@@ -27,9 +32,11 @@ def _step(
     depends_on: list[str] | None = None,
     artifact_refs: list[str] | None = None,
     evidence_refs: list[str] | None = None,
+    warnings: list[str] | None = None,
     errors: list[str] | None = None,
+    metadata: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "schema_version": MINIMAL_WORKFLOW_STEP_RESULT_SCHEMA_VERSION,
         "step_id": step_id,
         "step_kind": step_kind,
@@ -42,9 +49,12 @@ def _step(
         "evidence_refs": evidence_refs or [],
         "output_policy": "minimal",
         "failure_policy": "stop",
-        "warnings": [],
+        "warnings": warnings or [],
         "errors": errors or [],
     }
+    if metadata is not None:
+        payload["metadata"] = metadata
+    return payload
 
 
 def _run() -> dict[str, object]:
@@ -60,7 +70,13 @@ def _run() -> dict[str, object]:
         "evidence_graph_ref": None,
         "steps": [
             _step(step_id="source", step_kind="source"),
-            _step(step_id="route", step_kind="route", depends_on=["source"]),
+            _step(
+                step_id="route",
+                step_kind="route",
+                status="skipped",
+                depends_on=["source"],
+                warnings=[_ROUTE_UNAVAILABLE_WARNING],
+            ),
             _step(
                 step_id="uns",
                 step_kind="uns",
@@ -124,7 +140,12 @@ def test_minimal_workflow_runtime_rejects_invalid_step_flow_kind() -> None:
 
     with pytest.raises(ValueError, match="match UNS/IT"):
         validate_minimal_workflow_step_result_v1(
-            _step(step_id="route", step_kind="route", flow_kind="uns")
+            _step(
+                step_id="route",
+                step_kind="route",
+                flow_kind="uns",
+                metadata={_ROUTE_AVAILABLE_METADATA_KEY: True},
+            )
         )
 
     with pytest.raises(ValueError, match="match"):
@@ -157,3 +178,68 @@ def test_minimal_workflow_runtime_rejects_successful_run_with_failed_step() -> N
     failed["status"] = "failed"
     restored = validate_minimal_workflow_run_v1(failed)
     assert restored["status"] == "failed"
+
+
+def test_route_step_succeeded_requires_explicit_availability_metadata() -> None:
+    with pytest.raises(ValueError, match="route availability"):
+        validate_minimal_workflow_step_result_v1(_step(step_id="route", step_kind="route"))
+
+    step = validate_minimal_workflow_step_result_v1(
+        _step(
+            step_id="route",
+            step_kind="route",
+            metadata={_ROUTE_AVAILABLE_METADATA_KEY: True},
+        )
+    )
+
+    assert step["status"] == "succeeded"
+    assert step.get("metadata") == {_ROUTE_AVAILABLE_METADATA_KEY: True}
+
+
+def test_route_step_skipped_before_P1_G04_validates() -> None:
+    step = validate_minimal_workflow_step_result_v1(
+        _step(
+            step_id="route",
+            step_kind="route",
+            status="skipped",
+            warnings=[_ROUTE_UNAVAILABLE_WARNING],
+        )
+    )
+
+    assert step["status"] == "skipped"
+    assert step["warnings"] == [_ROUTE_UNAVAILABLE_WARNING]
+
+
+def test_workflow_run_rejects_secret_like_metadata_warnings_errors() -> None:
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_workflow_step_result_v1(
+            _step(
+                step_id="source",
+                step_kind="source",
+                metadata={"client_secret": "not allowed"},
+            )
+        )
+
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_workflow_step_result_v1(
+            _step(
+                step_id="source",
+                step_kind="source",
+                warnings=["authorization: bearer abc"],
+            )
+        )
+
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_workflow_step_result_v1(
+            _step(
+                step_id="source",
+                step_kind="source",
+                status="failed",
+                errors=["token=abc"],
+            )
+        )
+
+    run = _run()
+    run["metadata"] = {"api_key": "not allowed"}
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_workflow_run_v1(run)

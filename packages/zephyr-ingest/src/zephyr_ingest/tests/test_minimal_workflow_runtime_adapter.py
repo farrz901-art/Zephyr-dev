@@ -20,6 +20,7 @@ from zephyr_ingest._internal.minimal_workflow_runtime import (
     MINIMAL_WORKFLOW_RUN_FILENAME,
     MinimalWorkflowStepResultBuildSpecV1,
     build_minimal_workflow_run_for_local_spine_v1,
+    build_minimal_workflow_step_result_v1,
     write_minimal_workflow_run_for_local_spine_v1,
 )
 
@@ -167,6 +168,9 @@ def test_minimal_workflow_runtime_adapter_writes_it_local_spine(
         cast("dict[str, object]", json.loads(run_path.read_text(encoding="utf-8")))
     )
     assert [step["step_kind"] for step in run["steps"]] == ["source", "route", "it", "deliver"]
+    route_step = run["steps"][1]
+    assert route_step["status"] == "skipped"
+    assert route_step["warnings"] == ["route_decision_runtime_not_available_before_P1_G04"]
     assert run["artifact_manifest_ref"] == "artifact_manifest.json"
     assert run["workflow_run_sha256"] == compute_minimal_workflow_run_sha256_v1(run)
 
@@ -225,6 +229,8 @@ def test_minimal_workflow_runtime_adapter_can_represent_uns_step(
     )
 
     assert [step["step_kind"] for step in run["steps"]] == ["source", "route", "uns"]
+    assert run["steps"][1]["status"] == "skipped"
+    assert run["steps"][1]["warnings"] == ["route_decision_runtime_not_available_before_P1_G04"]
     assert run["steps"][2]["flow_kind"] == "uns"
 
 
@@ -253,6 +259,19 @@ def test_minimal_workflow_runtime_adapter_rejects_unregistered_artifact_refs(
                 )
             ],
         )
+
+
+def test_default_helper_route_step_is_skipped_before_P1_G04() -> None:
+    step = build_minimal_workflow_step_result_v1(
+        MinimalWorkflowStepResultBuildSpecV1(
+            step_id="route",
+            step_kind="route",
+            depends_on=("source",),
+        )
+    )
+
+    assert step["status"] == "skipped"
+    assert step["warnings"] == ["route_decision_runtime_not_available_before_P1_G04"]
 
 
 def test_minimal_workflow_runtime_adapter_is_not_runner_or_engine_wiring() -> None:

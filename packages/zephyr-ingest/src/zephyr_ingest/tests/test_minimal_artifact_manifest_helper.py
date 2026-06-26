@@ -203,3 +203,57 @@ def test_required_missing_artifact_fails_before_manifest_is_written(tmp_path: Pa
         )
 
     assert not (out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME).exists()
+
+
+def test_helper_public_artifact_uses_non_absolute_path(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    elements = _write(out_dir / "elements.jsonl", '{"text":"hello"}\n')
+
+    manifest = build_minimal_artifact_manifest_for_local_run_v1(
+        out_dir=out_dir,
+        run_id="run-p1-hf01",
+        task_id="task-p1-hf01",
+        flow_kind="uns",
+        profile="minimal",
+        source_ref=_source_ref(),
+        artifacts=[
+            MinimalArtifactManifestBuildSpecV1(
+                path=elements,
+                artifact_kind="public_elements",
+                visibility="public",
+                producer="uns-stream",
+            )
+        ],
+    )
+
+    descriptor = manifest["artifacts"][0]
+    assert descriptor["relative_path"] == "elements.jsonl"
+    assert descriptor["path"] == "elements.jsonl"
+    assert not Path(descriptor["path"]).is_absolute()
+
+
+def test_helper_non_public_artifact_can_retain_absolute_path(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    run_meta = _write(out_dir / "run_meta.json", '{"run_id":"run-p1-hf01"}\n')
+
+    manifest = build_minimal_artifact_manifest_for_local_run_v1(
+        out_dir=out_dir,
+        run_id="run-p1-hf01",
+        task_id="task-p1-hf01",
+        flow_kind="it",
+        profile="minimal",
+        source_ref=_source_ref(),
+        artifacts=[
+            MinimalArtifactManifestBuildSpecV1(
+                path=run_meta,
+                artifact_kind="run_meta",
+                visibility="internal",
+                producer="zephyr-ingest",
+            )
+        ],
+    )
+
+    descriptor = manifest["artifacts"][0]
+    assert descriptor["relative_path"] == "run_meta.json"
+    assert descriptor["path"] == str(run_meta.resolve())
+    assert Path(descriptor["path"]).is_absolute()

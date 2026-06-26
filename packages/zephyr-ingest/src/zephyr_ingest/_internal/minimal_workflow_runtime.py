@@ -14,6 +14,7 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import (
     MINIMAL_WORKFLOW_RUN_KIND,
     MINIMAL_WORKFLOW_RUNTIME_SCHEMA_VERSION,
     MINIMAL_WORKFLOW_STEP_RESULT_SCHEMA_VERSION,
+    ROUTE_UNAVAILABLE_WARNING,
     MinimalWorkflowFlowKindV1,
     MinimalWorkflowRunStatusV1,
     MinimalWorkflowRunV1,
@@ -60,15 +61,29 @@ def _artifact_ids(manifest: MinimalArtifactManifestV1) -> set[str]:
     return {artifact["artifact_id"] for artifact in manifest["artifacts"]}
 
 
+def _route_available(metadata: dict[str, Any] | None) -> bool:
+    return metadata is not None and metadata.get("route_runtime_available") is True
+
+
 def build_minimal_workflow_step_result_v1(
     spec: MinimalWorkflowStepResultBuildSpecV1,
 ) -> MinimalWorkflowStepResultV1:
+    status = spec.status
+    warnings = list(spec.warnings)
+    if (
+        spec.step_kind == "route"
+        and spec.status == "succeeded"
+        and not _route_available(spec.metadata)
+    ):
+        status = "skipped"
+        if ROUTE_UNAVAILABLE_WARNING not in warnings:
+            warnings.append(ROUTE_UNAVAILABLE_WARNING)
     payload: MinimalWorkflowStepResultV1 = {
         "schema_version": MINIMAL_WORKFLOW_STEP_RESULT_SCHEMA_VERSION,
         "step_id": spec.step_id,
         "step_kind": spec.step_kind,
         "flow_kind": spec.flow_kind,
-        "status": spec.status,
+        "status": status,
         "depends_on": list(spec.depends_on),
         "input_refs": list(spec.input_refs),
         "output_refs": list(spec.output_refs),
@@ -76,7 +91,7 @@ def build_minimal_workflow_step_result_v1(
         "evidence_refs": list(spec.evidence_refs),
         "output_policy": spec.output_policy,
         "failure_policy": spec.failure_policy,
-        "warnings": list(spec.warnings),
+        "warnings": warnings,
         "errors": list(spec.errors),
     }
     if spec.metadata is not None:

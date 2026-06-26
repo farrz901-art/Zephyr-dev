@@ -96,6 +96,7 @@ def build_minimal_artifact_descriptor_v1(
 
     sha256 = _sha256_path(path) if exists and hash_status == "hashed" else None
     size_bytes = path.stat().st_size if exists else None
+    descriptor_path = relative_path if spec.visibility == "public" else str(path)
     descriptor: MinimalArtifactDescriptorV1 = {
         "schema_version": MINIMAL_ARTIFACT_DESCRIPTOR_SCHEMA_VERSION,
         "artifact_id": _artifact_id(
@@ -107,7 +108,7 @@ def build_minimal_artifact_descriptor_v1(
             producer=spec.producer,
         ),
         "artifact_kind": spec.artifact_kind,
-        "path": str(path),
+        "path": descriptor_path,
         "relative_path": relative_path,
         "media_type": spec.media_type,
         "visibility": spec.visibility,

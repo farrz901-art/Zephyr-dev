@@ -45,7 +45,7 @@ def _descriptor(
         "schema_version": MINIMAL_ARTIFACT_DESCRIPTOR_SCHEMA_VERSION,
         "artifact_id": artifact_id,
         "artifact_kind": artifact_kind,
-        "path": f"/tmp/run/{relative_path}",
+        "path": relative_path if visibility == "public" else f"/tmp/run/{relative_path}",
         "relative_path": relative_path,
         "media_type": "application/json",
         "visibility": visibility,
@@ -166,3 +166,36 @@ def test_minimal_artifact_manifest_rejects_duplicate_artifact_ids_and_bad_source
     source_ref["source_sha256"] = "not-sha256"
     with pytest.raises(ValueError, match="source_sha256"):
         validate_minimal_artifact_manifest_v1(bad_source_hash)
+
+
+def test_artifact_manifest_rejects_secret_like_source_ref_descriptor_manifest_metadata() -> None:
+    bad_source_metadata = _manifest()
+    source_ref = cast("dict[str, Any]", bad_source_metadata["source_ref"])
+    source_ref["metadata"] = {"access_token": "not allowed"}
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_artifact_manifest_v1(bad_source_metadata)
+
+    bad_descriptor_metadata = _manifest()
+    descriptor = cast("list[dict[str, object]]", bad_descriptor_metadata["artifacts"])[0]
+    descriptor["metadata"] = {"nested": {"password": "not allowed"}}
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_artifact_manifest_v1(bad_descriptor_metadata)
+
+    bad_manifest_metadata = _manifest()
+    bad_manifest_metadata["metadata"] = {"note": "authorization: bearer abc"}
+    with pytest.raises(ValueError, match="secret-like"):
+        validate_minimal_artifact_manifest_v1(bad_manifest_metadata)
+
+
+def test_artifact_manifest_rejects_public_absolute_local_path() -> None:
+    public_absolute = _manifest()
+    descriptor = cast("list[dict[str, object]]", public_absolute["artifacts"])[1]
+    descriptor["path"] = "C:/tmp/run/elements.jsonl"
+    with pytest.raises(ValueError, match="absolute local path"):
+        validate_minimal_artifact_manifest_v1(public_absolute)
+
+    public_file_uri = _manifest()
+    descriptor = cast("list[dict[str, object]]", public_file_uri["artifacts"])[1]
+    descriptor["path"] = "file:///tmp/run/elements.jsonl"
+    with pytest.raises(ValueError, match="absolute local path"):
+        validate_minimal_artifact_manifest_v1(public_file_uri)
