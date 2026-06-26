@@ -1401,6 +1401,17 @@ from zephyr_core.contracts.v2.route_capability_plan_fixtures import (
     valid_route_capability_ref_fixture_v1,
     valid_route_capability_strategy_plan_ref_fixture_v1,
 )
+from zephyr_core.contracts.v2.route_decision import (
+    MINIMAL_ROUTE_DECISION_KIND,
+    MINIMAL_ROUTE_DECISION_SCHEMA_VERSION,
+    MinimalRouteDecisionFlowKindV1,
+    MinimalRouteDecisionPolicyV1,
+    MinimalRouteDecisionStatusV1,
+    MinimalRouteDecisionV1,
+    canonical_minimal_route_decision_json_v1,
+    compute_minimal_route_decision_sha256_v1,
+    validate_minimal_route_decision_v1,
+)
 from zephyr_core.contracts.v2.rule_based_chunker import (
     build_chunk_id_v1,
     default_chunking_config_v1,
@@ -2949,6 +2960,15 @@ __all__ = [
     "validate_minimal_workflow_run_v1",
     "canonical_minimal_workflow_run_json_v1",
     "compute_minimal_workflow_run_sha256_v1",
+    "MINIMAL_ROUTE_DECISION_SCHEMA_VERSION",
+    "MINIMAL_ROUTE_DECISION_KIND",
+    "MinimalRouteDecisionFlowKindV1",
+    "MinimalRouteDecisionStatusV1",
+    "MinimalRouteDecisionPolicyV1",
+    "MinimalRouteDecisionV1",
+    "validate_minimal_route_decision_v1",
+    "canonical_minimal_route_decision_json_v1",
+    "compute_minimal_route_decision_sha256_v1",
     "validate_artifact_descriptor_v1",
     "validate_package_run_meta_v1",
     "validate_package_manifest_v1",
