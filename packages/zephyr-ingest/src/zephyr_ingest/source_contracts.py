@@ -4,7 +4,16 @@ from typing import Final, Literal
 
 SourceFlowFamily = Literal["uns", "it"]
 
+LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID: Final = "local_text_file_v1"
+LOCAL_TEXT_FILE_SOURCE_SPEC_ID: Final = "source.uns.local_text_file.v1"
+LOCAL_JSON_FILE_SOURCE_CONTRACT_ID: Final = "local_json_file_v1"
+LOCAL_JSON_FILE_SOURCE_SPEC_ID: Final = "source.it.local_json_file.v1"
+
 UNS_SOURCE_CONTRACT_BY_ALIAS: Final[dict[str, str]] = {
+    "local_text_file": LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID,
+    "local_text_file_v1": LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID,
+    "local_markdown_file": LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID,
+    "filesystem_text": LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID,
     "http": "http_document_v1",
     "http_document": "http_document_v1",
     "http_document_v1": "http_document_v1",
@@ -24,6 +33,11 @@ UNS_SOURCE_CONTRACT_BY_ALIAS: Final[dict[str, str]] = {
 }
 
 IT_SOURCE_CONTRACT_BY_ALIAS: Final[dict[str, str]] = {
+    "local_json": LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
+    "local_json_file": LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
+    "local_json_file_v1": LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
+    "json_file": LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
+    "filesystem_json": LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
     "http_json_cursor": "http_json_cursor_v1",
     "http_json_cursor_v1": "http_json_cursor_v1",
     "postgresql": "postgresql_incremental_v1",
@@ -53,6 +67,11 @@ SOURCE_SPEC_ID_BY_CONTRACT_ID: Final[dict[str, str]] = {
     "mongodb_incremental_v1": "source.it.mongodb_incremental.v1",
 }
 
+LOCAL_SOURCE_SPEC_ID_BY_CONTRACT_ID: Final[dict[str, str]] = {
+    LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID: LOCAL_TEXT_FILE_SOURCE_SPEC_ID,
+    LOCAL_JSON_FILE_SOURCE_CONTRACT_ID: LOCAL_JSON_FILE_SOURCE_SPEC_ID,
+}
+
 
 def retained_source_contract_ids() -> tuple[str, ...]:
     return tuple(SOURCE_SPEC_ID_BY_CONTRACT_ID.keys())
@@ -68,4 +87,7 @@ def normalize_source_contract_id(
 
 
 def source_spec_id_for_contract_id(source_contract_id: str) -> str | None:
+    local_spec_id = LOCAL_SOURCE_SPEC_ID_BY_CONTRACT_ID.get(source_contract_id)
+    if local_spec_id is not None:
+        return local_spec_id
     return SOURCE_SPEC_ID_BY_CONTRACT_ID.get(source_contract_id)
