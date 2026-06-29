@@ -34,6 +34,10 @@ from zephyr_ingest._internal.delivery_dlq import write_delivery_dlq
 from zephyr_ingest._internal.package_manifest import write_package_manifest_for_run
 from zephyr_ingest._internal.retry_policy import is_retryable_exception
 from zephyr_ingest._internal.run_index import refresh_run_index_for_run
+from zephyr_ingest._internal.runtime_status_seam import (
+    build_runtime_status_supplied_facts_v1,
+    write_runtime_status_artifact_v1,
+)
 from zephyr_ingest._internal.utils import sha256_file
 from zephyr_ingest.config.snapshot_v1 import ConfigSnapshotV1
 from zephyr_ingest.destinations.base import DeliveryReceipt, Destination
@@ -204,6 +208,53 @@ def _refresh_package_manifest(
         source_id=source_id,
         source_kind=task.inputs.document.source,
     )
+
+
+def _write_runtime_status_for_task(
+    *,
+    out_dir: Path,
+    ctx: RunContext,
+    task: TaskV1,
+    sha256: str,
+    runtime_branch: str,
+    runtime_outcome: str,
+    delivery_receipt_ok: bool,
+    usage_record_emitted: bool,
+    execution_mode: ExecutionModeV1,
+    artifact_manifest_emitted: bool,
+    artifact_manifest_validated: bool,
+    dlq_written: bool,
+    run_index_refreshed: bool,
+    error_kind: str | None = None,
+    error_code: str | None = None,
+) -> None:
+    supplied_facts = build_runtime_status_supplied_facts_v1(
+        run_id=ctx.run_id,
+        task_id=task.task_id,
+        task_kind=task.kind,
+        flow_kind=task.kind,
+        sha256=sha256,
+        pipeline_version=ctx.pipeline_version,
+        created_at_utc=ctx.timestamp_utc,
+        source_contract_id=task.inputs.document.source_contract_id,
+        execution_mode=execution_mode,
+        runtime_branch=runtime_branch,
+        runtime_outcome=runtime_outcome,
+        error_kind=error_kind,
+        error_code=error_code,
+        source_identity_supported=True,
+        source_contract_present=task.inputs.document.source_contract_id is not None,
+        artifact_manifest_emitted=artifact_manifest_emitted,
+        artifact_manifest_validated=artifact_manifest_validated,
+        workflow_emitted=False,
+        workflow_validated=False,
+        delivery_receipt_ok=delivery_receipt_ok,
+        usage_record_emitted=usage_record_emitted,
+        dlq_written=dlq_written,
+        batch_usage_present=False,
+        run_index_refreshed=run_index_refreshed,
+    )
+    write_runtime_status_artifact_v1(out_dir=out_dir, supplied_facts=supplied_facts)
 
 
 def _bump_delivery_counter(
@@ -551,6 +602,22 @@ def process_task(
                 except Exception as dlqe:
                     logger.warning("delivery_dlq_write_failed sha=%s exc=%s", sha, str(dlqe))
 
+            _write_runtime_status_for_task(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                sha256=sha,
+                runtime_branch="success",
+                runtime_outcome=str(RunOutcome.SUCCESS),
+                delivery_receipt_ok=receipt.ok,
+                usage_record_emitted=True,
+                execution_mode=execution_mode,
+                artifact_manifest_emitted=isinstance(res, PartitionResult),
+                artifact_manifest_validated=False,
+                dlq_written=dlq_written,
+                run_index_refreshed=True,
+            )
+
             log_event(
                 logger,
                 level=logging.INFO,
@@ -672,6 +739,24 @@ def process_task(
                     dlq_written = True
                 except Exception as dlqe:
                     logger.warning("delivery_dlq_write_failed sha=%s exc=%s", sha, str(dlqe))
+
+            _write_runtime_status_for_task(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                sha256=sha,
+                runtime_branch="ZephyrError",
+                runtime_outcome=str(outcome),
+                error_kind="ZephyrError",
+                error_code=e_code,
+                delivery_receipt_ok=receipt.ok,
+                usage_record_emitted=True,
+                execution_mode=execution_mode,
+                artifact_manifest_emitted=False,
+                artifact_manifest_validated=False,
+                dlq_written=dlq_written,
+                run_index_refreshed=False,
+            )
 
             log_event(
                 logger,
