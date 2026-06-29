@@ -24,6 +24,14 @@ class RuntimeStatusPayloadValidationError(ValueError):
 
 TASK_KINDS: tuple[str, ...] = ("uns", "it")
 FLOW_KINDS: tuple[str, ...] = ("uns", "it")
+RUNTIME_OUTCOMES: tuple[str, ...] = (
+    "success",
+    "failed",
+    "skipped_unsupported",
+    "skipped_existing",
+)
+RUNTIME_BRANCHES: tuple[str, ...] = ("success", "ZephyrError")
+RUNTIME_ERROR_KINDS: tuple[str, ...] = ("ZephyrError", "none")
 LIFECYCLE_OUTCOMES: tuple[str, ...] = (
     "emitted_full",
     "emitted_partial",
@@ -87,6 +95,7 @@ BLOCKER_KINDS: tuple[str, ...] = (
     "artifact_authority_conflict",
     "contract_validation_failed",
     "delivery_receipt_failure",
+    "runtime_flow_failure",
 )
 NONCLAIM_KINDS: tuple[str, ...] = (
     "route_engine_not_claimed",
@@ -104,6 +113,7 @@ AFFECTED_PLANES: tuple[str, ...] = (
     "route_truth",
     "artifact_authority",
     "workflow",
+    "runtime",
     "topology",
     "delivery",
     "validation",
@@ -246,6 +256,7 @@ def validate_runtime_status_payload_v1(
     _reject_unsafe_metadata(payload)
     if supplied_facts is not None:
         _reject_unsafe_metadata(supplied_facts)
+        _validate_runtime_supplied_facts(_optional_mapping(supplied_facts, "runtime"))
 
     runtime_identity = _require_mapping(payload, "runtime_identity")
     lifecycle = _require_mapping(payload, "lifecycle")
@@ -349,6 +360,20 @@ def derive_runtime_status_payload_from_supplied_facts_v1(
         workflow_state = "workflow_blocked"
     topology_states = _derive_topology_states(topology_facts)
 
+    if runtime_facts.get("runtime_branch") == "ZephyrError" and source_state != (
+        "unsupported_source_identity"
+    ):
+        blockers.append(
+            _blocker(
+                "blocker_runtime_flow_failure",
+                "runtime_flow_failure",
+                "blocking",
+                ("runtime",),
+                ("runtime_integrated_lifecycle",),
+                {"source": "supplied_facts.runtime"},
+            )
+        )
+
     if delivery_facts.get("delivery_receipt_ok") is False:
         blockers.append(
             _blocker(
@@ -389,7 +414,13 @@ def derive_runtime_status_payload_from_supplied_facts_v1(
             )
         )
 
-    scenario = _derive_scenario(runtime_identity, source_state, delivery_facts, topology_facts)
+    scenario = _derive_scenario(
+        runtime_identity,
+        source_state,
+        runtime_facts,
+        delivery_facts,
+        topology_facts,
+    )
     lifecycle_outcome = _derive_lifecycle_outcome(
         scenario=scenario,
         artifact_state=artifact_state,
@@ -742,10 +773,12 @@ def _validate_cross_fields(
 ) -> None:
     del validation
     lifecycle_outcome = str(lifecycle["lifecycle_outcome"])
+    scenario = str(lifecycle["scenario"])
     maturity_state = str(lifecycle["maturity_state"])
     route_mode = str(truth_states["route_truth_mode"])
     artifact_state = str(truth_states["artifact_authority_state"])
     workflow_state = str(truth_states["workflow_state"])
+    runtime_facts = _optional_mapping(supplied_facts or {}, "runtime")
     delivery_facts = _optional_mapping(supplied_facts or {}, "delivery")
     topology_facts = _optional_mapping(supplied_facts or {}, "topology")
 
@@ -758,6 +791,18 @@ def _validate_cross_fields(
         "unsupported_source_identity"
     ) and not _has_blocker(blockers, "unsupported_source_identity"):
         raise ValueError("unsupported_source_identity requires blocker")
+
+    if scenario == "flow_failure_ZephyrError":
+        if lifecycle_outcome != "emitted_partial":
+            raise ValueError("flow_failure_ZephyrError requires emitted_partial lifecycle")
+        if maturity_state == "runtime_integrated_lifecycle":
+            raise ValueError("flow_failure_ZephyrError cannot claim runtime integration")
+        if (
+            runtime_facts.get("runtime_branch") == "ZephyrError"
+            and str(truth_states["source_identity_state"]) != "unsupported_source_identity"
+            and not _has_blocker(blockers, "runtime_flow_failure")
+        ):
+            raise ValueError("ZephyrError runtime facts require runtime flow failure blocker")
 
     if lifecycle_outcome == "emitted_full":
         if _has_blocking_blocker(blockers):
@@ -827,6 +872,7 @@ def _validate_cross_fields(
 
 
 def _runtime_identity_from_facts(runtime_facts: Mapping[str, object]) -> JsonObject:
+    _validate_runtime_supplied_facts(runtime_facts)
     return {
         "run_id": _require_non_empty_text(runtime_facts.get("run_id"), field_name="runtime.run_id"),
         "task_id": _require_non_empty_text(
@@ -858,6 +904,75 @@ def _runtime_identity_from_facts(runtime_facts: Mapping[str, object]) -> JsonObj
             else {}
         ),
     }
+
+
+def _validate_runtime_supplied_facts(runtime_facts: Mapping[str, object]) -> None:
+    runtime_outcome = _optional_closed_value(
+        runtime_facts,
+        "runtime_outcome",
+        allowed=RUNTIME_OUTCOMES,
+        field_name="runtime.runtime_outcome",
+    )
+    runtime_branch = _optional_closed_value(
+        runtime_facts,
+        "runtime_branch",
+        allowed=RUNTIME_BRANCHES,
+        field_name="runtime.runtime_branch",
+    )
+    error_kind = _optional_closed_value(
+        runtime_facts,
+        "error_kind",
+        allowed=RUNTIME_ERROR_KINDS,
+        field_name="runtime.error_kind",
+    )
+    error_code = runtime_facts.get("error_code")
+    if error_code is not None and not isinstance(error_code, str):
+        raise RuntimeStatusPayloadValidationError("runtime.error_code must be a string")
+    has_error_code = isinstance(error_code, str) and error_code.strip() != ""
+
+    if runtime_branch == "success":
+        if runtime_outcome not in (None, "success"):
+            raise RuntimeStatusPayloadValidationError(
+                "runtime_branch success requires runtime_outcome success"
+            )
+        if has_error_code:
+            raise RuntimeStatusPayloadValidationError("runtime success cannot include error_code")
+        if error_kind not in (None, "none"):
+            raise RuntimeStatusPayloadValidationError("runtime success cannot include error_kind")
+
+    if runtime_branch == "ZephyrError":
+        if runtime_outcome not in ("failed", "skipped_unsupported"):
+            raise RuntimeStatusPayloadValidationError(
+                "ZephyrError branch requires failed or skipped_unsupported outcome"
+            )
+        if not has_error_code:
+            raise RuntimeStatusPayloadValidationError("ZephyrError branch requires error_code")
+        if error_kind != "ZephyrError":
+            raise RuntimeStatusPayloadValidationError("ZephyrError branch requires error_kind")
+
+    if runtime_outcome in ("failed", "skipped_unsupported"):
+        if runtime_branch != "ZephyrError":
+            raise RuntimeStatusPayloadValidationError(
+                "failed runtime outcomes require ZephyrError branch"
+            )
+        if not has_error_code:
+            raise RuntimeStatusPayloadValidationError("failed runtime outcomes require error_code")
+
+    if runtime_outcome == "success":
+        if runtime_branch not in (None, "success"):
+            raise RuntimeStatusPayloadValidationError("runtime success cannot use failure branch")
+        if has_error_code:
+            raise RuntimeStatusPayloadValidationError("runtime success cannot include error_code")
+        if error_kind == "ZephyrError":
+            raise RuntimeStatusPayloadValidationError("runtime success cannot use ZephyrError")
+
+    if runtime_outcome == "skipped_existing":
+        if runtime_branch == "ZephyrError":
+            raise RuntimeStatusPayloadValidationError("skipped_existing cannot use ZephyrError")
+        if has_error_code:
+            raise RuntimeStatusPayloadValidationError("skipped_existing cannot include error_code")
+        if error_kind == "ZephyrError":
+            raise RuntimeStatusPayloadValidationError("skipped_existing cannot use ZephyrError")
 
 
 def _derive_route_mode(route_facts: Mapping[str, object], nonclaims: list[JsonObject]) -> str:
@@ -930,11 +1045,14 @@ def _derive_topology_states(topology_facts: Mapping[str, object]) -> JsonObject:
 def _derive_scenario(
     runtime_identity: Mapping[str, object],
     source_state: str,
+    runtime_facts: Mapping[str, object],
     delivery_facts: Mapping[str, object],
     topology_facts: Mapping[str, object],
 ) -> str:
     if source_state == "unsupported_source_identity":
         return "success_unsupported_source_identity"
+    if runtime_facts.get("runtime_branch") == "ZephyrError":
+        return "flow_failure_ZephyrError"
     if delivery_facts.get("delivery_receipt_ok") is False:
         return "delivery_failure_receipt_false"
     if topology_facts.get("dlq_written") is True:
@@ -1077,6 +1195,24 @@ def _require_closed_value(value: object, *, allowed: tuple[str, ...], field_name
     if text not in allowed:
         raise ValueError(f"{field_name} must be a known runtime status value")
     return text
+
+
+def _optional_closed_value(
+    payload: Mapping[str, object],
+    key: str,
+    *,
+    allowed: tuple[str, ...],
+    field_name: str,
+) -> str | None:
+    if key not in payload:
+        return None
+    value = payload[key]
+    if value is None:
+        return None
+    try:
+        return _require_closed_value(value, allowed=allowed, field_name=field_name)
+    except ValueError as exc:
+        raise RuntimeStatusPayloadValidationError(str(exc)) from exc
 
 
 def _validate_closed_list(

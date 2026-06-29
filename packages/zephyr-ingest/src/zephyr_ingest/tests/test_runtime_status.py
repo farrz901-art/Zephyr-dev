@@ -171,10 +171,40 @@ def _success_facts(
     }
 
 
+def _failure_facts(
+    *,
+    runtime_outcome: str = "failed",
+    error_code: str | None = "ZE-UNS-PARTITION-FAILED",
+    delivery_receipt_ok: bool = True,
+    include_source_identity: bool = True,
+) -> dict[str, object]:
+    facts = _success_facts()
+    runtime = cast("dict[str, object]", facts["runtime"])
+    runtime["runtime_branch"] = "ZephyrError"
+    runtime["runtime_outcome"] = runtime_outcome
+    runtime["error_kind"] = "ZephyrError"
+    if error_code is None:
+        runtime.pop("error_code", None)
+    else:
+        runtime["error_code"] = error_code
+    cast("dict[str, object]", facts["artifact_inventory"])["artifact_manifest_emitted"] = False
+    cast("dict[str, object]", facts["artifact_inventory"])["artifact_manifest_validated"] = False
+    cast("dict[str, object]", facts["workflow"])["workflow_emitted"] = False
+    cast("dict[str, object]", facts["workflow"])["workflow_validated"] = False
+    cast("dict[str, object]", facts["delivery"])["delivery_receipt_ok"] = delivery_receipt_ok
+    if not include_source_identity:
+        facts.pop("source_identity", None)
+    return facts
+
+
 def _validate(
     payload: dict[str, object], supplied_facts: dict[str, object] | None = None
 ) -> dict[str, object]:
     return validate_runtime_status_payload_v1(payload, supplied_facts=supplied_facts)
+
+
+def _blocker_kinds(payload: dict[str, object]) -> set[object]:
+    return {item["blocker_kind"] for item in cast("list[dict[str, object]]", payload["blockers"])}
 
 
 def _nonclaim_kinds(payload: dict[str, object]) -> set[object]:
@@ -824,6 +854,117 @@ def test_unsupported_source_facts_produce_unsupported_source_identity_blocker() 
     )
 
 
+def test_failure_branch_with_delivery_ok_derives_ZephyrError_scenario() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _failure_facts(delivery_receipt_ok=True)
+    )
+    lifecycle = cast("dict[str, object]", payload["lifecycle"])
+    blocker_kinds = _blocker_kinds(payload)
+
+    assert lifecycle["scenario"] == "flow_failure_ZephyrError"
+    assert lifecycle["lifecycle_outcome"] == "emitted_partial"
+    assert lifecycle["maturity_state"] == "runtime_blocked_with_source_reason"
+    assert "runtime_flow_failure" in blocker_kinds
+    assert "delivery_receipt_failure" not in blocker_kinds
+    assert lifecycle["scenario"] not in {
+        "UNS_success_supported_source",
+        "IT_success_supported_source",
+    }
+
+
+def test_failure_branch_with_delivery_failure_keeps_both_blockers() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _failure_facts(delivery_receipt_ok=False)
+    )
+    blocker_kinds = _blocker_kinds(payload)
+
+    assert cast("dict[str, object]", payload["lifecycle"])["scenario"] == (
+        "flow_failure_ZephyrError"
+    )
+    assert "runtime_flow_failure" in blocker_kinds
+    assert "delivery_receipt_failure" in blocker_kinds
+
+
+def test_skipped_unsupported_without_source_identity_is_runtime_failure_plane() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _failure_facts(
+            runtime_outcome="skipped_unsupported",
+            error_code="ZE-UNS-UNSUPPORTED-TYPE",
+            include_source_identity=False,
+        )
+    )
+
+    assert cast("dict[str, object]", payload["lifecycle"])["scenario"] == (
+        "flow_failure_ZephyrError"
+    )
+    assert "runtime_flow_failure" in _blocker_kinds(payload)
+
+
+def test_unsupported_source_identity_overrides_runtime_skipped_unsupported() -> None:
+    facts = _failure_facts(
+        runtime_outcome="skipped_unsupported",
+        error_code="ZE-UNS-UNSUPPORTED-TYPE",
+    )
+    source_identity = cast("dict[str, object]", facts["source_identity"])
+    source_identity["source_identity_supported"] = False
+
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(facts)
+    lifecycle = cast("dict[str, object]", payload["lifecycle"])
+    blocker_kinds = _blocker_kinds(payload)
+
+    assert lifecycle["scenario"] == "success_unsupported_source_identity"
+    assert lifecycle["lifecycle_outcome"] == "blocked_before_emission"
+    assert "unsupported_source_identity" in blocker_kinds
+    assert "runtime_flow_failure" not in blocker_kinds
+
+
+def test_invalid_success_with_error_rejected() -> None:
+    facts = _success_facts()
+    runtime = cast("dict[str, object]", facts["runtime"])
+    runtime["runtime_branch"] = "success"
+    runtime["runtime_outcome"] = "success"
+    runtime["error_kind"] = "ZephyrError"
+    runtime["error_code"] = "ZE-UNS-PARTITION-FAILED"
+
+    with pytest.raises(RuntimeStatusPayloadValidationError, match="success"):
+        derive_runtime_status_payload_from_supplied_facts_v1(facts)
+
+
+def test_invalid_failed_without_error_code_rejected() -> None:
+    with pytest.raises(RuntimeStatusPayloadValidationError, match="error_code"):
+        derive_runtime_status_payload_from_supplied_facts_v1(_failure_facts(error_code=None))
+
+
+def test_invalid_unknown_runtime_outcome_rejected() -> None:
+    facts = _success_facts()
+    cast("dict[str, object]", facts["runtime"])["runtime_outcome"] = "made_up_value"
+
+    with pytest.raises(RuntimeStatusPayloadValidationError, match="runtime_outcome"):
+        derive_runtime_status_payload_from_supplied_facts_v1(facts)
+
+
+def test_backward_compat_success_facts_still_pass() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(_success_facts())
+
+    assert cast("dict[str, object]", payload["lifecycle"])["scenario"] == (
+        "UNS_success_supported_source"
+    )
+
+
+def test_persistence_candidate_failure_payload_omits_only_persistence_nonclaim() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _failure_facts(),
+        payload_context="persistence_candidate",
+    )
+    nonclaim_kinds = _nonclaim_kinds(payload)
+
+    assert cast("dict[str, object]", payload["lifecycle"])["scenario"] == (
+        "flow_failure_ZephyrError"
+    )
+    assert "status_artifact_persistence_not_claimed" not in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
+
+
 def test_route_observed_flow_facts_produce_route_engine_nonclaim() -> None:
     payload = derive_runtime_status_payload_from_supplied_facts_v1(_success_facts())
 
@@ -936,18 +1077,25 @@ def test_ZephyrError_without_delivery_facts_does_not_force_delivery_scope() -> N
 def test_ZephyrError_with_delivery_receipt_fact_validates_delivery_scope() -> None:
     payload = _valid_payload()
     payload["lifecycle"] = {
-        "lifecycle_outcome": "emitted_full",
+        "lifecycle_outcome": "emitted_partial",
         "scenario": "flow_failure_ZephyrError",
-        "maturity_state": "helper_level",
+        "maturity_state": "runtime_blocked_with_source_reason",
     }
     payload["truth_states"] = {
         "source_identity_state": "supported_real_identity",
         "route_truth_mode": "observed_runtime_flow",
-        "artifact_authority_state": "artifact_manifest_emitted_validated",
-        "workflow_state": "workflow_emitted_validated",
+        "artifact_authority_state": "artifact_manifest_not_emitted",
+        "workflow_state": "workflow_not_emitted",
     }
-    payload["blockers"] = []
-    facts = _success_facts()
+    payload["blockers"] = [
+        _blocker(
+            "runtime_flow_failure",
+            affected_planes=["runtime"],
+            blocked_claims=["runtime_integrated_lifecycle"],
+            source_evidence={"source": "supplied_facts.runtime"},
+        )
+    ]
+    facts = _failure_facts()
 
     assert _validate(payload, facts)["lifecycle"] == payload["lifecycle"]
 
