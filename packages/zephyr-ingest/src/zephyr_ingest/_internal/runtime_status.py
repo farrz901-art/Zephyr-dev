@@ -11,6 +11,16 @@ JsonObject: TypeAlias = dict[str, object]
 
 RUNTIME_STATUS_SCHEMA_VERSION = 1
 RUNTIME_STATUS_KIND = "runtime_lifecycle_status"
+PAYLOAD_CONTEXT_RETURN_ONLY = "return_only"
+PAYLOAD_CONTEXT_PERSISTENCE_CANDIDATE = "persistence_candidate"
+_PAYLOAD_CONTEXTS_V1 = frozenset(
+    (PAYLOAD_CONTEXT_RETURN_ONLY, PAYLOAD_CONTEXT_PERSISTENCE_CANDIDATE)
+)
+
+
+class RuntimeStatusPayloadValidationError(ValueError):
+    """Raised when runtime status payload contract inputs are invalid."""
+
 
 TASK_KINDS: tuple[str, ...] = ("uns", "it")
 FLOW_KINDS: tuple[str, ...] = ("uns", "it")
@@ -284,6 +294,8 @@ def to_json_safe_runtime_status_payload_v1(
 
 def derive_runtime_status_payload_from_supplied_facts_v1(
     supplied_facts: Mapping[str, object],
+    *,
+    payload_context: str = PAYLOAD_CONTEXT_RETURN_ONLY,
 ) -> JsonObject:
     _reject_unsafe_metadata(supplied_facts)
     runtime_facts = _require_mapping(supplied_facts, "runtime")
@@ -296,31 +308,7 @@ def derive_runtime_status_payload_from_supplied_facts_v1(
 
     runtime_identity = _runtime_identity_from_facts(runtime_facts)
     blockers: list[JsonObject] = []
-    nonclaims: list[JsonObject] = [
-        _nonclaim(
-            "runtime_reachable_not_claimed",
-            "D30-R has no runtime callsite proof",
-            "runtime_reachable",
-        ),
-        _nonclaim(
-            "runtime_integrated_lifecycle_not_claimed",
-            "D30-R has no scenario matrix integration proof",
-            "runtime_integrated_lifecycle",
-        ),
-        _nonclaim(
-            "status_artifact_persistence_not_claimed",
-            "D30-R is in-memory only",
-            "status_artifact_persisted",
-        ),
-        _nonclaim(
-            "Phase2_unblocked_not_claimed", "D30-R does not unblock Phase2", "Phase2_unblocked"
-        ),
-        _nonclaim(
-            "production_readiness_not_claimed",
-            "D30-R is not production readiness",
-            "production_ready",
-        ),
-    ]
+    nonclaims = _runtime_status_nonclaims_for_payload_context_v1(payload_context)
 
     source_state = "supported_real_identity"
     if source_facts.get("source_identity_supported") is False:
@@ -436,6 +424,44 @@ def derive_runtime_status_payload_from_supplied_facts_v1(
         "validation": validation,
     }
     return validate_runtime_status_payload_v1(payload, supplied_facts=supplied_facts)
+
+
+def _runtime_status_nonclaims_for_payload_context_v1(payload_context: str) -> list[JsonObject]:
+    if payload_context not in _PAYLOAD_CONTEXTS_V1:
+        raise RuntimeStatusPayloadValidationError(
+            f"Unknown runtime status payload_context: {payload_context!r}"
+        )
+
+    nonclaims = [
+        _nonclaim(
+            "runtime_reachable_not_claimed",
+            "D30-R has no runtime callsite proof",
+            "runtime_reachable",
+        ),
+        _nonclaim(
+            "runtime_integrated_lifecycle_not_claimed",
+            "D30-R has no scenario matrix integration proof",
+            "runtime_integrated_lifecycle",
+        ),
+        _nonclaim(
+            "Phase2_unblocked_not_claimed", "D30-R does not unblock Phase2", "Phase2_unblocked"
+        ),
+        _nonclaim(
+            "production_readiness_not_claimed",
+            "D30-R is not production readiness",
+            "production_ready",
+        ),
+    ]
+    if payload_context == PAYLOAD_CONTEXT_RETURN_ONLY:
+        nonclaims.insert(
+            2,
+            _nonclaim(
+                "status_artifact_persistence_not_claimed",
+                "D33-C return-only payload is in-memory only",
+                "status_artifact_persisted",
+            ),
+        )
+    return nonclaims
 
 
 def _validate_top_level(payload: Mapping[str, object]) -> None:

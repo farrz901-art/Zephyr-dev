@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import copy
 import inspect
+import json
 from pathlib import Path
 from typing import cast
 
@@ -10,6 +11,7 @@ import pytest
 
 import zephyr_ingest._internal.runtime_status as runtime_status_module
 from zephyr_ingest._internal.runtime_status import (
+    RuntimeStatusPayloadValidationError,
     derive_runtime_status_payload_from_supplied_facts_v1,
     to_json_safe_runtime_status_payload_v1,
     validate_runtime_status_payload_v1,
@@ -173,6 +175,10 @@ def _validate(
     payload: dict[str, object], supplied_facts: dict[str, object] | None = None
 ) -> dict[str, object]:
     return validate_runtime_status_payload_v1(payload, supplied_facts=supplied_facts)
+
+
+def _nonclaim_kinds(payload: dict[str, object]) -> set[object]:
+    return {item["nonclaim_kind"] for item in cast("list[dict[str, object]]", payload["nonclaims"])}
 
 
 def test_schema_version_integer_one_accepted() -> None:
@@ -701,6 +707,96 @@ def test_UNS_success_supported_source_facts_produce_status_level_conclusion_only
     assert lifecycle["maturity_state"] == "helper_level"
     assert lifecycle["lifecycle_outcome"] == "emitted_full"
     assert any(item["nonclaim_kind"] == "runtime_reachable_not_claimed" for item in nonclaims)
+
+
+def test_default_payload_context_includes_status_artifact_persistence_nonclaim() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(_success_facts())
+
+    assert "status_artifact_persistence_not_claimed" in _nonclaim_kinds(payload)
+
+
+def test_explicit_return_only_payload_context_matches_default_persistence_nonclaim() -> None:
+    default_payload = derive_runtime_status_payload_from_supplied_facts_v1(_success_facts())
+    return_only_payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _success_facts(),
+        payload_context="return_only",
+    )
+
+    assert "status_artifact_persistence_not_claimed" in _nonclaim_kinds(return_only_payload)
+    assert _nonclaim_kinds(default_payload) == _nonclaim_kinds(return_only_payload)
+
+
+def test_persistence_candidate_omits_status_artifact_persistence_nonclaim() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _success_facts(),
+        payload_context="persistence_candidate",
+    )
+
+    assert "status_artifact_persistence_not_claimed" not in _nonclaim_kinds(payload)
+
+
+def test_persistence_candidate_preserves_maturity_and_phase_nonclaims() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _success_facts(),
+        payload_context="persistence_candidate",
+    )
+    nonclaim_kinds = _nonclaim_kinds(payload)
+
+    assert "runtime_reachable_not_claimed" in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
+    assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+    assert "production_readiness_not_claimed" in nonclaim_kinds
+
+
+def test_invalid_payload_context_rejected() -> None:
+    with pytest.raises(RuntimeStatusPayloadValidationError, match="payload_context"):
+        derive_runtime_status_payload_from_supplied_facts_v1(
+            _success_facts(),
+            payload_context="persisted",
+        )
+
+
+def test_persistence_candidate_has_no_positive_persistence_claim() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _success_facts(),
+        payload_context="persistence_candidate",
+    )
+
+    assert "status_artifact_persistence_not_claimed" not in _nonclaim_kinds(payload)
+    assert "status_artifact_persisted" not in json.dumps(payload, sort_keys=True)
+
+
+def test_validation_accepts_return_only_and_persistence_candidate_payloads() -> None:
+    return_only_facts = _success_facts()
+    return_only_payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        return_only_facts,
+        payload_context="return_only",
+    )
+    persistence_candidate_facts = _success_facts()
+    persistence_candidate_payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        persistence_candidate_facts,
+        payload_context="persistence_candidate",
+    )
+
+    assert validate_runtime_status_payload_v1(
+        return_only_payload,
+        supplied_facts=return_only_facts,
+    )
+    assert validate_runtime_status_payload_v1(
+        persistence_candidate_payload,
+        supplied_facts=persistence_candidate_facts,
+    )
+
+
+def test_persistence_candidate_serializer_stays_in_memory_json_safe() -> None:
+    facts = _success_facts()
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        facts,
+        payload_context="persistence_candidate",
+    )
+    payload_copy = copy.deepcopy(payload)
+
+    assert to_json_safe_runtime_status_payload_v1(payload, supplied_facts=facts) == payload_copy
 
 
 def test_IT_success_supported_source_facts_preserve_IT_no_package_manifest_boundary() -> None:
