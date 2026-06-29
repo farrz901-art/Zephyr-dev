@@ -215,6 +215,7 @@ def _write_runtime_status_for_task(
     out_dir: Path,
     ctx: RunContext,
     task: TaskV1,
+    flow_kind: FlowKind,
     sha256: str,
     runtime_branch: str,
     runtime_outcome: str,
@@ -232,7 +233,7 @@ def _write_runtime_status_for_task(
         run_id=ctx.run_id,
         task_id=task.task_id,
         task_kind=task.kind,
-        flow_kind=task.kind,
+        flow_kind=flow_kind,
         sha256=sha256,
         pipeline_version=ctx.pipeline_version,
         created_at_utc=ctx.timestamp_utc,
@@ -450,6 +451,7 @@ def process_task(
     out_root: Path | None = None,
     hash_ms: int | None = None,
     execution_mode: ExecutionModeV1 = "batch",
+    flow_kind: FlowKind | None = None,
 ) -> DocProcessResult:
     doc = task.inputs.document.to_document_ref()
     p = Path(doc.uri)
@@ -458,6 +460,7 @@ def process_task(
     resolved_out_root = (out_root or cfg.out_root).expanduser().resolve()
     resolved_out_root.mkdir(parents=True, exist_ok=True)
     out_dir = resolved_out_root / sha
+    observed_flow_kind = flow_kind or task.kind
 
     t0 = time.perf_counter()
     attempts = 0
@@ -606,6 +609,7 @@ def process_task(
                 out_dir=out_dir,
                 ctx=ctx,
                 task=task,
+                flow_kind=observed_flow_kind,
                 sha256=sha,
                 runtime_branch="success",
                 runtime_outcome=str(RunOutcome.SUCCESS),
@@ -744,6 +748,7 @@ def process_task(
                 out_dir=out_dir,
                 ctx=ctx,
                 task=task,
+                flow_kind=observed_flow_kind,
                 sha256=sha,
                 runtime_branch="ZephyrError",
                 runtime_outcome=str(outcome),
@@ -825,6 +830,7 @@ class TaskExecutionHandler:
             destination=resolved_destination,
             out_root=resolved_out_root,
             execution_mode="worker",
+            flow_kind=selected_flow_kind,
         )
 
 

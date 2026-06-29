@@ -282,6 +282,77 @@ def test_runner_success_branch_reaches_seam(tmp_path: Path) -> None:
     assert "status_artifact_persistence_not_claimed" not in _nonclaim_kinds(payload)
 
 
+def test_process_task_explicit_flow_kind_used_in_status_facts(tmp_path: Path) -> None:
+    sha256 = "5" * 64
+    task = _task(tmp_path, sha256=sha256)
+    out_root = tmp_path / "out"
+
+    process_task(
+        task=task,
+        cfg=RunnerConfig(out_root=out_root, retry=RetryConfig(enabled=False)),
+        ctx=_run_context(),
+        processor=SuccessProcessor(),
+        destination=StaticDestination(ok=True),
+        flow_kind="it",
+    )
+
+    payload = _read_json(out_root / sha256 / "runtime_status.json")
+    runtime_identity = cast("Mapping[str, object]", payload["runtime_identity"])
+    truth_states = cast("Mapping[str, object]", payload["truth_states"])
+    assert runtime_identity["task_kind"] == "uns"
+    assert runtime_identity["flow_kind"] == "it"
+    assert truth_states["route_truth_mode"] == "observed_runtime_flow"
+    assert truth_states["route_truth_mode"] != "route_engine_decision"
+
+
+def test_direct_process_task_default_flow_kind_preserved(tmp_path: Path) -> None:
+    sha256 = "6" * 64
+    task = _task(tmp_path, sha256=sha256)
+    out_root = tmp_path / "out"
+
+    process_task(
+        task=task,
+        cfg=RunnerConfig(out_root=out_root, retry=RetryConfig(enabled=False)),
+        ctx=_run_context(),
+        processor=SuccessProcessor(),
+        destination=StaticDestination(ok=True),
+    )
+
+    payload = _read_json(out_root / sha256 / "runtime_status.json")
+    runtime_identity = cast("Mapping[str, object]", payload["runtime_identity"])
+    assert runtime_identity["task_kind"] == "uns"
+    assert runtime_identity["flow_kind"] == "uns"
+    assert cast("dict[str, object]", payload["lifecycle"])["scenario"] == (
+        "UNS_success_supported_source"
+    )
+
+
+def test_task_execution_handler_selected_flow_kind_passed_to_process_task(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = _task(tmp_path, sha256="7" * 64)
+    captured: dict[str, object] = {}
+
+    def capture_process_task(**kwargs: object) -> object:
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(runner_module, "process_task", capture_process_task)
+    handler = runner_module.TaskExecutionHandler(
+        cfg=RunnerConfig(out_root=tmp_path / "out", retry=RetryConfig(enabled=False)),
+        ctx=_run_context(),
+        flow_kind="it",
+        processor=SuccessProcessor(),
+        destination=StaticDestination(ok=True),
+    )
+
+    handler(task)
+
+    assert captured["task"] is task
+    assert captured["flow_kind"] == "it"
+
+
 def test_runner_ZephyrError_branch_reaches_seam(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -360,6 +431,12 @@ def test_import_boundary() -> None:
     assert any(
         isinstance(node, ast.ImportFrom) and node.module == "zephyr_ingest._internal.runtime_status"
         for node in ast.walk(seam_tree)
+    )
+    write_signature = inspect.signature(seam_module.write_runtime_status_artifact_v1)
+    assert list(write_signature.parameters) == ["out_dir", "supplied_facts"]
+    assert all(
+        parameter.kind is inspect.Parameter.KEYWORD_ONLY
+        for parameter in write_signature.parameters.values()
     )
     assert "zephyr_ingest._internal.runtime_status_seam" in runner_source
     assert "runtime_status_seam" not in Path(
