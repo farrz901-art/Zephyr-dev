@@ -53,8 +53,8 @@ def _normalize_relative_path(*, out_dir: Path, path: Path) -> str:
     resolved_path = path.resolve()
     try:
         return resolved_path.relative_to(resolved_out_dir).as_posix()
-    except ValueError:
-        return resolved_path.name
+    except ValueError as exc:
+        raise ValueError(f"Minimal artifact path must be under out_dir: {resolved_path}") from exc
 
 
 def _artifact_id(

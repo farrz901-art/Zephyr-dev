@@ -9,6 +9,8 @@ import pytest
 
 from zephyr_core.contracts.v2.artifact_manifest import (
     MINIMAL_ARTIFACT_SOURCE_REF_SCHEMA_VERSION,
+    MinimalArtifactHashStatusV1,
+    MinimalArtifactVisibilityV1,
     compute_minimal_artifact_manifest_sha256_v1,
     validate_minimal_artifact_manifest_v1,
 )
@@ -177,6 +179,151 @@ def test_minimal_artifact_manifest_detects_unregistered_output_paths(
     unregistered = find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest)
 
     assert unregistered == ((out_dir / "debug_trace.json").resolve(),)
+
+
+def test_minimal_artifact_manifest_order_and_hash_are_deterministic(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "out"
+    run_meta = _write(out_dir / "run_meta.json", '{"run_id":"run-p1-g01"}\n')
+    route = _write(out_dir / "route_decision.min.json", '{"flow_kind":"uns"}\n')
+
+    run_meta_spec = MinimalArtifactManifestBuildSpecV1(
+        path=run_meta,
+        artifact_kind="run_meta",
+        visibility="internal",
+        producer="zephyr-ingest",
+    )
+    route_spec = MinimalArtifactManifestBuildSpecV1(
+        path=route,
+        artifact_kind="route_decision",
+        visibility="operator",
+        producer="zephyr-ingest",
+    )
+
+    first = build_minimal_artifact_manifest_for_local_run_v1(
+        out_dir=out_dir,
+        run_id="run-p1-g01",
+        task_id="task-p1-g01",
+        flow_kind="uns",
+        profile="minimal",
+        source_ref=_source_ref(),
+        created_at_utc="2026-06-25T00:00:00Z",
+        artifacts=[route_spec, run_meta_spec],
+    )
+    second = build_minimal_artifact_manifest_for_local_run_v1(
+        out_dir=out_dir,
+        run_id="run-p1-g01",
+        task_id="task-p1-g01",
+        flow_kind="uns",
+        profile="minimal",
+        source_ref=_source_ref(),
+        created_at_utc="2026-06-25T00:00:00Z",
+        artifacts=[run_meta_spec, route_spec],
+    )
+
+    assert [artifact["artifact_kind"] for artifact in first["artifacts"]] == [
+        "run_meta",
+        "route_decision",
+    ]
+    assert first["artifacts"] == second["artifacts"]
+    assert first["manifest_sha256"] == second["manifest_sha256"]
+
+
+def test_minimal_artifact_manifest_rejects_unknown_visibility(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    run_meta = _write(out_dir / "run_meta.json", '{"run_id":"run-p1-g01"}\n')
+
+    with pytest.raises(ValueError, match="visibility"):
+        build_minimal_artifact_manifest_for_local_run_v1(
+            out_dir=out_dir,
+            run_id="run-p1-g01",
+            task_id="task-p1-g01",
+            flow_kind="uns",
+            profile="minimal",
+            source_ref=_source_ref(),
+            artifacts=[
+                MinimalArtifactManifestBuildSpecV1(
+                    path=run_meta,
+                    artifact_kind="run_meta",
+                    visibility=cast("MinimalArtifactVisibilityV1", "private"),
+                    producer="zephyr-ingest",
+                )
+            ],
+        )
+
+
+def test_minimal_artifact_manifest_rejects_unknown_hash_status(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    run_meta = _write(out_dir / "run_meta.json", '{"run_id":"run-p1-g01"}\n')
+
+    with pytest.raises(ValueError, match="hash_status"):
+        build_minimal_artifact_manifest_for_local_run_v1(
+            out_dir=out_dir,
+            run_id="run-p1-g01",
+            task_id="task-p1-g01",
+            flow_kind="uns",
+            profile="minimal",
+            source_ref=_source_ref(),
+            artifacts=[
+                MinimalArtifactManifestBuildSpecV1(
+                    path=run_meta,
+                    artifact_kind="run_meta",
+                    visibility="internal",
+                    producer="zephyr-ingest",
+                    hash_status=cast("MinimalArtifactHashStatusV1", "opaque"),
+                )
+            ],
+        )
+
+
+def test_minimal_artifact_manifest_rejects_secret_like_metadata(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+    run_meta = _write(out_dir / "run_meta.json", '{"run_id":"run-p1-g01"}\n')
+
+    with pytest.raises(ValueError, match="secret-like"):
+        build_minimal_artifact_manifest_for_local_run_v1(
+            out_dir=out_dir,
+            run_id="run-p1-g01",
+            task_id="task-p1-g01",
+            flow_kind="uns",
+            profile="minimal",
+            source_ref=_source_ref(),
+            artifacts=[
+                MinimalArtifactManifestBuildSpecV1(
+                    path=run_meta,
+                    artifact_kind="run_meta",
+                    visibility="internal",
+                    producer="zephyr-ingest",
+                    metadata={"api_key": "sk-test"},
+                )
+            ],
+        )
+
+
+def test_minimal_artifact_manifest_rejects_artifacts_outside_out_dir(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "out"
+    outside = _write(tmp_path / "outside" / "leaked.json", '{"leaked":true}\n')
+
+    with pytest.raises(ValueError, match="under out_dir"):
+        build_minimal_artifact_manifest_for_local_run_v1(
+            out_dir=out_dir,
+            run_id="run-p1-g01",
+            task_id="task-p1-g01",
+            flow_kind="uns",
+            profile="minimal",
+            source_ref=_source_ref(),
+            artifacts=[
+                MinimalArtifactManifestBuildSpecV1(
+                    path=outside,
+                    artifact_kind="external_debug",
+                    visibility="public",
+                    producer="zephyr-ingest",
+                )
+            ],
+        )
 
 
 def test_required_missing_artifact_fails_before_manifest_is_written(tmp_path: Path) -> None:
