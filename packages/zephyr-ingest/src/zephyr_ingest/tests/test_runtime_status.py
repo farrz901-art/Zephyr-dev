@@ -739,10 +739,15 @@ def test_UNS_success_supported_source_facts_produce_status_level_conclusion_only
     assert any(item["nonclaim_kind"] == "runtime_reachable_not_claimed" for item in nonclaims)
 
 
-def test_default_payload_context_includes_status_artifact_persistence_nonclaim() -> None:
+def test_default_return_only_keeps_runtime_reachability_and_lifecycle_nonclaims() -> None:
     payload = derive_runtime_status_payload_from_supplied_facts_v1(_success_facts())
+    nonclaim_kinds = _nonclaim_kinds(payload)
 
-    assert "status_artifact_persistence_not_claimed" in _nonclaim_kinds(payload)
+    assert "status_artifact_persistence_not_claimed" in nonclaim_kinds
+    assert "runtime_reachable_not_claimed" in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
+    assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+    assert "production_readiness_not_claimed" in nonclaim_kinds
 
 
 def test_explicit_return_only_payload_context_matches_default_persistence_nonclaim() -> None:
@@ -756,13 +761,18 @@ def test_explicit_return_only_payload_context_matches_default_persistence_noncla
     assert _nonclaim_kinds(default_payload) == _nonclaim_kinds(return_only_payload)
 
 
-def test_persistence_candidate_omits_status_artifact_persistence_nonclaim() -> None:
+def test_persistence_candidate_omits_only_status_artifact_persistence_nonclaim() -> None:
     payload = derive_runtime_status_payload_from_supplied_facts_v1(
         _success_facts(),
         payload_context="persistence_candidate",
     )
+    nonclaim_kinds = _nonclaim_kinds(payload)
 
-    assert "status_artifact_persistence_not_claimed" not in _nonclaim_kinds(payload)
+    assert "status_artifact_persistence_not_claimed" not in nonclaim_kinds
+    assert "runtime_reachable_not_claimed" in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
+    assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+    assert "production_readiness_not_claimed" in nonclaim_kinds
 
 
 def test_persistence_candidate_preserves_maturity_and_phase_nonclaims() -> None:
@@ -776,6 +786,32 @@ def test_persistence_candidate_preserves_maturity_and_phase_nonclaims() -> None:
     assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
     assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
     assert "production_readiness_not_claimed" in nonclaim_kinds
+
+
+def test_runtime_integrated_candidate_omits_runtime_reachability_and_lifecycle_nonclaims() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _success_facts(),
+        payload_context="runtime_integrated_candidate",
+    )
+    nonclaim_kinds = _nonclaim_kinds(payload)
+
+    assert "status_artifact_persistence_not_claimed" not in nonclaim_kinds
+    assert "runtime_reachable_not_claimed" not in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" not in nonclaim_kinds
+
+
+def test_runtime_integrated_candidate_preserves_Phase2_and_production_nonclaims() -> None:
+    payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        _success_facts(),
+        payload_context="runtime_integrated_candidate",
+    )
+    nonclaim_kinds = _nonclaim_kinds(payload)
+
+    assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+    assert "production_readiness_not_claimed" in nonclaim_kinds
+    assert cast("dict[str, object]", payload["lifecycle"])["maturity_state"] != (
+        "runtime_integrated_lifecycle"
+    )
 
 
 def test_invalid_payload_context_rejected() -> None:
@@ -796,7 +832,7 @@ def test_persistence_candidate_has_no_positive_persistence_claim() -> None:
     assert "status_artifact_persisted" not in json.dumps(payload, sort_keys=True)
 
 
-def test_validation_accepts_return_only_and_persistence_candidate_payloads() -> None:
+def test_validation_accepts_all_payload_contexts() -> None:
     return_only_facts = _success_facts()
     return_only_payload = derive_runtime_status_payload_from_supplied_facts_v1(
         return_only_facts,
@@ -807,6 +843,11 @@ def test_validation_accepts_return_only_and_persistence_candidate_payloads() -> 
         persistence_candidate_facts,
         payload_context="persistence_candidate",
     )
+    runtime_integrated_candidate_facts = _success_facts()
+    runtime_integrated_candidate_payload = derive_runtime_status_payload_from_supplied_facts_v1(
+        runtime_integrated_candidate_facts,
+        payload_context="runtime_integrated_candidate",
+    )
 
     assert validate_runtime_status_payload_v1(
         return_only_payload,
@@ -815,6 +856,10 @@ def test_validation_accepts_return_only_and_persistence_candidate_payloads() -> 
     assert validate_runtime_status_payload_v1(
         persistence_candidate_payload,
         supplied_facts=persistence_candidate_facts,
+    )
+    assert validate_runtime_status_payload_v1(
+        runtime_integrated_candidate_payload,
+        supplied_facts=runtime_integrated_candidate_facts,
     )
 
 

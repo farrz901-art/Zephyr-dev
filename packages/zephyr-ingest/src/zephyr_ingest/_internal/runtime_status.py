@@ -13,8 +13,13 @@ RUNTIME_STATUS_SCHEMA_VERSION = 1
 RUNTIME_STATUS_KIND = "runtime_lifecycle_status"
 PAYLOAD_CONTEXT_RETURN_ONLY = "return_only"
 PAYLOAD_CONTEXT_PERSISTENCE_CANDIDATE = "persistence_candidate"
+PAYLOAD_CONTEXT_RUNTIME_INTEGRATED_CANDIDATE = "runtime_integrated_candidate"
 _PAYLOAD_CONTEXTS_V1 = frozenset(
-    (PAYLOAD_CONTEXT_RETURN_ONLY, PAYLOAD_CONTEXT_PERSISTENCE_CANDIDATE)
+    (
+        PAYLOAD_CONTEXT_RETURN_ONLY,
+        PAYLOAD_CONTEXT_PERSISTENCE_CANDIDATE,
+        PAYLOAD_CONTEXT_RUNTIME_INTEGRATED_CANDIDATE,
+    )
 )
 
 
@@ -463,35 +468,44 @@ def _runtime_status_nonclaims_for_payload_context_v1(payload_context: str) -> li
             f"Unknown runtime status payload_context: {payload_context!r}"
         )
 
-    nonclaims = [
-        _nonclaim(
-            "runtime_reachable_not_claimed",
-            "D30-R has no runtime callsite proof",
-            "runtime_reachable",
-        ),
-        _nonclaim(
-            "runtime_integrated_lifecycle_not_claimed",
-            "D30-R has no scenario matrix integration proof",
-            "runtime_integrated_lifecycle",
-        ),
-        _nonclaim(
-            "Phase2_unblocked_not_claimed", "D30-R does not unblock Phase2", "Phase2_unblocked"
-        ),
-        _nonclaim(
-            "production_readiness_not_claimed",
-            "D30-R is not production readiness",
-            "production_ready",
-        ),
-    ]
+    nonclaims: list[JsonObject] = []
+    if payload_context != PAYLOAD_CONTEXT_RUNTIME_INTEGRATED_CANDIDATE:
+        nonclaims.extend(
+            (
+                _nonclaim(
+                    "runtime_reachable_not_claimed",
+                    "D30-R has no runtime callsite proof",
+                    "runtime_reachable",
+                ),
+                _nonclaim(
+                    "runtime_integrated_lifecycle_not_claimed",
+                    "D30-R has no scenario matrix integration proof",
+                    "runtime_integrated_lifecycle",
+                ),
+            )
+        )
     if payload_context == PAYLOAD_CONTEXT_RETURN_ONLY:
-        nonclaims.insert(
-            2,
+        nonclaims.append(
             _nonclaim(
                 "status_artifact_persistence_not_claimed",
                 "D33-C return-only payload is in-memory only",
                 "status_artifact_persisted",
             ),
         )
+    nonclaims.extend(
+        (
+            _nonclaim(
+                "Phase2_unblocked_not_claimed",
+                "D38 runtime integrated candidate does not unblock Phase2",
+                "Phase2_unblocked",
+            ),
+            _nonclaim(
+                "production_readiness_not_claimed",
+                "D38 runtime integrated candidate is not production readiness",
+                "production_ready",
+            ),
+        )
+    )
     return nonclaims
 
 

@@ -273,7 +273,12 @@ def _truth_states(payload: Mapping[str, object]) -> Mapping[str, object]:
     return cast("Mapping[str, object]", payload["truth_states"])
 
 
-def _assert_expected(case: ScenarioCase, payload: Mapping[str, object]) -> None:
+def _assert_expected(
+    case: ScenarioCase,
+    payload: Mapping[str, object],
+    *,
+    persisted_runtime_integrated_candidate: bool = False,
+) -> None:
     lifecycle = _lifecycle(payload)
     truth_states = _truth_states(payload)
     blocker_kinds = _blocker_kinds(payload)
@@ -298,7 +303,17 @@ def _assert_expected(case: ScenarioCase, payload: Mapping[str, object]) -> None:
         assert blocker_kind in blocker_kinds
     for blocker_kind in case.blockers_exclude:
         assert blocker_kind not in blocker_kinds
+    omitted_by_integrated_context = {
+        "status_artifact_persistence_not_claimed",
+        "runtime_reachable_not_claimed",
+        "runtime_integrated_lifecycle_not_claimed",
+    }
     for nonclaim_kind in case.nonclaims_include:
+        if (
+            persisted_runtime_integrated_candidate
+            and nonclaim_kind in omitted_by_integrated_context
+        ):
+            continue
         assert nonclaim_kind in nonclaim_kinds
     for nonclaim_kind in case.nonclaims_exclude:
         assert nonclaim_kind not in nonclaim_kinds
@@ -322,8 +337,9 @@ def _assert_persisted_global_invariants(
     serialized = json.dumps(payload, sort_keys=True)
 
     assert "status_artifact_persistence_not_claimed" not in nonclaim_kinds
+    assert "runtime_reachable_not_claimed" not in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" not in nonclaim_kinds
     assert "status_artifact_persisted" not in serialized
-    assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
     assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
     assert "production_readiness_not_claimed" in nonclaim_kinds
     assert lifecycle["maturity_state"] != "runtime_integrated_lifecycle"
@@ -347,7 +363,7 @@ def test_seam_persisted_scenario_matrix(case: ScenarioCase, tmp_path: Path) -> N
     payload = _read_json(result.path)
 
     assert result.path == out_dir / RUNTIME_STATUS_ARTIFACT_FILENAME
-    _assert_expected(case, payload)
+    _assert_expected(case, payload, persisted_runtime_integrated_candidate=True)
     _assert_persisted_global_invariants(
         payload=payload,
         supplied_facts=case.facts,
@@ -365,7 +381,10 @@ def test_all_persisted_rows_preserve_nonclaim_policy(tmp_path: Path) -> None:
 
         nonclaim_kinds = _nonclaim_kinds(payload)
         assert "status_artifact_persistence_not_claimed" not in nonclaim_kinds
-        assert "runtime_integrated_lifecycle_not_claimed" in nonclaim_kinds
+        assert "runtime_reachable_not_claimed" not in nonclaim_kinds
+        assert "runtime_integrated_lifecycle_not_claimed" not in nonclaim_kinds
+        assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+        assert "production_readiness_not_claimed" in nonclaim_kinds
         assert "status_artifact_persisted" not in json.dumps(payload, sort_keys=True)
 
 
@@ -569,7 +588,11 @@ def test_process_task_reachable_scenario_rows(case: ProcessTaskCase, tmp_path: P
         assert blocker_kind in _blocker_kinds(payload)
     for blocker_kind in case.blockers_exclude:
         assert blocker_kind not in _blocker_kinds(payload)
-    assert "runtime_integrated_lifecycle_not_claimed" in _nonclaim_kinds(payload)
+    nonclaim_kinds = _nonclaim_kinds(payload)
+    assert "runtime_reachable_not_claimed" not in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" not in nonclaim_kinds
+    assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+    assert "production_readiness_not_claimed" in nonclaim_kinds
     assert lifecycle["maturity_state"] != "runtime_integrated_lifecycle"
     assert not (out_root / RUNTIME_STATUS_ARTIFACT_FILENAME).exists()
     assert not (out_root / "_dlq" / RUNTIME_STATUS_ARTIFACT_FILENAME).exists()

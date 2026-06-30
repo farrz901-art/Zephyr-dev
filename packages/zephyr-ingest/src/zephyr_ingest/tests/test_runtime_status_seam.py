@@ -214,15 +214,19 @@ def test_seam_writes_runtime_status_json(tmp_path: Path) -> None:
     )
 
 
-def test_persisted_payload_uses_persistence_candidate(tmp_path: Path) -> None:
+def test_persisted_payload_uses_runtime_integrated_candidate(tmp_path: Path) -> None:
     result = write_runtime_status_artifact_v1(
         out_dir=tmp_path / "out" / "sha",
         supplied_facts=_success_supplied_facts(),
     )
     payload = _read_json(result.path)
+    nonclaim_kinds = _nonclaim_kinds(payload)
 
-    assert "status_artifact_persistence_not_claimed" not in _nonclaim_kinds(payload)
-    assert "runtime_integrated_lifecycle_not_claimed" in _nonclaim_kinds(payload)
+    assert "status_artifact_persistence_not_claimed" not in nonclaim_kinds
+    assert "runtime_reachable_not_claimed" not in nonclaim_kinds
+    assert "runtime_integrated_lifecycle_not_claimed" not in nonclaim_kinds
+    assert "Phase2_unblocked_not_claimed" in nonclaim_kinds
+    assert "production_readiness_not_claimed" in nonclaim_kinds
     assert "status_artifact_persisted" not in json.dumps(payload, sort_keys=True)
 
 

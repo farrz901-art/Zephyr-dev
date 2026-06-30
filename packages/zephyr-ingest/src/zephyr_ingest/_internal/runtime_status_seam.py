@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from zephyr_ingest._internal.runtime_status import (
+    PAYLOAD_CONTEXT_RUNTIME_INTEGRATED_CANDIDATE,
     derive_runtime_status_payload_from_supplied_facts_v1,
     to_json_safe_runtime_status_payload_v1,
 )
@@ -112,7 +113,7 @@ def write_runtime_status_artifact_v1(
 ) -> RuntimeStatusWriteResult:
     payload = derive_runtime_status_payload_from_supplied_facts_v1(
         supplied_facts,
-        payload_context="persistence_candidate",
+        payload_context=PAYLOAD_CONTEXT_RUNTIME_INTEGRATED_CANDIDATE,
     )
     json_safe_payload = to_json_safe_runtime_status_payload_v1(
         payload,
