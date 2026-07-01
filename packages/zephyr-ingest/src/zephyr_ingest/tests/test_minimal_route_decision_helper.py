@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -23,9 +24,15 @@ from zephyr_ingest._internal.minimal_workflow_runtime import (
 from zephyr_ingest._internal.route_decision import (
     MINIMAL_ROUTE_DECISION_FILENAME,
     MinimalRouteDecisionBuildSpecV1,
+    MinimalRouteDecisionSourceIdentityBuildSpecV1,
     build_minimal_route_decision_for_local_spine_v1,
+    build_minimal_route_decision_from_source_identity_v1,
     build_route_step_result_for_minimal_route_decision_v1,
     write_minimal_route_decision_for_local_spine_v1,
+)
+from zephyr_ingest._internal.source_identity import (
+    build_local_json_file_source_identity_set_v1,
+    build_local_text_file_source_identity_set_v1,
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
@@ -39,6 +46,38 @@ def _source_ref() -> dict[str, object]:
         "source_id": "source.local_json.customers",
         "source_kind": "filesystem",
     }
+
+
+def _write_text(path: Path, content: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8", newline="\n")
+    return path
+
+
+def _write_json(path: Path, payload: object) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8", newline="\n")
+    return path
+
+
+def _route_metadata(decision: dict[str, object]) -> dict[str, object]:
+    metadata = decision.get("metadata")
+    assert isinstance(metadata, dict)
+    return cast("dict[str, object]", metadata)
+
+
+def _rejected_route_keys(decision: dict[str, object]) -> set[str]:
+    rejected_routes = _route_metadata(decision).get("rejected_routes")
+    assert isinstance(rejected_routes, list)
+    result: set[str] = set()
+    for route in cast("list[object]", rejected_routes):
+        assert isinstance(route, dict)
+        route_mapping = cast("Mapping[str, object]", route)
+        assert route_mapping.get("status") == "rejected"
+        route_key = route_mapping.get("route_key")
+        assert isinstance(route_key, str)
+        result.add(route_key)
+    return result
 
 
 def _selected_spec() -> MinimalRouteDecisionBuildSpecV1:
@@ -91,6 +130,123 @@ def test_writes_route_decision_min_json(tmp_path: Path) -> None:
     assert payload["decision_status"] == "selected"
     assert payload["selected_flow_kind"] == "it"
     assert payload["route_decision_sha256"] == compute_minimal_route_decision_sha256_v1(payload)
+
+
+def test_local_text_source_identity_selects_uns_route(tmp_path: Path) -> None:
+    path = _write_text(tmp_path / "notes.md", "# Notes\n\nBody\n")
+    source_identity = build_local_text_file_source_identity_set_v1(
+        path=path,
+        source_id="local_text_fixture",
+        discovered_at_utc="2026-06-25T00:00:00Z",
+    )
+
+    decision = build_minimal_route_decision_from_source_identity_v1(
+        MinimalRouteDecisionSourceIdentityBuildSpecV1(
+            run_id="run-p1-g04",
+            task_id="task-p1-g04",
+            workflow_id="workflow-p1",
+            workflow_run_id="workflow-run-p1",
+            source_identity=source_identity,
+            artifact_manifest_ref="artifact_manifest.json",
+            created_at_utc="2026-06-25T00:00:00Z",
+        )
+    )
+
+    assert decision["decision_status"] == "selected"
+    assert decision["selected_flow_kind"] == "uns"
+    assert decision["candidate_flow_kinds"] == ["it", "uns"]
+    assert decision["route_runtime_available"] is True
+    metadata = _route_metadata(cast("dict[str, object]", decision))
+    assert metadata["selected_step_kind"] == "uns_local_document_partition"
+    assert metadata["delivery_boundary"] == "ingest_delivery_after_route"
+    assert "ocr_vlm_provider_enrichment" in _rejected_route_keys(
+        cast("dict[str, object]", decision)
+    )
+    assert "it_local_structured_step" in _rejected_route_keys(cast("dict[str, object]", decision))
+
+
+def test_local_json_source_identity_selects_it_route(tmp_path: Path) -> None:
+    path = _write_json(tmp_path / "customers.json", {"records": [{"id": "001"}]})
+    source_identity = build_local_json_file_source_identity_set_v1(
+        path=path,
+        source_id="local_json_fixture",
+        discovered_at_utc="2026-06-25T00:00:00Z",
+    )
+
+    decision = build_minimal_route_decision_from_source_identity_v1(
+        MinimalRouteDecisionSourceIdentityBuildSpecV1(
+            run_id="run-p1-g04",
+            task_id="task-p1-g04",
+            source_identity=source_identity,
+            created_at_utc="2026-06-25T00:00:00Z",
+        )
+    )
+
+    assert decision["decision_status"] == "selected"
+    assert decision["selected_flow_kind"] == "it"
+    assert decision["candidate_flow_kinds"] == ["it", "uns"]
+    assert decision["route_runtime_available"] is True
+    metadata = _route_metadata(cast("dict[str, object]", decision))
+    assert metadata["selected_step_kind"] == "it_local_cursor_read"
+    assert metadata["route_evidence_scope"] == "operator_internal_manifest_compatible"
+    assert "uns_local_document_step" in _rejected_route_keys(cast("dict[str, object]", decision))
+    assert "scheduler_api_or_external_connector" in _rejected_route_keys(
+        cast("dict[str, object]", decision)
+    )
+
+
+def test_route_decision_rejects_non_local_source_identity(tmp_path: Path) -> None:
+    path = _write_text(tmp_path / "notes.txt", "Body\n")
+    source_identity = build_local_text_file_source_identity_set_v1(
+        path=path,
+        source_id="local_text_fixture",
+        discovered_at_utc="2026-06-25T00:00:00Z",
+    )
+    non_local_identity = dict(source_identity)
+    non_local_identity["source"] = {
+        **source_identity["source"],
+        "source_contract_id": "http_document_v1",
+        "source_spec_id": "source.uns.http_document.v1",
+    }
+
+    with pytest.raises(ValueError, match="local text/markdown and local JSON"):
+        build_minimal_route_decision_from_source_identity_v1(
+            MinimalRouteDecisionSourceIdentityBuildSpecV1(
+                run_id="run-p1-g04",
+                task_id="task-p1-g04",
+                source_identity=non_local_identity,
+                created_at_utc="2026-06-25T00:00:00Z",
+            )
+        )
+
+
+def test_route_decision_metadata_does_not_select_ocr_vlm_or_provider_route(
+    tmp_path: Path,
+) -> None:
+    path = _write_text(tmp_path / "plain.txt", "plain local text\n")
+    source_identity = build_local_text_file_source_identity_set_v1(
+        path=path,
+        source_id="local_text_fixture",
+        discovered_at_utc="2026-06-25T00:00:00Z",
+    )
+
+    decision = build_minimal_route_decision_from_source_identity_v1(
+        MinimalRouteDecisionSourceIdentityBuildSpecV1(
+            run_id="run-p1-g04",
+            task_id="task-p1-g04",
+            source_identity=source_identity,
+            created_at_utc="2026-06-25T00:00:00Z",
+        )
+    )
+
+    metadata = _route_metadata(cast("dict[str, object]", decision))
+    selected_step_kind = metadata["selected_step_kind"]
+    assert isinstance(selected_step_kind, str)
+    assert "ocr" not in selected_step_kind.lower()
+    assert "vlm" not in selected_step_kind.lower()
+    assert "provider" not in selected_step_kind.lower()
+    rejected = _rejected_route_keys(cast("dict[str, object]", decision))
+    assert "ocr_vlm_provider_enrichment" in rejected
 
 
 def test_route_decision_sha_is_deterministic() -> None:
