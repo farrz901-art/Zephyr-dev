@@ -41,6 +41,9 @@ _LOCAL_TEXT_URI_SCHEME: Final = "local_text_file"
 _LOCAL_JSON_URI_SCHEME: Final = "local_json_file"
 _LOCAL_TEXT_ID_KIND: Final[Literal["local_text"]] = "local_text"
 _LOCAL_JSON_ID_KIND: Final[Literal["local_json"]] = "local_json"
+_LOCAL_SOURCE_URI_VISIBILITY: Final[Literal["public"]] = "public"
+_LOCAL_SOURCE_IDENTITY_VISIBILITY: Final[Literal["internal"]] = "internal"
+_LOCAL_SOURCE_PATH_POLICY: Final = "logical_uri_only"
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,9 +359,19 @@ def build_minimal_artifact_source_ref_from_source_identity_set_v1(
     first_record = (
         validated_identity_set["records"][0] if validated_identity_set["records"] else None
     )
+    first_artifact = (
+        validated_identity_set.get("artifacts", [])[0]
+        if validated_identity_set.get("artifacts")
+        else None
+    )
     source_uri = first_record.get("source_uri") if first_record is not None else None
     if source_uri is None:
         source_uri = f"source_identity://{validated_identity_set['source']['source_ref']}"
+    record_version = first_record.get("record_version") if first_record is not None else None
+    content_sha256 = (
+        record_version.get("content_sha256") if isinstance(record_version, Mapping) else None
+    )
+    size_bytes = first_artifact.get("size_bytes") if first_artifact is not None else None
     return validate_minimal_artifact_source_ref_v1(
         {
             "schema_version": MINIMAL_ARTIFACT_SOURCE_REF_SCHEMA_VERSION,
@@ -370,8 +383,47 @@ def build_minimal_artifact_source_ref_from_source_identity_set_v1(
                 "source_identity_set_sha256": identity_sha256,
                 "source_contract_id": validated_identity_set["source"].get("source_contract_id"),
                 "source_spec_id": validated_identity_set["source"].get("source_spec_id"),
+                "content_sha256": content_sha256,
+                "size_bytes": size_bytes,
+                "source_uri_visibility": _LOCAL_SOURCE_URI_VISIBILITY,
+                "source_identity_visibility": _LOCAL_SOURCE_IDENTITY_VISIBILITY,
+                "source_path_policy": _LOCAL_SOURCE_PATH_POLICY,
             },
         }
+    )
+
+
+def build_minimal_artifact_source_ref_for_local_text_file_v1(
+    *,
+    path: str | Path,
+    source_id: str,
+    discovered_at_utc: str,
+    metadata: Mapping[str, Any] | None = None,
+) -> MinimalArtifactSourceRefV1:
+    return build_minimal_artifact_source_ref_from_source_identity_set_v1(
+        build_local_text_file_source_identity_set_v1(
+            path=path,
+            source_id=source_id,
+            discovered_at_utc=discovered_at_utc,
+            metadata=metadata,
+        )
+    )
+
+
+def build_minimal_artifact_source_ref_for_local_json_file_v1(
+    *,
+    path: str | Path,
+    source_id: str,
+    discovered_at_utc: str,
+    metadata: Mapping[str, Any] | None = None,
+) -> MinimalArtifactSourceRefV1:
+    return build_minimal_artifact_source_ref_from_source_identity_set_v1(
+        build_local_json_file_source_identity_set_v1(
+            path=path,
+            source_id=source_id,
+            discovered_at_utc=discovered_at_utc,
+            metadata=metadata,
+        )
     )
 
 
@@ -382,6 +434,8 @@ __all__ = [
     "LOCAL_TEXT_FILE_SOURCE_SPEC_ID",
     "build_local_json_file_source_identity_set_v1",
     "build_local_text_file_source_identity_set_v1",
+    "build_minimal_artifact_source_ref_for_local_json_file_v1",
+    "build_minimal_artifact_source_ref_for_local_text_file_v1",
     "build_minimal_artifact_source_ref_from_source_identity_set_v1",
     "build_source_identity_set_from_task_document_v1",
 ]

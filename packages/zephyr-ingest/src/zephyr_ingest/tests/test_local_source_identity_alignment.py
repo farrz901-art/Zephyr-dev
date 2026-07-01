@@ -19,6 +19,8 @@ from zephyr_ingest._internal.source_identity import (
     LOCAL_TEXT_FILE_SOURCE_SPEC_ID,
     build_local_json_file_source_identity_set_v1,
     build_local_text_file_source_identity_set_v1,
+    build_minimal_artifact_source_ref_for_local_json_file_v1,
+    build_minimal_artifact_source_ref_for_local_text_file_v1,
     build_minimal_artifact_source_ref_from_source_identity_set_v1,
     build_source_identity_set_from_task_document_v1,
 )
@@ -32,11 +34,13 @@ _DISCOVERED_AT = "2026-06-01T00:00:00Z"
 
 
 def _write_text(path: Path, content: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8", newline="\n")
     return path
 
 
 def _write_json(path: Path, payload: object) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8", newline="\n")
     return path
 
@@ -137,6 +141,48 @@ def test_source_identity_set_sha_is_deterministic(tmp_path: Path) -> None:
     assert first["source"]["source_ref"] == second["source"]["source_ref"]
     assert first["records"][0]["record_id"] == second["records"][0]["record_id"]
     assert sha256_source_identity_set_v1(first) == sha256_source_identity_set_v1(second)
+
+
+def test_source_identity_changes_when_content_changes(tmp_path: Path) -> None:
+    path = tmp_path / "changing.txt"
+    _write_text(path, "first\n")
+    first = build_local_text_file_source_identity_set_v1(
+        path=path,
+        source_id="local_text_fixture",
+        discovered_at_utc=_DISCOVERED_AT,
+    )
+
+    _write_text(path, "second\n")
+    second = build_local_text_file_source_identity_set_v1(
+        path=path,
+        source_id="local_text_fixture",
+        discovered_at_utc=_DISCOVERED_AT,
+    )
+
+    assert first["source"]["source_ref"] != second["source"]["source_ref"]
+    assert first["records"][0]["record_id"] != second["records"][0]["record_id"]
+    assert sha256_source_identity_set_v1(first) != sha256_source_identity_set_v1(second)
+
+
+def test_source_identity_does_not_include_volatile_parent_path(tmp_path: Path) -> None:
+    first_path = _write_text(tmp_path / "session-a" / "same.txt", "same input\n")
+    second_path = _write_text(tmp_path / "session-b" / "same.txt", "same input\n")
+
+    first = build_local_text_file_source_identity_set_v1(
+        path=first_path,
+        source_id="local_text_fixture",
+        discovered_at_utc=_DISCOVERED_AT,
+    )
+    second = build_local_text_file_source_identity_set_v1(
+        path=second_path,
+        source_id="local_text_fixture",
+        discovered_at_utc=_DISCOVERED_AT,
+    )
+
+    assert first == second
+    serialized = json.dumps(first, sort_keys=True)
+    assert str(tmp_path) not in serialized
+    assert first["records"][0].get("source_uri") == "local_text_file://same.txt"
 
 
 def test_source_identity_rejects_secret_metadata(tmp_path: Path) -> None:
@@ -270,6 +316,51 @@ def test_artifact_manifest_source_ref_bridge_validates(tmp_path: Path) -> None:
     assert metadata is not None
     assert metadata["source_identity_set_sha256"] == identity_sha256
     assert metadata["source_contract_id"] == LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID
+    assert metadata["content_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert metadata["size_bytes"] == path.stat().st_size
+    assert metadata["source_uri_visibility"] == "public"
+    assert metadata["source_identity_visibility"] == "internal"
+    assert metadata["source_path_policy"] == "logical_uri_only"
+
+
+def test_local_text_and_json_direct_source_ref_helpers_align_source_facts(
+    tmp_path: Path,
+) -> None:
+    text_path = _write_text(tmp_path / "notes.md", "# Notes\n")
+    json_path = _write_json(tmp_path / "records.json", [{"id": "001"}])
+
+    text_ref = build_minimal_artifact_source_ref_for_local_text_file_v1(
+        path=text_path,
+        source_id="local_text_fixture",
+        discovered_at_utc=_DISCOVERED_AT,
+    )
+    json_ref = build_minimal_artifact_source_ref_for_local_json_file_v1(
+        path=json_path,
+        source_id="local_json_fixture",
+        discovered_at_utc=_DISCOVERED_AT,
+    )
+
+    text_validated = validate_minimal_artifact_source_ref_v1(text_ref)
+    json_validated = validate_minimal_artifact_source_ref_v1(json_ref)
+    text_metadata = text_validated.get("metadata")
+    json_metadata = json_validated.get("metadata")
+
+    assert text_validated["source_uri"] == "local_text_file://notes.md"
+    assert json_validated["source_uri"] == "local_json_file://records.json"
+    assert text_validated["source_kind"] == "filesystem"
+    assert json_validated["source_kind"] == "filesystem"
+    assert text_metadata is not None
+    assert json_metadata is not None
+    assert text_metadata["source_contract_id"] == LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID
+    assert json_metadata["source_contract_id"] == LOCAL_JSON_FILE_SOURCE_CONTRACT_ID
+    assert text_metadata["source_spec_id"] == LOCAL_TEXT_FILE_SOURCE_SPEC_ID
+    assert json_metadata["source_spec_id"] == LOCAL_JSON_FILE_SOURCE_SPEC_ID
+    assert text_metadata["content_sha256"] == hashlib.sha256(text_path.read_bytes()).hexdigest()
+    assert json_metadata["content_sha256"] == hashlib.sha256(json_path.read_bytes()).hexdigest()
+    assert text_metadata["size_bytes"] == text_path.stat().st_size
+    assert json_metadata["size_bytes"] == json_path.stat().st_size
+    assert text_metadata["source_uri_visibility"] == "public"
+    assert json_metadata["source_identity_visibility"] == "internal"
 
 
 def test_task_document_bridge_uses_source_contract_id_when_present(tmp_path: Path) -> None:
