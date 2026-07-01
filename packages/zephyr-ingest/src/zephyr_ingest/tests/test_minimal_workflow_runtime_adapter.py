@@ -9,6 +9,7 @@ import pytest
 
 import zephyr_ingest._internal.minimal_workflow_runtime as minimal_workflow_runtime_module
 from zephyr_core.contracts.v2.minimal_workflow_runtime import (
+    MinimalWorkflowStepKindV1,
     compute_minimal_workflow_run_sha256_v1,
     validate_minimal_workflow_run_v1,
 )
@@ -18,10 +19,13 @@ from zephyr_ingest._internal.artifact_manifest import (
 )
 from zephyr_ingest._internal.minimal_workflow_runtime import (
     MINIMAL_WORKFLOW_RUN_FILENAME,
+    MinimalWorkflowSpecV1,
     MinimalWorkflowStepResultBuildSpecV1,
     build_minimal_workflow_run_for_local_spine_v1,
+    build_minimal_workflow_run_from_spec_v1,
     build_minimal_workflow_step_result_v1,
     write_minimal_workflow_run_for_local_spine_v1,
+    write_minimal_workflow_run_from_spec_v1,
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
@@ -234,6 +238,82 @@ def test_minimal_workflow_runtime_adapter_can_represent_uns_step(
     assert run["steps"][2]["flow_kind"] == "uns"
 
 
+def test_minimal_workflow_runtime_adapter_can_represent_delivery_step() -> None:
+    step = build_minimal_workflow_step_result_v1(
+        MinimalWorkflowStepResultBuildSpecV1(
+            step_id="deliver",
+            step_kind="deliver",
+            depends_on=("it",),
+            evidence_refs=("artifact_delivery_receipt",),
+            output_policy="evidence",
+        )
+    )
+
+    assert step["step_kind"] == "deliver"
+    assert step["depends_on"] == ["it"]
+    assert step["evidence_refs"] == ["artifact_delivery_receipt"]
+    assert step["output_policy"] == "evidence"
+
+
+def test_minimal_workflow_spec_adapter_builds_valid_run(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "out" / "sha-local"
+    manifest_path, manifest = _write_it_artifact_manifest(out_dir)
+    artifact_ids = _artifact_id_by_kind(manifest)
+    spec = MinimalWorkflowSpecV1(
+        out_dir=out_dir,
+        workflow_id="wf-p1-g02",
+        workflow_run_id="run-p1-g02",
+        task_id="task-p1-g02",
+        status="succeeded",
+        profile="minimal",
+        artifact_manifest_path=manifest_path,
+        artifact_manifest=manifest,
+        created_at_utc="2026-06-25T00:00:00Z",
+        completed_at_utc="2026-06-25T00:00:01Z",
+        steps=(
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="source",
+                step_kind="source",
+                artifact_refs=(artifact_ids["task"],),
+            ),
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="route",
+                step_kind="route",
+                depends_on=("source",),
+                artifact_refs=(artifact_ids["route_decision"],),
+            ),
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="it",
+                step_kind="it",
+                flow_kind="it",
+                depends_on=("route",),
+                artifact_refs=(artifact_ids["it_read_result"], artifact_ids["it_checkpoint"]),
+            ),
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="deliver",
+                step_kind="deliver",
+                depends_on=("it",),
+                evidence_refs=(artifact_ids["delivery_receipt"],),
+            ),
+        ),
+    )
+
+    run = build_minimal_workflow_run_from_spec_v1(spec)
+    run_path = write_minimal_workflow_run_from_spec_v1(spec)
+
+    assert [step["step_kind"] for step in run["steps"]] == ["source", "route", "it", "deliver"]
+    assert run["artifact_manifest_ref"] == "artifact_manifest.json"
+    assert run_path == out_dir / MINIMAL_WORKFLOW_RUN_FILENAME
+    assert (
+        validate_minimal_workflow_run_v1(
+            cast("dict[str, object]", json.loads(run_path.read_text(encoding="utf-8")))
+        )["workflow_run_sha256"]
+        == run["workflow_run_sha256"]
+    )
+
+
 def test_minimal_workflow_runtime_adapter_rejects_unregistered_artifact_refs(
     tmp_path: Path,
 ) -> None:
@@ -258,6 +338,37 @@ def test_minimal_workflow_runtime_adapter_rejects_unregistered_artifact_refs(
                     artifact_refs=("artifact_missing",),
                 )
             ],
+        )
+
+
+def test_minimal_workflow_runtime_adapter_rejects_invalid_step_kind() -> None:
+    with pytest.raises(ValueError, match="step_kind"):
+        build_minimal_workflow_step_result_v1(
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="extract",
+                step_kind=cast("MinimalWorkflowStepKindV1", "extract"),
+            )
+        )
+
+
+def test_minimal_workflow_runtime_adapter_rejects_manifest_ref_outside_out_dir(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "out" / "sha-local"
+    manifest_path, manifest = _write_it_artifact_manifest(out_dir)
+    outside_manifest_ref = tmp_path / "outside" / manifest_path.name
+
+    with pytest.raises(ValueError, match="under out_dir"):
+        build_minimal_workflow_run_for_local_spine_v1(
+            out_dir=out_dir,
+            workflow_id="wf-p1-g02",
+            workflow_run_id="run-p1-g02",
+            task_id="task-p1-g02",
+            status="succeeded",
+            profile="minimal",
+            artifact_manifest_path=outside_manifest_ref,
+            artifact_manifest=manifest,
+            steps=[MinimalWorkflowStepResultBuildSpecV1(step_id="source", step_kind="source")],
         )
 
 

@@ -48,13 +48,30 @@ class MinimalWorkflowStepResultBuildSpecV1:
     metadata: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class MinimalWorkflowSpecV1:
+    out_dir: Path
+    workflow_id: str
+    workflow_run_id: str
+    task_id: str
+    status: MinimalWorkflowRunStatusV1
+    profile: MinimalArtifactProfileV1
+    artifact_manifest_path: Path
+    artifact_manifest: Mapping[str, object]
+    steps: tuple[MinimalWorkflowStepResultBuildSpecV1, ...]
+    created_at_utc: str = "unknown"
+    completed_at_utc: str | None = None
+    evidence_graph_ref: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
 def _normalize_relative_path(*, out_dir: Path, path: Path) -> str:
     resolved_out_dir = out_dir.resolve()
     resolved_path = path.resolve()
     try:
         return resolved_path.relative_to(resolved_out_dir).as_posix()
-    except ValueError:
-        return resolved_path.name
+    except ValueError as exc:
+        raise ValueError(f"Minimal workflow path must be under out_dir: {resolved_path}") from exc
 
 
 def _artifact_ids(manifest: MinimalArtifactManifestV1) -> set[str]:
@@ -157,6 +174,26 @@ def build_minimal_workflow_run_for_local_spine_v1(
     return validate_minimal_workflow_run_v1(run)
 
 
+def build_minimal_workflow_run_from_spec_v1(
+    spec: MinimalWorkflowSpecV1,
+) -> MinimalWorkflowRunV1:
+    return build_minimal_workflow_run_for_local_spine_v1(
+        out_dir=spec.out_dir,
+        workflow_id=spec.workflow_id,
+        workflow_run_id=spec.workflow_run_id,
+        task_id=spec.task_id,
+        status=spec.status,
+        profile=spec.profile,
+        artifact_manifest_path=spec.artifact_manifest_path,
+        artifact_manifest=spec.artifact_manifest,
+        steps=spec.steps,
+        created_at_utc=spec.created_at_utc,
+        completed_at_utc=spec.completed_at_utc,
+        evidence_graph_ref=spec.evidence_graph_ref,
+        metadata=spec.metadata,
+    )
+
+
 def write_minimal_workflow_run_for_local_spine_v1(
     *,
     out_dir: Path,
@@ -202,10 +239,31 @@ def write_minimal_workflow_run_for_local_spine_v1(
     return path
 
 
+def write_minimal_workflow_run_from_spec_v1(spec: MinimalWorkflowSpecV1) -> Path:
+    return write_minimal_workflow_run_for_local_spine_v1(
+        out_dir=spec.out_dir,
+        workflow_id=spec.workflow_id,
+        workflow_run_id=spec.workflow_run_id,
+        task_id=spec.task_id,
+        status=spec.status,
+        profile=spec.profile,
+        artifact_manifest_path=spec.artifact_manifest_path,
+        artifact_manifest=spec.artifact_manifest,
+        steps=spec.steps,
+        created_at_utc=spec.created_at_utc,
+        completed_at_utc=spec.completed_at_utc,
+        evidence_graph_ref=spec.evidence_graph_ref,
+        metadata=spec.metadata,
+    )
+
+
 __all__ = [
     "MINIMAL_WORKFLOW_RUN_FILENAME",
+    "MinimalWorkflowSpecV1",
     "MinimalWorkflowStepResultBuildSpecV1",
+    "build_minimal_workflow_run_from_spec_v1",
     "build_minimal_workflow_run_for_local_spine_v1",
     "build_minimal_workflow_step_result_v1",
+    "write_minimal_workflow_run_from_spec_v1",
     "write_minimal_workflow_run_for_local_spine_v1",
 ]
