@@ -18,6 +18,7 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import (
 )
 from zephyr_core.contracts.v2.route_decision import (
     MinimalRouteDecisionV1,
+    canonical_minimal_route_decision_json_v1,
     validate_minimal_route_decision_v1,
 )
 from zephyr_ingest._internal.artifact_manifest import (
@@ -33,12 +34,15 @@ from zephyr_ingest._internal.minimal_workflow_runtime import (
 from zephyr_ingest._internal.route_decision import (
     MINIMAL_ROUTE_DECISION_FILENAME,
     MinimalRouteDecisionBuildSpecV1,
+    MinimalRouteDecisionSourceIdentityBuildSpecV1,
+    build_minimal_route_decision_from_source_identity_v1,
     build_route_step_result_for_minimal_route_decision_v1,
     write_minimal_route_decision_for_local_spine_v1,
 )
 
 UNS_LOCAL_SPINE_ARTIFACT_KINDS: tuple[str, ...] = (
     "route_decision",
+    "uns_elements_jsonl",
     "uns_elements",
     "uns_normalized_text",
     "run_meta",
@@ -57,6 +61,7 @@ class UnsLocalSpineBuildSpecV1:
     workflow_id: str
     workflow_run_id: str
     source_ref: Mapping[str, object]
+    source_identity: Mapping[str, object] | None = None
     source_identity_ref: str | None = None
     source_identity_sha256: str | None = None
     created_at_utc: str = "unknown"
@@ -93,6 +98,21 @@ def _source_ref_id(source_ref: MinimalArtifactSourceRefV1) -> str:
     if not isinstance(source_id, str) or source_id.strip() == "":
         raise ValueError("UNS local spine source_id must be non-empty")
     return source_id
+
+
+def _write_route_decision_payload(*, out_dir: Path, decision: MinimalRouteDecisionV1) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / MINIMAL_ROUTE_DECISION_FILENAME
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(
+        canonical_minimal_route_decision_json_v1(
+            cast("Mapping[str, object]", decision),
+            pretty=True,
+        ),
+        encoding="utf-8",
+    )
+    tmp_path.replace(path)
+    return path
 
 
 def _validate_spec_compatibility(spec: UnsLocalSpineBuildSpecV1) -> None:
@@ -135,19 +155,14 @@ def build_uns_local_slice_artifact_specs_v1(
     spec: UnsLocalSpineBuildSpecV1,
 ) -> tuple[MinimalArtifactManifestBuildSpecV1, ...]:
     out_dir = spec.out_dir
+    elements_jsonl_path = out_dir / "elements.jsonl"
+    elements_json_path = out_dir / "elements.json"
     artifact_specs = [
         MinimalArtifactManifestBuildSpecV1(
             path=out_dir / MINIMAL_ROUTE_DECISION_FILENAME,
             artifact_kind="route_decision",
             visibility="operator",
             producer="zephyr-ingest",
-            media_type="application/json",
-        ),
-        MinimalArtifactManifestBuildSpecV1(
-            path=out_dir / "elements.json",
-            artifact_kind="uns_elements",
-            visibility="public",
-            producer="uns-stream",
             media_type="application/json",
         ),
         MinimalArtifactManifestBuildSpecV1(
@@ -165,6 +180,31 @@ def build_uns_local_slice_artifact_specs_v1(
             media_type="application/json",
         ),
     ]
+    if elements_jsonl_path.exists():
+        artifact_specs.append(
+            MinimalArtifactManifestBuildSpecV1(
+                path=elements_jsonl_path,
+                artifact_kind="uns_elements_jsonl",
+                visibility="public",
+                producer="uns-stream",
+                media_type="application/x-ndjson",
+                metadata={"public_bridge": "elements.jsonl"},
+            )
+        )
+    artifact_specs.append(
+        MinimalArtifactManifestBuildSpecV1(
+            path=elements_json_path,
+            artifact_kind="uns_elements",
+            visibility="internal" if elements_jsonl_path.exists() else "public",
+            producer="uns-stream",
+            media_type="application/json",
+            metadata=(
+                {"partition_payload": "legacy_elements_json"}
+                if elements_jsonl_path.exists()
+                else None
+            ),
+        )
+    )
     optional_specs = (
         ("delivery_receipt.json", "delivery_receipt", "evidence", "application/json"),
         ("usage_record.json", "usage_record", "evidence", "application/json"),
@@ -200,6 +240,22 @@ def build_uns_local_slice_artifact_specs_v1(
 def _write_route_decision(spec: UnsLocalSpineBuildSpecV1) -> tuple[Path, MinimalRouteDecisionV1]:
     source_ref = validate_minimal_artifact_source_ref_v1(spec.source_ref)
     source_id = _source_ref_id(source_ref)
+    if spec.source_identity is not None:
+        decision = build_minimal_route_decision_from_source_identity_v1(
+            MinimalRouteDecisionSourceIdentityBuildSpecV1(
+                run_id=spec.run_id,
+                task_id=spec.task_id,
+                workflow_id=spec.workflow_id,
+                workflow_run_id=spec.workflow_run_id,
+                source_identity=spec.source_identity,
+                artifact_manifest_ref=MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+                created_at_utc=spec.created_at_utc,
+                metadata={"profile": "minimal", "helper": "uns_local_spine"},
+            )
+        )
+        route_path = _write_route_decision_payload(out_dir=spec.out_dir, decision=decision)
+        return route_path, validate_minimal_route_decision_v1(_read_json_mapping(route_path))
+
     route_path = write_minimal_route_decision_for_local_spine_v1(
         out_dir=spec.out_dir,
         spec=MinimalRouteDecisionBuildSpecV1(
@@ -227,6 +283,18 @@ def _write_route_decision(spec: UnsLocalSpineBuildSpecV1) -> tuple[Path, Minimal
     )
     decision = validate_minimal_route_decision_v1(_read_json_mapping(route_path))
     return route_path, decision
+
+
+def _uns_step_artifact_refs(artifact_id_by_kind: Mapping[str, str]) -> tuple[str, ...]:
+    return tuple(
+        artifact_id_by_kind[kind]
+        for kind in (
+            "uns_elements_jsonl",
+            "uns_elements",
+            "uns_normalized_text",
+        )
+        if kind in artifact_id_by_kind
+    )
 
 
 def _write_manifest(
@@ -285,10 +353,7 @@ def write_uns_local_slice_workflow_run_for_local_spine_v1(
             status="succeeded",
             flow_kind="uns",
             depends_on=("route",),
-            artifact_refs=(
-                artifact_id_by_kind["uns_elements"],
-                artifact_id_by_kind["uns_normalized_text"],
-            ),
+            artifact_refs=_uns_step_artifact_refs(artifact_id_by_kind),
             output_policy="minimal",
         ),
     ]
