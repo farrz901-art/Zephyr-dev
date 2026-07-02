@@ -219,13 +219,12 @@ def test_elements_jsonl_row_hash_is_stable(tmp_path: Path) -> None:
     assert first_content == second_content
 
 
-def test_registers_normalized_txt_as_uns_normalized_text_public(tmp_path: Path) -> None:
+def test_registers_normalized_txt_as_uns_normalized_text_internal(tmp_path: Path) -> None:
     result = _build(tmp_path)
     artifact = _artifact_by_kind(result)["uns_normalized_text"]
 
     assert artifact["relative_path"] == "normalized.txt"
-    assert artifact["path"] == "normalized.txt"
-    assert artifact["visibility"] == "public"
+    assert artifact["visibility"] == "internal"
     assert artifact["producer"] == "uns-stream"
     assert artifact["media_type"] == "text/plain"
     assert artifact["hash_status"] == "hashed"

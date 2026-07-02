@@ -168,7 +168,7 @@ def build_uns_local_slice_artifact_specs_v1(
         MinimalArtifactManifestBuildSpecV1(
             path=out_dir / "normalized.txt",
             artifact_kind="uns_normalized_text",
-            visibility="public",
+            visibility="internal",
             producer="uns-stream",
             media_type="text/plain",
         ),
