@@ -290,23 +290,23 @@ def test_registers_records_jsonl_as_it_records_operator(tmp_path: Path) -> None:
     assert artifact["hash_status"] == "hashed"
 
 
-def test_registers_checkpoint_json_as_it_checkpoint_evidence(tmp_path: Path) -> None:
+def test_registers_checkpoint_json_as_it_checkpoint_internal(tmp_path: Path) -> None:
     result = _build(tmp_path)
     artifact = _artifact_by_kind(result)["it_checkpoint"]
 
     assert artifact["relative_path"] == "checkpoint.json"
-    assert artifact["visibility"] == "evidence"
+    assert artifact["visibility"] == "internal"
     assert artifact["producer"] == "it-stream"
     assert artifact["media_type"] == "application/json"
     assert artifact["hash_status"] == "hashed"
 
 
-def test_registers_logs_jsonl_as_it_logs_evidence_if_present(tmp_path: Path) -> None:
+def test_registers_logs_jsonl_as_it_logs_internal_if_present(tmp_path: Path) -> None:
     result = _build(tmp_path)
     artifact = _artifact_by_kind(result)["it_logs"]
 
     assert artifact["relative_path"] == "logs.jsonl"
-    assert artifact["visibility"] == "evidence"
+    assert artifact["visibility"] == "internal"
     assert artifact["producer"] == "it-stream"
     assert artifact["media_type"] == "application/x-ndjson"
 
@@ -318,6 +318,16 @@ def test_registers_run_meta_as_internal(tmp_path: Path) -> None:
     assert artifact["relative_path"] == "run_meta.json"
     assert artifact["visibility"] == "internal"
     assert artifact["producer"] == "zephyr-ingest"
+
+
+def test_preserves_delivery_and_usage_as_evidence(tmp_path: Path) -> None:
+    result = _build(tmp_path)
+    artifacts = _artifact_by_kind(result)
+
+    assert artifacts["delivery_receipt"]["relative_path"] == "delivery_receipt.json"
+    assert artifacts["delivery_receipt"]["visibility"] == "evidence"
+    assert artifacts["usage_record"]["relative_path"] == "usage_record.json"
+    assert artifacts["usage_record"]["visibility"] == "evidence"
 
 
 @pytest.mark.parametrize(

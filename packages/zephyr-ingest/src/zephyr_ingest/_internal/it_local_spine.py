@@ -196,7 +196,7 @@ def build_it_local_cursor_artifact_specs_v1(
         MinimalArtifactManifestBuildSpecV1(
             path=out_dir / "checkpoint.json",
             artifact_kind="it_checkpoint",
-            visibility="evidence",
+            visibility="internal",
             producer="it-stream",
             media_type="application/json",
         ),
@@ -209,7 +209,7 @@ def build_it_local_cursor_artifact_specs_v1(
         ),
     ]
     optional_specs = (
-        ("logs.jsonl", "it_logs", "evidence", "application/x-ndjson"),
+        ("logs.jsonl", "it_logs", "internal", "application/x-ndjson"),
         ("delivery_receipt.json", "delivery_receipt", "evidence", "application/json"),
         ("usage_record.json", "usage_record", "evidence", "application/json"),
     )
