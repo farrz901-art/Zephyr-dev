@@ -24,7 +24,7 @@ from zephyr_ingest._internal.phase1_local_spine_closure import (
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
 
-BASELINE_SHA = "eacd7a53b1896863863d74c0c82ff4676599476e"
+BASELINE_SHA = "3c71b4d93a0a3daeb96f0db9463ae9873b0d9cf7"
 REQUIRED_GATES = {
     "artifact_manifest_contract",
     "workflow_vocabulary_adapter",
@@ -155,6 +155,9 @@ def test_closure_records_all_accepted_local_debts(tmp_path: Path) -> None:
 
     assert [debt["issue_id"] for debt in debts] == [6, 7, 8, 9]
     assert [debt["severity"] for debt in debts] == ["low", "low", "low", "low"]
+    debt_titles = {debt["issue_id"]: debt["title"] for debt in debts}
+    assert debt_titles[8] == "P1-G07 delivery evidence mapping remains helper-level only"
+    assert "not yet wired" not in str(debt_titles[8])
 
 
 def test_closure_rejects_missing_gate_entry(tmp_path: Path) -> None:
@@ -256,6 +259,20 @@ def test_phase1_closure_helper_level_claim_is_not_runtime_or_production_claim(
     assert validated["runtime_gate_status"] == "not_claimed"
     assert "production_readiness" in cast("list[str]", validated["explicit_non_claims"])
     assert "public_api_release" in cast("list[str]", validated["explicit_non_claims"])
+
+
+def test_closure_keeps_runtime_and_phase2_claims_blocked_after_record_reconciliation(
+    tmp_path: Path,
+) -> None:
+    payload = _closure_payload(tmp_path)
+    readiness = cast("dict[str, object]", payload["readiness"])
+    non_claims = set(cast("list[str]", payload["explicit_non_claims"]))
+
+    assert payload["release_gate_status"] == "helper_level_closed"
+    assert payload["runtime_gate_status"] == "not_claimed"
+    assert readiness["runtime_integrated_phase1_local_spine"] == "not_claimed"
+    assert readiness["phase2_UNS_runtime"] == "not_started"
+    assert {"runner_automatic_emission", "runtime_failure_handling"} <= non_claims
 
 
 def test_closure_json_has_readiness_block(tmp_path: Path) -> None:

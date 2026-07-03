@@ -11,7 +11,7 @@ from zephyr_ingest._internal.artifact_manifest import MinimalArtifactManifestBui
 PHASE1_LOCAL_SPINE_CLOSURE_FILENAME = "phase1_local_spine_closure.json"
 PHASE1_LOCAL_SPINE_CLOSURE_ARTIFACT_KINDS: tuple[str, ...] = ("phase1_local_spine_closure",)
 
-_BASELINE_SHA = "eacd7a53b1896863863d74c0c82ff4676599476e"
+_BASELINE_SHA = "3c71b4d93a0a3daeb96f0db9463ae9873b0d9cf7"
 _SCHEMA_VERSION = 1
 _CLOSURE_KIND = "phase1_local_spine_closure_v1"
 _RELEASE_GATE_SCOPE = "helper_level"
@@ -138,9 +138,9 @@ _ACCEPTED_LOCAL_DEBTS: tuple[dict[str, object], ...] = (
     },
     {
         "issue_id": 8,
-        "title": "P1-G07 delivery mapping helper not yet wired into G05/G06",
+        "title": "P1-G07 delivery evidence mapping remains helper-level only",
         "severity": "low",
-        "blocks": ("shared_delivery_helper_consolidation_claim",),
+        "blocks": ("runtime_delivery_integration_claim",),
     },
     {
         "issue_id": 9,
