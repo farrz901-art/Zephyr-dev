@@ -19,6 +19,7 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import (
 )
 from zephyr_core.contracts.v2.route_decision import (
     MinimalRouteDecisionV1,
+    canonical_minimal_route_decision_json_v1,
     validate_minimal_route_decision_v1,
 )
 from zephyr_ingest._internal.artifact_manifest import (
@@ -34,6 +35,8 @@ from zephyr_ingest._internal.minimal_workflow_runtime import (
 from zephyr_ingest._internal.route_decision import (
     MINIMAL_ROUTE_DECISION_FILENAME,
     MinimalRouteDecisionBuildSpecV1,
+    MinimalRouteDecisionSourceIdentityBuildSpecV1,
+    build_minimal_route_decision_from_source_identity_v1,
     build_route_step_result_for_minimal_route_decision_v1,
     write_minimal_route_decision_for_local_spine_v1,
 )
@@ -64,6 +67,7 @@ class ItLocalSpineBuildSpecV1:
     workflow_id: str
     workflow_run_id: str
     source_ref: Mapping[str, object]
+    source_identity: Mapping[str, object] | None = None
     source_identity_ref: str | None = None
     source_identity_sha256: str | None = None
     created_at_utc: str = "unknown"
@@ -102,6 +106,21 @@ def _source_ref_id(source_ref: MinimalArtifactSourceRefV1) -> str:
     if not isinstance(source_id, str) or source_id.strip() == "":
         raise ValueError("IT local spine source_id must be non-empty")
     return source_id
+
+
+def _write_route_decision_payload(*, out_dir: Path, decision: MinimalRouteDecisionV1) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / MINIMAL_ROUTE_DECISION_FILENAME
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(
+        canonical_minimal_route_decision_json_v1(
+            cast("Mapping[str, object]", decision),
+            pretty=True,
+        ),
+        encoding="utf-8",
+    )
+    tmp_path.replace(path)
+    return path
 
 
 def _route_input_refs(
@@ -224,6 +243,22 @@ def build_it_local_cursor_artifact_specs_v1(
 def _write_route_decision(spec: ItLocalSpineBuildSpecV1) -> tuple[Path, MinimalRouteDecisionV1]:
     source_ref = validate_minimal_artifact_source_ref_v1(spec.source_ref)
     source_id = _source_ref_id(source_ref)
+    if spec.source_identity is not None:
+        decision = build_minimal_route_decision_from_source_identity_v1(
+            MinimalRouteDecisionSourceIdentityBuildSpecV1(
+                run_id=spec.run_id,
+                task_id=spec.task_id,
+                workflow_id=spec.workflow_id,
+                workflow_run_id=spec.workflow_run_id,
+                source_identity=spec.source_identity,
+                artifact_manifest_ref=MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+                created_at_utc=spec.created_at_utc,
+                metadata={"profile": "minimal", "helper": "it_local_spine"},
+            )
+        )
+        route_path = _write_route_decision_payload(out_dir=spec.out_dir, decision=decision)
+        return route_path, validate_minimal_route_decision_v1(_read_json_mapping(route_path))
+
     route_path = write_minimal_route_decision_for_local_spine_v1(
         out_dir=spec.out_dir,
         spec=MinimalRouteDecisionBuildSpecV1(

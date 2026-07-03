@@ -3,12 +3,14 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 import zephyr_ingest._internal.it_local_spine as it_local_spine_module
 from it_stream.artifacts import dump_it_artifacts
 from it_stream.service import ItLogV1, ItProcessResultV1, ItRecordV1, ItStateV1
+from zephyr_core.contracts.v2.source_identity_contracts import sha256_source_identity_set_v1
 from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
 from zephyr_ingest._internal.it_local_spine import (
     ItLocalSpineBuildResultV1,
@@ -16,6 +18,10 @@ from zephyr_ingest._internal.it_local_spine import (
     write_it_local_cursor_manifest_for_local_spine_v1,
 )
 from zephyr_ingest._internal.route_decision import MINIMAL_ROUTE_DECISION_FILENAME
+from zephyr_ingest._internal.source_identity import (
+    build_local_json_file_source_identity_set_v1,
+    build_minimal_artifact_source_ref_from_source_identity_set_v1,
+)
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
 
@@ -125,6 +131,57 @@ def _build(
     )
 
 
+def _build_with_source_identity(tmp_path: Path) -> ItLocalSpineBuildResultV1:
+    out_dir = tmp_path / "out" / "sha-it"
+    source_path = _write(
+        tmp_path / "source" / "customers.json",
+        json.dumps(
+            {"records": [{"customer_id": "001", "updated_at": "2026-06-01T00:00:00Z"}]},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        + "\n",
+    )
+    source_identity = build_local_json_file_source_identity_set_v1(
+        path=source_path,
+        source_id="local_json_customers",
+        discovered_at_utc="2026-06-25T00:00:00Z",
+    )
+    source_ref = build_minimal_artifact_source_ref_from_source_identity_set_v1(source_identity)
+    _write_existing_it_outputs(out_dir)
+    return write_it_local_cursor_manifest_for_local_spine_v1(
+        ItLocalSpineBuildSpecV1(
+            out_dir=out_dir,
+            run_id="run-p1-g06",
+            task_id="task-p1-g06",
+            workflow_id="workflow-p1-local",
+            workflow_run_id="run-p1-g06",
+            source_ref=source_ref,
+            source_identity=source_identity,
+            created_at_utc="2026-06-25T00:00:00Z",
+            completed_at_utc="2026-06-25T00:00:01Z",
+        )
+    )
+
+
+def _build_checkpoint_only(tmp_path: Path) -> ItLocalSpineBuildResultV1:
+    out_dir = tmp_path / "out" / "sha-it"
+    result = ItProcessResultV1(
+        filename="customers.json",
+        sha256="b" * 64,
+        size_bytes=123,
+        backend="airbyte-message-json",
+        stream="customers",
+        records=[],
+        states=[ItStateV1(data={"cursor": "2026-06-02T00:00:00Z"})],
+        logs=[],
+        warnings=[],
+    )
+    dump_it_artifacts(out_dir=out_dir, result=result, pipeline_version="p1-g06")
+    _write(out_dir / "run_meta.json", '{"run_id":"run-p1-g06"}\n')
+    return write_it_local_cursor_manifest_for_local_spine_v1(_spec(out_dir))
+
+
 def _artifact_by_kind(result: ItLocalSpineBuildResultV1) -> dict[str, dict[str, object]]:
     return {
         artifact["artifact_kind"]: dict(artifact)
@@ -157,6 +214,68 @@ def test_writes_route_decision_selecting_it(tmp_path: Path) -> None:
     assert result.route_decision["route_runtime_available"] is True
     assert result.route_decision["decision_reason"] == (
         "local source contract selected IT local cursor slice"
+    )
+
+
+def test_route_decision_can_use_p1_g04_source_identity_selected_it(
+    tmp_path: Path,
+) -> None:
+    result = _build_with_source_identity(tmp_path)
+    route = result.route_decision
+    metadata = route.get("metadata")
+    assert isinstance(metadata, dict)
+    rejected_routes = metadata.get("rejected_routes")
+    assert isinstance(rejected_routes, list)
+
+    assert route["decision_status"] == "selected"
+    assert route["selected_flow_kind"] == "it"
+    assert (
+        route["decision_reason"] == "local JSON source contract selected IT local structured step"
+    )
+    assert metadata["selected_step_kind"] == "it_local_cursor_read"
+    assert metadata["helper"] == "it_local_spine"
+    assert any(
+        cast("dict[str, object]", route_rejection).get("route_key") == "uns_local_document_step"
+        for route_rejection in cast("list[object]", rejected_routes)
+    )
+    assert any(
+        cast("dict[str, object]", route_rejection).get("route_key")
+        == "scheduler_api_or_external_connector"
+        for route_rejection in cast("list[object]", rejected_routes)
+    )
+
+
+def test_route_decision_source_identity_sha_matches_p1_g03_identity(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "out" / "sha-it"
+    source_path = _write(
+        tmp_path / "source" / "customers.json",
+        '{"records":[{"customer_id":"001"}]}\n',
+    )
+    source_identity = build_local_json_file_source_identity_set_v1(
+        path=source_path,
+        source_id="local_json_customers",
+        discovered_at_utc="2026-06-25T00:00:00Z",
+    )
+    source_ref = build_minimal_artifact_source_ref_from_source_identity_set_v1(source_identity)
+    _write_existing_it_outputs(out_dir)
+
+    result = write_it_local_cursor_manifest_for_local_spine_v1(
+        ItLocalSpineBuildSpecV1(
+            out_dir=out_dir,
+            run_id="run-p1-g06",
+            task_id="task-p1-g06",
+            workflow_id="workflow-p1-local",
+            workflow_run_id="run-p1-g06",
+            source_ref=source_ref,
+            source_identity=source_identity,
+            created_at_utc="2026-06-25T00:00:00Z",
+        )
+    )
+
+    assert result.route_decision["source_identity_sha256"] == sha256_source_identity_set_v1(
+        source_identity
     )
 
 
@@ -221,6 +340,22 @@ def test_validates_checkpoint_json_as_it_checkpoint(tmp_path: Path) -> None:
     result = _build(tmp_path)
 
     assert result.checkpoint_validation_status == "supported"
+
+
+def test_checkpoint_only_run_manifest_valid(tmp_path: Path) -> None:
+    result = _build_checkpoint_only(tmp_path)
+    artifacts = _artifact_by_kind(result)
+
+    assert result.checkpoint_validation_status == "supported"
+    assert artifacts["it_records"]["relative_path"] == "records.jsonl"
+    assert artifacts["it_records"]["created"] is True
+    assert artifacts["it_checkpoint"]["relative_path"] == "checkpoint.json"
+    assert result.workflow_run is not None
+    it_step = result.workflow_run["steps"][2]
+    assert it_step["artifact_refs"] == [
+        result.artifact_id_by_kind["it_records"],
+        result.artifact_id_by_kind["it_checkpoint"],
+    ]
 
 
 def test_can_skip_checkpoint_validation_when_requested(tmp_path: Path) -> None:
@@ -345,6 +480,24 @@ def test_unregistered_output_detector_returns_empty_for_registered_it_slice(
     assert unregistered == ()
 
 
+def test_repeated_it_local_manifest_run_is_deterministic(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out" / "sha-it"
+    _write_existing_it_outputs(out_dir)
+    spec = _spec(out_dir)
+
+    first = write_it_local_cursor_manifest_for_local_spine_v1(spec)
+    second = write_it_local_cursor_manifest_for_local_spine_v1(spec)
+
+    assert (
+        first.route_decision["route_decision_sha256"]
+        == second.route_decision["route_decision_sha256"]
+    )
+    assert first.artifact_manifest["manifest_sha256"] == second.artifact_manifest["manifest_sha256"]
+    assert first.workflow_run is not None
+    assert second.workflow_run is not None
+    assert first.workflow_run["workflow_run_sha256"] == second.workflow_run["workflow_run_sha256"]
+
+
 def test_helper_does_not_import_runner_filesystem_destination_service_or_sources() -> None:
     source = inspect.getsource(it_local_spine_module)
     forbidden_refs = (
@@ -385,6 +538,17 @@ def test_helper_does_not_accept_uns_or_package_manifest_outputs(tmp_path: Path) 
     assert not (out_dir / "normalized.txt").exists()
     assert not (out_dir / "package_manifest.json").exists()
     assert (out_dir / MINIMAL_ROUTE_DECISION_FILENAME).exists()
+
+
+def test_helper_does_not_register_vector_runtime_artifacts(tmp_path: Path) -> None:
+    result = _build(tmp_path)
+    out_dir = result.artifact_manifest_path.parent
+    artifact_kinds = set(result.artifact_id_by_kind)
+
+    assert not any("vector" in artifact_kind for artifact_kind in artifact_kinds)
+    assert not any("embedding" in artifact_kind for artifact_kind in artifact_kinds)
+    assert not (out_dir / "vectors.jsonl").exists()
+    assert not (out_dir / "embeddings.jsonl").exists()
 
 
 def test_logs_jsonl_is_optional(tmp_path: Path) -> None:
