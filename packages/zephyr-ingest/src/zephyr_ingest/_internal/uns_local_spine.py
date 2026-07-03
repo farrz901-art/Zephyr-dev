@@ -55,6 +55,7 @@ UNS_LOCAL_SPINE_ARTIFACT_KINDS: tuple[str, ...] = (
     "delivery_receipt",
     "usage_record",
     "package_manifest",
+    "runtime_status",
     "workflow_run",
 )
 
@@ -206,6 +207,7 @@ def build_uns_local_slice_artifact_specs_v1(
     )
     optional_specs = (
         ("package_manifest.json", "package_manifest", "internal", "application/json"),
+        ("runtime_status.json", "runtime_status", "evidence", "application/json"),
     )
     for filename, artifact_kind, visibility, media_type in optional_specs:
         path = out_dir / filename

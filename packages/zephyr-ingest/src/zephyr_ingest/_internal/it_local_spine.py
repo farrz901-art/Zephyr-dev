@@ -55,6 +55,7 @@ IT_LOCAL_SPINE_ARTIFACT_KINDS: tuple[str, ...] = (
     "it_logs",
     "delivery_receipt",
     "usage_record",
+    "runtime_status",
     "workflow_run",
 )
 
@@ -221,6 +222,18 @@ def build_it_local_cursor_artifact_specs_v1(
                     media_type=media_type,
                 )
             )
+    runtime_status_path = out_dir / "runtime_status.json"
+    if runtime_status_path.exists():
+        artifact_specs.append(
+            MinimalArtifactManifestBuildSpecV1(
+                path=runtime_status_path,
+                artifact_kind="runtime_status",
+                visibility="evidence",
+                producer="zephyr-ingest",
+                required=False,
+                media_type="application/json",
+            )
+        )
     artifact_specs.extend(
         build_ingest_local_delivery_artifact_specs_v1(
             IngestLocalDeliveryEvidenceSpecV1(

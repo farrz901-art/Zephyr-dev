@@ -32,6 +32,10 @@ from zephyr_core.contracts.v1.run_meta import (
 from zephyr_ingest._internal.artifacts import dump_partition_artifacts
 from zephyr_ingest._internal.delivery_dlq import write_delivery_dlq
 from zephyr_ingest._internal.package_manifest import write_package_manifest_for_run
+from zephyr_ingest._internal.phase1_runtime_spine import (
+    write_phase1_failure_runtime_spine_for_task_v1,
+    write_phase1_success_runtime_spine_for_task_v1,
+)
 from zephyr_ingest._internal.retry_policy import is_retryable_exception
 from zephyr_ingest._internal.run_index import refresh_run_index_for_run
 from zephyr_ingest._internal.runtime_status_seam import (
@@ -621,6 +625,13 @@ def process_task(
                 dlq_written=dlq_written,
                 run_index_refreshed=True,
             )
+            write_phase1_success_runtime_spine_for_task_v1(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                flow_kind=observed_flow_kind,
+                result=res,
+            )
 
             log_event(
                 logger,
@@ -761,6 +772,13 @@ def process_task(
                 artifact_manifest_validated=False,
                 dlq_written=dlq_written,
                 run_index_refreshed=False,
+            )
+            write_phase1_failure_runtime_spine_for_task_v1(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                flow_kind=observed_flow_kind,
+                error_code=e_code,
             )
 
             log_event(
