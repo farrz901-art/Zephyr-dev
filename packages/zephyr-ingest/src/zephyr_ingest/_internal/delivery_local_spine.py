@@ -12,18 +12,45 @@ from zephyr_ingest._internal.minimal_workflow_runtime import (
 )
 
 INGEST_LOCAL_DELIVERY_ARTIFACT_KINDS: tuple[str, ...] = (
+    "run_meta",
     "delivery_receipt",
     "usage_record",
 )
 
+_RUN_META_FILENAME = "run_meta.json"
 _DELIVERY_RECEIPT_FILENAME = "delivery_receipt.json"
 _USAGE_RECORD_FILENAME = "usage_record.json"
+_SECRET_OR_PUBLIC_DETAIL_KEY_MARKERS = (
+    "api_key",
+    "apikey",
+    "access_token",
+    "authorization",
+    "bearer",
+    "client_secret",
+    "password",
+    "private_key",
+    "public_job_status",
+    "public_schema",
+    "refresh_token",
+    "secret",
+    "token",
+)
+_SECRET_VALUE_MARKERS = (
+    "api_key=",
+    "authorization:",
+    "bearer ",
+    "password=",
+    "secret=",
+    "sk-",
+    "token=",
+)
 
 
 @dataclass(frozen=True, slots=True)
 class IngestLocalDeliveryEvidenceSpecV1:
     out_dir: Path
     upstream_step_id: str
+    require_run_meta: bool = False
     require_delivery_receipt: bool = False
     require_usage_record: bool = False
     created_at_utc: str = "unknown"
@@ -32,6 +59,7 @@ class IngestLocalDeliveryEvidenceSpecV1:
 @dataclass(frozen=True, slots=True)
 class IngestLocalDeliveryEvidenceResultV1:
     artifact_specs: tuple[MinimalArtifactManifestBuildSpecV1, ...]
+    run_meta_path: Path | None
     delivery_receipt_path: Path | None
     usage_record_path: Path | None
     delivery_receipt_ok: bool | None
@@ -55,6 +83,35 @@ def _read_json_object(path: Path) -> Mapping[str, object]:
     return cast("Mapping[str, object]", payload)
 
 
+def _contains_secret_or_public_detail_marker(value: object) -> bool:
+    if isinstance(value, Mapping):
+        mapping_value = cast("Mapping[object, object]", value)
+        for key, item in mapping_value.items():
+            lowered_key = str(key).lower()
+            if any(marker in lowered_key for marker in _SECRET_OR_PUBLIC_DETAIL_KEY_MARKERS):
+                return True
+            if _contains_secret_or_public_detail_marker(item):
+                return True
+        return False
+    if isinstance(value, list):
+        list_value = cast("list[object]", value)
+        return any(_contains_secret_or_public_detail_marker(item) for item in list_value)
+    if isinstance(value, tuple):
+        tuple_value = cast("tuple[object, ...]", value)
+        return any(_contains_secret_or_public_detail_marker(item) for item in tuple_value)
+    if isinstance(value, str):
+        lowered_value = value.lower()
+        return any(marker in lowered_value for marker in _SECRET_VALUE_MARKERS)
+    return False
+
+
+def _validate_run_meta_json(path: Path) -> None:
+    payload = _read_json_object(path)
+    run_id = payload.get("run_id")
+    if run_id is not None and not isinstance(run_id, str):
+        raise ValueError("run_meta.run_id must be a string when present")
+
+
 def _validate_delivery_receipt_json(path: Path) -> bool:
     payload = _read_json_object(path)
     _require_non_empty_text(payload.get("destination"), field_name="delivery_receipt.destination")
@@ -64,6 +121,10 @@ def _validate_delivery_receipt_json(path: Path) -> bool:
     details = payload.get("details")
     if details is not None and not isinstance(details, Mapping):
         raise ValueError("delivery_receipt.details must be an object or null")
+    if details is not None and _contains_secret_or_public_detail_marker(
+        cast("Mapping[object, object]", details)
+    ):
+        raise ValueError("delivery_receipt.details must remain evidence-only and secret-free")
     summary = payload.get("summary")
     if summary is not None and not isinstance(summary, Mapping):
         raise ValueError("delivery_receipt.summary must be an object when present")
@@ -100,10 +161,28 @@ def inspect_ingest_local_delivery_evidence_v1(
 
     delivery_receipt_path = spec.out_dir / _DELIVERY_RECEIPT_FILENAME
     usage_record_path = spec.out_dir / _USAGE_RECORD_FILENAME
+    run_meta_path = spec.out_dir / _RUN_META_FILENAME
 
     artifact_specs: list[MinimalArtifactManifestBuildSpecV1] = []
     artifact_kinds: list[str] = []
     delivery_receipt_ok: bool | None = None
+
+    if run_meta_path.exists():
+        _validate_run_meta_json(run_meta_path)
+        artifact_specs.append(
+            MinimalArtifactManifestBuildSpecV1(
+                path=run_meta_path,
+                artifact_kind="run_meta",
+                visibility="internal",
+                producer="zephyr-ingest",
+                required=spec.require_run_meta,
+                media_type="application/json",
+                metadata={"helper": "delivery_local_spine"},
+            )
+        )
+        artifact_kinds.append("run_meta")
+    elif spec.require_run_meta:
+        raise ValueError("Required per-run run_meta.json is missing")
 
     if delivery_receipt_path.exists():
         delivery_receipt_ok = _validate_delivery_receipt_json(delivery_receipt_path)
@@ -147,6 +226,7 @@ def inspect_ingest_local_delivery_evidence_v1(
 
     return IngestLocalDeliveryEvidenceResultV1(
         artifact_specs=tuple(artifact_specs),
+        run_meta_path=run_meta_path if run_meta_path.exists() else None,
         delivery_receipt_path=delivery_receipt_path if delivery_receipt_path.exists() else None,
         usage_record_path=usage_record_path if usage_record_path.exists() else None,
         delivery_receipt_ok=delivery_receipt_ok,
@@ -168,6 +248,13 @@ def build_ingest_local_deliver_step_result_v1(
     if delivery_receipt_ref is None or delivery_receipt_ref.strip() == "":
         raise ValueError("Delivery receipt artifact id is required for deliver step evidence")
 
+    evidence_refs = [delivery_receipt_ref]
+    usage_record_ref = artifact_id_by_kind.get("usage_record")
+    if "usage_record" in evidence.artifact_kinds_present and usage_record_ref is not None:
+        if usage_record_ref.strip() == "":
+            raise ValueError("Usage record artifact id must be non-empty when present")
+        evidence_refs.append(usage_record_ref)
+
     errors: tuple[str, ...] = ()
     if evidence.delivery_step_status == "failed":
         errors = ("delivery_receipt_ok_false",)
@@ -177,12 +264,13 @@ def build_ingest_local_deliver_step_result_v1(
         step_kind="deliver",
         status=cast("Any", evidence.delivery_step_status),
         depends_on=(spec.upstream_step_id,),
-        evidence_refs=(delivery_receipt_ref,),
+        evidence_refs=tuple(evidence_refs),
         output_policy="minimal",
         errors=errors,
         metadata={
             "helper": "delivery_local_spine",
             "delivery_receipt_ref": delivery_receipt_ref,
+            "usage_record_ref": usage_record_ref,
         },
     )
 

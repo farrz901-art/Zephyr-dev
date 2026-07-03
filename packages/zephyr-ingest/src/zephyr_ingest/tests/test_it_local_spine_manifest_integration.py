@@ -43,6 +43,27 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
+def _delivery_receipt() -> dict[str, object]:
+    return {
+        "destination": "filesystem",
+        "ok": True,
+        "details": {"out_dir": "local-it-run"},
+        "summary": {"delivery_outcome": "delivered", "payload_count": 1},
+    }
+
+
+def _usage_record() -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "record_kind": "raw_technical_usage_fact_v1",
+        "non_billing": True,
+        "linkage": {"run_id": "run-p1-g06"},
+        "result": {"delivery_outcome": "delivered"},
+        "recovery": {"recovery_kind": "none"},
+        "not_claimed": ["billing", "pricing", "quota"],
+    }
+
+
 def _write_existing_it_outputs(
     out_dir: Path,
     *,
@@ -82,8 +103,14 @@ def _write_existing_it_outputs(
         (out_dir / "logs.jsonl").unlink()
     _write(out_dir / "run_meta.json", '{"run_id":"run-p1-g06"}\n')
     if include_delivery:
-        _write(out_dir / "delivery_receipt.json", '{"ok":true}\n')
-        _write(out_dir / "usage_record.json", '{"records":2}\n')
+        _write(
+            out_dir / "delivery_receipt.json",
+            json.dumps(_delivery_receipt(), ensure_ascii=False, sort_keys=True) + "\n",
+        )
+        _write(
+            out_dir / "usage_record.json",
+            json.dumps(_usage_record(), ensure_ascii=False, sort_keys=True) + "\n",
+        )
 
 
 def _spec(
@@ -326,8 +353,10 @@ def test_preserves_delivery_and_usage_as_evidence(tmp_path: Path) -> None:
 
     assert artifacts["delivery_receipt"]["relative_path"] == "delivery_receipt.json"
     assert artifacts["delivery_receipt"]["visibility"] == "evidence"
+    assert artifacts["delivery_receipt"]["producer"] == "zephyr-ingest"
     assert artifacts["usage_record"]["relative_path"] == "usage_record.json"
     assert artifacts["usage_record"]["visibility"] == "evidence"
+    assert artifacts["usage_record"]["producer"] == "zephyr-ingest"
 
 
 @pytest.mark.parametrize(
@@ -474,7 +503,10 @@ def test_deliver_step_added_when_delivery_receipt_present(tmp_path: Path) -> Non
     deliver_step = result.workflow_run["steps"][3]
     assert deliver_step["step_kind"] == "deliver"
     assert deliver_step["depends_on"] == ["it"]
-    assert deliver_step["evidence_refs"] == [result.artifact_id_by_kind["delivery_receipt"]]
+    assert deliver_step["evidence_refs"] == [
+        result.artifact_id_by_kind["delivery_receipt"],
+        result.artifact_id_by_kind["usage_record"],
+    ]
 
 
 def test_unregistered_output_detector_returns_empty_for_registered_it_slice(

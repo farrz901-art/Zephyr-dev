@@ -63,6 +63,10 @@ def _usage_record() -> dict[str, object]:
     }
 
 
+def _run_meta() -> dict[str, object]:
+    return {"run_id": "run-p1-g07", "outcome": "success"}
+
+
 def _source_ref() -> dict[str, object]:
     return {
         "schema_version": 1,
@@ -123,6 +127,21 @@ def test_builds_delivery_artifact_specs_when_delivery_receipt_present(tmp_path: 
     assert result.artifact_kinds_present == ("delivery_receipt",)
 
 
+def test_builds_run_meta_artifact_spec_when_run_meta_present(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out" / "sha-delivery"
+    _write_json(out_dir / "run_meta.json", _run_meta())
+
+    result = inspect_ingest_local_delivery_evidence_v1(_spec(out_dir))
+    specs = _artifact_by_kind(result.artifact_specs)
+
+    assert result.run_meta_path == out_dir / "run_meta.json"
+    assert specs["run_meta"].artifact_kind == "run_meta"
+    assert specs["run_meta"].visibility == "internal"
+    assert specs["run_meta"].producer == "zephyr-ingest"
+    assert specs["run_meta"].media_type == "application/json"
+    assert result.artifact_kinds_present == ("run_meta",)
+
+
 def test_builds_usage_record_artifact_spec_when_usage_record_present(tmp_path: Path) -> None:
     out_dir = tmp_path / "out" / "sha-delivery"
     _write_json(out_dir / "usage_record.json", _usage_record())
@@ -143,6 +162,7 @@ def test_omits_delivery_artifacts_when_absent_and_not_required(tmp_path: Path) -
 
     assert result == IngestLocalDeliveryEvidenceResultV1(
         artifact_specs=(),
+        run_meta_path=None,
         delivery_receipt_path=None,
         usage_record_path=None,
         delivery_receipt_ok=None,
@@ -173,6 +193,17 @@ def test_fails_when_usage_record_required_but_missing(tmp_path: Path) -> None:
         inspect_ingest_local_delivery_evidence_v1(spec)
 
 
+def test_fails_when_run_meta_required_but_missing(tmp_path: Path) -> None:
+    spec = IngestLocalDeliveryEvidenceSpecV1(
+        out_dir=tmp_path / "out",
+        upstream_step_id="it",
+        require_run_meta=True,
+    )
+
+    with pytest.raises(ValueError, match="run_meta.json is missing"):
+        inspect_ingest_local_delivery_evidence_v1(spec)
+
+
 def test_validates_delivery_receipt_json_shape_minimally(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
     _write_json(out_dir / "delivery_receipt.json", _delivery_receipt(ok=False))
@@ -200,6 +231,25 @@ def test_rejects_delivery_receipt_without_destination_or_ok(tmp_path: Path) -> N
 
     _write_json(out_dir / "delivery_receipt.json", {"destination": "filesystem"})
     with pytest.raises(ValueError, match="ok"):
+        inspect_ingest_local_delivery_evidence_v1(_spec(out_dir))
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        {"public_job_status": "delivered"},
+        {"api_key": "sk-redacted"},
+        {"nested": {"token": "secret-token"}},
+    ],
+)
+def test_rejects_secret_or_public_schema_delivery_receipt_details(
+    tmp_path: Path,
+    details: dict[str, object],
+) -> None:
+    out_dir = tmp_path / "out"
+    _write_json(out_dir / "delivery_receipt.json", {**_delivery_receipt(), "details": details})
+
+    with pytest.raises(ValueError, match="evidence-only and secret-free"):
         inspect_ingest_local_delivery_evidence_v1(_spec(out_dir))
 
 
@@ -297,12 +347,13 @@ def test_usage_record_is_registered_but_not_required_for_deliver_step(tmp_path: 
     )
     assert step_spec is not None
 
-    assert step_spec.evidence_refs == ("artifact_delivery_receipt",)
+    assert step_spec.evidence_refs == ("artifact_delivery_receipt", "artifact_usage_record")
     assert "usage_record" in _artifact_by_kind(result.artifact_specs)
 
 
 def test_specs_can_be_registered_by_minimal_artifact_manifest_helper(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
+    _write_json(out_dir / "run_meta.json", _run_meta())
     _write_json(out_dir / "delivery_receipt.json", _delivery_receipt())
     _write_json(out_dir / "usage_record.json", _usage_record())
 
@@ -319,8 +370,10 @@ def test_specs_can_be_registered_by_minimal_artifact_manifest_helper(tmp_path: P
     validated = validate_minimal_artifact_manifest_v1(manifest)
     artifacts = {artifact["artifact_kind"]: artifact for artifact in validated["artifacts"]}
 
+    assert artifacts["run_meta"]["relative_path"] == "run_meta.json"
     assert artifacts["delivery_receipt"]["relative_path"] == "delivery_receipt.json"
     assert artifacts["usage_record"]["relative_path"] == "usage_record.json"
+    assert artifacts["run_meta"]["visibility"] == "internal"
     assert artifacts["delivery_receipt"]["visibility"] == "evidence"
     assert artifacts["usage_record"]["visibility"] == "evidence"
 
@@ -371,18 +424,26 @@ def test_helper_does_not_import_runner_or_delivery_runtime() -> None:
 
 def test_helper_mapping_matches_G05_G06_delivery_artifact_policy(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
+    _write_json(out_dir / "run_meta.json", _run_meta())
     _write_json(out_dir / "delivery_receipt.json", _delivery_receipt())
     _write_json(out_dir / "usage_record.json", _usage_record())
 
     result = inspect_ingest_local_delivery_evidence_v1(_spec(out_dir))
     specs = _artifact_by_kind(result.artifact_specs)
 
-    assert INGEST_LOCAL_DELIVERY_ARTIFACT_KINDS == ("delivery_receipt", "usage_record")
+    assert INGEST_LOCAL_DELIVERY_ARTIFACT_KINDS == (
+        "run_meta",
+        "delivery_receipt",
+        "usage_record",
+    )
+    assert specs["run_meta"].visibility == "internal"
+    assert specs["run_meta"].producer == "zephyr-ingest"
     assert specs["delivery_receipt"].visibility == "evidence"
     assert specs["delivery_receipt"].producer == "zephyr-ingest"
     assert specs["usage_record"].visibility == "evidence"
     assert specs["usage_record"].producer == "zephyr-ingest"
     assert _manifest_artifact_id_by_kind(result.artifact_specs, out_dir).keys() == {
+        "run_meta",
         "delivery_receipt",
         "usage_record",
     }

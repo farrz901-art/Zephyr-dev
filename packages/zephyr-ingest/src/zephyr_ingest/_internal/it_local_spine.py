@@ -27,6 +27,12 @@ from zephyr_ingest._internal.artifact_manifest import (
     MinimalArtifactManifestBuildSpecV1,
     write_minimal_artifact_manifest_for_local_run_v1,
 )
+from zephyr_ingest._internal.delivery_local_spine import (
+    IngestLocalDeliveryEvidenceSpecV1,
+    build_ingest_local_deliver_step_result_v1,
+    build_ingest_local_delivery_artifact_specs_v1,
+    inspect_ingest_local_delivery_evidence_v1,
+)
 from zephyr_ingest._internal.minimal_workflow_runtime import (
     MINIMAL_WORKFLOW_RUN_FILENAME,
     MinimalWorkflowStepResultBuildSpecV1,
@@ -200,19 +206,8 @@ def build_it_local_cursor_artifact_specs_v1(
             producer="it-stream",
             media_type="application/json",
         ),
-        MinimalArtifactManifestBuildSpecV1(
-            path=out_dir / "run_meta.json",
-            artifact_kind="run_meta",
-            visibility="internal",
-            producer="zephyr-ingest",
-            media_type="application/json",
-        ),
     ]
-    optional_specs = (
-        ("logs.jsonl", "it_logs", "internal", "application/x-ndjson"),
-        ("delivery_receipt.json", "delivery_receipt", "evidence", "application/json"),
-        ("usage_record.json", "usage_record", "evidence", "application/json"),
-    )
+    optional_specs = (("logs.jsonl", "it_logs", "internal", "application/x-ndjson"),)
     for filename, artifact_kind, visibility, media_type in optional_specs:
         path = out_dir / filename
         if path.exists():
@@ -226,6 +221,16 @@ def build_it_local_cursor_artifact_specs_v1(
                     media_type=media_type,
                 )
             )
+    artifact_specs.extend(
+        build_ingest_local_delivery_artifact_specs_v1(
+            IngestLocalDeliveryEvidenceSpecV1(
+                out_dir=out_dir,
+                upstream_step_id="it",
+                require_run_meta=True,
+                created_at_utc=spec.created_at_utc,
+            )
+        )
+    )
     if spec.include_workflow_run:
         artifact_specs.append(
             MinimalArtifactManifestBuildSpecV1(
@@ -353,18 +358,19 @@ def write_it_local_cursor_workflow_run_for_local_spine_v1(
             output_policy="minimal",
         ),
     ]
-    delivery_receipt_id = artifact_id_by_kind.get("delivery_receipt")
-    if delivery_receipt_id is not None:
-        steps.append(
-            MinimalWorkflowStepResultBuildSpecV1(
-                step_id="deliver",
-                step_kind="deliver",
-                status="succeeded",
-                depends_on=("it",),
-                evidence_refs=(delivery_receipt_id,),
-                output_policy="minimal",
-            )
-        )
+    delivery_evidence_spec = IngestLocalDeliveryEvidenceSpecV1(
+        out_dir=spec.out_dir,
+        upstream_step_id="it",
+        require_run_meta=True,
+        created_at_utc=spec.created_at_utc,
+    )
+    deliver_step = build_ingest_local_deliver_step_result_v1(
+        spec=delivery_evidence_spec,
+        evidence=inspect_ingest_local_delivery_evidence_v1(delivery_evidence_spec),
+        artifact_id_by_kind=artifact_id_by_kind,
+    )
+    if deliver_step is not None:
+        steps.append(deliver_step)
 
     workflow_path = write_minimal_workflow_run_for_local_spine_v1(
         out_dir=spec.out_dir,
