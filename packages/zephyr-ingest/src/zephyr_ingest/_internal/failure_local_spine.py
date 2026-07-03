@@ -15,7 +15,8 @@ from zephyr_ingest._internal.minimal_workflow_runtime import (
 )
 
 LOCAL_SPINE_FAILURE_FIXTURE_FILENAME = "failure_fixture.json"
-LOCAL_SPINE_FAILURE_ARTIFACT_KINDS: tuple[str, ...] = ("failure_fixture",)
+LOCAL_SPINE_FAILURE_RUN_META_FILENAME = "run_meta.json"
+LOCAL_SPINE_FAILURE_ARTIFACT_KINDS: tuple[str, ...] = ("run_meta", "failure_fixture")
 
 _FIXTURE_KIND = "local_spine_failure_fixture_v1"
 _ALLOWED_FAILURE_KINDS = (
@@ -28,6 +29,33 @@ _NOT_CLAIMED = (
     "distributed_failure_recovery",
     "automatic_runner_emission",
     "DLQ_integration",
+)
+_SECRET_OR_PUBLIC_KEY_MARKERS = (
+    "api_key",
+    "apikey",
+    "access_token",
+    "authorization",
+    "bearer",
+    "client_secret",
+    "password",
+    "private_key",
+    "public_job_status",
+    "public_schema",
+    "refresh_token",
+    "secret",
+    "token",
+)
+_SECRET_OR_STACK_VALUE_MARKERS = (
+    "api_key=",
+    "authorization:",
+    "bearer ",
+    "password=",
+    "secret=",
+    "sk-",
+    "stack trace",
+    "stack_trace",
+    "token=",
+    "traceback",
 )
 
 
@@ -47,6 +75,7 @@ class LocalSpineFailureFixtureSpecV1:
 
 @dataclass(frozen=True, slots=True)
 class LocalSpineFailureFixtureResultV1:
+    run_meta_path: Path
     failure_fixture_path: Path
     failure_kind: str
     artifact_specs: tuple[MinimalArtifactManifestBuildSpecV1, ...]
@@ -68,12 +97,39 @@ def _validate_failure_kind(failure_kind: str) -> str:
     return failure_kind
 
 
+def _contains_secret_public_or_stack_marker(value: object) -> bool:
+    if isinstance(value, Mapping):
+        mapping_value = cast("Mapping[object, object]", value)
+        for key, item in mapping_value.items():
+            lowered_key = str(key).lower()
+            if any(marker in lowered_key for marker in _SECRET_OR_PUBLIC_KEY_MARKERS):
+                return True
+            if _contains_secret_public_or_stack_marker(item):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(
+            _contains_secret_public_or_stack_marker(item) for item in cast("list[object]", value)
+        )
+    if isinstance(value, tuple):
+        return any(
+            _contains_secret_public_or_stack_marker(item)
+            for item in cast("tuple[object, ...]", value)
+        )
+    if isinstance(value, str):
+        lowered_value = value.lower()
+        return any(marker in lowered_value for marker in _SECRET_OR_STACK_VALUE_MARKERS)
+    return False
+
+
 def _normalize_expected_paths(paths: tuple[str, ...], *, field_name: str) -> tuple[str, ...]:
     normalized: list[str] = []
     for path in paths:
         text = _require_non_empty_text(path, field_name=field_name).replace("\\", "/")
         if text.startswith("/") or text.startswith("../") or "/../" in text:
             raise ValueError(f"{field_name} entries must be relative paths")
+        if _contains_secret_public_or_stack_marker(text):
+            raise ValueError(f"{field_name} entries must not expose secret or stack-trace data")
         normalized.append(text)
     return tuple(sorted(normalized))
 
@@ -83,6 +139,10 @@ def _validate_spec(spec: LocalSpineFailureFixtureSpecV1) -> None:
     _require_non_empty_text(spec.task_id, field_name="task_id")
     _require_non_empty_text(spec.failed_step_id, field_name="failed_step_id")
     _require_non_empty_text(spec.error_code, field_name="error_code")
+    if _contains_secret_public_or_stack_marker(spec.error_code):
+        raise ValueError(
+            "Local spine failure error_code must not expose secret or stack-trace data"
+        )
     if spec.upstream_step_id is not None:
         _require_non_empty_text(spec.upstream_step_id, field_name="upstream_step_id")
     _validate_failure_kind(spec.failure_kind)
@@ -125,6 +185,18 @@ def _fixture_payload(spec: LocalSpineFailureFixtureSpecV1) -> dict[str, object]:
     }
 
 
+def _run_meta_payload(spec: LocalSpineFailureFixtureSpecV1) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "run_id": spec.run_id,
+        "task_id": spec.task_id,
+        "outcome": "failed",
+        "failure_kind": spec.failure_kind,
+        "created_at_utc": spec.created_at_utc,
+        "not_claimed": list(_NOT_CLAIMED),
+    }
+
+
 def _validate_fixture_payload(payload: Mapping[str, object]) -> None:
     if payload.get("schema_version") != 1:
         raise ValueError("Failure fixture schema_version must be 1")
@@ -146,6 +218,15 @@ def build_local_spine_failure_artifact_specs_v1(
     _validate_spec(spec)
     return (
         MinimalArtifactManifestBuildSpecV1(
+            path=spec.out_dir / LOCAL_SPINE_FAILURE_RUN_META_FILENAME,
+            artifact_kind="run_meta",
+            visibility="internal",
+            producer="zephyr-ingest",
+            required=True,
+            media_type="application/json",
+            metadata={"helper": "failure_local_spine"},
+        ),
+        MinimalArtifactManifestBuildSpecV1(
             path=spec.out_dir / LOCAL_SPINE_FAILURE_FIXTURE_FILENAME,
             artifact_kind="failure_fixture",
             visibility="evidence",
@@ -157,6 +238,13 @@ def build_local_spine_failure_artifact_specs_v1(
     )
 
 
+def _write_json_payload(path: Path, payload: Mapping[str, object]) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
 def write_local_spine_failure_fixture_v1(
     spec: LocalSpineFailureFixtureSpecV1,
 ) -> LocalSpineFailureFixtureResultV1:
@@ -164,13 +252,13 @@ def write_local_spine_failure_fixture_v1(
     payload = _fixture_payload(spec)
     _validate_fixture_payload(payload)
     spec.out_dir.mkdir(parents=True, exist_ok=True)
-    path = spec.out_dir / LOCAL_SPINE_FAILURE_FIXTURE_FILENAME
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    run_meta_path = spec.out_dir / LOCAL_SPINE_FAILURE_RUN_META_FILENAME
+    fixture_path = spec.out_dir / LOCAL_SPINE_FAILURE_FIXTURE_FILENAME
+    _write_json_payload(run_meta_path, _run_meta_payload(spec))
+    _write_json_payload(fixture_path, payload)
     return LocalSpineFailureFixtureResultV1(
-        failure_fixture_path=path,
+        run_meta_path=run_meta_path,
+        failure_fixture_path=fixture_path,
         failure_kind=spec.failure_kind,
         artifact_specs=build_local_spine_failure_artifact_specs_v1(spec),
         expected_unregistered_paths=_normalize_expected_paths(
@@ -242,6 +330,7 @@ def build_local_spine_failed_step_result_v1(
 __all__ = [
     "LOCAL_SPINE_FAILURE_ARTIFACT_KINDS",
     "LOCAL_SPINE_FAILURE_FIXTURE_FILENAME",
+    "LOCAL_SPINE_FAILURE_RUN_META_FILENAME",
     "LocalSpineFailureFixtureResultV1",
     "LocalSpineFailureFixtureSpecV1",
     "build_local_spine_failed_step_result_v1",
