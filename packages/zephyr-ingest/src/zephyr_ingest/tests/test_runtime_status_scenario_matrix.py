@@ -30,6 +30,7 @@ from zephyr_ingest._internal.runtime_status_seam import (
     write_runtime_status_artifact_v1,
 )
 from zephyr_ingest.destinations.base import DeliveryReceipt
+from zephyr_ingest.flow_processor import FlowKind, FlowProcessor
 from zephyr_ingest.runner import RetryConfig, RunnerConfig, process_task
 from zephyr_ingest.task_v1 import (
     TaskDocumentInputV1,
@@ -435,7 +436,7 @@ class SuccessProcessor:
     def process(
         self,
         *,
-        doc: object,
+        doc: DocumentRef,
         strategy: PartitionStrategy,
         unique_element_ids: bool,
         run_id: str | None,
@@ -443,14 +444,14 @@ class SuccessProcessor:
         sha256: str,
     ) -> PartitionResult:
         del strategy, unique_element_ids, run_id, pipeline_version
-        return _partition_result(cast("DocumentRef", doc), sha256=sha256)
+        return _partition_result(doc, sha256=sha256)
 
 
 class FailingProcessor:
     def process(
         self,
         *,
-        doc: object,
+        doc: DocumentRef,
         strategy: PartitionStrategy,
         unique_element_ids: bool,
         run_id: str | None,
@@ -495,13 +496,13 @@ def _run_context() -> RunContext:
 class ProcessTaskCase:
     case_id: str
     sha_seed: int
-    processor: object
+    processor: FlowProcessor
     delivery_ok: bool
     scenario: str
     blockers_include: tuple[str, ...] = ()
     blockers_exclude: tuple[str, ...] = ()
-    flow_kind: str | None = None
-    expected_flow_kind: str = "uns"
+    flow_kind: FlowKind | None = None
+    expected_flow_kind: FlowKind = "uns"
 
 
 PROCESS_TASK_CASES = (

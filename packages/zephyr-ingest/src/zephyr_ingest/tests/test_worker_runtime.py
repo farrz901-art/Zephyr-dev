@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sqlite3
+from dataclasses import replace
 from http.client import HTTPConnection
 from pathlib import Path
 from typing import Any
@@ -368,7 +369,11 @@ def test_run_worker_uses_shared_task_processor_delivery_chain(
 ) -> None:
     import zephyr_ingest.runner as runner_mod
 
-    task = make_task("task-shared-chain", kind="it")
+    shared_chain_sha = "1" * 64
+    task = replace(
+        make_task("task-shared-chain", kind="it"),
+        identity=TaskIdentityV1(pipeline_version="p-worker", sha256=shared_chain_sha),
+    )
     backend = build_local_queue_backend(kind="sqlite", root=tmp_path / "sqlite")
     backend.enqueue(task)
     ctx = RunContext.new(
@@ -476,7 +481,7 @@ def test_run_worker_uses_shared_task_processor_delivery_chain(
         "execution_mode": "worker",
         "task_id": "task-shared-chain",
         "task_identity_key": (
-            '{"kind":"it","pipeline_version":"p-worker","sha256":"sha-task-shared-chain"}'
+            '{"kind":"it","pipeline_version":"p-worker","sha256":"' + shared_chain_sha + '"}'
         ),
     }
 

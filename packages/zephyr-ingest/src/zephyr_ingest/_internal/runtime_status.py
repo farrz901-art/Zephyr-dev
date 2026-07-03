@@ -1180,14 +1180,14 @@ def _require_list(payload: Mapping[str, object], field_name: str) -> Sequence[ob
     value = payload.get(field_name)
     if not isinstance(value, list):
         raise ValueError(f"{field_name} must be a list")
-    return value
+    return cast("list[object]", value)
 
 
 def _require_string_list(value: object, *, field_name: str) -> tuple[str, ...]:
     if not isinstance(value, list):
         raise ValueError(f"{field_name} must be a list")
     result: list[str] = []
-    for item in value:
+    for item in cast("list[object]", value):
         result.append(_require_non_empty_text(item, field_name=f"{field_name}[]"))
     return tuple(result)
 
@@ -1235,21 +1235,21 @@ def _validate_closed_list(
     if not isinstance(value, list):
         raise ValueError(f"{field_name} must be a list")
     result: list[str] = []
-    for item in value:
+    for item in cast("list[object]", value):
         result.append(_require_closed_value(item, allowed=allowed, field_name=f"{field_name}[]"))
     return tuple(result)
 
 
 def _reject_unsafe_metadata(value: object) -> None:
     if isinstance(value, Mapping):
-        for key, item in value.items():
+        for key, item in cast("Mapping[object, object]", value).items():
             key_text = str(key)
             lowered = key_text.lower()
             if any(part in lowered for part in _SECRET_KEY_PARTS):
                 raise ValueError("Runtime status metadata contains secret-like key")
             _reject_unsafe_metadata(item)
     elif isinstance(value, list | tuple):
-        for item in value:
+        for item in cast("list[object] | tuple[object, ...]", value):
             _reject_unsafe_metadata(item)
     elif isinstance(value, str):
         _reject_unsafe_path_text(value)
