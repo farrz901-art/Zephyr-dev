@@ -10,7 +10,9 @@ from typing import cast
 
 from uns_stream.local_partition_public_output import (
     public_elements_from_file_partition_result_v1,
+    public_elements_from_selected_html_text_v1,
     write_public_elements_jsonl_from_file_partition_result_v1,
+    write_public_elements_jsonl_from_selected_html_file_v1,
 )
 from uns_stream.partitioning.local_file_partition import (
     default_file_partition_config_v1,
@@ -107,6 +109,7 @@ def _assert_no_forbidden_outputs(output_dir: Path) -> None:
     produced_names = {path.name for path in output_dir.iterdir()}
     assert produced_names.isdisjoint(forbidden_names)
     assert not any(path.suffix in {".md", ".markdown"} for path in output_dir.iterdir())
+    assert not any(path.suffix in {".html", ".htm"} for path in output_dir.iterdir())
     assert not any(path.name.startswith("vector_runtime") for path in output_dir.iterdir())
 
 
@@ -202,6 +205,113 @@ def test_markdown_input_remains_input_not_canonical_markdown_output(tmp_path: Pa
         validate_public_element_v1(row)
     assert output_path.name == "elements.jsonl"
     _assert_no_forbidden_outputs(tmp_path / "md_public")
+
+
+def test_html_input_writes_deterministic_public_elements_jsonl(tmp_path: Path) -> None:
+    source_path = tmp_path / "slice.html"
+    source_path.write_text(
+        "<!doctype html><html><head><title>Ignored browser title</title></head>"
+        "<body><h1>Slice Heading</h1><p>Alpha paragraph for HTML.</p>"
+        "<ul><li>first stable point</li><li>second stable point</li></ul></body></html>",
+        encoding="utf-8",
+    )
+
+    first_jsonl, first_sha = write_public_elements_jsonl_from_selected_html_file_v1(
+        source_path,
+        tmp_path / "first_html_public",
+        source_id="src_minimal_slice_html",
+    )
+    second_jsonl, second_sha = write_public_elements_jsonl_from_selected_html_file_v1(
+        source_path,
+        tmp_path / "second_html_public",
+        source_id="src_minimal_slice_html",
+    )
+
+    assert first_jsonl.name == "elements.jsonl"
+    assert second_jsonl.name == "elements.jsonl"
+    assert first_sha == second_sha
+    assert first_jsonl.read_text(encoding="utf-8") == second_jsonl.read_text(encoding="utf-8")
+
+    rows = _jsonl_rows(first_jsonl)
+    assert [row["type"] for row in rows] == [
+        "Title",
+        "NarrativeText",
+        "ListItem",
+        "ListItem",
+    ]
+    assert [row["text"] for row in rows] == [
+        "Slice Heading",
+        "Alpha paragraph for HTML.",
+        "first stable point",
+        "second stable point",
+    ]
+    for row in rows:
+        validated = validate_public_element_v1(row)
+        metadata = validated["metadata"]
+        metadata_mapping = cast("Mapping[str, object]", metadata)
+        assert metadata_mapping.get("filename") == "slice.html"
+        assert metadata_mapping.get("filetype") == "text/html"
+        assert metadata_mapping.get("canonical_output") == "PublicElementV1"
+        assert "text_as_html" not in metadata_mapping
+        assert str(tmp_path) not in json.dumps(metadata_mapping, sort_keys=True)
+        _assert_no_forbidden_metadata(metadata_mapping)
+
+    _assert_no_forbidden_outputs(tmp_path / "first_html_public")
+    _assert_no_forbidden_outputs(tmp_path / "second_html_public")
+
+
+def test_html_script_style_content_stays_out_of_public_elements(tmp_path: Path) -> None:
+    source_path = tmp_path / "script_like.html"
+    source_path.write_text(
+        "<html><body><h1>Visible Title</h1>"
+        "<script>const token = 'sk-secret'; alert('hidden');</script>"
+        "<style>.secret { display: none; }</style>"
+        "<p>Visible paragraph only.</p></body></html>",
+        encoding="utf-8",
+    )
+
+    output_path, _sha = write_public_elements_jsonl_from_selected_html_file_v1(
+        source_path,
+        tmp_path / "script_like_public",
+        source_id="src_html_script_guard",
+    )
+
+    rows = _jsonl_rows(output_path)
+    public_text = "\n".join(str(row["text"]) for row in rows)
+    public_metadata = json.dumps([row["metadata"] for row in rows], sort_keys=True)
+
+    assert "Visible Title" in public_text
+    assert "Visible paragraph only." in public_text
+    assert "sk-secret" not in public_text
+    assert "alert" not in public_text
+    assert "display: none" not in public_text
+    assert "<script" not in public_metadata
+    assert "<style" not in public_metadata
+    assert "backend" not in public_metadata.lower()
+    assert str(tmp_path) not in public_metadata
+    for row in rows:
+        validate_public_element_v1(row)
+    _assert_no_forbidden_outputs(output_path.parent)
+
+
+def test_malformed_html_smoke_preserves_visible_text_without_raw_markup() -> None:
+    elements = public_elements_from_selected_html_text_v1(
+        "<main><h1>Broken Heading<p>Visible paragraph <em>continues"
+        "<script>secret_token = 'hidden'</script>",
+        source_id="src_malformed_html",
+        file_artifact_id="selected_html_malformed",
+        filename="malformed.html",
+    )
+
+    assert [element["type"] for element in elements] == ["Title", "NarrativeText"]
+    assert [element["text"] for element in elements] == [
+        "Broken Heading",
+        "Visible paragraph continues",
+    ]
+    for element in elements:
+        assert "<" not in element["text"]
+        assert "secret_token" not in element["text"]
+        validate_public_element_v1(element)
 
 
 def test_public_metadata_safety_for_partition_bridge(tmp_path: Path) -> None:

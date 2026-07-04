@@ -10,7 +10,6 @@ import pytest
 from uns_stream.partition.api import partition_api
 from uns_stream.partition.audio import partition_audio
 from uns_stream.partition.auto import partition as auto_partition
-from uns_stream.partition.html import partition_html
 from uns_stream.partition_capability_inventory import (
     CAPABILITY_STATUS_VALUES_V1,
     P2_G01_NONCLAIMS_V1,
@@ -80,7 +79,7 @@ def test_inventory_statuses_are_closed_and_cover_required_p2g01_classes() -> Non
     }
     assert statuses["text"] == "behavior_proven"
     assert statuses["markdown"] == "behavior_proven"
-    assert statuses["html"] == "thin_wrapper"
+    assert statuses["html"] == "behavior_proven"
     assert statuses["pdf"] == "dependency_gated"
     assert statuses["docx"] == "dependency_gated"
     assert statuses["xlsx"] == "dependency_gated"
@@ -101,18 +100,16 @@ def test_text_and_markdown_behavior_proven_rows_point_to_public_element_bridge()
         assert capability.parser_quality_claim == "not_claimed"
 
 
-def test_html_selected_fixture_remains_thin_wrapper(tmp_path: Path) -> None:
-    source_path = tmp_path / "selected.html"
-    source_path.write_text("<h1>Title</h1><p>Body</p>", encoding="utf-8")
-
-    result = partition_html(filename=str(source_path), backend=DummyBackend())
+def test_html_selected_fixture_is_behavior_proven_without_quality_claim() -> None:
     capability = partition_capability_by_kind_v1("html")
 
-    assert result.elements[0].text == "kind=html|strategy=auto"
-    assert capability.status == "thin_wrapper"
-    assert capability.evidence_level == "wrapper_callable_fixture"
+    assert capability.status == "behavior_proven"
+    assert capability.evidence_level == "local_behavior_fixture"
+    assert "PublicElementV1_jsonl_bridge" in capability.output_contracts
+    assert "FilePartitionResultV1" not in capability.output_contracts
     assert capability.parser_quality_claim == "not_claimed"
     assert capability.ocr_vlm_provider_runtime == "not_claimed"
+    assert capability.not_supported_reason is not None
 
 
 def test_dependency_gated_rows_do_not_claim_parser_quality() -> None:

@@ -206,12 +206,25 @@ _PARTITION_CAPABILITIES_V1: Final[tuple[PartitionCapabilityEvidenceV1, ...]] = (
             "test_markdown_input_remains_input_not_canonical_markdown_output",
         ),
     ),
-    _wrapper_capability(
+    PartitionCapabilityEvidenceV1(
         partition_kind="html",
         extensions=(".html", ".htm"),
-        callable_path="uns_stream.partition.html.partition_html",
+        status="behavior_proven",
+        evidence_level="local_behavior_fixture",
+        callable_paths=(
+            "uns_stream.local_partition_public_output.public_elements_from_selected_html_file_v1",
+            "uns_stream.partition.html.partition_html",
+        ),
+        output_contracts=("PublicElementV1_jsonl_bridge",),
         evidence_refs=(
-            "test_partition_capability_inventory.py::test_html_selected_fixture_remains_thin_wrapper",
+            "test_minimal_capability_slice_local_partition.py::"
+            "test_html_input_writes_deterministic_public_elements_jsonl",
+            "test_minimal_capability_slice_local_partition.py::"
+            "test_html_script_style_content_stays_out_of_public_elements",
+        ),
+        not_supported_reason=(
+            "Selected HTML fixture behavior is proven for PublicElementV1 output only; "
+            "general HTML parser quality is not claimed."
         ),
     ),
     _wrapper_capability(
