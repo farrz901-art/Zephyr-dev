@@ -306,6 +306,8 @@ _PARTITION_CAPABILITIES_V1: Final[tuple[PartitionCapabilityEvidenceV1, ...]] = (
         dependency_extras=("pdf",),
         evidence_refs=(
             "test_missing_extras_contract.py::test_missing_extra_raises_clear_error[pdf]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_pdf_office_missing_dependency_gate_is_deterministic[pdf]",
         ),
     ),
     _dependency_gated_capability(
@@ -322,6 +324,10 @@ _PARTITION_CAPABILITIES_V1: Final[tuple[PartitionCapabilityEvidenceV1, ...]] = (
         dependency_extras=("docx",),
         evidence_refs=(
             "test_missing_extras_contract.py::test_missing_extra_raises_clear_error[docx]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_pdf_office_missing_dependency_gate_is_deterministic[docx]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_docx_minimal_fixture_contract_valid_when_dependency_available",
         ),
     ),
     _dependency_gated_capability(
@@ -338,6 +344,10 @@ _PARTITION_CAPABILITIES_V1: Final[tuple[PartitionCapabilityEvidenceV1, ...]] = (
         dependency_extras=("pptx",),
         evidence_refs=(
             "test_missing_extras_contract.py::test_missing_extra_raises_clear_error[pptx]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_pdf_office_missing_dependency_gate_is_deterministic[pptx]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_pptx_minimal_fixture_contract_valid_when_dependency_available",
         ),
     ),
     _dependency_gated_capability(
@@ -347,6 +357,10 @@ _PARTITION_CAPABILITIES_V1: Final[tuple[PartitionCapabilityEvidenceV1, ...]] = (
         dependency_extras=("xlsx",),
         evidence_refs=(
             "test_missing_extras_contract.py::test_missing_extra_raises_clear_error[xlsx]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_pdf_office_missing_dependency_gate_is_deterministic[xlsx]",
+            "test_pdf_office_dependency_gates.py::"
+            "test_xlsx_minimal_fixture_contract_valid_when_dependency_available",
         ),
     ),
     _dependency_gated_capability(
