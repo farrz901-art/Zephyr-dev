@@ -40,6 +40,7 @@ from zephyr_core.contracts.v2.module_runtime_contracts import (
 
 _SUPPORTED_INPUT_ARTIFACT_KINDS = {"partition_elements", "cleaned_elements", "text_documents"}
 _DEFAULT_TITLE_ELEMENT_TYPES = ["Title", "Header", "SectionHeader", "Heading"]
+_CHUNKER_PRODUCER = "uns_stream.chunking.rule_based.run_rule_based_chunker_v1"
 
 
 def _canonical_json_text(payload: object, *, pretty: bool = False) -> str:
@@ -132,6 +133,25 @@ def _normalize_element_type(item: Mapping[str, object], metadata: Mapping[str, A
     return None
 
 
+def _normalize_source_ref(item: Mapping[str, object], metadata: Mapping[str, Any]) -> str | None:
+    for value in (metadata.get("source_ref"), metadata.get("source_id"), item.get("source_ref")):
+        if isinstance(value, str) and value.strip():
+            return value
+    source_payload = metadata.get("source")
+    if isinstance(source_payload, Mapping):
+        for key in ("source_ref", "source_id", "id"):
+            value = cast("Mapping[object, object]", source_payload).get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    data_source_payload = metadata.get("data_source")
+    if isinstance(data_source_payload, Mapping):
+        for key in ("source_ref", "source_id", "id"):
+            value = cast("Mapping[object, object]", data_source_payload).get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    return None
+
+
 def _normalize_input_items(
     *,
     input_payload: object,
@@ -188,6 +208,7 @@ def _normalize_units(
         normalized.append(
             NormalizedInputUnit(
                 source_id=source_id,
+                source_ref=_normalize_source_ref(item, metadata),
                 text=text,
                 page_number=page_number,
                 element_type=_normalize_element_type(item, metadata),
@@ -396,7 +417,10 @@ def run_rule_based_chunker_v1(
         media_type="application/jsonl",
         metadata={
             "chunk_count": len(chunks),
+            "producer": _CHUNKER_PRODUCER,
+            "provenance_compatible_with": "uns_selected_artifact_provenance",
             "strategy": validated_config["strategy"],
+            "visibility": "operator",
         },
     )
     manifest_ref = _artifact_ref_for_path(
@@ -404,7 +428,12 @@ def run_rule_based_chunker_v1(
         artifact_id=f"chunk_manifest_v1_{chunks_sha256[:24]}",
         path=manifest_path,
         media_type="application/json",
-        metadata={"chunks_sha256": chunks_sha256},
+        metadata={
+            "chunks_sha256": chunks_sha256,
+            "producer": _CHUNKER_PRODUCER,
+            "provenance_compatible_with": "uns_selected_artifact_provenance",
+            "visibility": "operator",
+        },
     )
     input_ref: ModuleArtifactRefV1 = validate_module_artifact_ref_v1(
         {

@@ -20,6 +20,7 @@ from zephyr_core.contracts.v2.chunk_contracts import (
 @dataclass(frozen=True, slots=True)
 class NormalizedInputUnit:
     source_id: str
+    source_ref: str | None
     text: str
     page_number: int | None
     element_type: str | None
@@ -96,6 +97,29 @@ def _ordered_unique_source_ids(units: Sequence[NormalizedInputUnit]) -> list[str
     return ordered
 
 
+def _ordered_unique_source_refs(units: Sequence[NormalizedInputUnit]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for unit in units:
+        if unit.source_ref is None or unit.source_ref in seen:
+            continue
+        seen.add(unit.source_ref)
+        ordered.append(unit.source_ref)
+    return ordered
+
+
+def _ordered_unique_input_hashes(units: Sequence[NormalizedInputUnit]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for unit in units:
+        value = unit.metadata.get("content_sha256")
+        if not isinstance(value, str) or value in seen:
+            continue
+        seen.add(value)
+        ordered.append(value)
+    return ordered
+
+
 def _shared_page_number(units: Sequence[NormalizedInputUnit]) -> int | None:
     page_numbers = {unit.page_number for unit in units}
     if len(page_numbers) == 1:
@@ -111,6 +135,16 @@ def _source_metadata(
     metadata: dict[str, Any] = {
         "source_element_types": [unit.element_type for unit in units],
     }
+    source_refs = _ordered_unique_source_refs(units)
+    input_hashes = _ordered_unique_input_hashes(units)
+    if source_refs:
+        metadata["source_refs"] = source_refs
+        if len(source_refs) == 1:
+            metadata["source_ref"] = source_refs[0]
+    if input_hashes:
+        metadata["input_content_sha256es"] = input_hashes
+        if len(input_hashes) == 1:
+            metadata["input_content_sha256"] = input_hashes[0]
     if preserve_metadata:
         metadata["source_item_metadata"] = [dict(unit.metadata) for unit in units]
     return metadata if metadata else None
@@ -170,6 +204,16 @@ def _build_chunk_metadata(
     metadata: dict[str, Any] = {
         "source_element_types": [unit.element_type for unit in units],
     }
+    source_refs = _ordered_unique_source_refs(units)
+    input_hashes = _ordered_unique_input_hashes(units)
+    if source_refs:
+        metadata["source_refs"] = source_refs
+        if len(source_refs) == 1:
+            metadata["source_ref"] = source_refs[0]
+    if input_hashes:
+        metadata["input_content_sha256es"] = input_hashes
+        if len(input_hashes) == 1:
+            metadata["input_content_sha256"] = input_hashes[0]
     if preserve_metadata:
         metadata["source_metadata"] = [dict(unit.metadata) for unit in units]
     if extra_metadata is not None:
@@ -225,6 +269,16 @@ def _build_chunks_from_units(
             if forced_page_number is not None
             else _shared_page_number(overlapping_units)
         )
+        boundary_policy = {
+            "strategy": strategy,
+            "max_chars": config["max_chars"],
+            "overlap_chars": config["overlap_chars"],
+            "split_policy": "deterministic_character_window",
+            "empty_policy": "skip_empty_chunks"
+            if not config["include_empty"]
+            else "emit_empty_sentinel_chunk",
+            "source_ref_policy": "preserve_public_element_source_ref_metadata",
+        }
         chunk: ChunkV1 = {
             "schema_version": CHUNK_CONTRACT_SCHEMA_VERSION,
             "chunk_id": chunk_id,
@@ -246,7 +300,10 @@ def _build_chunks_from_units(
         metadata = _build_chunk_metadata(
             units=overlapping_units,
             preserve_metadata=config["preserve_metadata"],
-            extra_metadata=extra_chunk_metadata,
+            extra_metadata={
+                "boundary_policy": boundary_policy,
+                **dict(extra_chunk_metadata or {}),
+            },
         )
         if metadata is not None:
             chunk["metadata"] = metadata
