@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Mapping, Sequence
@@ -61,6 +62,16 @@ def _read_jsonl(path: Path) -> list[dict[str, object]]:
         assert isinstance(payload, dict)
         rows.append(cast("dict[str, object]", payload))
     return rows
+
+
+def _sha256_path(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _artifact_refs(payload: Mapping[str, object]) -> list[Mapping[str, object]]:
+    refs = payload["artifact_refs"]
+    assert isinstance(refs, list)
+    return [cast("Mapping[str, object]", item) for item in cast("list[object]", refs)]
 
 
 def _artifact_kinds(manifest: Mapping[str, object]) -> set[str]:
@@ -238,6 +249,9 @@ def test_provenance_and_source_hash_alignment_are_valid(tmp_path: Path) -> None:
     provenance_payload = _read_json(result.out_dir / PHASE2_UNS_PROVENANCE_FILENAME)
     payloads = cast("list[object]", provenance_payload["provenance_payloads"])
     assert len(payloads) == 3
+    aggregate_elements_sha256 = _sha256_path(result.out_dir / PHASE2_UNS_PUBLIC_ELEMENTS_FILENAME)
+    public_output = cast("Mapping[str, object]", result.evidence_summary["public_output"])
+    assert public_output["elements_jsonl_sha256"] == aggregate_elements_sha256
     selected = cast("list[object]", result.evidence_summary["selected_artifacts"])
     selected_by_path = {
         str(cast("Mapping[str, object]", item)["relative_posix_path"]): cast(
@@ -250,10 +264,47 @@ def test_provenance_and_source_hash_alignment_are_valid(tmp_path: Path) -> None:
     for raw_payload in payloads:
         payload = cast("Mapping[str, object]", raw_payload)
         assert payload["source_ref"] in {item["source_id"] for item in selected_by_path.values()}
+        public_refs = [
+            ref
+            for ref in _artifact_refs(payload)
+            if ref["artifact_kind"] == "public_elements_jsonl"
+        ]
+        assert len(public_refs) == 1
+        assert public_refs[0]["path"] == PHASE2_UNS_PUBLIC_ELEMENTS_FILENAME
+        assert public_refs[0]["content_sha256"] == aggregate_elements_sha256
     for relative_path, raw_hashes in alignment.items():
         hashes = cast("Mapping[str, object]", raw_hashes)
         assert hashes["content_sha256"] == hashes["partition_input_content_sha256"]
         assert hashes["content_sha256"] == selected_by_path[relative_path]["content_sha256"]
+        assert hashes["aggregate_elements_jsonl_sha256"] == aggregate_elements_sha256
+        assert hashes["provenance_public_elements_sha256"] == aggregate_elements_sha256
+
+
+def test_markdown_representative_files_use_markdown_blocks_strategy(tmp_path: Path) -> None:
+    fixture_root = tmp_path / "fixture"
+    _write_fixture_tree(fixture_root)
+
+    result = write_phase2_uns_representative_runtime_flow_v1(
+        input_root=fixture_root,
+        out_dir=tmp_path / "out",
+    )
+
+    strategies = {
+        "docs/a.txt": _read_json(
+            result.out_dir / "partition__docs__a.txt" / "file_partition_manifest.json"
+        )["strategy"],
+        "docs/b.md": _read_json(
+            result.out_dir / "partition__docs__b.md" / "file_partition_manifest.json"
+        )["strategy"],
+        "docs/nested/c.markdown": _read_json(
+            result.out_dir / "partition__docs__nested__c.markdown" / "file_partition_manifest.json"
+        )["strategy"],
+    }
+    assert strategies == {
+        "docs/a.txt": "basic_text",
+        "docs/b.md": "markdown_blocks",
+        "docs/nested/c.markdown": "markdown_blocks",
+    }
 
 
 def test_chunks_and_chunk_manifest_are_valid_and_reference_elements(tmp_path: Path) -> None:

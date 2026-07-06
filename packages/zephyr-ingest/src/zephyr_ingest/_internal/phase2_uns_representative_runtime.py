@@ -93,6 +93,7 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
     "production_readiness_not_claimed",
 )
 SelectedPublicPath = Literal["text", "markdown"]
+PartitionStrategy = Literal["basic_text", "markdown_blocks"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +110,14 @@ class Phase2UnsRepresentativeRuntimeResultV1:
     chunk_manifest: ChunkManifestV1
     evidence_summary: Mapping[str, object]
     unregistered_output_paths: tuple[Path, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _PartitionEvidenceV1:
+    relative_path: str
+    artifact: LocalFileArtifactV1
+    partition_result: FilePartitionResultV1
+    selected_path: SelectedPublicPath
 
 
 def _canonical_json(value: object, *, pretty: bool = False) -> str:
@@ -146,6 +155,15 @@ def _selected_path_for_artifact(artifact: Mapping[str, object]) -> SelectedPubli
         return "text"
     if extension in {".md", ".markdown"}:
         return "markdown"
+    raise ValueError(f"Unsupported selected P2-R01 extension: {extension!r}")
+
+
+def _partition_strategy_for_artifact(artifact: Mapping[str, object]) -> PartitionStrategy:
+    extension = artifact.get("extension")
+    if extension == ".txt":
+        return "basic_text"
+    if extension in {".md", ".markdown"}:
+        return "markdown_blocks"
     raise ValueError(f"Unsupported selected P2-R01 extension: {extension!r}")
 
 
@@ -196,7 +214,9 @@ def _run_partition(
 ) -> FilePartitionResultV1:
     return run_safe_local_file_partition_v1(
         input_artifact=artifact,
-        config=default_file_partition_config_v1(strategy="basic_text"),
+        config=default_file_partition_config_v1(
+            strategy=_partition_strategy_for_artifact(artifact)
+        ),
         output_dir=out_dir / _partition_subdir(relative_path),
     )
 
@@ -507,6 +527,7 @@ def _build_evidence_summary(
     selected_relative_paths: Sequence[str],
     excluded: Sequence[Mapping[str, object]],
     public_elements: Sequence[PublicElementV1],
+    public_elements_sha256: str,
     chunks: Sequence[ChunkV1],
     chunk_manifest: ChunkManifestV1,
     provenance_payloads: Sequence[Mapping[str, object]],
@@ -541,9 +562,7 @@ def _build_evidence_summary(
         "golden_artifact_list": list(golden_artifact_list),
         "public_output": {
             "element_count": len(public_elements),
-            "elements_jsonl_sha256": _sha256_text(
-                "".join(_canonical_json(element) + "\n" for element in public_elements)
-            ),
+            "elements_jsonl_sha256": public_elements_sha256,
         },
         "provenance": {
             "payload_count": len(provenance_payloads),
@@ -594,6 +613,7 @@ def write_phase2_uns_representative_runtime_flow_v1(
     )
     public_elements: list[PublicElementV1] = []
     provenance_payloads: list[Mapping[str, object]] = []
+    partition_evidence: list[_PartitionEvidenceV1] = []
     source_ref_alignment: dict[str, str] = {}
     hash_alignment: dict[str, object] = {}
 
@@ -615,29 +635,40 @@ def write_phase2_uns_representative_runtime_flow_v1(
             elements=public_elements_from_file_partition_result_v1(partition_result),
         )
         public_elements.extend(element_rows)
-        temp_public_path = out_dir / f".p2r01_public_{_sha256_text(relative_path)[:12]}.jsonl"
-        temp_public_sha = write_public_elements_jsonl_v1(temp_public_path, element_rows)
-        provenance_payload = validate_uns_artifact_provenance_payload_v1(
-            build_file_partition_public_output_provenance_v1(
-                result=partition_result,
-                public_elements_path=PHASE2_UNS_PUBLIC_ELEMENTS_FILENAME,
-                public_elements_sha256=temp_public_sha,
+        partition_evidence.append(
+            _PartitionEvidenceV1(
+                relative_path=relative_path,
+                artifact=artifact,
+                partition_result=partition_result,
                 selected_path=_selected_path_for_artifact(artifact),
             )
         )
-        temp_public_path.unlink()
-        provenance_payloads.append(provenance_payload)
-        source_ref_alignment[relative_path] = str(provenance_payload["source_ref"])
-        hash_alignment[relative_path] = {
-            "content_sha256": artifact["content_sha256"],
-            "partition_input_content_sha256": partition_result["manifest"]["input_content_sha256"],
-        }
 
     public_elements_tuple = tuple(public_elements)
     public_elements_sha256 = write_public_elements_jsonl_v1(
         out_dir / PHASE2_UNS_PUBLIC_ELEMENTS_FILENAME,
         public_elements_tuple,
     )
+
+    for evidence in partition_evidence:
+        provenance_payload = validate_uns_artifact_provenance_payload_v1(
+            build_file_partition_public_output_provenance_v1(
+                result=evidence.partition_result,
+                public_elements_path=PHASE2_UNS_PUBLIC_ELEMENTS_FILENAME,
+                public_elements_sha256=public_elements_sha256,
+                selected_path=evidence.selected_path,
+            )
+        )
+        provenance_payloads.append(provenance_payload)
+        source_ref_alignment[evidence.relative_path] = str(provenance_payload["source_ref"])
+        hash_alignment[evidence.relative_path] = {
+            "content_sha256": evidence.artifact["content_sha256"],
+            "partition_input_content_sha256": evidence.partition_result["manifest"][
+                "input_content_sha256"
+            ],
+            "aggregate_elements_jsonl_sha256": public_elements_sha256,
+            "provenance_public_elements_sha256": public_elements_sha256,
+        }
     _write_json(
         out_dir / PHASE2_UNS_PROVENANCE_FILENAME,
         {"provenance_payloads": provenance_payloads},
@@ -716,6 +747,7 @@ def write_phase2_uns_representative_runtime_flow_v1(
         selected_relative_paths=selected_relative_paths,
         excluded=acquisition["excluded"],
         public_elements=public_elements_tuple,
+        public_elements_sha256=public_elements_sha256,
         chunks=chunks,
         chunk_manifest=chunk_manifest,
         provenance_payloads=provenance_payloads,
