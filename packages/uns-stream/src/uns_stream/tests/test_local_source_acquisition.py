@@ -205,6 +205,8 @@ def test_local_folder_symlink_policy_is_explicit(tmp_path: Path) -> None:
     excluded = _excluded_by_reason(result)
 
     assert "link.txt" in excluded["symlink_excluded"]
+    with pytest.raises(ValueError, match="does not follow symlink files"):
+        build_local_file_source_artifact_v1(path=link, source_root=root)
     with pytest.raises(ValueError, match="symlink following is not supported"):
         acquire_local_folder_artifacts_v1(root=root, follow_symlinks=True)
 

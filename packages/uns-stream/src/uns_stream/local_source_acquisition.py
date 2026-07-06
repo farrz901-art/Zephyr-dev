@@ -126,7 +126,7 @@ def _resolve_existing_path(path: str | Path) -> Path:
 
 def _relative_posix_path(path: Path, *, root: Path) -> str:
     try:
-        relative = path.resolve().relative_to(root.resolve())
+        relative = path.relative_to(root)
     except ValueError as exc:
         raise ValueError("UNS local source acquisition cannot escape source root") from exc
     return relative.as_posix()
@@ -239,9 +239,13 @@ def build_local_file_source_artifact_v1(
     encoding: str = "utf-8",
     metadata: Mapping[str, Any] | None = None,
 ) -> LocalFileArtifactV1:
-    resolved_path = _resolve_existing_path(path)
-    if resolved_path.is_symlink():
+    _validate_no_scheme_or_traversal(path)
+    candidate_path = Path(path)
+    if not candidate_path.exists():
+        raise ValueError("UNS local source acquisition path does not exist")
+    if candidate_path.is_symlink():
         raise ValueError("UNS local source acquisition does not follow symlink files")
+    resolved_path = candidate_path.resolve()
     if resolved_path.is_dir():
         raise ValueError("UNS local source acquisition file path must not be a directory")
     root_path = (
@@ -308,7 +312,10 @@ def acquire_local_folder_artifacts_v1(
     if not root_path.is_dir():
         raise ValueError("UNS local folder acquisition root must be a directory")
     root_identity = _folder_root_identity(root_path)
-    candidates = sorted(root_path.rglob("*"), key=lambda item: item.resolve().as_posix())
+    candidates = sorted(
+        root_path.rglob("*"),
+        key=lambda item: _relative_posix_path(item, root=root_path),
+    )
     artifacts: list[LocalFileArtifactV1] = []
     excluded: list[LocalSourceExcludedPathV1] = []
     for candidate in candidates:
