@@ -5,18 +5,21 @@ goal_id: Kernel-P-Phase2-FINAL-CLOSEOUT
 phase: Kernel-P-Phase2
 name: Phase2 Final Closeout
 mode: Record_Only_Closeout
-status: accepted
+status: blocked_pending_P2_R
 baseline_sha: 1fa457d270ea19a8d3a0ad75a2f680cac6c61135
-accepted_sha: 16fb420d25fcf247a48f48a4af0a3f179d51ac8b
+accepted_sha: pending_review
+blocker: Kernel-P-Phase2-P2-R
 record_only: true
+reopen_note: previous accepted state was premature because representative runtime closure was not explicitly executed
 ```
 
 ## Decision
 
-Kernel-P-Phase2 is closed at the accepted selected UNS local document runtime
-scope after P2-G01 through P2-G06.
+Kernel-P-Phase2 final closeout is reopened and blocked pending `Kernel-P-Phase2-P2-R`.
 
-The completed Phase2 claim is:
+P2-G01 through P2-G06 remain accepted component gates. The full Phase2 closeout is not accepted until a representative UNS runtime closure proves at least one real selected UNS flow through golden/regression and artifact inspection.
+
+The intended completed Phase2 claim remains:
 
 ```text
 UNS has documented, tested, contract-validated local document runtime paths for
@@ -38,12 +41,13 @@ production readiness.
 | P2-G05 | `docs/Idel_kernel/03/P2-G05.md` | `5c37513efc85ea963101b183a0a68608ad851c51` |
 | P2-G06 | `docs/Idel_kernel/03/P2-G06.md` | `f9dd413ffc42c022ca261b5c2867f52e6d7a8833` |
 
-## Accepted Claim
+## Intended Claim Pending P2-R
 
 ```yaml
 UNS_bounded_selected_local_document_runtime_representative_flow:
-  status: documented_tested_contract_validated
-  scope:
+  status: blocked_pending_P2_R
+  required_closure_gate: Kernel-P-Phase2-P2-R
+  intended_scope_after_P2_R:
     - selected local file/folder source acquisition
     - selected .txt/.md/.markdown materialization to LocalFileArtifactV1
     - selected text/markdown/HTML PublicElementV1 path
@@ -54,10 +58,10 @@ UNS_bounded_selected_local_document_runtime_representative_flow:
     - explicit parser/source/vector/OCR/VLM boundaries
 ```
 
-## Representative Flow
+## Representative Flow Requirement
 
 ```yaml
-representative_flow:
+representative_flow_required_by_P2_R:
   - selected local document input
   - credential-free local file/folder source acquisition
   - LocalFileArtifactV1 materialization
@@ -66,6 +70,8 @@ representative_flow:
   - deterministic elements.jsonl
   - operator/internal evidence and provenance accounting
   - deterministic chunks with source element refs and source_ref
+  - artifact inspection
+  - golden/regression proof
   - downstream delivery compatibility via artifacts/evidence
 ```
 
@@ -138,13 +144,14 @@ acceptance_matrix:
   P2_G05_rule_based_chunker: PASS
   P2_G06_local_source_acquisition: PASS
 
-  selected_local_document_input: PASS
-  UNS_selected_runtime_path: PASS
-  PublicElementV1_elements_jsonl: PASS
-  operator_internal_evidence: PASS
-  provenance_accounting: PASS
-  deterministic_chunks_with_source_refs: PASS
-  bounded_representative_flow: PASS
+  selected_local_document_input: COMPONENT_PROVEN
+  UNS_selected_runtime_path: COMPONENT_PROVEN
+  PublicElementV1_elements_jsonl: COMPONENT_PROVEN
+  operator_internal_evidence: COMPONENT_PROVEN
+  provenance_accounting: COMPONENT_PROVEN
+  deterministic_chunks_with_source_refs: COMPONENT_PROVEN
+  bounded_representative_flow: BLOCKED_PENDING_P2_R
+  representative_runtime_closure: BLOCKED_PENDING_P2_R
 
   PDF_Office_parser_quality: NOT_CLAIMED
   OCR_VLM_provider_runtime: NOT_CLAIMED
@@ -160,10 +167,12 @@ acceptance_matrix:
 
 ```yaml
 release_gate:
-  at_least_one_non_trivial_UNS_representative_flow_is_stable: PASS
+  P2_G01_to_P2_G06_component_gates_are_accepted: PASS
+  at_least_one_non_trivial_UNS_representative_flow_is_stable: BLOCKED_PENDING_P2_R
+  representative_flow_golden_regression_and_artifact_inspection: BLOCKED_PENDING_P2_R
   parser_wrappers_are_not_overclaimed: PASS
-  public_operator_internal_evidence_visibility_is_respected: PASS
-  selected_document_type_artifacts_are_registered: PASS
+  public_operator_internal_evidence_visibility_is_respected: COMPONENT_PROVEN
+  selected_document_type_artifacts_are_registered_or_accounted: COMPONENT_PROVEN
   no_OCR_VLM_production_claim: PASS
 ```
 
@@ -206,8 +215,8 @@ focused_phase2_format_check:
 
 ## Next Boundary
 
-Kernel-P-Phase2 completion unlocks later phase gates that depend on the selected
-UNS local document runtime foundation. Later phases must separately authorize any
-OCR/VLM provider runtime, DocTree truth layer, production OCR, public API,
-hosted platform, live source platform, vector runtime, retrieval API, or broad
-parser quality claim.
+Kernel-P-Phase2 final completion remains blocked until `Kernel-P-Phase2-P2-R`
+proves a representative UNS runtime flow with golden/regression and artifact
+inspection. Later phases must separately authorize any OCR/VLM provider runtime,
+DocTree truth layer, production OCR, public API, hosted platform, live source
+platform, vector runtime, retrieval API, or broad parser quality claim.
