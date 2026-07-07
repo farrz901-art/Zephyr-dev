@@ -35,6 +35,12 @@ from it_stream.sources.postgresql_source import (
     load_postgresql_incremental_source_config,
     normalize_postgresql_incremental_source_identity_sha,
 )
+from it_stream.sources.sqlite_source import (
+    fetch_sqlite_local_source,
+    is_sqlite_local_source_spec,
+    load_sqlite_local_source_config,
+    normalize_sqlite_local_source_identity_sha,
+)
 from zephyr_core import (
     ErrorCode,
     ZephyrError,
@@ -298,6 +304,27 @@ def _load_postgresql_source_input_document(raw: dict[str, object]) -> ItNormaliz
     )
 
 
+def _load_sqlite_source_input_document(raw: dict[str, object]) -> ItNormalizedInputDocumentV1:
+    try:
+        config = load_sqlite_local_source_config(raw)
+    except ValueError as err:
+        raise ZephyrError(
+            code=ErrorCode.IO_READ_FAILED,
+            message=str(err),
+            details={"retryable": False, "source_kind": "sqlite_local_source_v1"},
+        ) from err
+
+    payload = fetch_sqlite_local_source(config=config)
+    return ItNormalizedInputDocumentV1(
+        stream=payload.stream,
+        records=[
+            ItRecordV1(data=record.data, emitted_at=record.cursor) for record in payload.records
+        ],
+        states=[ItStateV1(data=state) for state in payload.states],
+        logs=[ItLogV1(level=level, message=message) for level, message in payload.logs],
+    )
+
+
 def _load_input_document_and_backend(path: Path) -> tuple[ItNormalizedInputDocumentV1, str]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
@@ -314,6 +341,8 @@ def _load_input_document_and_backend(path: Path) -> tuple[ItNormalizedInputDocum
         return _load_clickhouse_source_input_document(typed_raw), "clickhouse-incremental"
     if is_postgresql_incremental_source_spec(typed_raw):
         return _load_postgresql_source_input_document(typed_raw), "postgresql-incremental"
+    if is_sqlite_local_source_spec(typed_raw):
+        return _load_sqlite_source_input_document(typed_raw), "sqlite-local"
     if "messages" in typed_raw:
         return _load_message_input_document(typed_raw), "airbyte-message-json"
     return _load_legacy_input_document(typed_raw), "airbyte-message-json"
@@ -364,6 +393,12 @@ def normalize_it_input_identity_sha(*, filename: str, default_sha: str) -> str:
         except ValueError:
             return default_sha
         return normalize_postgresql_incremental_source_identity_sha(config=postgresql_config)
+    if is_sqlite_local_source_spec(typed_raw):
+        try:
+            sqlite_config = load_sqlite_local_source_config(typed_raw)
+        except ValueError:
+            return default_sha
+        return normalize_sqlite_local_source_identity_sha(config=sqlite_config)
     return default_sha
 
 
