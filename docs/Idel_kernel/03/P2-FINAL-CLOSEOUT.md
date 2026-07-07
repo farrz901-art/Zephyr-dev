@@ -1,29 +1,39 @@
-# Kernel-P-Phase2 Final Closeout
+# Kernel-P-Phase2 Final Closeout v2
 
 ```yaml
-goal_id: Kernel-P-Phase2-FINAL-CLOSEOUT
+goal_id: Kernel-P-Phase2-FINAL-CLOSEOUT-v2
 phase: Kernel-P-Phase2
-name: Phase2 Final Closeout
+name: Phase2 Final Closeout v2
 mode: Record_Only_Closeout
-status: blocked_pending_P2_R
-baseline_sha: 1fa457d270ea19a8d3a0ad75a2f680cac6c61135
+status: implemented_pending_review
+baseline_sha: 3149f1f0d42e797fa480922a4da599a530de5312
 accepted_sha: pending_review
-blocker: Kernel-P-Phase2-P2-R
 record_only: true
-reopen_note: previous accepted state was premature because representative runtime closure was not explicitly executed
 ```
 
 ## Decision
 
-Kernel-P-Phase2 final closeout is reopened and blocked pending `Kernel-P-Phase2-P2-R`.
+Kernel-P-Phase2 is closed at the bounded selected UNS local document representative
+runtime scope after P2-G01 through P2-G06 and P2-R01.
 
-P2-G01 through P2-G06 remain accepted component gates. The full Phase2 closeout is not accepted until a representative UNS runtime closure proves at least one real selected UNS flow through golden/regression and artifact inspection.
+The completed Phase2 claim is:
 
-The intended completed Phase2 claim remains:
-
-```text
-UNS has documented, tested, contract-validated local document runtime paths for
-selected document types, with explicit dependency and quality boundaries.
+```yaml
+UNS_bounded_selected_local_document_runtime_representative_flow:
+  status: documented_tested_contract_validated_with_representative_artifact_closure
+  scope:
+    - selected local file/folder source acquisition
+    - selected .txt/.md/.markdown materialization to LocalFileArtifactV1
+    - selected text/markdown PublicElementV1 path
+    - selected HTML bridge remains bounded P2-G02 path, not local source acquisition claim
+    - deterministic elements.jsonl
+    - public/operator/evidence artifact separation
+    - provenance/accounting aligned to actual aggregate elements.jsonl hash
+    - deterministic rule-based chunks with source refs
+    - artifact_manifest and workflow_run evidence
+    - unregistered output detector clean
+    - PDF/Office dependency-gated minimal proof
+    - explicit parser/source/vector/OCR/VLM boundaries
 ```
 
 This closeout is record-only. It does not add or change code, tests, contracts,
@@ -40,39 +50,37 @@ production readiness.
 | P2-G04 | `docs/Idel_kernel/03/P2-G04.md` | `e74c0c09a34f3609f12a989e7a2e649952ae6fac` |
 | P2-G05 | `docs/Idel_kernel/03/P2-G05.md` | `5c37513efc85ea963101b183a0a68608ad851c51` |
 | P2-G06 | `docs/Idel_kernel/03/P2-G06.md` | `f9dd413ffc42c022ca261b5c2867f52e6d7a8833` |
+| P2-R01 | `docs/Idel_kernel/03/P2-R01.md` | `9f4c8eec5219bfa20e803042b839d4a359e2b21f` |
 
-## Intended Claim Pending P2-R
-
-```yaml
-UNS_bounded_selected_local_document_runtime_representative_flow:
-  status: blocked_pending_P2_R
-  required_closure_gate: Kernel-P-Phase2-P2-R
-  intended_scope_after_P2_R:
-    - selected local file/folder source acquisition
-    - selected .txt/.md/.markdown materialization to LocalFileArtifactV1
-    - selected text/markdown/HTML PublicElementV1 path
-    - deterministic elements.jsonl
-    - public/operator/internal provenance accounting
-    - deterministic rule-based chunks with source refs
-    - PDF/Office dependency-gated minimal proof
-    - explicit parser/source/vector/OCR/VLM boundaries
-```
-
-## Representative Flow Requirement
+## Representative Flow
 
 ```yaml
-representative_flow_required_by_P2_R:
+representative_flow:
   - selected local document input
   - credential-free local file/folder source acquisition
   - LocalFileArtifactV1 materialization
-  - UNS selected local partition or selected HTML bridge
+  - UNS selected local partition for .txt/.md/.markdown
+  - selected HTML bridge remains P2-G02 bounded helper path
   - PublicElementV1 rows
   - deterministic elements.jsonl
-  - operator/internal evidence and provenance accounting
+  - operator/evidence provenance accounting
   - deterministic chunks with source element refs and source_ref
-  - artifact inspection
-  - golden/regression proof
-  - downstream delivery compatibility via artifacts/evidence
+  - artifact_manifest.json
+  - workflow_run.min.json
+  - unregistered output detector clean
+```
+
+## Deferred Issue
+
+```yaml
+deferred_issue:
+  gate: Kernel-P-Phase2-P2-RI01
+  purpose: process_task / runner.py automatic P2-R artifact emission integration
+  issue_number: 2
+  status: open
+  required_only_if: B4_or_P4_requires_runner_integrated_P2_artifacts
+  process_task_auto_P2R_artifact_emission: NOT_CLAIMED
+  runner_py_integrated_P2_R_callsite: NOT_CLAIMED
 ```
 
 ## Boundary Table
@@ -137,64 +145,28 @@ vector_runtime:
 
 ```yaml
 acceptance_matrix:
-  P2_G01_capability_inventory: PASS
-  P2_G02_PublicElement_path: PASS
-  P2_G03_PDF_Office_dependency_gate: PASS
-  P2_G04_artifact_provenance: PASS
-  P2_G05_rule_based_chunker: PASS
-  P2_G06_local_source_acquisition: PASS
-
-  selected_local_document_input: COMPONENT_PROVEN
-  UNS_selected_runtime_path: COMPONENT_PROVEN
-  PublicElementV1_elements_jsonl: COMPONENT_PROVEN
-  operator_internal_evidence: COMPONENT_PROVEN
-  provenance_accounting: COMPONENT_PROVEN
-  deterministic_chunks_with_source_refs: COMPONENT_PROVEN
-  bounded_representative_flow: BLOCKED_PENDING_P2_R
-  representative_runtime_closure: BLOCKED_PENDING_P2_R
-
-  PDF_Office_parser_quality: NOT_CLAIMED
-  OCR_VLM_provider_runtime: NOT_CLAIMED
-  DocTree_truth_layer: NOT_CLAIMED
-  live_source_platform: NOT_CLAIMED
-  parser_quality_authority: NOT_CLAIMED
-  vector_DB_runtime: NOT_CLAIMED
-  public_API: NOT_CLAIMED
-  production_readiness: NOT_CLAIMED
-```
-
-## Release Gate Reconciliation
-
-```yaml
-release_gate:
-  P2_G01_to_P2_G06_component_gates_are_accepted: PASS
-  at_least_one_non_trivial_UNS_representative_flow_is_stable: BLOCKED_PENDING_P2_R
-  representative_flow_golden_regression_and_artifact_inspection: BLOCKED_PENDING_P2_R
-  parser_wrappers_are_not_overclaimed: PASS
-  public_operator_internal_evidence_visibility_is_respected: COMPONENT_PROVEN
-  selected_document_type_artifacts_are_registered_or_accounted: COMPONENT_PROVEN
-  no_OCR_VLM_production_claim: PASS
-```
-
-## Verification Snapshot
-
-This closeout records the pre-closeout focused verification run at baseline
-`1fa457d270ea19a8d3a0ad75a2f680cac6c61135`:
-
-```yaml
-focused_phase2_tests:
-  command: uv run --locked --no-sync pytest -n 0 packages/uns-stream/src/uns_stream/tests/test_partition_capability_inventory.py packages/uns-stream/src/uns_stream/tests/test_minimal_capability_slice_local_partition.py packages/uns-stream/src/uns_stream/tests/test_pdf_office_dependency_gates.py packages/uns-stream/src/uns_stream/tests/test_artifact_provenance_discipline.py packages/uns-stream/src/uns_stream/tests/test_rule_based_chunker_public_element_baseline.py packages/uns-stream/src/uns_stream/tests/test_chunking_strategy_registry.py packages/uns-stream/src/uns_stream/tests/test_local_source_acquisition.py
-  result: 61 passed, 1 skipped
-
-focused_phase2_ruff:
-  result: passed
-
-focused_phase2_format_check:
-  result: passed
+  docs_only_change: PASS
+  P2_G01_to_G06_chain_recorded: PASS
+  P2_R01_chain_recorded: PASS
+  bounded_representative_flow_artifact_closure_recorded: PASS
+  final_claim_matches_Phase2_exit_standard: PASS
+  process_task_auto_P2R_artifact_emission_not_claimed: PASS
+  runner_py_integrated_P2_R_callsite_not_claimed: PASS
+  P2_RI01_deferred_issue_recorded: PASS
+  PDF_Office_dependency_boundary_preserved: PASS
+  OCR_VLM_DocTree_boundary_preserved: PASS
+  live_source_platform_boundary_preserved: PASS
+  parser_quality_boundary_preserved: PASS
+  vector_runtime_boundary_preserved: PASS
+  public_API_not_claimed: PASS
+  production_readiness_not_claimed: PASS
+  no_code_or_test_change: PASS
 ```
 
 ## Nonclaims Preserved
 
+- `process_task_auto_P2R_artifact_emission` is not claimed.
+- `runner_py_integrated_P2_R_callsite` is not claimed.
 - No production OCR is claimed.
 - No OCR/VLM provider runtime is claimed.
 - No provider/model/GPU runtime is claimed.
@@ -212,11 +184,12 @@ focused_phase2_format_check:
 - No vector DB/runtime/platform is claimed.
 - No retrieval API is claimed.
 - No production readiness is claimed.
+- No Phase3 readiness is claimed.
 
 ## Next Boundary
 
-Kernel-P-Phase2 final completion remains blocked until `Kernel-P-Phase2-P2-R`
-proves a representative UNS runtime flow with golden/regression and artifact
-inspection. Later phases must separately authorize any OCR/VLM provider runtime,
-DocTree truth layer, production OCR, public API, hosted platform, live source
-platform, vector runtime, retrieval API, or broad parser quality claim.
+Kernel-P-Phase2-P2-RI01 remains deferred and is required only if B4 or P4 needs
+automatic P2-R artifact emission from `process_task` / `runner.py`. Later phases
+must separately authorize any OCR/VLM provider runtime, DocTree truth layer,
+production OCR, public API, hosted platform, live source platform, vector
+runtime, retrieval API, or broad parser quality claim.
