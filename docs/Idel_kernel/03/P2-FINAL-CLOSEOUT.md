@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase2-FINAL-CLOSEOUT-v2
 phase: Kernel-P-Phase2
 name: Phase2 Final Closeout v2
 mode: Record_Only_Closeout
-status: implemented_pending_review
+status: accepted
 baseline_sha: 3149f1f0d42e797fa480922a4da599a530de5312
-accepted_sha: pending_review
+accepted_sha: 292eab9b02e022964bc239b17cd132ea4701cc3b
 record_only: true
 ```
 
