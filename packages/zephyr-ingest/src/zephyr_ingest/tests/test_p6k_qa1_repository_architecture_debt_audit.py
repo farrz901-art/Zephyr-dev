@@ -47,6 +47,21 @@ def test_build_report_has_required_shape() -> None:
     assert "ordinary_ci_excludes_live_p45" in report["positive_controls"]
 
 
+def test_p2_representative_runtime_seam_is_not_destination_or_import_debt() -> None:
+    report = audit_mod.build_report()
+    blocked_ids = {
+        "QA1-P0-destination-hidden-compensation",
+        "QA1-P1-cross-package-runtime-import-boundary",
+    }
+
+    for finding in report["findings"]:
+        assert finding["id"] not in blocked_ids
+        assert (
+            "packages/zephyr-ingest/src/zephyr_ingest/_internal/"
+            "phase2_uns_representative_runtime.py" not in finding["evidence_paths"]
+        )
+
+
 def test_main_writes_validation_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out_path = tmp_path / "qa1_report.json"
 

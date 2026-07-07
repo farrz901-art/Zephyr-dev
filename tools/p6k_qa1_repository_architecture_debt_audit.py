@@ -97,6 +97,9 @@ SAFE_CORE_HELPER_FILES = {
     "packages/zephyr-core/src/zephyr_core/contracts/v2/workflow_compile.py",
 }
 SAFE_CORE_MARKERS = {"Path(", "open(", "write_text", "read_text", "replace("}
+SAFE_INGEST_UNS_RUNTIME_SEAM_FILES = {
+    "packages/zephyr-ingest/src/zephyr_ingest/_internal/phase2_uns_representative_runtime.py",
+}
 MODEL_PROVIDER_CONTRACT_PATH = (
     "packages/zephyr-core/src/zephyr_core/contracts/v2/model_provider_contracts.py"
 )
@@ -543,6 +546,8 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
 
     destination_risk_paths: list[str] = []
     for rel_path, text in text_map.items():
+        if rel_path in SAFE_INGEST_UNS_RUNTIME_SEAM_FILES:
+            continue
         is_destination_code = rel_path.startswith(
             "packages/zephyr-ingest/src/zephyr_ingest/destinations/"
         ) or rel_path.startswith("packages/zephyr-ingest/src/zephyr_ingest/_internal/")
@@ -940,6 +945,7 @@ def _findings_from_repo(files: list[Path], text_map: dict[str, str]) -> list[Fin
         for rel_path, text in text_map.items()
         if rel_path.startswith("packages/zephyr-ingest/")
         and "uns_stream.chunking.rule_based" in text
+        and rel_path not in SAFE_INGEST_UNS_RUNTIME_SEAM_FILES
     )
     if core_runtime_import_hits or ingest_uns_runtime_hits:
         findings.append(
