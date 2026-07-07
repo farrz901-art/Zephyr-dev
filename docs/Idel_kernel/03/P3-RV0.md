@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase3-RV0-EVIDENCE-REVIEW
 phase: Kernel-P-Phase3
 name: Phase3 RV0 Evidence Review
 mode: Record_Only_Review
-status: implemented_pending_review
+status: accepted
 baseline_sha: b92fc87339fdaef5a1d60e0004908edd915f3d93
-accepted_sha: pending_review
+accepted_sha: c911666b619750c1d67cf443be00033f005a6ca6
 record_only: true
 ---
 
@@ -118,6 +118,24 @@ Phase4_status:
   P3_R01_required_before_Phase4_claim: true
 ```
 
+## Explicit Nonclaims
+
+```yaml
+nonclaims:
+  Phase3_ready: NOT_CLAIMED
+  P3_G01_to_G06_accepted: NOT_CLAIMED
+  P3_R01_accepted: NOT_CLAIMED
+  Phase4_ready: NOT_CLAIMED
+  SQLite_local_SQL_source_supported: NOT_CLAIMED
+  PostgreSQL_ClickHouse_silently_supersede_SQLite: NOT_CLAIMED
+  full_connector_marketplace: NOT_CLAIMED
+  hosted_catalog: NOT_CLAIMED
+  distributed_sync: NOT_CLAIMED
+  exactly_once: NOT_CLAIMED
+  vector_runtime: NOT_CLAIMED
+  public_sync_API: NOT_CLAIMED
+```
+
 ## Acceptance Matrix
 
 ```yaml
@@ -128,5 +146,8 @@ acceptance_matrix:
   P3_G04_blocker_recorded: PASS
   SQLite_gap_not_silently_superseded: PASS
   Phase3_ready_not_claimed: PASS
+  P3_G01_to_G06_not_accepted: PASS
+  P3_R01_not_accepted: PASS
   Phase4_not_unlocked: PASS
+  nonclaims_preserved: PASS
 ```
