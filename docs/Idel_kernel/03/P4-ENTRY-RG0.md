@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase4-ENTRY-RG0
 phase: Kernel-P-Phase4
 name: Phase4 Entry Readiness Gate 0
 mode: Record_Only_Readiness_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: a9af1774340cb75b9178dd196012fc80aad75ffe
-accepted_sha: pending_review
+accepted_sha: ddce725440cf48821cdcab4bb897f1a215363493
 record_only: true
 ---
 
