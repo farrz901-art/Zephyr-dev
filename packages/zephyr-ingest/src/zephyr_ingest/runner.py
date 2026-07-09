@@ -31,6 +31,10 @@ from zephyr_core.contracts.v1.run_meta import (
 )
 from zephyr_ingest._internal.artifacts import dump_partition_artifacts
 from zephyr_ingest._internal.delivery_dlq import write_delivery_dlq
+from zephyr_ingest._internal.p4a_runner_manifest import (
+    ensure_p4a_run_meta_artifact_v1,
+    write_p4a_runner_manifest_for_task_v1,
+)
 from zephyr_ingest._internal.package_manifest import write_package_manifest_for_run
 from zephyr_ingest._internal.phase1_runtime_spine import (
     write_phase1_failure_runtime_spine_for_task_v1,
@@ -68,7 +72,11 @@ from zephyr_ingest.obs.batch_report_v1 import (
     MetricsV1 as BatchMetricsV1,
 )
 from zephyr_ingest.obs.events import log_event
-from zephyr_ingest.source_contracts import normalize_source_contract_id
+from zephyr_ingest.source_contracts import (
+    LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
+    LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID,
+    normalize_source_contract_id,
+)
 from zephyr_ingest.task_idempotency import normalize_task_idempotency_key
 from zephyr_ingest.task_v1 import (
     TaskDocumentInputV1,
@@ -260,6 +268,22 @@ def _write_runtime_status_for_task(
         run_index_refreshed=run_index_refreshed,
     )
     write_runtime_status_artifact_v1(out_dir=out_dir, supplied_facts=supplied_facts)
+
+
+def _supports_p4a_local_runner_manifest(*, task: TaskV1, flow_kind: FlowKind) -> bool:
+    document = task.inputs.document
+    source_value = (
+        document.source_contract_id if document.source_contract_id is not None else document.source
+    )
+    resolved = normalize_source_contract_id(
+        task_kind=flow_kind,
+        task_document_source=source_value,
+    )
+    if flow_kind == "uns":
+        return resolved == LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID
+    if flow_kind == "it":
+        return resolved == LOCAL_JSON_FILE_SOURCE_CONTRACT_ID
+    return False
 
 
 def _bump_delivery_counter(
@@ -609,6 +633,23 @@ def process_task(
                 except Exception as dlqe:
                     logger.warning("delivery_dlq_write_failed sha=%s exc=%s", sha, str(dlqe))
 
+            spine_result = None
+            if receipt.ok:
+                spine_result = write_phase1_success_runtime_spine_for_task_v1(
+                    out_dir=out_dir,
+                    ctx=ctx,
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                    result=res,
+                )
+            artifact_manifest_emitted = (
+                spine_result.emitted
+                if spine_result is not None
+                else _supports_p4a_local_runner_manifest(
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                )
+            )
             _write_runtime_status_for_task(
                 out_dir=out_dir,
                 ctx=ctx,
@@ -620,18 +661,27 @@ def process_task(
                 delivery_receipt_ok=receipt.ok,
                 usage_record_emitted=True,
                 execution_mode=execution_mode,
-                artifact_manifest_emitted=isinstance(res, PartitionResult),
-                artifact_manifest_validated=False,
+                artifact_manifest_emitted=artifact_manifest_emitted,
+                artifact_manifest_validated=artifact_manifest_emitted,
                 dlq_written=dlq_written,
                 run_index_refreshed=True,
             )
-            write_phase1_success_runtime_spine_for_task_v1(
-                out_dir=out_dir,
-                ctx=ctx,
-                task=task,
-                flow_kind=observed_flow_kind,
-                result=res,
-            )
+            if artifact_manifest_emitted:
+                write_p4a_runner_manifest_for_task_v1(
+                    out_dir=out_dir,
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                    sha256=sha,
+                    run_meta=meta,
+                    result=res,
+                    receipt=receipt,
+                    runtime_branch="success",
+                    runtime_outcome=str(RunOutcome.SUCCESS),
+                    dlq_written=dlq_written,
+                    artifact_manifest_path=None
+                    if spine_result is None
+                    else spine_result.artifact_manifest_path,
+                )
 
             log_event(
                 logger,
@@ -708,6 +758,7 @@ def process_task(
                     execution_mode=execution_mode,
                 ),
             )
+            ensure_p4a_run_meta_artifact_v1(out_dir=out_dir, run_meta=meta)
 
             t_del_fail0 = time.perf_counter()
             try:
@@ -755,6 +806,13 @@ def process_task(
                 except Exception as dlqe:
                     logger.warning("delivery_dlq_write_failed sha=%s exc=%s", sha, str(dlqe))
 
+            spine_result = write_phase1_failure_runtime_spine_for_task_v1(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                flow_kind=observed_flow_kind,
+                error_code=e_code,
+            )
             _write_runtime_status_for_task(
                 out_dir=out_dir,
                 ctx=ctx,
@@ -768,18 +826,25 @@ def process_task(
                 delivery_receipt_ok=receipt.ok,
                 usage_record_emitted=True,
                 execution_mode=execution_mode,
-                artifact_manifest_emitted=False,
-                artifact_manifest_validated=False,
+                artifact_manifest_emitted=spine_result.emitted,
+                artifact_manifest_validated=spine_result.emitted,
                 dlq_written=dlq_written,
                 run_index_refreshed=False,
             )
-            write_phase1_failure_runtime_spine_for_task_v1(
-                out_dir=out_dir,
-                ctx=ctx,
-                task=task,
-                flow_kind=observed_flow_kind,
-                error_code=e_code,
-            )
+            if spine_result.emitted:
+                write_p4a_runner_manifest_for_task_v1(
+                    out_dir=out_dir,
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                    sha256=sha,
+                    run_meta=meta,
+                    result=None,
+                    receipt=receipt,
+                    runtime_branch="ZephyrError",
+                    runtime_outcome=str(outcome),
+                    dlq_written=dlq_written,
+                    artifact_manifest_path=spine_result.artifact_manifest_path,
+                )
 
             log_event(
                 logger,
