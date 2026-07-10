@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import json
+import re
 from pathlib import Path
 from typing import cast
 
@@ -43,6 +44,13 @@ _BACKEND_DETAIL_KEYS = {
     "identity_key",
 }
 _BOUNDARIES = list_p4_g06_destination_boundaries_v1()
+_LIVE_SECRET_PATTERNS = {
+    "aws_access_key": re.compile(r"\bA(?:KI|SI)A[0-9A-Z]{16}\b"),
+    "private_key_block": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b"),
+    "slack_token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b"),
+    "long_provider_secret": re.compile(r"\bsk-(?!fake|test|example)[A-Za-z0-9_-]{20,}\b"),
+}
 
 
 def _repo_root() -> Path:
@@ -159,17 +167,34 @@ def test_p4_g06_credential_redaction_covers_secret_fields_and_url_userinfo() -> 
         "cookie-secret",
         "private-secret",
         "password123",
+        "query-secret",
+        "list-secret",
+        "tuple-secret",
+        "nested-field-secret",
     }
 
     for boundary in _BOUNDARIES:
         config: dict[str, object] = {
             "authorization": "bearer-secret",
             "cookie": "cookie-secret",
+            "url": "https://example.test/hook?token=query-secret&keep=visible",
+            "headers": [{"Authorization": "Bearer list-secret"}],
+            "tuple_headers": ({"Cookie": "tuple-secret"},),
             "nested": {
                 "private_key": "private-secret",
-                "endpoint_url": "https://user:password123@example.test/path",
+                "endpoint_url": "https://user:password123@example.test/path?api_key=query-secret",
             },
         }
+        if boundary.secret_field_names:
+            nested_secret: dict[str, object] = {}
+            cursor = nested_secret
+            parts = boundary.secret_field_names[0].split(".")
+            for part in parts[:-1]:
+                child: dict[str, object] = {}
+                cursor[part] = child
+                cursor = child
+            cursor[parts[-1]] = "nested-field-secret"
+            config["dotted"] = nested_secret
         for field_name in boundary.secret_field_names:
             secret_value = f"{boundary.name}-field-secret"
             forbidden_values.add(secret_value)
@@ -183,6 +208,7 @@ def test_p4_g06_credential_redaction_covers_secret_fields_and_url_userinfo() -> 
         for forbidden in forbidden_values:
             assert forbidden not in rendered
         assert "***" in rendered
+        assert "keep=visible" in rendered
 
 
 def test_p4_g06_tier_boundary_keeps_live_service_tests_gated() -> None:
@@ -205,3 +231,31 @@ def test_p4_g06_nonclaims_prevent_destination_platform_overreach() -> None:
     }
     for boundary in _BOUNDARIES:
         assert required_nonclaims.issubset(set(boundary.not_claimed))
+
+
+def _p4_g06_secret_scan_files() -> list[Path]:
+    root = _repo_root()
+    files = {
+        root / "docs/Idel_kernel/03/P4-G06.md",
+        root / "packages/zephyr-ingest/src/zephyr_ingest/spec/registry.py",
+    }
+    for boundary in _BOUNDARIES:
+        module = importlib.import_module(boundary.module_path)
+        module_file = inspect.getsourcefile(module)
+        assert module_file is not None
+        files.add(Path(module_file))
+        for relative_path in boundary.evidence_test_files:
+            files.add(root / relative_path)
+    return sorted(files)
+
+
+def test_p4_g06_no_live_secret_high_confidence_scan_for_destination_surface() -> None:
+    findings: list[str] = []
+    for path in _p4_g06_secret_scan_files():
+        text = path.read_text(encoding="utf-8")
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            for pattern_name, pattern in _LIVE_SECRET_PATTERNS.items():
+                if pattern.search(line):
+                    findings.append(f"{path}:{line_number}: {pattern_name}")
+
+    assert findings == []

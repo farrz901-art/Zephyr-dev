@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal, cast
-from urllib.parse import SplitResult, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit, urlunsplit
 
 P4G06DestinationName = Literal[
     "filesystem",
@@ -387,13 +387,32 @@ def _matches_secret_field(
     return any(marker in leaf_key for marker in _SECRET_KEY_MARKERS)
 
 
-def _redact_url_userinfo(value: str) -> str:
+def _redact_url(value: str) -> str:
     try:
         parsed = urlsplit(value)
     except ValueError:
         return value
-    if parsed.scheme == "" or parsed.netloc == "" or "@" not in parsed.netloc:
+    if parsed.scheme == "" or parsed.netloc == "":
         return value
+
+    query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    redacted_query_pairs = tuple(
+        (key, _REDACTED if any(marker in key.lower() for marker in _SECRET_KEY_MARKERS) else val)
+        for key, val in query_pairs
+    )
+    query = urlencode(redacted_query_pairs, doseq=True)
+
+    if "@" not in parsed.netloc:
+        return urlunsplit(
+            SplitResult(
+                scheme=parsed.scheme,
+                netloc=parsed.netloc,
+                path=parsed.path,
+                query=query,
+                fragment=parsed.fragment,
+            )
+        )
+
     host = parsed.hostname or ""
     port = f":{parsed.port}" if parsed.port is not None else ""
     netloc = f"{_REDACTED}@{host}{port}"
@@ -402,7 +421,7 @@ def _redact_url_userinfo(value: str) -> str:
             scheme=parsed.scheme,
             netloc=netloc,
             path=parsed.path,
-            query=parsed.query,
+            query=query,
             fragment=parsed.fragment,
         )
     )
@@ -417,7 +436,7 @@ def _redact_config_value(
     if _matches_secret_field(key_path=key_path, secret_field_names=secret_field_names):
         return _REDACTED
     if isinstance(value, str):
-        return _redact_url_userinfo(value)
+        return _redact_url(value)
     if isinstance(value, Mapping):
         nested: dict[str, object] = {}
         typed_value = cast(Mapping[object, object], value)
@@ -429,6 +448,26 @@ def _redact_config_value(
             secret_field_names=secret_field_names,
             key_prefix=key_path,
         )
+    if isinstance(value, tuple):
+        typed_tuple = cast(tuple[object, ...], value)
+        return tuple(
+            _redact_config_value(
+                key_path=(*key_path, str(index)),
+                value=item,
+                secret_field_names=secret_field_names,
+            )
+            for index, item in enumerate(typed_tuple)
+        )
+    if isinstance(value, list):
+        typed_list = cast(list[object], value)
+        return [
+            _redact_config_value(
+                key_path=(*key_path, str(index)),
+                value=item,
+                secret_field_names=secret_field_names,
+            )
+            for index, item in enumerate(typed_list)
+        ]
     return value
 
 
