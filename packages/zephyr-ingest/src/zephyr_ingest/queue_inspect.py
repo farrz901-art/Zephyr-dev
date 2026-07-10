@@ -25,10 +25,16 @@ from zephyr_ingest.task_v1 import TaskIdentityV1Dict, TaskV1
 
 SPOOL_BUCKETS: tuple[SpoolBucket, ...] = ("pending", "inflight", "done", "failed", "poison")
 QueueTaskState = Literal["pending", "inflight", "done", "failed", "poison"]
-QueueGovernanceLabel = Literal["orphaned", "requeued"]
-QueuePoisonKind = Literal["attempts_exhausted", "orphaned", "not_poison"]
+QueueGovernanceLabel = Literal["orphaned", "requeued", "corrupt_entry"]
+QueuePoisonKind = Literal["attempts_exhausted", "orphaned", "corrupt_entry", "not_poison"]
 QueueHandlingExpectation = Literal["requeue_supported", "none"]
-QueueGovernanceProblem = Literal["none", "orphaned", "poison_attempts_exhausted", "poison_orphaned"]
+QueueGovernanceProblem = Literal[
+    "none",
+    "orphaned",
+    "poison_attempts_exhausted",
+    "poison_orphaned",
+    "poison_corrupt_entry",
+]
 QueueInspectSummaryAuditSupport = Literal["persisted_in_history", "result_only", "none"]
 QueueStateExplanation = Literal[
     "ready_for_local_worker_claim",
@@ -36,6 +42,7 @@ QueueStateExplanation = Literal[
     "completed_by_local_worker",
     "reserved_terminal_failure_bucket_not_primary_retry_path",
     "operator_requeue_supported_after_attempt_or_orphan_threshold",
+    "operator_requeue_not_supported_for_corrupt_entry",
 ]
 
 
@@ -136,6 +143,8 @@ class QueueInspectTaskV1:
 
     @property
     def governance_problem(self) -> QueueGovernanceProblem:
+        if self.poison_kind == "corrupt_entry":
+            return "poison_corrupt_entry"
         if self.poison_kind == "attempts_exhausted":
             return "poison_attempts_exhausted"
         if self.poison_kind == "orphaned" and self.state == "poison":
@@ -146,6 +155,8 @@ class QueueInspectTaskV1:
 
     @property
     def state_explanation(self) -> QueueStateExplanation:
+        if self.poison_kind == "corrupt_entry":
+            return "operator_requeue_not_supported_for_corrupt_entry"
         if self.state == "pending":
             return "ready_for_local_worker_claim"
         if self.state == "inflight":
@@ -294,7 +305,16 @@ def inspect_local_spool_queue(
 
 
 def _build_task_inspection(*, bucket: SpoolBucket, path: Path) -> QueueInspectTaskV1:
-    record = load_spool_record(path)
+    try:
+        record = load_spool_record(path)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return _build_corrupt_task_inspection(
+            bucket=bucket,
+            task_id=path.stem,
+            record_path=str(path.resolve()),
+            updated_at_utc=_mtime_to_utc(path),
+            recovery_audit_support="result_only",
+        )
     task = record.task
     doc = task.inputs.document
     identity = None if task.identity is None else task.identity.to_dict()
@@ -420,7 +440,23 @@ def _build_sqlite_task_inspection(
     bucket: SpoolBucket,
     row: sqlite3.Row,
 ) -> QueueInspectTaskV1:
-    task = _load_sqlite_task(payload=_read_sqlite_str(row=row, key="task_json"))
+    try:
+        task = _load_sqlite_task(payload=_read_sqlite_str(row=row, key="task_json"))
+    except (json.JSONDecodeError, TypeError, ValueError):
+        task_id = _read_sqlite_str(row=row, key="task_id")
+        return _build_corrupt_task_inspection(
+            bucket=bucket,
+            task_id=task_id,
+            record_path=_sqlite_queue_locator(
+                db_path=db_path,
+                bucket=bucket,
+                task_id=task_id,
+            ),
+            updated_at_utc=_epoch_to_utc(_read_sqlite_float(row=row, key="updated_at")),
+            failure_count=_read_sqlite_int(row=row, key="failure_count"),
+            orphan_count=_read_sqlite_int(row=row, key="orphan_count"),
+            recovery_audit_support="result_only",
+        )
     doc = task.inputs.document
     identity = None if task.identity is None else task.identity.to_dict()
     return QueueInspectTaskV1(
@@ -452,6 +488,38 @@ def _build_sqlite_task_inspection(
         identity=identity,
         failure_count=_read_sqlite_int(row=row, key="failure_count"),
         orphan_count=_read_sqlite_int(row=row, key="orphan_count"),
+        latest_recovery=None,
+    )
+
+
+def _build_corrupt_task_inspection(
+    *,
+    bucket: SpoolBucket,
+    task_id: str,
+    record_path: str,
+    updated_at_utc: str,
+    failure_count: int = 0,
+    orphan_count: int = 0,
+    recovery_audit_support: QueueGovernanceActionAuditSupport,
+) -> QueueInspectTaskV1:
+    return QueueInspectTaskV1(
+        bucket=bucket,
+        state=_queue_task_state(bucket=bucket),
+        governance_labels=("corrupt_entry",),
+        poison_kind="corrupt_entry" if bucket == "poison" else "not_poison",
+        handling_expectation="none",
+        recovery_audit_support=recovery_audit_support,
+        task_id=task_id,
+        kind="unknown",
+        record_path=record_path,
+        updated_at_utc=updated_at_utc,
+        uri="",
+        source="unknown",
+        filename="",
+        discovered_at_utc="",
+        identity=None,
+        failure_count=failure_count,
+        orphan_count=orphan_count,
         latest_recovery=None,
     )
 

@@ -302,7 +302,12 @@ class LocalSpoolQueue:
             except FileNotFoundError:
                 continue
             os.utime(claimed_path, None)
-            return ClaimedTask(task=_load_task(claimed_path), claim_ref=claimed_path)
+            try:
+                task = _load_task(claimed_path)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._move_corrupt_record_to_poison(claimed_path)
+                continue
+            return ClaimedTask(task=task, claim_ref=claimed_path)
         return None
 
     def ack_success(self, claimed: ClaimedTask) -> Path:
@@ -402,6 +407,14 @@ class LocalSpoolQueue:
         target = target_dir / path.name
         _write_json_atomic(path=target, data=record.to_dict())
         path.unlink(missing_ok=True)
+        return target
+
+    def _move_corrupt_record_to_poison(self, path: Path) -> Path:
+        target = self.poison_dir / path.name
+        if target.exists():
+            target = self.poison_dir / f"{path.stem}.corrupt-{uuid.uuid4().hex}{path.suffix}"
+        path.rename(target)
+        self._bump_counter("_poison_transition_total")
         return target
 
 

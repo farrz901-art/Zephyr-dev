@@ -215,7 +215,12 @@ def requeue_local_spool_task(
     if target_path.exists():
         raise QueueRecoveryError(f"Task already exists in pending: {task_id}")
 
-    record = load_spool_record(source_path)
+    try:
+        record = load_spool_record(source_path)
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise QueueRecoveryError(
+            f"Task record in {source_bucket} is corrupt and cannot be requeued: {task_id}"
+        ) from exc
     if record.task.task_id != task_id:
         raise QueueRecoveryError(
             "Task record id mismatch for "
@@ -287,6 +292,13 @@ def requeue_local_sqlite_task(
         if row is None:
             raise QueueRecoveryError(f"Task not found in {source_bucket}: {task_id}")
 
+        try:
+            task = _load_sqlite_task(payload=_read_sqlite_str(row=row, key="task_json"))
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise QueueRecoveryError(
+                f"Task record in {source_bucket} is corrupt and cannot be requeued: {task_id}"
+            ) from exc
+
         now_epoch_s = _recorded_epoch_s()
         updated = conn.execute(
             """
@@ -302,7 +314,6 @@ def requeue_local_sqlite_task(
         if updated == 0:
             raise QueueRecoveryError(f"Task not found in {source_bucket}: {task_id}")
 
-    task = _load_sqlite_task(payload=_read_sqlite_str(row=row, key="task_json"))
     task_identity_key = None
     if task.identity is not None:
         task_identity_key = normalize_task_idempotency_key(task)
