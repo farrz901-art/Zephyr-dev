@@ -15,6 +15,7 @@ P4_G05_RECORD_KIND = "p4_g05_dlq_replay_local_recovery_drill_v1"
 P4_G05_REPLAY_PATH = "zephyr_ingest.replay_delivery.replay_delivery_dlq"
 
 P4G05RetryabilityV1 = Literal["retryable", "non_retryable"]
+P4G05ArtifactPathKindV1 = Literal["directory", "file"]
 
 _NONCLAIMS: tuple[str, ...] = (
     "exactly_once",
@@ -35,13 +36,27 @@ class P4G05DlqReplayDrillValidationError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class P4G05ArtifactPathRefV1:
+    artifact_key: str
+    relative_path: str
+    path_kind: P4G05ArtifactPathKindV1
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "artifact_key": self.artifact_key,
+            "relative_path": self.relative_path,
+            "path_kind": self.path_kind,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class P4G05DlqEntryEvidenceV1:
     relative_path: str
     sha256: str
     run_id: str
     task_id: str
     source_ref: str
-    artifact_refs: tuple[str, ...]
+    artifact_refs: tuple[P4G05ArtifactPathRefV1, ...]
     destination: str
     failure_retryability: P4G05RetryabilityV1
     failure_kind: str
@@ -56,7 +71,7 @@ class P4G05DlqEntryEvidenceV1:
             "run_id": self.run_id,
             "task_id": self.task_id,
             "source_ref": self.source_ref,
-            "artifact_refs": list(self.artifact_refs),
+            "artifact_refs": [artifact_ref.to_dict() for artifact_ref in self.artifact_refs],
             "destination": self.destination,
             "failure_retryability": self.failure_retryability,
             "failure_kind": self.failure_kind,
@@ -168,15 +183,51 @@ def _retryability(receipt: DeliveryReceipt) -> P4G05RetryabilityV1:
     )
 
 
+def _artifact_path_kind(path: Path) -> P4G05ArtifactPathKindV1:
+    if path.is_dir():
+        return "directory"
+    if path.is_file():
+        return "file"
+    raise P4G05DlqReplayDrillValidationError(
+        f"artifact path ref must exist as a file or directory: {path}"
+    )
+
+
+def _artifact_path_ref(
+    *,
+    out_root: Path,
+    artifact_key: str,
+    path_value: object,
+) -> P4G05ArtifactPathRefV1:
+    if not isinstance(path_value, str) or path_value == "":
+        raise P4G05DlqReplayDrillValidationError(
+            f"artifact path ref {artifact_key!r} must be a non-empty string"
+        )
+    artifact_path = Path(path_value).expanduser().resolve()
+    return P4G05ArtifactPathRefV1(
+        artifact_key=artifact_key,
+        relative_path=_relative_path(out_root=out_root, path=artifact_path),
+        path_kind=_artifact_path_kind(artifact_path),
+    )
+
+
 def _artifact_refs(
     *, out_root: Path, sha256: str, run_meta: Mapping[str, object]
-) -> tuple[str, ...]:
+) -> tuple[P4G05ArtifactPathRefV1, ...]:
     artifacts = build_artifacts_paths_for_run_meta_v1(
         out_root=out_root,
         sha256=sha256,
         run_meta=dict(run_meta),
     )
-    return tuple(sorted(artifacts))
+    artifact_mapping = cast("Mapping[str, object]", artifacts)
+    return tuple(
+        _artifact_path_ref(
+            out_root=out_root,
+            artifact_key=artifact_key,
+            path_value=artifact_mapping[artifact_key],
+        )
+        for artifact_key in sorted(artifact_mapping)
+    )
 
 
 def validate_p4_g05_dlq_entry_v1(
@@ -294,6 +345,14 @@ def write_p4_g05_dlq_replay_drill_v1(
         dry_run=dry_run,
         move_done=move_done,
     )
+    if replay_stats.total != len(entries) or replay_stats.attempted != len(entries):
+        raise P4G05DlqReplayDrillValidationError(
+            "P4-G05 replay stats must match validated DLQ entry count"
+        )
+    if not dry_run and (replay_stats.failed != 0 or replay_stats.succeeded != len(entries)):
+        raise P4G05DlqReplayDrillValidationError(
+            "P4-G05 replay drill requires every validated DLQ entry to replay successfully"
+        )
     evidence = _evidence_payload(
         entries=entries,
         replay_stats=replay_stats,
@@ -316,6 +375,7 @@ def write_p4_g05_dlq_replay_drill_v1(
 
 __all__ = [
     "P4_G05_DLQ_REPLAY_DRILL_FILENAME",
+    "P4G05ArtifactPathRefV1",
     "P4G05DlqEntryEvidenceV1",
     "P4G05DlqReplayDrillResultV1",
     "P4G05DlqReplayDrillValidationError",

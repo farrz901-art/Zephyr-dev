@@ -6,8 +6,14 @@ from typing import Any, cast
 
 import pytest
 
-from zephyr_core import ErrorCode
-from zephyr_core.contracts.v1.models import DocumentMetadata
+from zephyr_core import DocumentRef, ErrorCode, RunContext
+from zephyr_core.contracts.v1.enums import PartitionStrategy
+from zephyr_core.contracts.v1.models import (
+    DocumentMetadata,
+    EngineInfo,
+    PartitionResult,
+    ZephyrElement,
+)
 from zephyr_core.contracts.v1.run_meta import (
     ErrorInfoV1,
     MetricsV1,
@@ -23,6 +29,7 @@ from zephyr_ingest._internal.p4_g05_dlq_replay_drill import (
     write_p4_g05_dlq_replay_drill_v1,
 )
 from zephyr_ingest.destinations.base import DeliveryReceipt
+from zephyr_ingest.runner import RunnerConfig, run_documents
 
 
 class CapturingReplaySink:
@@ -50,9 +57,19 @@ def _read_json(path: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", payload)
 
 
-def _write_replay_material(*, out_root: Path, sha256: str, text: str) -> None:
+def _write_replay_material(
+    *,
+    out_root: Path,
+    sha256: str,
+    text: str,
+    meta: RunMetaV1,
+) -> None:
     out_dir = out_root / sha256
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "run_meta.json").write_text(
+        json.dumps(meta.to_dict(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     (out_dir / "normalized.txt").write_text(text, encoding="utf-8")
     (out_dir / "elements.json").write_text(
         json.dumps([{"element_id": f"{sha256}-e1", "text": text}], ensure_ascii=False),
@@ -97,7 +114,13 @@ def _write_failed_dlq(
     task_id: str,
     retryable: bool,
 ) -> Path:
-    _write_replay_material(out_root=out_root, sha256=sha256, text=f"body for {sha256}")
+    meta = _run_meta(run_id=run_id, sha256=sha256, task_id=task_id)
+    _write_replay_material(
+        out_root=out_root,
+        sha256=sha256,
+        text=f"body for {sha256}",
+        meta=meta,
+    )
     failure_kind = "server_error" if retryable else "client_error"
     error_code = str(ErrorCode.DELIVERY_HTTP_FAILED)
     receipt = DeliveryReceipt(
@@ -114,9 +137,64 @@ def _write_failed_dlq(
     return write_delivery_dlq(
         out_root=out_root,
         sha256=sha256,
-        meta=_run_meta(run_id=run_id, sha256=sha256, task_id=task_id),
+        meta=meta,
         receipt=receipt,
     )
+
+
+def _doc(tmp_path: Path) -> DocumentRef:
+    path = tmp_path / "runner_exception.txt"
+    path.write_text("runner exception fixture\n", encoding="utf-8")
+    return DocumentRef(
+        uri=str(path),
+        source="local_file",
+        discovered_at_utc="2026-07-10T00:00:00Z",
+        filename=path.name,
+        extension=".txt",
+        size_bytes=path.stat().st_size,
+    )
+
+
+def _ok_partition(**kwargs: Any) -> PartitionResult:
+    sha256 = kwargs.get("sha256")
+    assert isinstance(sha256, str)
+    size_bytes = kwargs.get("size_bytes")
+    assert isinstance(size_bytes, int)
+    return PartitionResult(
+        document=DocumentMetadata(
+            filename="runner_exception.txt",
+            mime_type="text/plain",
+            sha256=sha256,
+            size_bytes=size_bytes,
+            created_at_utc="2026-07-10T00:00:00Z",
+        ),
+        engine=EngineInfo(
+            name="unstructured",
+            backend="local",
+            version="0.0.0",
+            strategy=PartitionStrategy.AUTO,
+        ),
+        elements=[ZephyrElement(element_id="e1", type="NarrativeText", text="Hello", metadata={})],
+        normalized_text="Hello",
+        warnings=[],
+    )
+
+
+class RaisingDestination:
+    @property
+    def name(self) -> str:
+        return "webhook"
+
+    def __call__(
+        self,
+        *,
+        out_root: Path,
+        sha256: str,
+        meta: RunMetaV1,
+        result: PartitionResult | None = None,
+    ) -> DeliveryReceipt:
+        del out_root, sha256, meta, result
+        raise RuntimeError("delivery exploded before retryability classification")
 
 
 def test_p4_g05_retryable_and_non_retryable_dlq_entries_replay_with_provenance(
@@ -150,6 +228,8 @@ def test_p4_g05_retryable_and_non_retryable_dlq_entries_replay_with_provenance(
     assert set(retryability_values) == {"retryable", "non_retryable"}
     assert result.evidence["replay_path"] == "zephyr_ingest.replay_delivery.replay_delivery_dlq"
     assert result.evidence["backend_native_replay_bypass"] is False
+    evidence_entries = cast("list[dict[str, Any]]", result.evidence["dlq_entries"])
+    evidence_by_task = {entry["task_id"]: entry for entry in evidence_entries}
 
     captured_by_task = {
         payload["run_meta"]["provenance"]["task_id"]: payload for payload in sink.payloads
@@ -165,6 +245,18 @@ def test_p4_g05_retryable_and_non_retryable_dlq_entries_replay_with_provenance(
         "elements_path",
         "normalized_path",
     }
+    retryable_entry = evidence_by_task["task-retryable"]
+    artifact_refs = cast("list[dict[str, str]]", retryable_entry["artifact_refs"])
+    evidence_artifact_paths = {ref["artifact_key"]: ref["relative_path"] for ref in artifact_refs}
+    replay_artifact_paths = {
+        artifact_key: Path(path_value).resolve().relative_to(out_root.resolve()).as_posix()
+        for artifact_key, path_value in retryable_payload["artifacts"].items()
+        if isinstance(path_value, str)
+    }
+    assert evidence_artifact_paths == replay_artifact_paths
+    for ref in artifact_refs:
+        assert ref["path_kind"] in {"directory", "file"}
+        assert (out_root / ref["relative_path"]).exists()
 
     done_dir = out_root / "_dlq" / "delivery_done"
     assert (done_dir / retryable_path.name).exists()
@@ -236,6 +328,44 @@ def test_p4_g05_drill_rejects_missing_retryability_classification(tmp_path: Path
 
     with pytest.raises(P4G05DlqReplayDrillValidationError, match="retryable or non_retryable"):
         write_p4_g05_dlq_replay_drill_v1(out_root=out_root, sink=CapturingReplaySink())
+
+
+def test_p4_g05_runner_exception_dlq_is_rejected_as_unclassified_boundary(
+    tmp_path: Path,
+) -> None:
+    out_root = tmp_path / "out"
+    destination = RaisingDestination()
+    cfg = RunnerConfig(
+        out_root=out_root,
+        strategy=PartitionStrategy.AUTO,
+        workers=1,
+        destination=destination,
+    )
+    ctx = RunContext.new(
+        pipeline_version="p4-g05",
+        run_id="run-runner-exception",
+        timestamp_utc="2026-07-10T00:00:00Z",
+    )
+
+    stats = run_documents(
+        docs=[_doc(tmp_path)],
+        cfg=cfg,
+        ctx=ctx,
+        partition_fn=_ok_partition,
+        destination=destination,
+    )
+
+    assert stats.total == 1
+    dlq_files = list((out_root / "_dlq" / "delivery").glob("*.json"))
+    assert len(dlq_files) == 1
+    dlq_entry = _read_json(dlq_files[0])
+    assert "retryable" not in dlq_entry["destination_receipt"]["details"]
+
+    sink = CapturingReplaySink()
+    with pytest.raises(P4G05DlqReplayDrillValidationError, match="retryable or non_retryable"):
+        write_p4_g05_dlq_replay_drill_v1(out_root=out_root, sink=sink)
+    assert sink.payloads == []
+    assert dlq_files[0].exists()
 
 
 def test_p4_g05_drill_evidence_is_stable_across_repeated_local_runs(tmp_path: Path) -> None:
