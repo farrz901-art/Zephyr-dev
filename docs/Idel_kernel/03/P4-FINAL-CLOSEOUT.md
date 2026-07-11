@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase4-FINAL-CLOSEOUT
 phase: Kernel-P-Phase4
 name: Phase4 Final Closeout
 mode: Record_Only_Closeout
-status: implemented_pending_review
+status: accepted
 baseline_sha: d139f07fb1754c680f5c81d1d544de5f2a6131bd
-accepted_sha: pending_review
+accepted_sha: 71f17f6ac87a47a39c90deafe34a06592eff0a48
 record_only: true
 ---
 
@@ -24,7 +24,7 @@ The completed Phase4 claim is intentionally bounded:
 
 ```yaml
 Kernel_P_Phase4_hardened_local_operator_ingest_runtime:
-  status: implemented_pending_review
+  status: accepted
   scope:
     - process_task runner outputs are manifest-accounted and workflow-evidence-visible
     - local queue and worker behavior is hardened for local/operator execution
