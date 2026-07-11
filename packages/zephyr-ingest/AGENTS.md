@@ -12,8 +12,16 @@ It owns:
 
 It should coordinate flows, not hard-code one flow forever.
 
+## Kernel-P phase route namespace
+Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
+`Kernel-P-Phase1`, `Kernel-P-Phase2`, `Kernel-P-Phase3`, and `Kernel-P-Phase4` naming. Short forms
+such as `P4-G06` are gate IDs inside `Kernel-P-Phase4`, not a separate older plain-P route.
+
+There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
+`P4.5` wording as current ingest guidance.
+
 ## Current architectural reality
-After P3-M9, ingest is the flow-agnostic orchestration kernel.
+After Kernel-P-Phase3, ingest is the flow-agnostic orchestration kernel.
 
 The primary execution chain is now explicitly centered on:
 - `TaskV1 -> FlowProcessor -> Delivery`
@@ -56,8 +64,8 @@ Desired end state for this phase slice:
 Do not overbuild.
 For P3-M0, prefer the smallest safe abstraction that removes uns-specific orchestration coupling.
 
-## P3 End-State Boundary Decisions
-Keep these explicit at P3 end:
+## Kernel-P-Phase3 End-State Boundary Decisions
+Keep these explicit at Kernel-P-Phase3 end:
 - `zephyr-ingest` owns orchestration/runtime/governance behavior
 - `it-stream` owns structured-flow-local checkpoint/state/identity/resume semantics
 - `zephyr-core` owns only stable cross-package contracts
@@ -66,14 +74,14 @@ Do not promote ingest-local abstractions to `zephyr-core` only because they now 
 implementations. Queue and lock protocols are still ingest-owned until their semantics stop being
 runtime-shaped.
 
-## P4 build-on decisions
-P4 should treat these ingest-local systems as stable enough to build on:
+## Kernel-P-Phase4 build-on decisions
+Kernel-P-Phase4 should treat these ingest-local systems as stable enough to build on:
 - `TaskV1 -> FlowProcessor -> Delivery` as the primary execution chain
 - current task / queue / lock runtime boundaries
 - current delivery receipt / replay / idempotency discipline
 - current governance surfaces: inspection, recovery, metrics, provenance
 
-P4 should not casually re-open:
+Kernel-P-Phase4 should not casually re-open:
 - queue backend semantics
 - lock provider semantics
 - primary execution-chain ownership
@@ -122,8 +130,9 @@ tests:
   bounded line-count acceptance subset, shared receipt classification, and shared replay through
   the current replay sink path
 
-Baseline vs second-round is historical lineage only. For P4.5 authenticity hardening, all ten
-retained destinations are in scope and must not be held to different authenticity standards.
+Baseline vs second-round is historical lineage only. For any explicit Kernel-P authenticity or
+boundary hardening gate, all ten retained destinations are in scope unless that gate narrows scope,
+and they must not be held to different authenticity standards.
 
 Across that full retained supported surface, these semantics are currently shared and should be
 treated as the stable destination boundary everywhere they are currently supported:
@@ -156,7 +165,7 @@ right now:
 - backend-native conflict, throttling, or constraint details beyond the shared Zephyr failure
   classification boundary
 
-The following categories or deeper capabilities remain deferred beyond the current P4 support
+The following categories or deeper capabilities remain deferred beyond the current Kernel-P-Phase4 support
 boundary:
 - destination-owned bulk-job, manifest, export/import, or asynchronous workflow semantics
 - multi-record transactional coordination or destination-owned partial-commit recovery models
@@ -194,8 +203,9 @@ Any runtime-facing parameter added here must stay consistent across:
 Do not add knobs that are not reflected through the existing config discipline.
 
 ## Current deployment / config handoff shape
-Treat the completed-P4 and current-P4.5 deployment/config shape as a bounded handoff into P5, not
-as a finished production deployment system.
+Treat the current Kernel-P-Phase4 deployment/config shape as a bounded future handoff into
+Kernel-P-Phase5, not as a finished production deployment system. Kernel-P-Phase4 is not complete
+until its final closeout record is accepted.
 
 The following config shape is already shared across the current expanded connector world:
 - Zephyr-owned task/orchestration/runtime settings stay ingest-owned and flow-agnostic where they
@@ -215,7 +225,7 @@ The following config remains intentionally stream-local or connector-local:
   shared deployment/config contract
 
 The following runtime/deployment assumptions are already implicit today and should be treated as
-explicit at the current P4.5 pre-P5 boundary:
+explicit at the current Kernel-P-Phase4 boundary:
 - deployment wiring is still driven by the current config/spec surfaces and local runtime
   composition, not by a separate environment-packaging layer
 - connector-specific credentials/config are expected to remain outside shared Zephyr contracts
@@ -225,17 +235,17 @@ explicit at the current P4.5 pre-P5 boundary:
 - the current support boundary does not imply uniform environment variables, secret packaging,
   service manifests, or cloud/Kubernetes deployment conventions yet
 
-P4.5 runtime-location rule:
+Runtime-location rule for any explicit Kernel-P authenticity/reality gate:
 - `zephyr-ingest` helper code, tests, fixture servers, truth-matrix wiring, and repo-owned example
   compose/env files remain in the repository control plane
-- real local/live authenticity validation runtime assets belong to the external runtime plane rooted
-  by `ZEPHYR_P45_HOME`
+- real local/live authenticity validation runtime assets belong to the task-authorized external
+  runtime plane, not an implicit repo-root location
 - real env/secrets, compose entrypoints or overrides, data volumes, and logs must not default to
   repo-root
 - repo-root example/template files may exist as fallback/bootstrap aids, but they are not the
   canonical runtime location for real validation
 
-Deferred to P5 or later unless a future change explicitly narrows and re-authorizes them sooner:
+Deferred to Kernel-P-Phase5 or later unless a future change explicitly narrows and re-authorizes them sooner:
 - standardized deployment packaging such as Docker/Kubernetes/Helm-oriented config layout
 - secret-distribution conventions or environment-level config normalization across all connectors
 - production-grade deployment profiles, environment overlays, or cloud-specific packaging
@@ -243,8 +253,8 @@ Deferred to P5 or later unless a future change explicitly narrows and re-authori
   boundaries
 
 ## Current runtime / concurrency handoff shape
-Treat the completed-P4 and current-P4.5 runtime shape as a bounded execution handoff into P5, not
-as a finished runtime platform.
+Treat the current Kernel-P-Phase4 runtime shape as a bounded execution handoff candidate for
+Kernel-P-Phase5, not as a finished runtime platform.
 
 The following execution shape is already shared across the current expanded connector world:
 - `TaskV1 -> FlowProcessor -> Delivery` remains the shared execution chain for both runner-style
@@ -257,7 +267,7 @@ The following execution shape is already shared across the current expanded conn
   destination-owned worker or batch-job models
 
 The following concurrency and sequencing assumptions are already implicit today and should be
-treated as explicit at the current P4.5 pre-P5 boundary:
+treated as explicit at the current Kernel-P-Phase4 boundary:
 - task execution is coordinated through the current ingest-owned queue/lock/runtime boundaries;
   those boundaries are shared, but not yet broadened into a distributed orchestration platform
 - sequencing, retry, replay, and recovery facts must remain inspectable through current Zephyr-
@@ -275,7 +285,7 @@ The following execution assumptions remain intentionally stream-local or connect
 - backend-shaped acknowledgement or write semantics that stay inside current destination-local
   boundaries
 
-Deferred to P5 or later unless a future change explicitly narrows and re-authorizes them sooner:
+Deferred to Kernel-P-Phase5 or later unless a future change explicitly narrows and re-authorizes them sooner:
 - distributed worker coordination, scheduler ownership, autoscaling, or work-pool orchestration
 - broader multi-worker concurrency guarantees beyond the current ingest-owned runtime boundaries
 - destination-owned execution models or source-owned runtime platforms that bypass the shared
@@ -283,8 +293,8 @@ Deferred to P5 or later unless a future change explicitly narrows and re-authori
 - runtime abstraction work that would re-open queue, lock, task, or flow ownership boundaries
 
 ## Current operator / metrics / provenance handoff shape
-Treat the completed-P4 and current-P4.5 operator/provenance shape as a bounded handoff into P5,
-not as a finished observability platform.
+Treat the current Kernel-P-Phase4 operator/provenance shape as a bounded handoff candidate for
+Kernel-P-Phase5, not as a finished observability platform.
 
 The following operator-facing surfaces are already shared and dependable across the current
 expanded connector world:
@@ -317,7 +327,7 @@ deliberately narrow:
 - higher-level operational interpretation such as alert thresholds, SLO semantics, or cross-run
   rollups that are not yet part of the current Zephyr-owned contract
 
-Deferred to P5 or later unless a future change explicitly narrows and re-authorizes them sooner:
+Deferred to Kernel-P-Phase5 or later unless a future change explicitly narrows and re-authorizes them sooner:
 - dashboards, alerting policy, tracing backends, or broader observability-platform integration
 - stronger metric-shape or cardinality guarantees beyond the current bounded reporting surfaces
 - richer cross-run operator analytics, fleet-level health views, or broader governance workflows

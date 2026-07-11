@@ -3,12 +3,24 @@
 This repository is a strict contract-first Python monorepo for Zephyr.
 
 Zephyr is a data logistics / preprocessing platform.
-Current state:
-- P2 is complete.
-- P3 is complete.
-- P4 is complete.
-- Current stage: P4.5 authenticity hardening.
-- P5 has not started.
+Current Kernel-P phase state from `docs/Idel_kernel`:
+- `Kernel-P-Phase1` is accepted complete for the local runtime spine.
+- `Kernel-P-Phase2` is accepted complete for the bounded UNS representative flow.
+- `Kernel-P-Phase3` is accepted complete for the bounded IT representative flow.
+- `Kernel-P-Phase4` is the current route. P4A-G01, P4A-G02, P4-G03, P4-G04,
+  P4-G05, and P4-G06 are accepted; Kernel-P-Phase4 still needs a final closeout
+  record before it is considered complete.
+- `Kernel-P-Phase5` has not started.
+
+## Kernel-P phase route namespace
+The active roadmap is the `Kernel-P-Phase` route under `docs/Idel_kernel`.
+Do not use the older plain `P1` / `P2` / `P3` / `P4` wording as a separate route.
+Short forms such as `P4-G06` are allowed only as gate identifiers inside
+`Kernel-P-Phase4`.
+
+There is no accepted `Kernel-P-Phase4.5` phase in `docs/Idel_kernel`. Do not invent,
+resume, or rely on `P4.5` as a project stage unless a future checked-in Kernel-P gate
+explicitly creates it.
 
 ## Branch / delivery model
 - Active development happens on `master`.
@@ -34,9 +46,13 @@ Single source of truth priority:
 2. This file and package-level AGENTS.md
 3. Existing code and typed contracts
 4. Focused tests covering the touched behavior
-5. Docs for intent / roadmap context only
+5. `docs/Idel_kernel` for Kernel-P phase/gate status when the task is a roadmap,
+   review, closeout, or phase-boundary task
+6. Other docs for intent / roadmap context only
 
-Never treat stale docs as implementation truth over code + contracts.
+Never treat stale docs as implementation truth over code + contracts. Conversely, do
+not let stale AGENTS wording override accepted Kernel-P phase records in
+`docs/Idel_kernel`.
 
 ## Global engineering invariants
 - Python >= 3.12
@@ -91,8 +107,8 @@ After editing:
 - summarize what intentionally did NOT change
 - mention likely follow-up work, but do not preemptively implement it
 
-## Post-P3 architectural decisions
-P3 is now considered complete enough that these repository decisions are explicit:
+## Post-Kernel-P-Phase3 architectural decisions
+Kernel-P-Phase3 is now considered complete enough that these repository decisions are explicit:
 
 - `zephyr-ingest` is the flow-agnostic orchestration kernel
 - the primary execution chain is `TaskV1 -> FlowProcessor -> Delivery`
@@ -101,7 +117,7 @@ P3 is now considered complete enough that these repository decisions are explici
   implementations
 - `zephyr-core` owns only stable cross-package contracts, not runtime mechanics
 
-Treat the following as guardrails for P4:
+Treat the following as guardrails for Kernel-P-Phase4:
 - do not re-open queue / lock / provenance / checkpoint boundaries casually
 - build new work on the proven orchestration/task/delivery path first
 - prefer strengthening current shared semantics over creating a third execution path
@@ -160,8 +176,8 @@ For future source connector onboarding, review against this checklist:
   document parsing rules, cursor/checkpoint semantics, and upstream-specific adaptation logic in the
   owning flow until more than one real connector proves a wider contract
 
-## P4 expansion rules
-P4 should expand from the now-proven foundation, not around it.
+## Kernel-P-Phase4 expansion rules
+Kernel-P-Phase4 should expand from the now-proven foundation, not around it.
 
 For source connector work, treat the source placement rules, onboarding checklist, and first-wave
 candidate list in this file as the P4-M1 architecture lock. Future connector PRs should either
@@ -177,24 +193,23 @@ Current support means only the connector surfaces and supported subsets explicit
 - `packages/zephyr-ingest/AGENTS.md`
 
 Treat those package-level matrices plus this root-level unsupported/deferred section as the current
-authoritative connector-world support boundary for the retained P4/P4.5 support surface.
+authoritative connector-world support boundary for the retained Kernel-P-Phase4 support surface.
 
-P4.5 authenticity hardening applies across the full retained support surface, not just the late-P4
-second-round focus:
+Any authenticity hardening must be run as an explicit Kernel-P-Phase4 or later gate. It applies
+across the full retained support surface, not just the late-Kernel-P-Phase4 second-round focus:
 - retained destinations are the baseline plus second-round set named in `packages/zephyr-ingest/AGENTS.md`
 - retained sources are the full current `it-stream` and `uns-stream` sets named in their package
   `AGENTS.md` files
 - `airbyte-message-json` remains a preserved `it-stream` input path with its own explicit
   authenticity-hardening treatment
 
-During P4.5, baseline and second-round connectors must not be held to different authenticity
-standards.
+Baseline and second-round connectors must not be held to different authenticity standards.
 
-P4.5 runtime-location rule:
+Runtime-location rule for any explicit Kernel-P authenticity/reality gate:
 - the repository is the control plane for code, tests, helper modules, fixtures, scripts, truth
   matrix artifacts, and example templates
-- real local/live authenticity runtime assets belong to the external runtime plane rooted by
-  `ZEPHYR_P45_HOME`
+- real local/live authenticity runtime assets belong to the task-authorized external runtime plane,
+  not an implicit repo-root location
 - real env/secrets/compose files, service state, logs, and data must not default to repo-root
 - repo-root template/example files are allowed as fallback/bootstrap inputs, but they are not the
   canonical real runtime location
@@ -217,14 +232,14 @@ The following capabilities are intentionally not part of current support:
 - backend-native replay or recovery paths that bypass current Zephyr replay/DLQ ownership
 - any connector family not explicitly listed in the current package-level support matrices
 
-Deferred to later P4 only if they can extend the current ownership model without re-opening shared
+Deferred to later Kernel-P-Phase4 only if they can extend the current ownership model without re-opening shared
 architecture boundaries:
 - carefully bounded expansion of existing source or destination families
 - additional connectors that still fit current task/provenance/checkpoint/delivery/governance
   semantics
 - tighter support statements or anti-drift coverage for already-proven shared boundaries
 
-Deferred to P5 or later unless a future change explicitly narrows and re-authorizes them sooner:
+Deferred to Kernel-P-Phase5 or later unless a future change explicitly narrows and re-authorizes them sooner:
 - broader source-runtime/platform capabilities that would re-open checkpoint/progress/recovery
   ownership
 - multi-partition, consumer-group, or long-lived lease/ack coordination semantics
@@ -238,27 +253,29 @@ Enterprise-managed connectors and enterprise-oriented capability layers remain o
 current P4 support surface unless a later change explicitly adds them to the architecture and to
 focused anti-drift coverage.
 
-## P4 closeout / P5 handoff boundary
-Treat completed P4 plus current P4.5 as a bounded pre-production handoff surface, not as proof
-that Zephyr is already a finished production platform.
+## Kernel-P-Phase4 closeout / Kernel-P-Phase5 handoff boundary
+Treat Kernel-P-Phase4 as incomplete until its accepted final closeout record exists. Do not treat
+implemented-pending-review gate records as phase completion, and do not insert a `P4.5` phase
+between Kernel-P-Phase4 and Kernel-P-Phase5.
 
-Current state at the P4/P4.5 boundary:
-- P4 is complete
-- P4.5 is the current pre-P5 authenticity-hardening phase
-- P5 begins only after P4.5 exit criteria are met
+Current state at the Kernel-P-Phase4 boundary:
+- Kernel-P-Phase4 final closeout is not accepted in the current checked-in records
+- P4-G05 and P4-G06 are accepted, so the next required record step is Kernel-P-Phase4 final closeout
+- Kernel-P-Phase5 begins only after Kernel-P-Phase4 final closeout is accepted
 - the current supported connector world is the package-level source and destination support surface
   explicitly named in `packages/it-stream/AGENTS.md`, `packages/uns-stream/AGENTS.md`, and
   `packages/zephyr-ingest/AGENTS.md`
-- P4.5 hardening covers the full retained destination surface, the full retained source surface,
-  and the preserved `airbyte-message-json` `it-stream` input path
+- any future Kernel-P hardening gate that targets connector authenticity must cover the full retained
+  destination surface, the full retained source surface, and the preserved `airbyte-message-json`
+  `it-stream` input path unless the gate explicitly narrows scope
 - expanded source and destination breadth is now architecture-locked against shared-vs-local
   governance drift, delivery drift, and operator-surface drift through focused anti-drift coverage
 - the current support boundary, unsupported/deferred boundary, deployment/config handoff shape,
   runtime/concurrency handoff shape, and operator/metrics/provenance handoff shape are now explicit
-- P4 does not claim distributed runtime ownership, deployment packaging, benchmark harnesses,
+- Kernel-P-Phase4 does not claim distributed runtime ownership, deployment packaging, benchmark harnesses,
   chaos/fault platforms, dashboards/alerting/tracing systems, or broader production guarantees
 
-Initial P5 bench / scale / SLI candidates:
+Initial Kernel-P-Phase5 bench / scale / SLI candidates:
 - first pressure the existing `TaskV1 -> FlowProcessor -> Delivery` path on one representative
   structured flow (`it`) and one representative document flow (`uns`) using already-supported
   sources and destinations rather than inventing a new benchmark-only topology
@@ -270,7 +287,7 @@ Initial P5 bench / scale / SLI candidates:
 - do not treat autoscaling efficiency, fleet-wide utilization, backend-native throughput claims,
   or dashboard-derived SLO policy as part of current support
 
-Initial P5 failure / recovery drill entry points:
+Initial Kernel-P-Phase5 failure / recovery drill entry points:
 - queue intake to worker execution boundary, especially stuck/requeued/orphaned task handling
 - lock acquisition and task ownership boundary, especially the current single-runtime ownership and
   recovery semantics around re-drive rather than distributed lease choreography
@@ -284,15 +301,15 @@ Initial P5 failure / recovery drill entry points:
 - do not treat chaos systems, distributed fault injection, broker partition loss simulation, or
   multi-region failover as part of current support
 
-P5 handoff matrix:
-- P5 inherits the current package-level support matrices and supported subsets as the starting
+Kernel-P-Phase5 handoff matrix:
+- Kernel-P-Phase5 inherits the current package-level support matrices and supported subsets as the starting
   connector boundary; broader connector-family claims remain out of scope until explicitly added
-- P5 inherits the current `zephyr-ingest` handoff shape as the starting deployment/config,
+- Kernel-P-Phase5 inherits the current `zephyr-ingest` handoff shape as the starting deployment/config,
   runtime/concurrency, and operator/provenance boundary
-- P5 should first measure and pressure what already exists: shared execution path behavior, bounded
+- Kernel-P-Phase5 should first measure and pressure what already exists: shared execution path behavior, bounded
   retry/replay/recovery behavior, current operator/reporting surfaces, and the most important
   supported source/destination combinations
-- P5 should first add productionization depth around measurement, drillability, packaging, and
+- Kernel-P-Phase5 should first add productionization depth around measurement, drillability, packaging, and
   operational confidence without re-opening source placement, delivery ownership, or flow-local
   governance boundaries by default
 - anything that requires new connector families, new source-progress vocabularies, destination-

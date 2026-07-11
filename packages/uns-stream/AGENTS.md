@@ -9,6 +9,15 @@ Its job is to:
 
 It should be an implementation provider, not the orchestration owner.
 
+## Kernel-P phase route namespace
+Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
+`Kernel-P-Phase1` through `Kernel-P-Phase4` naming today, with `Kernel-P-Phase5` not started.
+Short forms such as `P2-G06` or `P4-G03` are gate IDs inside the Kernel-P route, not a separate
+older plain-P route.
+
+There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
+`P4.5` wording as current `uns-stream` guidance.
+
 ## Package role
 `uns-stream` is responsible for:
 - service-level processing of document inputs
@@ -26,7 +35,7 @@ It should be an implementation provider, not the orchestration owner.
 - directly define platform-wide delivery semantics
 - force runner design in `zephyr-ingest`
 
-For P3, `uns-stream` should fit behind a flow-agnostic processor interface.
+For Kernel-P-Phase3, `uns-stream` should fit behind a flow-agnostic processor interface.
 It must not remain the hidden center of orchestration.
 
 ## Change discipline
@@ -41,7 +50,7 @@ Do not:
 - make `zephyr-ingest` depend on uns-specific internal helpers
 - smuggle orchestration logic into service helpers
 
-## Preferred direction for P3-M0
+## Preferred direction for Kernel-P-Phase3-M0
 The desired direction is:
 - current behavior continues through an `UnsFlowProcessor`-style integration
 - `zephyr-ingest` orchestrates
@@ -49,13 +58,13 @@ The desired direction is:
 
 This package should provide a clean execution surface, not orchestrator policy.
 
-## Post-P3 boundary decisions
-At P3 end, keep these decisions explicit:
+## Post-Kernel-P-Phase3 boundary decisions
+At Kernel-P-Phase3 end, keep these decisions explicit:
 - `uns-stream` remains the non-structured document flow
 - it should not absorb structured-data checkpoint/protocol semantics
 - it should not reassert itself as the hidden default execution model for all flows
 
-For P4:
+For Kernel-P-Phase4:
 - preserve `uns` quality and contract discipline
 - expand `uns` only where the work is truly document-flow-specific
 - do not use `uns-stream` as a generic home for features that belong in shared orchestration or in
@@ -98,8 +107,9 @@ treated as the stable `uns-stream` source boundary:
 - shared output ownership remains document metadata, partition results, and Zephyr-owned normalized
   elements rather than source-native response envelopes
 
-## P4.5 authenticity-hardening rule
-The full retained `uns-stream` source surface is in P4.5 authenticity-hardening scope:
+## Kernel-P authenticity-hardening rule
+For any explicit Kernel-P authenticity or reality gate, the full retained `uns-stream` source
+surface is in scope unless that gate narrows scope:
 - `http_document_v1`
 - `s3_document_v1`
 - `git_document_v1`
@@ -107,8 +117,8 @@ The full retained `uns-stream` source surface is in P4.5 authenticity-hardening 
 - `confluence_document_v1`
 
 `http_document_v1` as the baseline source and the later-added sources must not use dual
-authenticity standards during P4.5. For `uns`, authenticity hardening includes real fetch plus
-real partition-path combination evidence where that path is part of the supported subset.
+authenticity standards. For `uns`, authenticity hardening includes real fetch plus real
+partition-path combination evidence where that path is part of the supported subset.
 
 The following semantics remain intentionally source-local and should not be normalized further
 right now:

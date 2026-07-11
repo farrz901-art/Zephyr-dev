@@ -8,6 +8,15 @@ It owns stable platform primitives such as:
 - typed errors / error codes
 - contract models that are shared across packages
 
+## Kernel-P phase route namespace
+Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
+`Kernel-P-Phase1`, `Kernel-P-Phase2`, `Kernel-P-Phase3`, and `Kernel-P-Phase4` naming. Short forms
+such as `P3-G01` or `P4-G04` are gate IDs inside the Kernel-P route, not a separate older plain-P
+route.
+
+There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not introduce
+core contracts just because stale wording suggests a `P4.5` phase.
+
 ## What belongs here
 Put things here only if they are genuinely cross-package and stable:
 - typed contracts shared by multiple packages
@@ -61,8 +70,8 @@ If a shape must change:
 - add or update anti-drift tests
 - document compatibility intent in the patch summary
 
-## P3 guidance
-For P3, `zephyr-core` may own only the minimum flow-agnostic vocabulary needed by orchestration, such as:
+## Kernel-P-Phase3 guidance
+For Kernel-P-Phase3, `zephyr-core` may own only the minimum flow-agnostic vocabulary needed by orchestration, such as:
 - task / flow kind vocabulary
 - lifecycle states
 - health result contracts
@@ -71,8 +80,8 @@ For P3, `zephyr-core` may own only the minimum flow-agnostic vocabulary needed b
 But keep this package platform-neutral.
 Do not let `zephyr-core` become a dumping ground for ingest runtime mechanics.
 
-## P3 End-State Boundary Decisions
-After P3-M9, treat these as explicit repository decisions:
+## Kernel-P-Phase3 End-State Boundary Decisions
+After Kernel-P-Phase3, treat these as explicit repository decisions:
 
 Stable enough for `zephyr-core`:
 - `RunContext`
@@ -81,7 +90,7 @@ Stable enough for `zephyr-core`:
 - execution-mode vocabulary used across batch, worker, resume, and replay reporting
 - lifecycle / health contracts already shared by more than one runtime path
 
-Stable enough for P4 to depend on from `zephyr-core`:
+Stable enough for Kernel-P-Phase4 to depend on from `zephyr-core`:
 - shared run/provenance vocabulary
 - cross-package lifecycle and health contracts
 - versioning and error vocabulary already used by more than one real path
@@ -93,7 +102,7 @@ Not ready for promotion yet:
 - task-governance recovery actions
 - `it-stream` checkpoint / state / resume contracts
 
-Promotion bar at P3 end:
+Promotion bar at Kernel-P-Phase3 end:
 - proven across more than one real execution context, and
 - not shaped by a single flow/backend/runtime implementation, and
 - versionable without importing ingest-local mechanics

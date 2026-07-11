@@ -3,14 +3,23 @@
 This file adds `it-stream` package-local guardrails on top of the repository root `AGENTS.md`.
 Use it for `it-stream` recovery, checkpoint, and source/runtime changes.
 
+## Kernel-P phase route namespace
+Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
+`Kernel-P-Phase1`, `Kernel-P-Phase2`, `Kernel-P-Phase3`, and `Kernel-P-Phase4` naming. Short forms
+such as `P3-G05` or `P4-G03` are gate IDs inside the Kernel-P route, not a separate older plain-P
+route.
+
+There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
+`P4.5` wording as current `it-stream` guidance.
+
 ## Package role
 - `it-stream` owns structured-flow parsing and local checkpoint/resume semantics for `it` inputs.
 - It must keep flow-local recovery/runtime behavior in-package and must not push first-generation
   recovery mechanics into shared orchestration surfaces casually.
 
 ## Recovery governance boundary
-Treat the current P4 recovery model as an explicit architecture boundary, not an implementation
-accident.
+Treat the current Kernel-P-Phase4 recovery model as an explicit architecture boundary, not an
+implementation accident.
 
 Keep these concepts distinct:
 - task identity: identifies the requested work
@@ -81,12 +90,13 @@ not a remote source connector:
 - `airbyte-message-json` / legacy message-json path
 
 `airbyte-message-json` remains a real preserved input surface and must receive the same level of
-P4.5 authenticity hardening as the connector-based source set. Its hardening emphasis is protocol,
-corpus, checkpoint/recovery, and replay-relevant path evidence rather than remote-source fetch
-validation.
+any explicit Kernel-P authenticity or reality gate hardening as the connector-based source set. Its
+hardening emphasis is protocol, corpus, checkpoint/recovery, and replay-relevant path evidence
+rather than remote-source fetch validation.
 
-## P4.5 authenticity-hardening rule
-All current retained `it-stream` source surfaces are in P4.5 authenticity-hardening scope:
+## Kernel-P authenticity-hardening rule
+For any explicit Kernel-P authenticity or reality gate, all current retained `it-stream` source
+surfaces are in scope unless that gate narrows scope:
 - `http_json_cursor_v1`
 - `postgresql_incremental_v1`
 - `clickhouse_incremental_v1`
@@ -94,8 +104,7 @@ All current retained `it-stream` source surfaces are in P4.5 authenticity-harden
 - `mongodb_incremental_v1`
 - preserved `airbyte-message-json`
 
-Baseline and later-added `it-stream` surfaces must not use dual authenticity standards during
-P4.5.
+Baseline and later-added `it-stream` surfaces must not use dual authenticity standards.
 
 The following semantics remain intentionally source-local and should not be normalized further
 right now:
@@ -129,5 +138,5 @@ When changing `it-stream` checkpoint/resume behavior:
 - prefer strengthening existing checkpoint/provenance/recovery semantics over creating a parallel
   recovery path
 
-If a future P4/P5 change intentionally expands recovery support, make the boundary change explicit
-here and in focused anti-drift tests in the same patch.
+If a future Kernel-P-Phase4 or Kernel-P-Phase5 change intentionally expands recovery support, make
+the boundary change explicit here and in focused anti-drift tests in the same patch.
