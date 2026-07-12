@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase5-ENTRY-RG0
 phase: Kernel-P-Phase5
 name: Phase5 Entry / Revalidation Gate 0
 mode: Record_Only_Readiness_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 9177a5096789d41c61deda3d6fce44642a771cf9
-accepted_sha: pending_review
+accepted_sha: e34d3a637e691c5d413fa5d68bf918bdbd5cc4e4
 record_only: true
 ---
 
