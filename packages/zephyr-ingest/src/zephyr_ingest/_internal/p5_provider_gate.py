@@ -9,10 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
-from typing import Final, Literal, Mapping, Protocol, cast, runtime_checkable
+from time import monotonic_ns
+from types import MappingProxyType
+from typing import Final, Literal, Mapping, Protocol, Sequence, cast, runtime_checkable
 
 P5_PROVIDER_GATE_SCHEMA_VERSION: Final[int] = 1
 P5_PROVIDER_GATE_PHASE: Final[str] = "Kernel-P-Phase5-P5-G01"
@@ -26,6 +26,15 @@ PUBLIC_PROVIDER_OUTPUT_AVAILABLE: Final[bool] = False
 
 _SAFE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
+_SECRET_ID_SEGMENT_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:^|[_.:-])(?:api[_-]?key|authorization|bearer|cookie|password|private[_-]?key|secret|token)"
+    r"(?:$|[_.:-])",
+    re.IGNORECASE,
+)
+_SECRET_KEY_PREFIX_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:sk|rk|pk)[_.:-](?:live|test|proj)[_.:-]",
+    re.IGNORECASE,
+)
 _SECRET_MARKERS: Final[tuple[str, ...]] = (
     "api_key",
     "apikey",
@@ -74,7 +83,7 @@ class P5ProviderGateExecutionError(RuntimeError):
 
 
 class P5ProviderGateTimeoutError(P5ProviderGateExecutionError):
-    """Raised when a provider exceeds the configured execution deadline."""
+    """Raised when the sealed mock exceeds its configured elapsed-time budget."""
 
 
 RawOutputVisibility = Literal["internal", "evidence"]
@@ -224,6 +233,8 @@ def validate_p5_provider_gate_config_v1(
     """Validate P5-G01 policy and its license/safety metadata."""
 
     _require_safe_id("provider_id", config.provider_id)
+    if _looks_secret_like_id(config.provider_id):
+        raise P5ProviderGateValidationError("provider_id contains secret-like material")
     _require_safe_id("provider_profile", config.provider_profile)
     _require_safe_id("license_id", config.license_id)
     _require_safe_id("safety_profile", config.safety_profile)
@@ -279,6 +290,8 @@ def build_p5_provider_gate_manifest_v1(
         "gpu_runtime_allowed": False,
         "network_allowed_by_default": False,
         "timeout_ms": config.timeout_ms,
+        "timeout_policy": "sealed_mock_elapsed_budget_only",
+        "hard_timeout_cancellation_available": False,
         "max_input_chars": config.max_input_chars,
         "max_output_chars": config.max_output_chars,
         "raw_output_visibility": config.raw_output_visibility,
@@ -327,9 +340,13 @@ def run_p5_provider_v1(
         raise P5ProviderGateBlockedError("provider gate is disabled by default")
     if len(request.input_text) > config.max_input_chars:
         raise P5ProviderGateValidationError("input_text exceeds max_input_chars")
+    if type(provider) is not P5DeterministicMockProvider:
+        raise P5ProviderGateBlockedError(
+            "P5-G01 allows only the sealed P5DeterministicMockProvider adapter"
+        )
 
     descriptor = _validate_provider_descriptor(provider.descriptor, config=config)
-    raw_result = _invoke_provider_with_timeout(
+    raw_result = _invoke_sealed_mock_with_elapsed_budget(
         provider=provider,
         request=request,
         timeout_ms=config.timeout_ms,
@@ -427,17 +444,18 @@ def run_p5_provider_v1(
         "model_download_performed": False,
         "gpu_runtime_used": False,
         "network_used": False,
-        "timeout_enforced": True,
+        "timeout_policy_checked": True,
         "timeout_ms": config.timeout_ms,
+        "hard_timeout_cancellation_claimed": False,
         "output_cap_enforced": True,
         "max_output_chars": config.max_output_chars,
         "candidate_id": candidate_id,
     }
     return P5ProviderGateResult(
-        candidate_payload=candidate_payload,
-        evidence_payload=evidence_payload,
-        public_projection=public_projection,
-        receipt_payload=receipt_payload,
+        candidate_payload=_freeze_mapping(candidate_payload),
+        evidence_payload=_freeze_mapping(evidence_payload),
+        public_projection=_freeze_mapping(public_projection),
+        receipt_payload=_freeze_mapping(receipt_payload),
     )
 
 
@@ -476,7 +494,7 @@ def validate_p5_provider_public_projection_v1(
         "provider_candidate_public_safe_summary",
     )
     _require_safe_id_value(payload, "candidate_id")
-    _require_safe_id_value(payload, "provider_id")
+    _require_public_safe_id_value(payload, "provider_id")
     _require_exact_value(payload, "truth_status", "candidate_not_truth")
     request_sha256 = payload["request_sha256"]
     if not isinstance(request_sha256, str) or not _SHA256_RE.fullmatch(request_sha256):
@@ -495,6 +513,18 @@ def stable_p5_provider_gate_fingerprint_v1(payload: Mapping[str, object]) -> str
     """Return a deterministic SHA-256 fingerprint for a P5-G01 payload."""
 
     return _sha256_json(payload)
+
+
+def to_json_safe_p5_provider_payload_v1(
+    payload: Mapping[str, object],
+) -> dict[str, object]:
+    """Return a detached JSON-safe copy of an immutable provider payload."""
+
+    normalized = _to_json_value(payload)
+    if not isinstance(normalized, dict):
+        raise P5ProviderGateValidationError("provider payload must normalize to a mapping")
+    mapping = cast("dict[object, object]", normalized)
+    return {str(key): value for key, value in mapping.items()}
 
 
 def _validate_request(request: P5ProviderGateRequest) -> None:
@@ -538,23 +568,26 @@ def _validate_provider_descriptor(
     return descriptor
 
 
-def _invoke_provider_with_timeout(
+def _invoke_sealed_mock_with_elapsed_budget(
     *,
-    provider: P5CandidateProvider,
+    provider: P5DeterministicMockProvider,
     request: P5ProviderGateRequest,
     timeout_ms: int,
 ) -> P5ProviderRawResult:
-    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="p5-provider-gate")
-    future = executor.submit(provider.invoke, request)
+    started_ns = monotonic_ns()
+    result: P5ProviderRawResult | None = None
+    failed = False
     try:
-        result = future.result(timeout=timeout_ms / 1000)
-    except FutureTimeoutError as exc:
-        future.cancel()
-        raise P5ProviderGateTimeoutError("provider invocation exceeded timeout_ms") from exc
-    except Exception as exc:
-        raise P5ProviderGateExecutionError("provider invocation failed") from exc
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+        result = provider.invoke(request)
+    except Exception:
+        failed = True
+    if failed:
+        raise P5ProviderGateExecutionError("provider invocation failed") from None
+    if result is None:
+        raise P5ProviderGateExecutionError("provider invocation returned no result")
+    elapsed_ns = monotonic_ns() - started_ns
+    if elapsed_ns > timeout_ms * 1_000_000:
+        raise P5ProviderGateTimeoutError("sealed mock exceeded timeout_ms elapsed budget")
     return result
 
 
@@ -569,7 +602,12 @@ def _normalize_raw_output(payload: Mapping[str, object]) -> dict[str, object]:
 
 def _canonical_json(value: object) -> str:
     try:
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return json.dumps(
+            _to_json_value(value),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
     except (TypeError, ValueError) as exc:
         raise P5ProviderGateValidationError("provider payload must be JSON-safe") from exc
 
@@ -586,6 +624,15 @@ def _require_safe_id_value(payload: Mapping[str, object], field_name: str) -> No
     _require_safe_id(f"public projection {field_name}", value)
 
 
+def _require_public_safe_id_value(payload: Mapping[str, object], field_name: str) -> None:
+    _require_safe_id_value(payload, field_name)
+    value = cast(str, payload[field_name])
+    if _looks_secret_like_id(value):
+        raise P5ProviderGateValidationError(
+            f"public projection {field_name} contains secret-like material"
+        )
+
+
 def _require_exact_value(payload: Mapping[str, object], field_name: str, expected: object) -> None:
     if payload[field_name] != expected or type(payload[field_name]) is not type(expected):
         raise P5ProviderGateValidationError(f"public projection {field_name} is invalid")
@@ -594,6 +641,36 @@ def _require_exact_value(payload: Mapping[str, object], field_name: str, expecte
 def _matched_markers(value: str, markers: tuple[str, ...]) -> tuple[str, ...]:
     normalized = value.lower()
     return tuple(marker for marker in markers if marker in normalized)
+
+
+def _looks_secret_like_id(value: str) -> bool:
+    return bool(_SECRET_ID_SEGMENT_RE.search(value) or _SECRET_KEY_PREFIX_RE.search(value))
+
+
+def _freeze_mapping(payload: Mapping[str, object]) -> Mapping[str, object]:
+    return MappingProxyType({key: _freeze_json_value(value) for key, value in payload.items()})
+
+
+def _freeze_json_value(value: object) -> object:
+    if isinstance(value, Mapping):
+        mapping = cast("Mapping[object, object]", value)
+        return MappingProxyType(
+            {str(key): _freeze_json_value(item) for key, item in mapping.items()}
+        )
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        sequence = cast("Sequence[object]", value)
+        return tuple(_freeze_json_value(item) for item in sequence)
+    return value
+
+
+def _to_json_value(value: object) -> object:
+    if isinstance(value, Mapping):
+        mapping = cast("Mapping[object, object]", value)
+        return {str(key): _to_json_value(item) for key, item in mapping.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        sequence = cast("Sequence[object]", value)
+        return [_to_json_value(item) for item in sequence]
+    return value
 
 
 def _sha256_text(value: str) -> str:

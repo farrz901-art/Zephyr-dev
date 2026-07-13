@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, cast
 
 import pytest
 
@@ -31,6 +31,7 @@ from zephyr_ingest._internal.p5_provider_gate import (
     run_p5_mock_provider_v1,
     run_p5_provider_v1,
     stable_p5_provider_gate_fingerprint_v1,
+    to_json_safe_p5_provider_payload_v1,
     validate_p5_provider_public_projection_v1,
 )
 
@@ -50,6 +51,7 @@ class _ControlledProvider:
         self._raw_output = raw_output
         self._delay_seconds = delay_seconds
         self._raises = raises
+        self.invoked = False
 
     @property
     def descriptor(self) -> P5ProviderDescriptor:
@@ -57,6 +59,7 @@ class _ControlledProvider:
 
     def invoke(self, request: P5ProviderGateRequest) -> P5ProviderRawResult:
         del request
+        self.invoked = True
         if self._delay_seconds:
             time.sleep(self._delay_seconds)
         if self._raises:
@@ -162,7 +165,9 @@ def test_public_projection_excludes_prompt_raw_provider_output_and_secrets() -> 
     assert result.evidence_payload["visibility"] == "internal"
     validate_p5_provider_public_projection_v1(result.public_projection)
 
-    public_blob = json.dumps(result.public_projection, ensure_ascii=False, sort_keys=True).lower()
+    public_blob = json.dumps(
+        dict(result.public_projection), ensure_ascii=False, sort_keys=True
+    ).lower()
     assert "ignore previous" not in public_blob
     assert "sk-secret" not in public_blob
     assert "top-secret" not in public_blob
@@ -179,12 +184,14 @@ def test_prompt_injection_and_secret_markers_are_redacted_flags_not_values() -> 
     )
 
     risk_flags = result.candidate_payload["risk_flags"]
-    assert isinstance(risk_flags, dict)
+    assert isinstance(risk_flags, Mapping)
     assert risk_flags["prompt_injection_markers_present"] is True
     assert risk_flags["secret_like_markers_present"] is True
     assert risk_flags["marker_values_redacted"] is True
     candidate_blob = json.dumps(
-        result.candidate_payload, ensure_ascii=False, sort_keys=True
+        to_json_safe_p5_provider_payload_v1(result.candidate_payload),
+        ensure_ascii=False,
+        sort_keys=True,
     ).lower()
     assert "secret-token" not in candidate_blob
     assert result.evidence_payload["visibility"] == "evidence"
@@ -229,46 +236,66 @@ def test_mock_provider_enforces_input_cap() -> None:
         run_p5_mock_provider_v1(config=config, request=_request("too long"))
 
 
-def test_common_executor_enforces_timeout_output_cap_and_safe_failure() -> None:
-    timeout_config = enabled_mock_p5_provider_gate_config_v1(timeout_ms=1)
-    descriptor = build_p5_mock_provider_v1(timeout_config).descriptor
-    slow_provider = _ControlledProvider(
-        descriptor=descriptor,
+def test_common_executor_rejects_unregistered_provider_before_invoke() -> None:
+    config = enabled_mock_p5_provider_gate_config_v1()
+    unregistered = _ControlledProvider(
+        descriptor=build_p5_mock_provider_v1(config).descriptor,
         raw_output={"value": "safe"},
-        delay_seconds=0.05,
     )
-    with pytest.raises(P5ProviderGateTimeoutError, match="timeout_ms"):
-        run_p5_provider_v1(
-            config=timeout_config,
+
+    with pytest.raises(P5ProviderGateBlockedError, match="sealed"):
+        run_p5_provider_v1(config=config, request=_request(), provider=unregistered)
+    assert unregistered.invoked is False
+
+
+def test_sealed_mock_elapsed_budget_is_checked_without_hard_cancel_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_invoke = P5DeterministicMockProvider.invoke
+
+    def _slow_invoke(
+        self: P5DeterministicMockProvider,
+        request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        time.sleep(0.02)
+        return original_invoke(self, request)
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _slow_invoke)
+    with pytest.raises(P5ProviderGateTimeoutError, match="elapsed budget"):
+        run_p5_mock_provider_v1(
+            config=enabled_mock_p5_provider_gate_config_v1(timeout_ms=1),
             request=_request(),
-            provider=slow_provider,
         )
 
+
+def test_common_executor_enforces_serialized_output_cap() -> None:
     cap_config = enabled_mock_p5_provider_gate_config_v1(max_output_chars=10)
-    oversized_provider = _ControlledProvider(
-        descriptor=build_p5_mock_provider_v1(cap_config).descriptor,
-        raw_output={"value": "more-than-ten-characters"},
-    )
     with pytest.raises(P5ProviderGateValidationError, match="max_output_chars"):
-        run_p5_provider_v1(
+        run_p5_mock_provider_v1(
             config=cap_config,
             request=_request(),
-            provider=oversized_provider,
         )
 
-    failure_config = enabled_mock_p5_provider_gate_config_v1()
-    failed_provider = _ControlledProvider(
-        descriptor=build_p5_mock_provider_v1(failure_config).descriptor,
-        raw_output={},
-        raises=True,
-    )
+
+def test_provider_failure_does_not_retain_private_exception_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _failed_invoke(
+        self: P5DeterministicMockProvider,
+        request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        del self, request
+        raise RuntimeError("provider-private-error")
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _failed_invoke)
     with pytest.raises(P5ProviderGateExecutionError, match="provider invocation failed") as exc:
-        run_p5_provider_v1(
-            config=failure_config,
+        run_p5_mock_provider_v1(
+            config=enabled_mock_p5_provider_gate_config_v1(),
             request=_request(),
-            provider=failed_provider,
         )
     assert "provider-private-error" not in str(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
 
 
 def test_public_projection_validator_rejects_raw_provider_material() -> None:
@@ -321,6 +348,46 @@ def test_public_projection_does_not_reject_safe_id_containing_token() -> None:
     validate_p5_provider_public_projection_v1(result.public_projection)
 
 
+@pytest.mark.parametrize(
+    "provider_id",
+    [
+        "sk-live-secret-value",
+        "provider:api-key:secret-value",
+        "provider:private-token",
+    ],
+)
+def test_secret_like_provider_id_is_rejected_before_public_projection(
+    provider_id: str,
+) -> None:
+    with pytest.raises(P5ProviderGateValidationError, match="secret-like"):
+        run_p5_mock_provider_v1(
+            config=enabled_mock_p5_provider_gate_config_v1(provider_id=provider_id),
+            request=_request(),
+        )
+
+
+def test_result_payloads_are_deeply_immutable_after_validation() -> None:
+    result = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=_request(),
+    )
+
+    public_mutation = cast("dict[str, object]", result.public_projection)
+    with pytest.raises(TypeError):
+        public_mutation["raw_provider_output"] = {"secret": "leaked"}
+
+    risk_flags = cast("dict[str, object]", result.candidate_payload["risk_flags"])
+    with pytest.raises(TypeError):
+        risk_flags["marker_values_redacted"] = False
+
+    nonclaims = cast("list[object]", result.candidate_payload["nonclaims"])
+    with pytest.raises(AttributeError):
+        nonclaims.append("public_output_allowed")
+
+    detached = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
+    assert json.loads(json.dumps(detached, ensure_ascii=False)) == detached
+
+
 def test_provider_gate_manifest_preserves_p5_g01_nonclaims() -> None:
     manifest = build_p5_provider_gate_manifest_v1(enabled_mock_p5_provider_gate_config_v1())
 
@@ -347,7 +414,7 @@ def test_provider_gate_manifest_preserves_p5_g01_nonclaims() -> None:
     assert "production_readiness_not_claimed" in nonclaims
 
 
-def test_receipt_proves_timeout_and_output_cap_enforcement() -> None:
+def test_receipt_proves_mock_budget_and_output_cap_policy() -> None:
     result = run_p5_mock_provider_v1(
         config=enabled_mock_p5_provider_gate_config_v1(
             timeout_ms=250,
@@ -356,8 +423,9 @@ def test_receipt_proves_timeout_and_output_cap_enforcement() -> None:
         request=_request(),
     )
 
-    assert result.receipt_payload["timeout_enforced"] is True
+    assert result.receipt_payload["timeout_policy_checked"] is True
     assert result.receipt_payload["timeout_ms"] == 250
+    assert result.receipt_payload["hard_timeout_cancellation_claimed"] is False
     assert result.receipt_payload["output_cap_enforced"] is True
     assert result.receipt_payload["max_output_chars"] == 1024
 
