@@ -18,6 +18,10 @@ P5_PROVIDER_GATE_SCHEMA_VERSION: Final[int] = 1
 P5_PROVIDER_GATE_PHASE: Final[str] = "Kernel-P-Phase5-P5-G01"
 P5_PROVIDER_GATE_STATUS: Final[str] = "provider_gate_mock_only"
 P5_PUBLIC_PROVIDER_CLASS: Final[str] = "candidate_provider"
+P5_REGISTERED_MOCK_PROVIDER_ID: Final[str] = "p5-g01-mock-provider"
+P5_REGISTERED_MOCK_PROVIDER_PROFILE: Final[str] = "deterministic-mock-no-download"
+P5_REGISTERED_MOCK_LICENSE_ID: Final[str] = "zephyr-internal-test-fixture"
+P5_REGISTERED_MOCK_SAFETY_PROFILE: Final[str] = "candidate-evidence-only-v1"
 
 REAL_PROVIDER_RUNTIME_AVAILABLE: Final[bool] = False
 MODEL_DOWNLOAD_AVAILABLE: Final[bool] = False
@@ -27,15 +31,6 @@ PUBLIC_PROVIDER_OUTPUT_AVAILABLE: Final[bool] = False
 
 _SAFE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
-_SECRET_ID_SEGMENT_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?:^|[_.:-])(?:api[_-]?key|authorization|bearer|cookie|password|private[_-]?key|secret|token)"
-    r"(?:$|[_.:-])",
-    re.IGNORECASE,
-)
-_SECRET_KEY_PREFIX_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(?:sk|rk|pk)[_.:-](?:live|test|proj)[_.:-]",
-    re.IGNORECASE,
-)
 _SECRET_MARKERS: Final[tuple[str, ...]] = (
     "api_key",
     "apikey",
@@ -96,11 +91,11 @@ ProviderLicenseStatus = Literal["test_only_approved"]
 class P5ProviderGateConfig:
     """Safe provider policy for the P5-G01 deterministic mock boundary."""
 
-    provider_id: str = "p5-g01-mock-provider"
-    provider_profile: str = "deterministic-mock-no-download"
-    license_id: str = "zephyr-internal-test-fixture"
+    provider_id: str = P5_REGISTERED_MOCK_PROVIDER_ID
+    provider_profile: str = P5_REGISTERED_MOCK_PROVIDER_PROFILE
+    license_id: str = P5_REGISTERED_MOCK_LICENSE_ID
     license_status: ProviderLicenseStatus = "test_only_approved"
-    safety_profile: str = "candidate-evidence-only-v1"
+    safety_profile: str = P5_REGISTERED_MOCK_SAFETY_PROFILE
     enabled: bool = False
     allow_live_calls: bool = False
     allow_model_download: bool = False
@@ -204,10 +199,10 @@ def default_p5_provider_gate_config_v1() -> P5ProviderGateConfig:
 
 def enabled_mock_p5_provider_gate_config_v1(
     *,
-    provider_id: str = "p5-g01-mock-provider",
-    provider_profile: str = "deterministic-mock-no-download",
-    license_id: str = "zephyr-internal-test-fixture",
-    safety_profile: str = "candidate-evidence-only-v1",
+    provider_id: str = P5_REGISTERED_MOCK_PROVIDER_ID,
+    provider_profile: str = P5_REGISTERED_MOCK_PROVIDER_PROFILE,
+    license_id: str = P5_REGISTERED_MOCK_LICENSE_ID,
+    safety_profile: str = P5_REGISTERED_MOCK_SAFETY_PROFILE,
     timeout_ms: int = 1000,
     max_input_chars: int = 4096,
     max_output_chars: int = 1024,
@@ -234,17 +229,27 @@ def validate_p5_provider_gate_config_v1(
     """Validate P5-G01 policy and its license/safety metadata."""
 
     _require_safe_id("provider_id", config.provider_id)
-    if _looks_secret_like_id(config.provider_id):
-        raise P5ProviderGateValidationError("provider_id contains secret-like material")
     _require_safe_id("provider_profile", config.provider_profile)
     _require_safe_id("license_id", config.license_id)
     _require_safe_id("safety_profile", config.safety_profile)
+    registered_identity = (
+        P5_REGISTERED_MOCK_PROVIDER_ID,
+        P5_REGISTERED_MOCK_PROVIDER_PROFILE,
+        P5_REGISTERED_MOCK_LICENSE_ID,
+        P5_REGISTERED_MOCK_SAFETY_PROFILE,
+    )
+    configured_identity = (
+        config.provider_id,
+        config.provider_profile,
+        config.license_id,
+        config.safety_profile,
+    )
+    if configured_identity != registered_identity:
+        raise P5ProviderGateValidationError(
+            "provider identity metadata is not registered for the deterministic mock"
+        )
     if config.license_status != "test_only_approved":
         raise P5ProviderGateValidationError("license status must be test_only_approved")
-    if config.safety_profile != "candidate-evidence-only-v1":
-        raise P5ProviderGateValidationError(
-            "safety profile must preserve candidate/evidence-only semantics"
-        )
     if config.allow_live_calls:
         raise P5ProviderGateValidationError("live provider calls are not allowed in P5-G01")
     if config.allow_model_download:
@@ -633,10 +638,6 @@ def _require_exact_value(payload: Mapping[str, object], field_name: str, expecte
 def _matched_markers(value: str, markers: tuple[str, ...]) -> tuple[str, ...]:
     normalized = value.lower()
     return tuple(marker for marker in markers if marker in normalized)
-
-
-def _looks_secret_like_id(value: str) -> bool:
-    return bool(_SECRET_ID_SEGMENT_RE.search(value) or _SECRET_KEY_PREFIX_RE.search(value))
 
 
 def _freeze_mapping(payload: Mapping[str, object]) -> Mapping[str, object]:

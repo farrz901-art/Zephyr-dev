@@ -122,7 +122,7 @@ def test_mock_provider_implements_common_interface_and_executor() -> None:
     ) == run_p5_mock_provider_v1(config=config, request=_request())
 
 
-def test_candidate_identity_covers_request_task_profile_and_provider() -> None:
+def test_candidate_identity_covers_request_task_and_profile() -> None:
     base = run_p5_mock_provider_v1(
         config=enabled_mock_p5_provider_gate_config_v1(),
         request=_request("same input"),
@@ -133,22 +133,38 @@ def test_candidate_identity_covers_request_task_profile_and_provider() -> None:
             request_id="req-002",
             input_text="same input",
             artifact_refs=("artifact:elements-jsonl", "artifact:chunks-jsonl"),
-            task_ref="task:p5-g01-other",
-            profile_ref="mock-other-profile",
+            task_ref="task:p5-g01",
         ),
     )
-    changed_provider = run_p5_mock_provider_v1(
-        config=enabled_mock_p5_provider_gate_config_v1(provider_id="mock-provider-b"),
-        request=_request("same input"),
+    changed_task = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=P5ProviderGateRequest(
+            request_id="req-001",
+            input_text="same input",
+            artifact_refs=("artifact:elements-jsonl", "artifact:chunks-jsonl"),
+            task_ref="task:p5-g01-other",
+        ),
+    )
+    changed_profile = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=P5ProviderGateRequest(
+            request_id="req-001",
+            input_text="same input",
+            artifact_refs=("artifact:elements-jsonl", "artifact:chunks-jsonl"),
+            task_ref="task:p5-g01",
+            profile_ref="mock-other-profile",
+        ),
     )
 
     candidate_ids = {
         base.candidate_payload["candidate_id"],
         changed_request.candidate_payload["candidate_id"],
-        changed_provider.candidate_payload["candidate_id"],
+        changed_task.candidate_payload["candidate_id"],
+        changed_profile.candidate_payload["candidate_id"],
     }
-    assert len(candidate_ids) == 3
+    assert len(candidate_ids) == 4
     assert base.candidate_payload["request_id"] == "req-001"
+    assert base.candidate_payload["provider_id"] == "p5-g01-mock-provider"
 
 
 def test_public_projection_excludes_prompt_raw_provider_output_and_secrets() -> None:
@@ -248,6 +264,38 @@ def test_common_executor_rejects_unregistered_provider_before_invoke() -> None:
     assert unregistered.invoked is False
 
 
+def test_common_executor_rejects_mutated_builtin_descriptor_before_invoke(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = enabled_mock_p5_provider_gate_config_v1()
+    provider = P5DeterministicMockProvider(
+        P5ProviderDescriptor(
+            provider_id="ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+            provider_profile="deterministic-mock-no-download",
+            runtime_kind="deterministic_mock",
+            license_id="zephyr-internal-test-fixture",
+            license_status="test_only_approved",
+            safety_profile="candidate-evidence-only-v1",
+        )
+    )
+    invoked = False
+
+    def _unexpected_invoke(
+        self: P5DeterministicMockProvider,
+        request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        nonlocal invoked
+        del self, request
+        invoked = True
+        return P5ProviderRawResult(output_kind="unexpected", raw_output={})
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _unexpected_invoke)
+
+    with pytest.raises(P5ProviderGateBlockedError, match="descriptor does not match"):
+        run_p5_provider_v1(config=config, request=_request(), provider=provider)
+    assert invoked is False
+
+
 def test_sealed_mock_elapsed_budget_is_checked_without_hard_cancel_claim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -338,15 +386,28 @@ def test_public_projection_closed_schema_rejects_unknown_private_material(
         validate_p5_provider_public_projection_v1(valid)
 
 
-def test_public_projection_does_not_reject_safe_id_containing_token() -> None:
-    result = run_p5_mock_provider_v1(
-        config=enabled_mock_p5_provider_gate_config_v1(provider_id="tokenizer-v1"),
-        request=_request(),
-    )
+def test_unregistered_safe_provider_id_is_rejected_before_artifacts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = enabled_mock_p5_provider_gate_config_v1(provider_id="tokenizer-v1")
+    invoked = False
 
-    assert "provider_id" not in result.public_projection
-    assert result.public_projection["provider_class"] == "candidate_provider"
-    validate_p5_provider_public_projection_v1(result.public_projection)
+    def _unexpected_invoke(
+        self: P5DeterministicMockProvider,
+        request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        nonlocal invoked
+        del self, request
+        invoked = True
+        return P5ProviderRawResult(output_kind="unexpected", raw_output={})
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _unexpected_invoke)
+
+    with pytest.raises(P5ProviderGateValidationError, match="not registered"):
+        build_p5_provider_gate_manifest_v1(config)
+    with pytest.raises(P5ProviderGateValidationError, match="not registered"):
+        run_p5_mock_provider_v1(config=config, request=_request())
+    assert invoked is False
 
 
 @pytest.mark.parametrize(
@@ -355,20 +416,34 @@ def test_public_projection_does_not_reject_safe_id_containing_token() -> None:
         "ghp_0123456789abcdefghijklmnopqrstuvwxyz",
         "AKIAIOSFODNN7EXAMPLE",
         "xoxb-1234567890-abcdefghijklmnop",
+        "sk-live-secret-value",
+        "provider:api-key:secret-value",
+        "provider:private-token",
     ],
 )
-def test_credential_shaped_provider_id_is_never_public(provider_id: str) -> None:
-    result = run_p5_mock_provider_v1(
-        config=enabled_mock_p5_provider_gate_config_v1(provider_id=provider_id),
-        request=_request(),
-    )
+def test_credential_shaped_provider_id_is_rejected_before_artifacts(
+    provider_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = enabled_mock_p5_provider_gate_config_v1(provider_id=provider_id)
+    invoked = False
 
-    public_payload = to_json_safe_p5_provider_payload_v1(result.public_projection)
-    public_blob = json.dumps(public_payload, ensure_ascii=False, sort_keys=True)
-    assert "provider_id" not in public_payload
-    assert public_payload["provider_class"] == "candidate_provider"
-    assert provider_id not in public_blob
-    validate_p5_provider_public_projection_v1(public_payload)
+    def _unexpected_invoke(
+        self: P5DeterministicMockProvider,
+        request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        nonlocal invoked
+        del self, request
+        invoked = True
+        return P5ProviderRawResult(output_kind="unexpected", raw_output={})
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _unexpected_invoke)
+
+    with pytest.raises(P5ProviderGateValidationError, match="not registered"):
+        build_p5_provider_gate_manifest_v1(config)
+    with pytest.raises(P5ProviderGateValidationError, match="not registered"):
+        run_p5_mock_provider_v1(config=config, request=_request())
+    assert invoked is False
 
 
 def test_public_projection_rejects_configurable_provider_identity_field() -> None:
@@ -385,21 +460,37 @@ def test_public_projection_rejects_configurable_provider_identity_field() -> Non
 
 
 @pytest.mark.parametrize(
-    "provider_id",
+    "config",
     [
-        "sk-live-secret-value",
-        "provider:api-key:secret-value",
-        "provider:private-token",
+        enabled_mock_p5_provider_gate_config_v1(
+            provider_profile="ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+        ),
+        enabled_mock_p5_provider_gate_config_v1(license_id="AKIAIOSFODNN7EXAMPLE"),
+        enabled_mock_p5_provider_gate_config_v1(safety_profile="xoxb-1234567890-abcdefghijklmnop"),
     ],
 )
-def test_secret_like_provider_id_is_rejected_before_public_projection(
-    provider_id: str,
+def test_unregistered_provider_metadata_is_rejected_before_artifacts(
+    config: P5ProviderGateConfig,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with pytest.raises(P5ProviderGateValidationError, match="secret-like"):
-        run_p5_mock_provider_v1(
-            config=enabled_mock_p5_provider_gate_config_v1(provider_id=provider_id),
-            request=_request(),
-        )
+    invoked = False
+
+    def _unexpected_invoke(
+        self: P5DeterministicMockProvider,
+        request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        nonlocal invoked
+        del self, request
+        invoked = True
+        return P5ProviderRawResult(output_kind="unexpected", raw_output={})
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _unexpected_invoke)
+
+    with pytest.raises(P5ProviderGateValidationError, match="not registered"):
+        build_p5_provider_gate_manifest_v1(config)
+    with pytest.raises(P5ProviderGateValidationError, match="not registered"):
+        run_p5_mock_provider_v1(config=config, request=_request())
+    assert invoked is False
 
 
 def test_result_payloads_are_deeply_immutable_after_validation() -> None:
