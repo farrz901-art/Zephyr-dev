@@ -116,6 +116,9 @@ class P5ProviderGateConfig:
     timeout_ms: int = 1000
     max_input_chars: int = 4096
     max_output_chars: int = 1024
+    max_artifact_refs: int = 64
+    max_reference_chars: int = 8192
+    max_result_payload_chars: int = 16_384
     raw_output_visibility: RawOutputVisibility = "internal"
 
 
@@ -219,6 +222,9 @@ def enabled_mock_p5_provider_gate_config_v1(
     timeout_ms: int = 1000,
     max_input_chars: int = 4096,
     max_output_chars: int = 1024,
+    max_artifact_refs: int = 64,
+    max_reference_chars: int = 8192,
+    max_result_payload_chars: int = 16_384,
     raw_output_visibility: RawOutputVisibility = "internal",
 ) -> P5ProviderGateConfig:
     """Return an enabled config for the deterministic mock provider only."""
@@ -232,6 +238,9 @@ def enabled_mock_p5_provider_gate_config_v1(
         timeout_ms=timeout_ms,
         max_input_chars=max_input_chars,
         max_output_chars=max_output_chars,
+        max_artifact_refs=max_artifact_refs,
+        max_reference_chars=max_reference_chars,
+        max_result_payload_chars=max_result_payload_chars,
         raw_output_visibility=raw_output_visibility,
     )
 
@@ -275,6 +284,12 @@ def validate_p5_provider_gate_config_v1(
         raise P5ProviderGateValidationError("max_input_chars must be within 1..100000")
     if config.max_output_chars <= 0 or config.max_output_chars > 10_000:
         raise P5ProviderGateValidationError("max_output_chars must be within 1..10000")
+    if config.max_artifact_refs <= 0 or config.max_artifact_refs > 1024:
+        raise P5ProviderGateValidationError("max_artifact_refs must be within 1..1024")
+    if config.max_reference_chars <= 0 or config.max_reference_chars > 131_072:
+        raise P5ProviderGateValidationError("max_reference_chars must be within 1..131072")
+    if config.max_result_payload_chars <= 0 or config.max_result_payload_chars > 1_000_000:
+        raise P5ProviderGateValidationError("max_result_payload_chars must be within 1..1000000")
     if config.raw_output_visibility not in ("internal", "evidence"):
         raise P5ProviderGateValidationError("raw output visibility must be internal or evidence")
     return config
@@ -313,6 +328,11 @@ def build_p5_provider_gate_manifest_v1(
         "hard_timeout_cancellation_available": False,
         "max_input_chars": config.max_input_chars,
         "max_output_chars": config.max_output_chars,
+        "output_cap_scope": "raw_provider_output",
+        "max_artifact_refs": config.max_artifact_refs,
+        "max_reference_chars": config.max_reference_chars,
+        "max_result_payload_chars": config.max_result_payload_chars,
+        "result_payload_cap_scope": "aggregate_candidate_evidence_public_receipt",
         "raw_output_visibility": config.raw_output_visibility,
         "public_projection_policy": "closed_schema_redacted_candidate_summary_only",
         "nonclaims": [
@@ -354,7 +374,11 @@ def run_p5_provider_v1(
     """Execute an adapter through the common provider gate."""
 
     config = validate_p5_provider_gate_config_v1(config)
-    _validate_request(request)
+    _validate_request(
+        request,
+        max_artifact_refs=config.max_artifact_refs,
+        max_reference_chars=config.max_reference_chars,
+    )
     if not config.enabled:
         raise P5ProviderGateBlockedError("provider gate is disabled by default")
     if len(request.input_text) > config.max_input_chars:
@@ -478,9 +502,25 @@ def run_p5_provider_v1(
         "timeout_ms": config.timeout_ms,
         "hard_timeout_cancellation_claimed": False,
         "output_cap_enforced": True,
+        "output_cap_scope": "raw_provider_output",
         "max_output_chars": config.max_output_chars,
+        "request_reference_caps_enforced": True,
+        "max_artifact_refs": config.max_artifact_refs,
+        "max_reference_chars": config.max_reference_chars,
+        "result_payload_cap_enforced": True,
+        "result_payload_cap_scope": "aggregate_candidate_evidence_public_receipt",
+        "max_result_payload_chars": config.max_result_payload_chars,
         "candidate_id": candidate_id,
     }
+    _validate_result_payload_cap(
+        (
+            candidate_payload,
+            evidence_payload,
+            public_projection,
+            receipt_payload,
+        ),
+        max_result_payload_chars=config.max_result_payload_chars,
+    )
     return P5ProviderGateResult(
         candidate_payload=_freeze_mapping(candidate_payload),
         evidence_payload=_freeze_mapping(evidence_payload),
@@ -557,15 +597,42 @@ def to_json_safe_p5_provider_payload_v1(
     return {str(key): value for key, value in mapping.items()}
 
 
-def _validate_request(request: P5ProviderGateRequest) -> None:
+def _validate_request(
+    request: P5ProviderGateRequest,
+    *,
+    max_artifact_refs: int,
+    max_reference_chars: int,
+) -> None:
     _require_namespaced_request_ref("request_id", request.request_id, _REQUEST_ID_RE)
     _require_namespaced_request_ref("profile_ref", request.profile_ref, _PROFILE_REF_RE)
     if request.task_ref is not None:
         _require_namespaced_request_ref("task_ref", request.task_ref, _TASK_REF_RE)
+    if len(request.artifact_refs) > max_artifact_refs:
+        raise P5ProviderGateValidationError("artifact_refs exceeds max_artifact_refs")
     if len(set(request.artifact_refs)) != len(request.artifact_refs):
         raise P5ProviderGateValidationError("artifact_refs must not contain duplicates")
     for artifact_ref in request.artifact_refs:
         _require_namespaced_request_ref("artifact_ref", artifact_ref, _ARTIFACT_REF_RE)
+    reference_chars = (
+        len(request.request_id)
+        + len(request.profile_ref)
+        + (len(request.task_ref) if request.task_ref is not None else 0)
+        + sum(len(artifact_ref) for artifact_ref in request.artifact_refs)
+    )
+    if reference_chars > max_reference_chars:
+        raise P5ProviderGateValidationError("request references exceed max_reference_chars")
+
+
+def _validate_result_payload_cap(
+    payloads: Sequence[Mapping[str, object]],
+    *,
+    max_result_payload_chars: int,
+) -> None:
+    serialized_chars = sum(len(_canonical_json(payload)) for payload in payloads)
+    if serialized_chars > max_result_payload_chars:
+        raise P5ProviderGateValidationError(
+            "provider result payloads exceed max_result_payload_chars"
+        )
 
 
 def _validate_provider_descriptor(
