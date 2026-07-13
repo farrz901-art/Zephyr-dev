@@ -17,6 +17,7 @@ from typing import Final, Literal, Mapping, Protocol, Sequence, cast, runtime_ch
 P5_PROVIDER_GATE_SCHEMA_VERSION: Final[int] = 1
 P5_PROVIDER_GATE_PHASE: Final[str] = "Kernel-P-Phase5-P5-G01"
 P5_PROVIDER_GATE_STATUS: Final[str] = "provider_gate_mock_only"
+P5_PUBLIC_PROVIDER_CLASS: Final[str] = "candidate_provider"
 
 REAL_PROVIDER_RUNTIME_AVAILABLE: Final[bool] = False
 MODEL_DOWNLOAD_AVAILABLE: Final[bool] = False
@@ -60,7 +61,7 @@ _PUBLIC_PROJECTION_FIELDS: Final[frozenset[str]] = frozenset(
         "phase",
         "projection_kind",
         "candidate_id",
-        "provider_id",
+        "provider_class",
         "truth_status",
         "request_sha256",
         "artifact_ref_count",
@@ -424,7 +425,7 @@ def run_p5_provider_v1(
         "phase": P5_PROVIDER_GATE_PHASE,
         "projection_kind": "provider_candidate_public_safe_summary",
         "candidate_id": candidate_id,
-        "provider_id": descriptor.provider_id,
+        "provider_class": P5_PUBLIC_PROVIDER_CLASS,
         "truth_status": "candidate_not_truth",
         "request_sha256": request_hash,
         "artifact_ref_count": len(artifact_refs),
@@ -494,7 +495,7 @@ def validate_p5_provider_public_projection_v1(
         "provider_candidate_public_safe_summary",
     )
     _require_safe_id_value(payload, "candidate_id")
-    _require_public_safe_id_value(payload, "provider_id")
+    _require_exact_value(payload, "provider_class", P5_PUBLIC_PROVIDER_CLASS)
     _require_exact_value(payload, "truth_status", "candidate_not_truth")
     request_sha256 = payload["request_sha256"]
     if not isinstance(request_sha256, str) or not _SHA256_RE.fullmatch(request_sha256):
@@ -622,15 +623,6 @@ def _require_safe_id_value(payload: Mapping[str, object], field_name: str) -> No
     if not isinstance(value, str):
         raise P5ProviderGateValidationError(f"public projection {field_name} is invalid")
     _require_safe_id(f"public projection {field_name}", value)
-
-
-def _require_public_safe_id_value(payload: Mapping[str, object], field_name: str) -> None:
-    _require_safe_id_value(payload, field_name)
-    value = cast(str, payload[field_name])
-    if _looks_secret_like_id(value):
-        raise P5ProviderGateValidationError(
-            f"public projection {field_name} contains secret-like material"
-        )
 
 
 def _require_exact_value(payload: Mapping[str, object], field_name: str, expected: object) -> None:

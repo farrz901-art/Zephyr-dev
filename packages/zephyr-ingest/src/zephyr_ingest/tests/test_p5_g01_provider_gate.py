@@ -344,8 +344,44 @@ def test_public_projection_does_not_reject_safe_id_containing_token() -> None:
         request=_request(),
     )
 
-    assert result.public_projection["provider_id"] == "tokenizer-v1"
+    assert "provider_id" not in result.public_projection
+    assert result.public_projection["provider_class"] == "candidate_provider"
     validate_p5_provider_public_projection_v1(result.public_projection)
+
+
+@pytest.mark.parametrize(
+    "provider_id",
+    [
+        "ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+        "AKIAIOSFODNN7EXAMPLE",
+        "xoxb-1234567890-abcdefghijklmnop",
+    ],
+)
+def test_credential_shaped_provider_id_is_never_public(provider_id: str) -> None:
+    result = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(provider_id=provider_id),
+        request=_request(),
+    )
+
+    public_payload = to_json_safe_p5_provider_payload_v1(result.public_projection)
+    public_blob = json.dumps(public_payload, ensure_ascii=False, sort_keys=True)
+    assert "provider_id" not in public_payload
+    assert public_payload["provider_class"] == "candidate_provider"
+    assert provider_id not in public_blob
+    validate_p5_provider_public_projection_v1(public_payload)
+
+
+def test_public_projection_rejects_configurable_provider_identity_field() -> None:
+    payload = dict(
+        run_p5_mock_provider_v1(
+            config=enabled_mock_p5_provider_gate_config_v1(),
+            request=_request(),
+        ).public_projection
+    )
+    payload["provider_id"] = "mock-provider"
+
+    with pytest.raises(P5ProviderGateValidationError, match="forbidden material"):
+        validate_p5_provider_public_projection_v1(payload)
 
 
 @pytest.mark.parametrize(
