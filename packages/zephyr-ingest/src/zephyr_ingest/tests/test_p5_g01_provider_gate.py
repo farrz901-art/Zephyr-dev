@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from typing import Mapping
 
 import pytest
 
@@ -12,19 +14,57 @@ from zephyr_ingest._internal.p5_provider_gate import (
     MODEL_DOWNLOAD_AVAILABLE,
     PUBLIC_PROVIDER_OUTPUT_AVAILABLE,
     REAL_PROVIDER_RUNTIME_AVAILABLE,
+    P5CandidateProvider,
+    P5DeterministicMockProvider,
+    P5ProviderDescriptor,
     P5ProviderGateBlockedError,
     P5ProviderGateConfig,
+    P5ProviderGateExecutionError,
     P5ProviderGateRequest,
+    P5ProviderGateTimeoutError,
     P5ProviderGateValidationError,
+    P5ProviderRawResult,
+    build_p5_mock_provider_v1,
     build_p5_provider_gate_manifest_v1,
     default_p5_provider_gate_config_v1,
     enabled_mock_p5_provider_gate_config_v1,
     run_p5_mock_provider_v1,
+    run_p5_provider_v1,
     stable_p5_provider_gate_fingerprint_v1,
     validate_p5_provider_public_projection_v1,
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+
+class _ControlledProvider:
+    def __init__(
+        self,
+        *,
+        descriptor: P5ProviderDescriptor,
+        raw_output: Mapping[str, object],
+        delay_seconds: float = 0.0,
+        raises: bool = False,
+    ) -> None:
+        self._descriptor = descriptor
+        self._raw_output = raw_output
+        self._delay_seconds = delay_seconds
+        self._raises = raises
+
+    @property
+    def descriptor(self) -> P5ProviderDescriptor:
+        return self._descriptor
+
+    def invoke(self, request: P5ProviderGateRequest) -> P5ProviderRawResult:
+        del request
+        if self._delay_seconds:
+            time.sleep(self._delay_seconds)
+        if self._raises:
+            raise RuntimeError("provider-private-error")
+        return P5ProviderRawResult(
+            output_kind="controlled_mock_output",
+            raw_output=self._raw_output,
+        )
 
 
 def _request(input_text: str = "alpha document text") -> P5ProviderGateRequest:
@@ -64,6 +104,48 @@ def test_enabled_mock_provider_is_deterministic_and_candidate_only() -> None:
     assert stable_p5_provider_gate_fingerprint_v1(first.candidate_payload) == (
         stable_p5_provider_gate_fingerprint_v1(second.candidate_payload)
     )
+
+
+def test_mock_provider_implements_common_interface_and_executor() -> None:
+    config = enabled_mock_p5_provider_gate_config_v1()
+    provider = build_p5_mock_provider_v1(config)
+
+    assert isinstance(provider, P5DeterministicMockProvider)
+    assert isinstance(provider, P5CandidateProvider)
+    assert run_p5_provider_v1(
+        config=config,
+        request=_request(),
+        provider=provider,
+    ) == run_p5_mock_provider_v1(config=config, request=_request())
+
+
+def test_candidate_identity_covers_request_task_profile_and_provider() -> None:
+    base = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=_request("same input"),
+    )
+    changed_request = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=P5ProviderGateRequest(
+            request_id="req-002",
+            input_text="same input",
+            artifact_refs=("artifact:elements-jsonl", "artifact:chunks-jsonl"),
+            task_ref="task:p5-g01-other",
+            profile_ref="mock-other-profile",
+        ),
+    )
+    changed_provider = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(provider_id="mock-provider-b"),
+        request=_request("same input"),
+    )
+
+    candidate_ids = {
+        base.candidate_payload["candidate_id"],
+        changed_request.candidate_payload["candidate_id"],
+        changed_provider.candidate_payload["candidate_id"],
+    }
+    assert len(candidate_ids) == 3
+    assert base.candidate_payload["request_id"] == "req-001"
 
 
 def test_public_projection_excludes_prompt_raw_provider_output_and_secrets() -> None:
@@ -147,6 +229,48 @@ def test_mock_provider_enforces_input_cap() -> None:
         run_p5_mock_provider_v1(config=config, request=_request("too long"))
 
 
+def test_common_executor_enforces_timeout_output_cap_and_safe_failure() -> None:
+    timeout_config = enabled_mock_p5_provider_gate_config_v1(timeout_ms=1)
+    descriptor = build_p5_mock_provider_v1(timeout_config).descriptor
+    slow_provider = _ControlledProvider(
+        descriptor=descriptor,
+        raw_output={"value": "safe"},
+        delay_seconds=0.05,
+    )
+    with pytest.raises(P5ProviderGateTimeoutError, match="timeout_ms"):
+        run_p5_provider_v1(
+            config=timeout_config,
+            request=_request(),
+            provider=slow_provider,
+        )
+
+    cap_config = enabled_mock_p5_provider_gate_config_v1(max_output_chars=10)
+    oversized_provider = _ControlledProvider(
+        descriptor=build_p5_mock_provider_v1(cap_config).descriptor,
+        raw_output={"value": "more-than-ten-characters"},
+    )
+    with pytest.raises(P5ProviderGateValidationError, match="max_output_chars"):
+        run_p5_provider_v1(
+            config=cap_config,
+            request=_request(),
+            provider=oversized_provider,
+        )
+
+    failure_config = enabled_mock_p5_provider_gate_config_v1()
+    failed_provider = _ControlledProvider(
+        descriptor=build_p5_mock_provider_v1(failure_config).descriptor,
+        raw_output={},
+        raises=True,
+    )
+    with pytest.raises(P5ProviderGateExecutionError, match="provider invocation failed") as exc:
+        run_p5_provider_v1(
+            config=failure_config,
+            request=_request(),
+            provider=failed_provider,
+        )
+    assert "provider-private-error" not in str(exc.value)
+
+
 def test_public_projection_validator_rejects_raw_provider_material() -> None:
     with pytest.raises(P5ProviderGateValidationError, match="forbidden material"):
         validate_p5_provider_public_projection_v1(
@@ -165,12 +289,55 @@ def test_public_projection_validator_rejects_raw_provider_material() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "unknown_value",
+    [
+        "C:/Users/private/model.bin",
+        "sk-live-123456",
+    ],
+)
+def test_public_projection_closed_schema_rejects_unknown_private_material(
+    unknown_value: str,
+) -> None:
+    valid = dict(
+        run_p5_mock_provider_v1(
+            config=enabled_mock_p5_provider_gate_config_v1(),
+            request=_request(),
+        ).public_projection
+    )
+    valid["note"] = unknown_value
+
+    with pytest.raises(P5ProviderGateValidationError, match="forbidden material"):
+        validate_p5_provider_public_projection_v1(valid)
+
+
+def test_public_projection_does_not_reject_safe_id_containing_token() -> None:
+    result = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(provider_id="tokenizer-v1"),
+        request=_request(),
+    )
+
+    assert result.public_projection["provider_id"] == "tokenizer-v1"
+    validate_p5_provider_public_projection_v1(result.public_projection)
+
+
 def test_provider_gate_manifest_preserves_p5_g01_nonclaims() -> None:
     manifest = build_p5_provider_gate_manifest_v1(enabled_mock_p5_provider_gate_config_v1())
 
     assert manifest["gate_status"] == "provider_gate_mock_only"
     assert manifest["network_allowed_by_default"] is False
-    assert manifest["public_projection_policy"] == "redacted_candidate_summary_only"
+    assert manifest["public_projection_policy"] == ("closed_schema_redacted_candidate_summary_only")
+    assert manifest["runtime_kind"] == "deterministic_mock"
+    assert manifest["license"] == {
+        "license_id": "zephyr-internal-test-fixture",
+        "status": "test_only_approved",
+        "scope": "internal_test_fixture_only",
+    }
+    assert manifest["safety"] == {
+        "profile": "candidate-evidence-only-v1",
+        "candidate_only": True,
+        "raw_output_public": False,
+    }
     nonclaims = manifest["nonclaims"]
     assert isinstance(nonclaims, list)
     assert "real_OCR_runtime_not_claimed" in nonclaims
@@ -178,6 +345,21 @@ def test_provider_gate_manifest_preserves_p5_g01_nonclaims() -> None:
     assert "model_download_not_claimed" in nonclaims
     assert "GPU_runtime_not_claimed" in nonclaims
     assert "production_readiness_not_claimed" in nonclaims
+
+
+def test_receipt_proves_timeout_and_output_cap_enforcement() -> None:
+    result = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(
+            timeout_ms=250,
+            max_output_chars=1024,
+        ),
+        request=_request(),
+    )
+
+    assert result.receipt_payload["timeout_enforced"] is True
+    assert result.receipt_payload["timeout_ms"] == 250
+    assert result.receipt_payload["output_cap_enforced"] is True
+    assert result.receipt_payload["max_output_chars"] == 1024
 
 
 def test_provider_gate_runtime_flags_remain_disabled() -> None:

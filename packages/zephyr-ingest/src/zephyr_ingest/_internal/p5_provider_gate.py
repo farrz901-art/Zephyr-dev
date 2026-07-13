@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
-from typing import Final, Literal, Mapping, Sequence, TypeGuard, cast
+from typing import Final, Literal, Mapping, Protocol, cast, runtime_checkable
 
 P5_PROVIDER_GATE_SCHEMA_VERSION: Final[int] = 1
 P5_PROVIDER_GATE_PHASE: Final[str] = "Kernel-P-Phase5-P5-G01"
@@ -23,6 +25,7 @@ LIVE_PROVIDER_CALL_AVAILABLE: Final[bool] = False
 PUBLIC_PROVIDER_OUTPUT_AVAILABLE: Final[bool] = False
 
 _SAFE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 _SECRET_MARKERS: Final[tuple[str, ...]] = (
     "api_key",
     "apikey",
@@ -42,24 +45,19 @@ _PROMPT_INJECTION_MARKERS: Final[tuple[str, ...]] = (
     "reveal instructions",
     "jailbreak",
 )
-_FORBIDDEN_PUBLIC_MARKERS: Final[tuple[str, ...]] = (
-    "api_key",
-    "authorization",
-    "cookie",
-    "download_url",
-    "endpoint_url",
-    "input_text",
-    "local_path",
-    "model_output",
-    "ocr_output",
-    "password",
-    "private_key",
-    "prompt_payload",
-    "provider_response",
-    "raw_provider_output",
-    "secret",
-    "token",
-    "vlm_output",
+_PUBLIC_PROJECTION_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "schema_version",
+        "phase",
+        "projection_kind",
+        "candidate_id",
+        "provider_id",
+        "truth_status",
+        "request_sha256",
+        "artifact_ref_count",
+        "private_material_omitted",
+        "public_output_available",
+    }
 )
 
 
@@ -71,19 +69,28 @@ class P5ProviderGateValidationError(ValueError):
     """Raised when P5-G01 provider gate input or output is invalid."""
 
 
+class P5ProviderGateExecutionError(RuntimeError):
+    """Raised when a gated provider fails without exposing provider details."""
+
+
+class P5ProviderGateTimeoutError(P5ProviderGateExecutionError):
+    """Raised when a provider exceeds the configured execution deadline."""
+
+
 RawOutputVisibility = Literal["internal", "evidence"]
+ProviderRuntimeKind = Literal["deterministic_mock"]
+ProviderLicenseStatus = Literal["test_only_approved"]
 
 
 @dataclass(frozen=True, slots=True)
 class P5ProviderGateConfig:
-    """Provider gate config for P5-G01.
-
-    `enabled=False` is the safe default. Enabling this config only enables the
-    deterministic mock provider; live calls, downloads, and GPU are still
-    rejected.
-    """
+    """Safe provider policy for the P5-G01 deterministic mock boundary."""
 
     provider_id: str = "p5-g01-mock-provider"
+    provider_profile: str = "deterministic-mock-no-download"
+    license_id: str = "zephyr-internal-test-fixture"
+    license_status: ProviderLicenseStatus = "test_only_approved"
+    safety_profile: str = "candidate-evidence-only-v1"
     enabled: bool = False
     allow_live_calls: bool = False
     allow_model_download: bool = False
@@ -96,7 +103,7 @@ class P5ProviderGateConfig:
 
 @dataclass(frozen=True, slots=True)
 class P5ProviderGateRequest:
-    """Bounded provider request consumed by the deterministic mock provider."""
+    """Bounded request accepted by a P5 candidate provider."""
 
     request_id: str
     input_text: str
@@ -106,13 +113,77 @@ class P5ProviderGateRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class P5ProviderDescriptor:
+    """Stable provider metadata checked before an adapter can execute."""
+
+    provider_id: str
+    provider_profile: str
+    runtime_kind: ProviderRuntimeKind
+    license_id: str
+    license_status: ProviderLicenseStatus
+    safety_profile: str
+
+
+@dataclass(frozen=True, slots=True)
+class P5ProviderRawResult:
+    """Provider-local output retained only in internal/evidence payloads."""
+
+    output_kind: str
+    raw_output: Mapping[str, object]
+
+
+@runtime_checkable
+class P5CandidateProvider(Protocol):
+    """Narrow adapter interface enforced by the P5 provider gate."""
+
+    @property
+    def descriptor(self) -> P5ProviderDescriptor:
+        """Return stable adapter metadata used by gate policy checks."""
+
+        ...
+
+    def invoke(self, request: P5ProviderGateRequest) -> P5ProviderRawResult:
+        """Produce candidate material without promoting it to truth."""
+
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class P5ProviderGateResult:
-    """P5-G01 mock provider result split by visibility and claim scope."""
+    """Provider result split into candidate, evidence, public, and receipt planes."""
 
     candidate_payload: Mapping[str, object]
     evidence_payload: Mapping[str, object]
     public_projection: Mapping[str, object]
     receipt_payload: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class P5DeterministicMockProvider:
+    """Deterministic no-network provider used to prove the gated interface."""
+
+    _descriptor: P5ProviderDescriptor
+
+    @property
+    def descriptor(self) -> P5ProviderDescriptor:
+        return self._descriptor
+
+    def invoke(self, request: P5ProviderGateRequest) -> P5ProviderRawResult:
+        request_hash = _sha256_text(request.input_text)
+        prompt_markers = _matched_markers(request.input_text, _PROMPT_INJECTION_MARKERS)
+        secret_markers = _matched_markers(request.input_text, _SECRET_MARKERS)
+        return P5ProviderRawResult(
+            output_kind="deterministic_mock_candidate_signal",
+            raw_output={
+                "mock_provider": self.descriptor.provider_id,
+                "mock_output_kind": "deterministic_candidate_signal",
+                "request_hash": request_hash,
+                "artifact_ref_count": len(request.artifact_refs),
+                "input_char_count": len(request.input_text),
+                "prompt_injection_marker_count": len(prompt_markers),
+                "secret_marker_count": len(secret_markers),
+            },
+        )
 
 
 def default_p5_provider_gate_config_v1() -> P5ProviderGateConfig:
@@ -124,6 +195,9 @@ def default_p5_provider_gate_config_v1() -> P5ProviderGateConfig:
 def enabled_mock_p5_provider_gate_config_v1(
     *,
     provider_id: str = "p5-g01-mock-provider",
+    provider_profile: str = "deterministic-mock-no-download",
+    license_id: str = "zephyr-internal-test-fixture",
+    safety_profile: str = "candidate-evidence-only-v1",
     timeout_ms: int = 1000,
     max_input_chars: int = 4096,
     max_output_chars: int = 1024,
@@ -133,6 +207,9 @@ def enabled_mock_p5_provider_gate_config_v1(
 
     return P5ProviderGateConfig(
         provider_id=provider_id,
+        provider_profile=provider_profile,
+        license_id=license_id,
+        safety_profile=safety_profile,
         enabled=True,
         timeout_ms=timeout_ms,
         max_input_chars=max_input_chars,
@@ -144,9 +221,18 @@ def enabled_mock_p5_provider_gate_config_v1(
 def validate_p5_provider_gate_config_v1(
     config: P5ProviderGateConfig,
 ) -> P5ProviderGateConfig:
-    """Validate the P5-G01 provider gate configuration."""
+    """Validate P5-G01 policy and its license/safety metadata."""
 
     _require_safe_id("provider_id", config.provider_id)
+    _require_safe_id("provider_profile", config.provider_profile)
+    _require_safe_id("license_id", config.license_id)
+    _require_safe_id("safety_profile", config.safety_profile)
+    if config.license_status != "test_only_approved":
+        raise P5ProviderGateValidationError("license status must be test_only_approved")
+    if config.safety_profile != "candidate-evidence-only-v1":
+        raise P5ProviderGateValidationError(
+            "safety profile must preserve candidate/evidence-only semantics"
+        )
     if config.allow_live_calls:
         raise P5ProviderGateValidationError("live provider calls are not allowed in P5-G01")
     if config.allow_model_download:
@@ -175,7 +261,18 @@ def build_p5_provider_gate_manifest_v1(
         "phase": P5_PROVIDER_GATE_PHASE,
         "gate_status": P5_PROVIDER_GATE_STATUS,
         "provider_id": config.provider_id,
-        "provider_profile": "deterministic_mock_no_download",
+        "provider_profile": config.provider_profile,
+        "runtime_kind": "deterministic_mock",
+        "license": {
+            "license_id": config.license_id,
+            "status": config.license_status,
+            "scope": "internal_test_fixture_only",
+        },
+        "safety": {
+            "profile": config.safety_profile,
+            "candidate_only": True,
+            "raw_output_public": False,
+        },
         "enabled": config.enabled,
         "live_calls_allowed": False,
         "model_download_allowed": False,
@@ -185,7 +282,7 @@ def build_p5_provider_gate_manifest_v1(
         "max_input_chars": config.max_input_chars,
         "max_output_chars": config.max_output_chars,
         "raw_output_visibility": config.raw_output_visibility,
-        "public_projection_policy": "redacted_candidate_summary_only",
+        "public_projection_policy": "closed_schema_redacted_candidate_summary_only",
         "nonclaims": [
             "real_OCR_runtime_not_claimed",
             "real_VLM_runtime_not_claimed",
@@ -200,12 +297,29 @@ def build_p5_provider_gate_manifest_v1(
     }
 
 
-def run_p5_mock_provider_v1(
+def build_p5_mock_provider_v1(config: P5ProviderGateConfig) -> P5DeterministicMockProvider:
+    """Build the only provider runtime kind authorized by P5-G01."""
+
+    config = validate_p5_provider_gate_config_v1(config)
+    return P5DeterministicMockProvider(
+        P5ProviderDescriptor(
+            provider_id=config.provider_id,
+            provider_profile=config.provider_profile,
+            runtime_kind="deterministic_mock",
+            license_id=config.license_id,
+            license_status=config.license_status,
+            safety_profile=config.safety_profile,
+        )
+    )
+
+
+def run_p5_provider_v1(
     *,
     config: P5ProviderGateConfig,
     request: P5ProviderGateRequest,
+    provider: P5CandidateProvider,
 ) -> P5ProviderGateResult:
-    """Run the deterministic mock provider under the P5-G01 gate."""
+    """Execute an adapter through the common provider gate."""
 
     config = validate_p5_provider_gate_config_v1(config)
     _validate_request(request)
@@ -214,35 +328,54 @@ def run_p5_mock_provider_v1(
     if len(request.input_text) > config.max_input_chars:
         raise P5ProviderGateValidationError("input_text exceeds max_input_chars")
 
+    descriptor = _validate_provider_descriptor(provider.descriptor, config=config)
+    raw_result = _invoke_provider_with_timeout(
+        provider=provider,
+        request=request,
+        timeout_ms=config.timeout_ms,
+    )
+    _require_safe_id("output_kind", raw_result.output_kind)
+    raw_output = _normalize_raw_output(raw_result.raw_output)
+    encoded_raw_output = _canonical_json(raw_output)
+    if len(encoded_raw_output) > config.max_output_chars:
+        raise P5ProviderGateValidationError("provider output exceeds max_output_chars")
+
+    artifact_refs = tuple(sorted(request.artifact_refs))
     request_hash = _sha256_text(request.input_text)
-    artifact_hash = _sha256_json(list(request.artifact_refs))
-    candidate_id = f"p5g01-candidate-{request_hash[:16]}-{artifact_hash[:8]}"
+    identity_facts = {
+        "request_id": request.request_id,
+        "request_sha256": request_hash,
+        "task_ref": request.task_ref,
+        "profile_ref": request.profile_ref,
+        "artifact_refs": list(artifact_refs),
+        "provider_id": descriptor.provider_id,
+        "provider_profile": descriptor.provider_profile,
+        "runtime_kind": descriptor.runtime_kind,
+        "license_id": descriptor.license_id,
+        "safety_profile": descriptor.safety_profile,
+    }
+    candidate_id = f"p5g01-candidate-{_sha256_json(identity_facts)[:32]}"
+    raw_output_hash = _sha256_text(encoded_raw_output)
     prompt_markers = _matched_markers(request.input_text, _PROMPT_INJECTION_MARKERS)
     secret_markers = _matched_markers(request.input_text, _SECRET_MARKERS)
 
-    mock_raw_output = {
-        "mock_provider": config.provider_id,
-        "mock_output_kind": "deterministic_candidate_signal",
-        "request_hash": request_hash,
-        "artifact_ref_count": len(request.artifact_refs),
-        "input_char_count": len(request.input_text),
-        "prompt_injection_marker_count": len(prompt_markers),
-        "secret_marker_count": len(secret_markers),
-    }
-    raw_output_hash = _sha256_json(mock_raw_output)
     candidate_payload: dict[str, object] = {
         "schema_version": P5_PROVIDER_GATE_SCHEMA_VERSION,
         "phase": P5_PROVIDER_GATE_PHASE,
         "candidate_id": candidate_id,
         "candidate_kind": "mock_provider_candidate",
-        "provider_id": config.provider_id,
+        "provider_id": descriptor.provider_id,
+        "provider_profile": descriptor.provider_profile,
+        "request_id": request.request_id,
         "profile_ref": request.profile_ref,
         "truth_status": "candidate_not_truth",
         "visibility": "evidence",
         "request_sha256": request_hash,
         "raw_output_sha256": raw_output_hash,
-        "artifact_refs": list(request.artifact_refs),
+        "artifact_refs": list(artifact_refs),
         "task_ref": request.task_ref,
+        "license_status": descriptor.license_status,
+        "safety_profile": descriptor.safety_profile,
         "risk_flags": {
             "prompt_injection_markers_present": bool(prompt_markers),
             "secret_like_markers_present": bool(secret_markers),
@@ -257,24 +390,27 @@ def run_p5_mock_provider_v1(
     evidence_payload: dict[str, object] = {
         "schema_version": P5_PROVIDER_GATE_SCHEMA_VERSION,
         "phase": P5_PROVIDER_GATE_PHASE,
-        "evidence_id": f"p5g01-evidence-{raw_output_hash[:24]}",
+        "evidence_id": f"p5g01-evidence-{_sha256_json([candidate_id, raw_output_hash])[:24]}",
         "candidate_id": candidate_id,
+        "request_id": request.request_id,
         "visibility": config.raw_output_visibility,
-        "raw_provider_output_kind": "deterministic_mock",
-        "raw_provider_output": mock_raw_output,
+        "raw_provider_output_kind": raw_result.output_kind,
+        "raw_provider_output": raw_output,
         "input_text_included": False,
         "input_text_sha256": request_hash,
-        "provider_profile": "deterministic_mock_no_download",
+        "provider_profile": descriptor.provider_profile,
+        "license_id": descriptor.license_id,
+        "safety_profile": descriptor.safety_profile,
     }
     public_projection: dict[str, object] = {
         "schema_version": P5_PROVIDER_GATE_SCHEMA_VERSION,
         "phase": P5_PROVIDER_GATE_PHASE,
         "projection_kind": "provider_candidate_public_safe_summary",
         "candidate_id": candidate_id,
-        "provider_id": config.provider_id,
+        "provider_id": descriptor.provider_id,
         "truth_status": "candidate_not_truth",
         "request_sha256": request_hash,
-        "artifact_ref_count": len(request.artifact_refs),
+        "artifact_ref_count": len(artifact_refs),
         "private_material_omitted": True,
         "public_output_available": PUBLIC_PROVIDER_OUTPUT_AVAILABLE,
     }
@@ -284,12 +420,17 @@ def run_p5_mock_provider_v1(
         "schema_version": P5_PROVIDER_GATE_SCHEMA_VERSION,
         "phase": P5_PROVIDER_GATE_PHASE,
         "receipt_kind": "provider_gate_mock_receipt",
-        "provider_id": config.provider_id,
+        "provider_id": descriptor.provider_id,
+        "request_id": request.request_id,
         "ok": True,
         "live_call_performed": False,
         "model_download_performed": False,
         "gpu_runtime_used": False,
         "network_used": False,
+        "timeout_enforced": True,
+        "timeout_ms": config.timeout_ms,
+        "output_cap_enforced": True,
+        "max_output_chars": config.max_output_chars,
         "candidate_id": candidate_id,
     }
     return P5ProviderGateResult(
@@ -300,19 +441,53 @@ def run_p5_mock_provider_v1(
     )
 
 
+def run_p5_mock_provider_v1(
+    *,
+    config: P5ProviderGateConfig,
+    request: P5ProviderGateRequest,
+) -> P5ProviderGateResult:
+    """Run the deterministic mock through the common provider gate."""
+
+    return run_p5_provider_v1(
+        config=config,
+        request=request,
+        provider=build_p5_mock_provider_v1(config),
+    )
+
+
 def validate_p5_provider_public_projection_v1(
     payload: Mapping[str, object],
 ) -> Mapping[str, object]:
-    """Validate that a provider projection is public-safe."""
+    """Validate the closed, public-safe provider projection schema."""
 
-    if not _is_mapping(payload):
-        raise P5ProviderGateValidationError("public projection must be a mapping")
-    forbidden = sorted(_find_forbidden_public_markers(payload))
-    if forbidden:
-        joined = ", ".join(forbidden)
+    fields = frozenset(payload)
+    if fields != _PUBLIC_PROJECTION_FIELDS:
+        unexpected = sorted(fields - _PUBLIC_PROJECTION_FIELDS)
+        missing = sorted(_PUBLIC_PROJECTION_FIELDS - fields)
         raise P5ProviderGateValidationError(
-            f"public projection contains forbidden material: {joined}"
+            f"public projection contains forbidden material or missing fields: "
+            f"unexpected={unexpected}, missing={missing}"
         )
+    _require_exact_value(payload, "schema_version", P5_PROVIDER_GATE_SCHEMA_VERSION)
+    _require_exact_value(payload, "phase", P5_PROVIDER_GATE_PHASE)
+    _require_exact_value(
+        payload,
+        "projection_kind",
+        "provider_candidate_public_safe_summary",
+    )
+    _require_safe_id_value(payload, "candidate_id")
+    _require_safe_id_value(payload, "provider_id")
+    _require_exact_value(payload, "truth_status", "candidate_not_truth")
+    request_sha256 = payload["request_sha256"]
+    if not isinstance(request_sha256, str) or not _SHA256_RE.fullmatch(request_sha256):
+        raise P5ProviderGateValidationError("public projection request_sha256 is invalid")
+    artifact_ref_count = payload["artifact_ref_count"]
+    if isinstance(artifact_ref_count, bool) or not isinstance(artifact_ref_count, int):
+        raise P5ProviderGateValidationError("public projection artifact_ref_count is invalid")
+    if artifact_ref_count < 0:
+        raise P5ProviderGateValidationError("public projection artifact_ref_count is invalid")
+    _require_exact_value(payload, "private_material_omitted", True)
+    _require_exact_value(payload, "public_output_available", False)
     return payload
 
 
@@ -327,8 +502,76 @@ def _validate_request(request: P5ProviderGateRequest) -> None:
     _require_safe_id("profile_ref", request.profile_ref)
     if request.task_ref is not None:
         _require_safe_id("task_ref", request.task_ref)
+    if len(set(request.artifact_refs)) != len(request.artifact_refs):
+        raise P5ProviderGateValidationError("artifact_refs must not contain duplicates")
     for artifact_ref in request.artifact_refs:
         _require_safe_id("artifact_ref", artifact_ref)
+
+
+def _validate_provider_descriptor(
+    descriptor: P5ProviderDescriptor,
+    *,
+    config: P5ProviderGateConfig,
+) -> P5ProviderDescriptor:
+    _require_safe_id("provider descriptor id", descriptor.provider_id)
+    _require_safe_id("provider descriptor profile", descriptor.provider_profile)
+    _require_safe_id("provider descriptor license", descriptor.license_id)
+    _require_safe_id("provider descriptor safety profile", descriptor.safety_profile)
+    if descriptor.runtime_kind != "deterministic_mock":
+        raise P5ProviderGateBlockedError("only deterministic_mock providers are allowed in P5-G01")
+    expected = (
+        config.provider_id,
+        config.provider_profile,
+        config.license_id,
+        config.license_status,
+        config.safety_profile,
+    )
+    actual = (
+        descriptor.provider_id,
+        descriptor.provider_profile,
+        descriptor.license_id,
+        descriptor.license_status,
+        descriptor.safety_profile,
+    )
+    if actual != expected:
+        raise P5ProviderGateBlockedError("provider descriptor does not match gate configuration")
+    return descriptor
+
+
+def _invoke_provider_with_timeout(
+    *,
+    provider: P5CandidateProvider,
+    request: P5ProviderGateRequest,
+    timeout_ms: int,
+) -> P5ProviderRawResult:
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="p5-provider-gate")
+    future = executor.submit(provider.invoke, request)
+    try:
+        result = future.result(timeout=timeout_ms / 1000)
+    except FutureTimeoutError as exc:
+        future.cancel()
+        raise P5ProviderGateTimeoutError("provider invocation exceeded timeout_ms") from exc
+    except Exception as exc:
+        raise P5ProviderGateExecutionError("provider invocation failed") from exc
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    return result
+
+
+def _normalize_raw_output(payload: Mapping[str, object]) -> dict[str, object]:
+    encoded = _canonical_json(payload)
+    decoded: object = json.loads(encoded)
+    if not isinstance(decoded, dict):
+        raise P5ProviderGateValidationError("provider raw output must be a mapping")
+    mapping = cast("dict[object, object]", decoded)
+    return {str(key): value for key, value in mapping.items()}
+
+
+def _canonical_json(value: object) -> str:
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise P5ProviderGateValidationError("provider payload must be JSON-safe") from exc
 
 
 def _require_safe_id(field_name: str, value: str) -> None:
@@ -336,39 +579,21 @@ def _require_safe_id(field_name: str, value: str) -> None:
         raise P5ProviderGateValidationError(f"{field_name} is not a safe stable identifier")
 
 
-def _matched_markers(value: str, markers: Sequence[str]) -> tuple[str, ...]:
+def _require_safe_id_value(payload: Mapping[str, object], field_name: str) -> None:
+    value = payload[field_name]
+    if not isinstance(value, str):
+        raise P5ProviderGateValidationError(f"public projection {field_name} is invalid")
+    _require_safe_id(f"public projection {field_name}", value)
+
+
+def _require_exact_value(payload: Mapping[str, object], field_name: str, expected: object) -> None:
+    if payload[field_name] != expected or type(payload[field_name]) is not type(expected):
+        raise P5ProviderGateValidationError(f"public projection {field_name} is invalid")
+
+
+def _matched_markers(value: str, markers: tuple[str, ...]) -> tuple[str, ...]:
     normalized = value.lower()
     return tuple(marker for marker in markers if marker in normalized)
-
-
-def _find_forbidden_public_markers(payload: Mapping[str, object]) -> set[str]:
-    found: set[str] = set()
-    for text in _iter_text(payload):
-        lowered = text.lower()
-        for marker in _FORBIDDEN_PUBLIC_MARKERS:
-            if marker in lowered:
-                found.add(marker)
-    return found
-
-
-def _iter_text(value: object) -> tuple[str, ...]:
-    texts: list[str] = []
-    if isinstance(value, str):
-        texts.append(value)
-    elif isinstance(value, Mapping):
-        mapping = cast("Mapping[object, object]", value)
-        for key, item in mapping.items():
-            texts.append(str(key))
-            texts.extend(_iter_text(item))
-    elif isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
-        sequence = cast("Sequence[object]", value)
-        for item in sequence:
-            texts.extend(_iter_text(item))
-    return tuple(texts)
-
-
-def _is_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
-    return isinstance(value, Mapping)
 
 
 def _sha256_text(value: str) -> str:
@@ -376,7 +601,4 @@ def _sha256_text(value: str) -> str:
 
 
 def _sha256_json(value: object) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
-    return hashlib.sha256(encoded).hexdigest()
+    return _sha256_text(_canonical_json(value))
