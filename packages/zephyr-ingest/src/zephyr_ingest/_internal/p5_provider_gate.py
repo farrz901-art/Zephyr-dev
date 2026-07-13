@@ -22,6 +22,7 @@ P5_REGISTERED_MOCK_PROVIDER_ID: Final[str] = "p5-g01-mock-provider"
 P5_REGISTERED_MOCK_PROVIDER_PROFILE: Final[str] = "deterministic-mock-no-download"
 P5_REGISTERED_MOCK_LICENSE_ID: Final[str] = "zephyr-internal-test-fixture"
 P5_REGISTERED_MOCK_SAFETY_PROFILE: Final[str] = "candidate-evidence-only-v1"
+P5_REFERENCE_ENCODING: Final[str] = "opaque_sha256_v1"
 
 REAL_PROVIDER_RUNTIME_AVAILABLE: Final[bool] = False
 MODEL_DOWNLOAD_AVAILABLE: Final[bool] = False
@@ -31,6 +32,17 @@ PUBLIC_PROVIDER_OUTPUT_AVAILABLE: Final[bool] = False
 
 _SAFE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
+_REQUEST_ID_RE: Final[re.Pattern[str]] = re.compile(r"^req-[a-z0-9][a-z0-9-]{0,63}$")
+_PROFILE_REF_RE: Final[re.Pattern[str]] = re.compile(r"^mock-[a-z0-9][a-z0-9-]{0,63}$")
+_TASK_REF_RE: Final[re.Pattern[str]] = re.compile(r"^task:[a-z0-9][a-z0-9-]{0,63}$")
+_ARTIFACT_REF_RE: Final[re.Pattern[str]] = re.compile(r"^artifact:[a-z0-9][a-z0-9-]{0,63}$")
+_SECRET_LIKE_METADATA_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:gh[pousr]_|github_pat_|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-)"
+    r"|(?:^|[_.:-])(?:api[_-]?key|authorization|bearer|cookie|password|private[_-]?key|secret|token)"
+    r"(?:$|[_.:-])"
+    r"|(?:^|[_.:-])(?:sk|rk|pk)[_.:-](?:live|test|proj)(?:$|[_.:-])",
+    re.IGNORECASE,
+)
 _SECRET_MARKERS: Final[tuple[str, ...]] = (
     "api_key",
     "apikey",
@@ -85,6 +97,7 @@ class P5ProviderGateTimeoutError(P5ProviderGateExecutionError):
 RawOutputVisibility = Literal["internal", "evidence"]
 ProviderRuntimeKind = Literal["deterministic_mock"]
 ProviderLicenseStatus = Literal["test_only_approved"]
+OpaqueRefKind = Literal["artifact", "profile", "request", "task"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,13 +376,21 @@ def run_p5_provider_v1(
     if len(encoded_raw_output) > config.max_output_chars:
         raise P5ProviderGateValidationError("provider output exceeds max_output_chars")
 
-    artifact_refs = tuple(sorted(request.artifact_refs))
+    artifact_refs = tuple(
+        _opaque_request_ref("artifact", artifact_ref)
+        for artifact_ref in sorted(request.artifact_refs)
+    )
+    request_ref = _opaque_request_ref("request", request.request_id)
+    profile_ref = _opaque_request_ref("profile", request.profile_ref)
+    task_ref = (
+        _opaque_request_ref("task", request.task_ref) if request.task_ref is not None else None
+    )
     request_hash = _sha256_text(request.input_text)
     identity_facts = {
-        "request_id": request.request_id,
+        "request_ref": request_ref,
         "request_sha256": request_hash,
-        "task_ref": request.task_ref,
-        "profile_ref": request.profile_ref,
+        "task_ref": task_ref,
+        "profile_ref": profile_ref,
         "artifact_refs": list(artifact_refs),
         "provider_id": descriptor.provider_id,
         "provider_profile": descriptor.provider_profile,
@@ -389,14 +410,15 @@ def run_p5_provider_v1(
         "candidate_kind": "mock_provider_candidate",
         "provider_id": descriptor.provider_id,
         "provider_profile": descriptor.provider_profile,
-        "request_id": request.request_id,
-        "profile_ref": request.profile_ref,
+        "request_ref": request_ref,
+        "profile_ref": profile_ref,
         "truth_status": "candidate_not_truth",
         "visibility": "evidence",
+        "reference_encoding": P5_REFERENCE_ENCODING,
         "request_sha256": request_hash,
         "raw_output_sha256": raw_output_hash,
         "artifact_refs": list(artifact_refs),
-        "task_ref": request.task_ref,
+        "task_ref": task_ref,
         "license_status": descriptor.license_status,
         "safety_profile": descriptor.safety_profile,
         "risk_flags": {
@@ -415,8 +437,9 @@ def run_p5_provider_v1(
         "phase": P5_PROVIDER_GATE_PHASE,
         "evidence_id": f"p5g01-evidence-{_sha256_json([candidate_id, raw_output_hash])[:24]}",
         "candidate_id": candidate_id,
-        "request_id": request.request_id,
+        "request_ref": request_ref,
         "visibility": config.raw_output_visibility,
+        "reference_encoding": P5_REFERENCE_ENCODING,
         "raw_provider_output_kind": raw_result.output_kind,
         "raw_provider_output": raw_output,
         "input_text_included": False,
@@ -444,8 +467,9 @@ def run_p5_provider_v1(
         "phase": P5_PROVIDER_GATE_PHASE,
         "receipt_kind": "provider_gate_mock_receipt",
         "provider_id": descriptor.provider_id,
-        "request_id": request.request_id,
+        "request_ref": request_ref,
         "ok": True,
+        "reference_encoding": P5_REFERENCE_ENCODING,
         "live_call_performed": False,
         "model_download_performed": False,
         "gpu_runtime_used": False,
@@ -534,14 +558,14 @@ def to_json_safe_p5_provider_payload_v1(
 
 
 def _validate_request(request: P5ProviderGateRequest) -> None:
-    _require_safe_id("request_id", request.request_id)
-    _require_safe_id("profile_ref", request.profile_ref)
+    _require_namespaced_request_ref("request_id", request.request_id, _REQUEST_ID_RE)
+    _require_namespaced_request_ref("profile_ref", request.profile_ref, _PROFILE_REF_RE)
     if request.task_ref is not None:
-        _require_safe_id("task_ref", request.task_ref)
+        _require_namespaced_request_ref("task_ref", request.task_ref, _TASK_REF_RE)
     if len(set(request.artifact_refs)) != len(request.artifact_refs):
         raise P5ProviderGateValidationError("artifact_refs must not contain duplicates")
     for artifact_ref in request.artifact_refs:
-        _require_safe_id("artifact_ref", artifact_ref)
+        _require_namespaced_request_ref("artifact_ref", artifact_ref, _ARTIFACT_REF_RE)
 
 
 def _validate_provider_descriptor(
@@ -621,6 +645,22 @@ def _canonical_json(value: object) -> str:
 def _require_safe_id(field_name: str, value: str) -> None:
     if not _SAFE_ID_RE.fullmatch(value):
         raise P5ProviderGateValidationError(f"{field_name} is not a safe stable identifier")
+
+
+def _require_namespaced_request_ref(
+    field_name: str,
+    value: str,
+    pattern: re.Pattern[str],
+) -> None:
+    _require_safe_id(field_name, value)
+    if _SECRET_LIKE_METADATA_RE.search(value):
+        raise P5ProviderGateValidationError(f"{field_name} contains secret-like material")
+    if not pattern.fullmatch(value):
+        raise P5ProviderGateValidationError(f"{field_name} is not a registered reference shape")
+
+
+def _opaque_request_ref(kind: OpaqueRefKind, value: str) -> str:
+    return f"p5g01-{kind}-{_sha256_text(value)[:32]}"
 
 
 def _require_safe_id_value(payload: Mapping[str, object], field_name: str) -> None:

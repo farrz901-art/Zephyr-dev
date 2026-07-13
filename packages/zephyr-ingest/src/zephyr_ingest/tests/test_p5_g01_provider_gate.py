@@ -163,8 +163,130 @@ def test_candidate_identity_covers_request_task_and_profile() -> None:
         changed_profile.candidate_payload["candidate_id"],
     }
     assert len(candidate_ids) == 4
-    assert base.candidate_payload["request_id"] == "req-001"
+    assert "request_id" not in base.candidate_payload
+    assert str(base.candidate_payload["request_ref"]).startswith("p5g01-request-")
+    assert base.candidate_payload["reference_encoding"] == "opaque_sha256_v1"
     assert base.candidate_payload["provider_id"] == "p5-g01-mock-provider"
+
+
+def test_request_metadata_is_deterministically_opaque_in_all_result_payloads() -> None:
+    request = P5ProviderGateRequest(
+        request_id="req-sensitiveopaque123",
+        input_text="safe input",
+        artifact_refs=("artifact:opaque-source-a", "artifact:opaque-source-b"),
+        task_ref="task:sensitiveopaque123",
+        profile_ref="mock-sensitiveopaque123",
+    )
+    first = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=request,
+    )
+    second = run_p5_mock_provider_v1(
+        config=enabled_mock_p5_provider_gate_config_v1(),
+        request=request,
+    )
+
+    assert first == second
+    assert str(first.candidate_payload["request_ref"]).startswith("p5g01-request-")
+    assert str(first.candidate_payload["profile_ref"]).startswith("p5g01-profile-")
+    assert str(first.candidate_payload["task_ref"]).startswith("p5g01-task-")
+    artifact_refs_value = first.candidate_payload["artifact_refs"]
+    assert isinstance(artifact_refs_value, tuple)
+    artifact_refs = cast("tuple[object, ...]", artifact_refs_value)
+    assert all(str(ref).startswith("p5g01-artifact-") for ref in artifact_refs)
+
+    serialized_payloads = tuple(
+        json.dumps(
+            to_json_safe_p5_provider_payload_v1(payload),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        for payload in (
+            first.candidate_payload,
+            first.evidence_payload,
+            first.public_projection,
+            first.receipt_payload,
+        )
+    )
+    raw_metadata = (
+        request.request_id,
+        request.profile_ref,
+        request.task_ref,
+        *request.artifact_refs,
+    )
+    assert all(value is not None for value in raw_metadata)
+    for value in raw_metadata:
+        assert isinstance(value, str)
+        assert all(value not in payload for payload in serialized_payloads)
+
+
+@pytest.mark.parametrize(
+    "provider_request, error",
+    [
+        (
+            P5ProviderGateRequest(
+                request_id="ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+                input_text="safe",
+            ),
+            "secret-like",
+        ),
+        (
+            P5ProviderGateRequest(
+                request_id="req-001",
+                input_text="safe",
+                profile_ref="mock-token-secret",
+            ),
+            "secret-like",
+        ),
+        (
+            P5ProviderGateRequest(
+                request_id="req-001",
+                input_text="safe",
+                task_ref="task:sk-live-secret-value",
+            ),
+            "secret-like",
+        ),
+        (
+            P5ProviderGateRequest(
+                request_id="req-001",
+                input_text="safe",
+                artifact_refs=("artifact:private-key-secret",),
+            ),
+            "secret-like",
+        ),
+        (
+            P5ProviderGateRequest(
+                request_id="unscoped-request",
+                input_text="safe",
+            ),
+            "registered reference shape",
+        ),
+    ],
+)
+def test_request_metadata_credentials_and_unscoped_refs_are_rejected_before_invoke(
+    provider_request: P5ProviderGateRequest,
+    error: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    invoked = False
+
+    def _unexpected_invoke(
+        self: P5DeterministicMockProvider,
+        provider_request: P5ProviderGateRequest,
+    ) -> P5ProviderRawResult:
+        nonlocal invoked
+        del self, provider_request
+        invoked = True
+        return P5ProviderRawResult(output_kind="unexpected", raw_output={})
+
+    monkeypatch.setattr(P5DeterministicMockProvider, "invoke", _unexpected_invoke)
+
+    with pytest.raises(P5ProviderGateValidationError, match=error):
+        run_p5_mock_provider_v1(
+            config=enabled_mock_p5_provider_gate_config_v1(),
+            request=provider_request,
+        )
+    assert invoked is False
 
 
 def test_public_projection_excludes_prompt_raw_provider_output_and_secrets() -> None:
