@@ -353,6 +353,8 @@ def test_writer_registers_all_four_planes_and_detector_is_clean(
     assert descriptors["p5_ocr_provider_receipt"]["visibility"] == "evidence"
     assert written.manifest["source_ref"]["source_id"] == "source:selected-image"
     assert written.manifest["source_ref"]["source_uri"] is None
+    assert written.manifest["metadata"]["model_download_authority_granted"] is False
+    assert "model_download_performed" not in written.manifest["metadata"]
 
 
 def test_writer_rejects_result_bound_to_a_different_request(

@@ -365,7 +365,7 @@ def write_p5_paddleocr_artifacts_v1(
         metadata={
             "phase": P5_PADDLEOCR_PHASE,
             "candidate_only": True,
-            "model_download_performed": False,
+            "model_download_authority_granted": False,
         },
     )
     decoded: object = json.loads(manifest_path.read_text(encoding="utf-8"))
