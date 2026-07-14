@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, cast
 
@@ -26,10 +27,12 @@ from uns_stream.mineru_candidate import (
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
     MineruDependencyMissingError,
+    MineruDependencyProbeTimeoutError,
     MineruExecutionError,
     MineruModelAssets,
     MineruModelAssetsMissingError,
     MineruModelAssetsValidationError,
+    MineruProcessTreeTerminationError,
     MineruTimeoutError,
     probe_mineru_dependency_v1,
     resolve_mineru_config_path_v1,
@@ -412,7 +415,7 @@ def test_dependency_probe_maps_worker_tree_timeout_to_safe_error(
         raise subprocess.TimeoutExpired([str(runtime_python)], timeout=0.001)
 
     monkeypatch.setattr(candidate, "_run_worker_process", _timeout)
-    with pytest.raises(MineruDependencyMissingError, match="probe timed out"):
+    with pytest.raises(MineruDependencyProbeTimeoutError, match="probe timed out"):
         probe_mineru_dependency_v1(
             runtime_python,
             cuda_toolkit_root=cuda_toolkit_root,
@@ -702,7 +705,12 @@ def test_worker_timeout_invokes_process_tree_cancellation(
     run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
     terminated_pids: list[int] = []
 
-    def _terminate(process: subprocess.Popen[bytes]) -> None:
+    def _terminate(
+        process: subprocess.Popen[bytes],
+        *,
+        windows_job: object,
+    ) -> None:
+        del windows_job
         terminated_pids.append(process.pid)
         process.kill()
         process.wait(timeout=5)
@@ -718,6 +726,79 @@ def test_worker_timeout_invokes_process_tree_cancellation(
         )
 
     assert len(terminated_pids) == 1
+
+
+def test_worker_timeout_terminates_nested_process_before_it_can_continue(tmp_path: Path) -> None:
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+    ready_path = tmp_path / "child-ready.txt"
+    survived_path = tmp_path / "child-survived.txt"
+    child_code = (
+        "import pathlib,sys,time; "
+        "time.sleep(2); "
+        "pathlib.Path(sys.argv[1]).write_text('survived', encoding='utf-8')"
+    )
+    parent_code = (
+        "import pathlib,subprocess,sys,time; "
+        "child=subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[3]]); "
+        "pathlib.Path(sys.argv[2]).write_text(str(child.pid), encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_worker(
+            [
+                sys.executable,
+                "-c",
+                parent_code,
+                child_code,
+                str(ready_path),
+                str(survived_path),
+            ],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=tmp_path,
+            env=dict(os.environ),
+        )
+
+    assert ready_path.is_file()
+    time.sleep(1.5)
+    assert not survived_path.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object boundary")
+def test_windows_job_cancellation_ignores_ambient_executable_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ambient_root = tmp_path / "attacker-controlled-root"
+    ambient_taskkill = ambient_root / "System32" / "taskkill.exe"
+    ambient_taskkill.parent.mkdir(parents=True)
+    ambient_taskkill.write_bytes(b"untrusted")
+    monkeypatch.setenv("SYSTEMROOT", str(ambient_root))
+    monkeypatch.setenv("WINDIR", str(ambient_root))
+    monkeypatch.setenv("PATH", str(ambient_taskkill.parent))
+
+    candidate.validate_mineru_process_tree_cancellation_v1()
+
+
+def test_windows_job_cancellation_failure_is_visible_and_kills_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _FailingJob:
+        def terminate(self) -> None:
+            raise MineruProcessTreeTerminationError("cancellation failed")
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    monkeypatch.setattr(candidate.os, "name", "nt")
+    terminate = cast(
+        "Callable[..., None]",
+        getattr(candidate, "_terminate_process_tree"),
+    )
+
+    with pytest.raises(MineruProcessTreeTerminationError, match="cancellation failed"):
+        terminate(process, windows_job=_FailingJob())
+
+    assert process.poll() is not None
 
 
 def test_worker_normalization_marks_exact_content_unverified_and_bounded() -> None:

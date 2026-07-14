@@ -20,6 +20,7 @@ _REQUIRED_TORCHVISION_VERSION = "0.23.0+cu128"
 _REQUIRED_TORCH_CUDA_BUILD_VERSION = "12.8"
 _REQUIRED_CUDA_TOOLKIT_VERSION = "11.8.0"
 _ALLOWED_MEDIA_TYPES = {"application/pdf", "image/jpeg", "image/png"}
+_START_TOKEN = b"ZEPHYR_MINERU_START_V1\n"
 
 
 class _DoParse(Protocol):
@@ -386,6 +387,7 @@ def _sha256_json(value: object) -> str:
 def main() -> int:
     args = _parse_args()
     try:
+        _await_parent_start()
         _install_network_guard()
         runtime_profile = _runtime_profile()
         if args.probe:
@@ -418,6 +420,11 @@ def main() -> int:
         payload = {"ok": False, "error_type": type(exc).__name__}
     _write_result(args.result_path, payload, max_output_bytes=args.max_output_bytes)
     return 0 if payload.get("ok") is True else 2
+
+
+def _await_parent_start() -> None:
+    if sys.stdin.buffer.read(len(_START_TOKEN)) != _START_TOKEN:
+        raise RuntimeError("MinerU worker start authority is unavailable")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
@@ -10,7 +11,7 @@ import re
 import signal
 import subprocess
 import tempfile
-from contextlib import suppress
+from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Final, Mapping, cast
@@ -72,10 +73,55 @@ _REQUIRED_CUDA_DLLS: Final[tuple[str, ...]] = (
     "nvrtc64_112_0.dll",
     "nvrtc-builtins64_118.dll",
 )
+_WORKER_START_TOKEN: Final[bytes] = b"ZEPHYR_MINERU_START_V1\n"
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: Final[int] = 9
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: Final[int] = 0x00002000
+_PROCESS_TERMINATE: Final[int] = 0x0001
+_PROCESS_SET_QUOTA: Final[int] = 0x0100
+
+
+class _JobObjectBasicLimitInformation(ctypes.Structure):
+    _fields_ = (
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", wintypes.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", wintypes.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", wintypes.DWORD),
+        ("SchedulingClass", wintypes.DWORD),
+    )
+
+
+class _IoCounters(ctypes.Structure):
+    _fields_ = (
+        ("ReadOperationCount", ctypes.c_uint64),
+        ("WriteOperationCount", ctypes.c_uint64),
+        ("OtherOperationCount", ctypes.c_uint64),
+        ("ReadTransferCount", ctypes.c_uint64),
+        ("WriteTransferCount", ctypes.c_uint64),
+        ("OtherTransferCount", ctypes.c_uint64),
+    )
+
+
+class _JobObjectExtendedLimitInformation(ctypes.Structure):
+    _fields_ = (
+        ("BasicLimitInformation", _JobObjectBasicLimitInformation),
+        ("IoInfo", _IoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    )
 
 
 class MineruDependencyMissingError(RuntimeError):
     """Raised when the exact external MinerU runtime is unavailable."""
+
+
+class MineruDependencyProbeTimeoutError(MineruDependencyMissingError):
+    """Raised when the isolated dependency probe exhausts its elapsed-time budget."""
 
 
 class MineruModelAssetsMissingError(RuntimeError):
@@ -92,6 +138,29 @@ class MineruExecutionError(RuntimeError):
 
 class MineruTimeoutError(MineruExecutionError):
     """Raised when the isolated MinerU worker exceeds its hard timeout."""
+
+
+class MineruProcessTreeTerminationError(MineruExecutionError):
+    """Raised when fail-closed worker process-tree cancellation cannot be completed."""
+
+
+@dataclass(frozen=True, slots=True)
+class _WindowsProcessJob:
+    handle: int
+
+    def terminate(self) -> None:
+        terminate_job = _windows_api(
+            "TerminateJobObject",
+            (ctypes.c_void_p, wintypes.UINT),
+            wintypes.BOOL,
+        )
+        if not bool(terminate_job(ctypes.c_void_p(self.handle), 1)):
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows process-tree cancellation failed"
+            )
+
+    def close(self) -> None:
+        _close_windows_handle(self.handle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,7 +351,9 @@ def probe_mineru_dependency_v1(
             )
             payload = _read_worker_payload(result_path, max_output_bytes=4096)
         except subprocess.TimeoutExpired as exc:
-            raise MineruDependencyMissingError("MinerU dependency probe timed out") from exc
+            raise MineruDependencyProbeTimeoutError("MinerU dependency probe timed out") from exc
+        except MineruProcessTreeTerminationError:
+            raise
         except (OSError, MineruExecutionError) as exc:
             raise MineruDependencyMissingError("MinerU external runtime probe failed") from exc
     if returncode != 0 or payload.get("ok") is not True:
@@ -735,6 +806,7 @@ def _run_worker_process(
     cwd: Path,
     env: Mapping[str, str],
 ) -> int:
+    validate_mineru_process_tree_cancellation_v1()
     creationflags = 0x00000200 if os.name == "nt" else 0
     process = subprocess.Popen(
         command,
@@ -746,43 +818,74 @@ def _run_worker_process(
         cwd=cwd,
         env=env,
     )
+    windows_job: _WindowsProcessJob | None = None
     try:
-        process.communicate(input=input_bytes, timeout=timeout_seconds)
+        if os.name == "nt":
+            windows_job = _create_windows_process_job(process)
+        process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
-        _terminate_process_tree(process)
+        _terminate_process_tree(process, windows_job=windows_job)
         raise
+    finally:
+        if windows_job is not None:
+            windows_job.close()
     return process.returncode
 
 
-def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
+def _terminate_process_tree(
+    process: subprocess.Popen[bytes],
+    *,
+    windows_job: _WindowsProcessJob | None = None,
+) -> None:
     if os.name == "nt":
-        taskkill = _windows_taskkill_path()
-        if taskkill is not None:
-            with suppress(OSError, subprocess.TimeoutExpired):
-                subprocess.run(
-                    [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
-                    check=False,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=10,
-                )
+        if windows_job is None:
+            _kill_root_process(process)
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows process-tree cancellation job is unavailable"
+            )
+        try:
+            windows_job.terminate()
+        except MineruProcessTreeTerminationError:
+            _kill_root_process(process)
+            raise
     else:
         kill_process_group = cast(
             "Callable[[int, int], None] | None",
             getattr(os, "killpg", None),
         )
         kill_signal = cast("int | None", getattr(signal, "SIGKILL", None))
-        if kill_process_group is not None and kill_signal is not None:
-            with suppress(ProcessLookupError):
-                kill_process_group(process.pid, kill_signal)
-    if process.poll() is None:
-        with suppress(OSError):
-            process.kill()
+        if kill_process_group is None or kill_signal is None:
+            _kill_root_process(process)
+            raise MineruProcessTreeTerminationError(
+                "MinerU POSIX process-group cancellation is unavailable"
+            )
+        try:
+            kill_process_group(process.pid, kill_signal)
+        except ProcessLookupError:
+            pass
+        except OSError as exc:
+            _kill_root_process(process)
+            raise MineruProcessTreeTerminationError(
+                "MinerU POSIX process-group cancellation failed"
+            ) from exc
     try:
         process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        with suppress(OSError):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _kill_root_process(process)
+        raise MineruProcessTreeTerminationError(
+            "MinerU worker did not exit after process-tree cancellation"
+        ) from exc
+
+
+def _kill_root_process(process: subprocess.Popen[bytes]) -> None:
+    try:
+        if process.poll() is None:
             process.kill()
+        process.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise MineruProcessTreeTerminationError(
+            "MinerU worker root process could not be terminated"
+        ) from exc
 
 
 def _worker_environment(
@@ -835,12 +938,121 @@ def _trusted_worker_path(runtime_python: Path) -> str:
     return str(runtime_python.parent)
 
 
-def _windows_taskkill_path() -> Path | None:
-    raw_root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR")
-    if not raw_root:
-        return None
-    candidate = Path(raw_root).expanduser().resolve() / "System32" / "taskkill.exe"
-    return candidate if candidate.is_file() else None
+def validate_mineru_process_tree_cancellation_v1() -> None:
+    """Fail closed unless this host exposes the registered tree-cancellation primitive."""
+
+    if os.name == "nt":
+        job = _create_windows_kill_on_close_job()
+        job.close()
+        return
+    if not callable(getattr(os, "killpg", None)) or getattr(signal, "SIGKILL", None) is None:
+        raise MineruProcessTreeTerminationError(
+            "MinerU POSIX process-group cancellation is unavailable"
+        )
+
+
+def _windows_api(
+    name: str,
+    argtypes: tuple[object, ...],
+    restype: object,
+) -> Callable[..., object]:
+    win_dll_factory = cast(
+        "Callable[..., object] | None",
+        getattr(ctypes, "WinDLL", None),
+    )
+    if win_dll_factory is None:
+        raise MineruProcessTreeTerminationError("Windows Job Object API is unavailable")
+    try:
+        kernel32 = win_dll_factory("kernel32", use_last_error=True)
+        function = getattr(kernel32, name, None)
+    except (OSError, TypeError, ValueError) as exc:
+        raise MineruProcessTreeTerminationError("Windows Job Object API is unavailable") from exc
+    if not callable(function):
+        raise MineruProcessTreeTerminationError("Windows Job Object API is unavailable")
+    setattr(function, "argtypes", list(argtypes))
+    setattr(function, "restype", restype)
+    return function
+
+
+def _create_windows_kill_on_close_job() -> _WindowsProcessJob:
+    create_job = _windows_api(
+        "CreateJobObjectW",
+        (ctypes.c_void_p, ctypes.c_wchar_p),
+        ctypes.c_void_p,
+    )
+    raw_handle = create_job(None, None)
+    if not isinstance(raw_handle, int) or raw_handle <= 0:
+        raise MineruProcessTreeTerminationError("Windows Job Object could not be created")
+    job = _WindowsProcessJob(handle=raw_handle)
+    limits = _JobObjectExtendedLimitInformation()
+    limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    set_information = _windows_api(
+        "SetInformationJobObject",
+        (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD),
+        wintypes.BOOL,
+    )
+    if not bool(
+        set_information(
+            ctypes.c_void_p(job.handle),
+            _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+            ctypes.byref(limits),
+            ctypes.sizeof(limits),
+        )
+    ):
+        job.close()
+        raise MineruProcessTreeTerminationError("Windows Job Object policy could not be set")
+    return job
+
+
+def _create_windows_process_job(process: subprocess.Popen[bytes]) -> _WindowsProcessJob:
+    job = _create_windows_kill_on_close_job()
+    open_process = _windows_api(
+        "OpenProcess",
+        (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD),
+        ctypes.c_void_p,
+    )
+    raw_process_handle = open_process(
+        _PROCESS_TERMINATE | _PROCESS_SET_QUOTA,
+        False,
+        process.pid,
+    )
+    if not isinstance(raw_process_handle, int) or raw_process_handle <= 0:
+        job.close()
+        _kill_root_process(process)
+        raise MineruProcessTreeTerminationError(
+            "MinerU Windows worker process handle could not be opened"
+        )
+    assign_process = _windows_api(
+        "AssignProcessToJobObject",
+        (ctypes.c_void_p, ctypes.c_void_p),
+        wintypes.BOOL,
+    )
+    try:
+        assigned = bool(
+            assign_process(
+                ctypes.c_void_p(job.handle),
+                ctypes.c_void_p(raw_process_handle),
+            )
+        )
+    finally:
+        _close_windows_handle(raw_process_handle)
+    if not assigned:
+        job.close()
+        _kill_root_process(process)
+        raise MineruProcessTreeTerminationError(
+            "MinerU Windows worker could not join the cancellation job"
+        )
+    return job
+
+
+def _close_windows_handle(handle: int) -> None:
+    close_handle = _windows_api(
+        "CloseHandle",
+        (ctypes.c_void_p,),
+        wintypes.BOOL,
+    )
+    if not bool(close_handle(ctypes.c_void_p(handle))):
+        raise MineruProcessTreeTerminationError("Windows Job Object handle could not be closed")
 
 
 def _validate_cuda_toolkit_root(root: Path) -> None:
@@ -932,11 +1144,13 @@ __all__ = [
     "MineruCandidateAdapter",
     "MineruCandidateBlock",
     "MineruDependencyMissingError",
+    "MineruDependencyProbeTimeoutError",
     "MineruExecutionError",
     "MineruInvocationResult",
     "MineruModelAssets",
     "MineruModelAssetsMissingError",
     "MineruModelAssetsValidationError",
+    "MineruProcessTreeTerminationError",
     "MineruRuntimeProfile",
     "MineruTimeoutError",
     "probe_mineru_dependency_v1",
@@ -946,5 +1160,6 @@ __all__ = [
     "resolve_mineru_runtime_python_v1",
     "resolve_mineru_temp_root_v1",
     "sha256_directory_tree_v1",
+    "validate_mineru_process_tree_cancellation_v1",
     "validate_mineru_model_assets_v1",
 ]

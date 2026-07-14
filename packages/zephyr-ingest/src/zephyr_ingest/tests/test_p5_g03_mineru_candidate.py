@@ -4,7 +4,7 @@ import json
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import Callable, cast
 
 import pytest
 
@@ -19,8 +19,10 @@ from uns_stream.mineru_candidate import (
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateBlock,
+    MineruDependencyProbeTimeoutError,
     MineruInvocationResult,
     MineruModelAssets,
+    MineruProcessTreeTerminationError,
     MineruRuntimeProfile,
 )
 from zephyr_ingest._internal.p5_mineru_candidate import (
@@ -35,7 +37,9 @@ from zephyr_ingest._internal.p5_mineru_candidate import (
 )
 from zephyr_ingest._internal.p5_provider_gate import (
     P5ProviderGateBlockedError,
+    P5ProviderGateExecutionError,
     P5ProviderGateResult,
+    P5ProviderGateTimeoutError,
     P5ProviderGateValidationError,
     to_json_safe_p5_provider_payload_v1,
 )
@@ -81,6 +85,7 @@ def _request(*, document_bytes: bytes = _PDF) -> P5MineruRequest:
 class _FakeAdapter:
     assets: MineruModelAssets
     temp_root: Path
+    timeout_observer: Callable[[int], None] | None = None
 
     def invoke(
         self,
@@ -96,10 +101,12 @@ class _FakeAdapter:
         max_text_chars: int,
         max_output_bytes: int,
     ) -> MineruInvocationResult:
+        if self.timeout_observer is not None:
+            self.timeout_observer(timeout_ms)
         assert document_bytes == _PDF
         assert media_type == "application/pdf"
         assert (start_page, end_page_exclusive) == (0, 1)
-        assert timeout_ms >= 1_000
+        assert timeout_ms > 0
         assert max_input_bytes >= len(document_bytes)
         assert max_pages >= 1
         assert max_blocks >= 2
@@ -181,9 +188,16 @@ def _install_fake_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
         assert model_root == assets.model_root
         return assets
 
-    def _probe(_path: Path, *, cuda_toolkit_root: Path, temp_root: Path) -> str:
+    def _probe(
+        _path: Path,
+        *,
+        cuda_toolkit_root: Path,
+        temp_root: Path,
+        timeout_ms: int,
+    ) -> str:
         assert cuda_toolkit_root == assets.cuda_toolkit_root
         assert temp_root.is_absolute()
+        assert timeout_ms > 0
         return "3.4.0"
 
     monkeypatch.setattr(gate, "resolve_mineru_runtime_python_v1", _resolve_runtime)
@@ -304,6 +318,8 @@ def test_candidate_is_typed_untrusted_and_public_projection_is_safe(
     assert receipt["gpu_authority_granted"] is True
     assert receipt["cuda_runtime_operational_observed"] is True
     assert receipt["runtime_profile_enforced"] is True
+    assert receipt["hard_timeout_cancellation_available"] is True
+    assert receipt["timeout_scope"] == "gate_total_elapsed"
     assert evidence["runtime"] == {
         "provider_version": MINERU_REQUIRED_VERSION,
         "inference_engine": MINERU_INFERENCE_ENGINE,
@@ -319,6 +335,124 @@ def test_candidate_is_typed_untrusted_and_public_projection_is_safe(
         "cuda_device_capability": [8, 9],
     }
     validate_p5_mineru_public_projection_v1(public)
+
+
+def test_gate_timeout_budget_is_shared_by_probe_and_inference(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model_root = _install_fake_runtime(tmp_path, monkeypatch)
+    probe_timeouts: list[int] = []
+    inference_timeouts: list[int] = []
+
+    def _probe(
+        _path: Path,
+        *,
+        cuda_toolkit_root: Path,
+        temp_root: Path,
+        timeout_ms: int,
+    ) -> str:
+        del _path, cuda_toolkit_root, temp_root
+        probe_timeouts.append(timeout_ms)
+        return MINERU_REQUIRED_VERSION
+
+    def _adapter_factory(
+        *,
+        assets: MineruModelAssets,
+        temp_root: Path,
+    ) -> _FakeAdapter:
+        return _FakeAdapter(
+            assets=assets,
+            temp_root=temp_root,
+            timeout_observer=inference_timeouts.append,
+        )
+
+    monkeypatch.setattr(gate, "probe_mineru_dependency_v1", _probe)
+    monkeypatch.setattr(gate, "MineruCandidateAdapter", _adapter_factory)
+    clock = iter((10.0, 10.2, 10.7, 10.9))
+    monkeypatch.setattr(gate.time, "monotonic", lambda: next(clock))
+
+    result = run_p5_mineru_candidate_v1(
+        config=enabled_p5_mineru_gate_config_v1(model_root=model_root, timeout_ms=1_000),
+        request=_request(),
+    )
+
+    assert len(probe_timeouts) == 1
+    assert 800 <= probe_timeouts[0] <= 801
+    assert len(inference_timeouts) == 1
+    assert 300 <= inference_timeouts[0] <= 301
+    assert result.receipt_payload["timeout_ms"] == 1_000
+    assert result.receipt_payload["timeout_scope"] == "gate_total_elapsed"
+
+
+def test_gate_total_deadline_exhaustion_prevents_inference(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model_root = _install_fake_runtime(tmp_path, monkeypatch)
+    inference_timeouts: list[int] = []
+
+    def _adapter_factory(
+        *,
+        assets: MineruModelAssets,
+        temp_root: Path,
+    ) -> _FakeAdapter:
+        return _FakeAdapter(
+            assets=assets,
+            temp_root=temp_root,
+            timeout_observer=inference_timeouts.append,
+        )
+
+    monkeypatch.setattr(gate, "MineruCandidateAdapter", _adapter_factory)
+    clock = iter((20.0, 20.1, 21.1))
+    monkeypatch.setattr(gate.time, "monotonic", lambda: next(clock))
+
+    with pytest.raises(P5ProviderGateTimeoutError, match="total timeout"):
+        run_p5_mineru_candidate_v1(
+            config=enabled_p5_mineru_gate_config_v1(model_root=model_root, timeout_ms=1_000),
+            request=_request(),
+        )
+
+    assert inference_timeouts == []
+
+
+def test_probe_timeout_and_missing_tree_cancellation_map_to_gate_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model_root = _install_fake_runtime(tmp_path, monkeypatch)
+
+    def _probe_timeout(*args: object, **kwargs: object) -> str:
+        del args, kwargs
+        raise MineruDependencyProbeTimeoutError("timed out")
+
+    monkeypatch.setattr(gate, "probe_mineru_dependency_v1", _probe_timeout)
+    with pytest.raises(P5ProviderGateTimeoutError, match="total timeout"):
+        run_p5_mineru_candidate_v1(
+            config=enabled_p5_mineru_gate_config_v1(model_root=model_root),
+            request=_request(),
+        )
+
+    def _probe_cancellation_failure(*args: object, **kwargs: object) -> str:
+        del args, kwargs
+        raise MineruProcessTreeTerminationError("termination failed")
+
+    monkeypatch.setattr(gate, "probe_mineru_dependency_v1", _probe_cancellation_failure)
+    with pytest.raises(P5ProviderGateExecutionError, match="cancellation failed or is unavailable"):
+        run_p5_mineru_candidate_v1(
+            config=enabled_p5_mineru_gate_config_v1(model_root=model_root),
+            request=_request(),
+        )
+
+    def _unavailable() -> None:
+        raise MineruProcessTreeTerminationError("unavailable")
+
+    monkeypatch.setattr(gate, "validate_mineru_process_tree_cancellation_v1", _unavailable)
+    with pytest.raises(P5ProviderGateExecutionError, match="cancellation failed or is unavailable"):
+        run_p5_mineru_candidate_v1(
+            config=enabled_p5_mineru_gate_config_v1(model_root=model_root),
+            request=_request(),
+        )
 
 
 def test_repeated_candidate_result_is_deterministic(
@@ -375,6 +509,7 @@ def test_writer_registers_all_planes_and_unregistered_detector_is_clean(
         "block_field",
         "risk_flag",
         "network_scope",
+        "timeout_scope",
         "receipt_authority",
     ],
 )
@@ -402,6 +537,8 @@ def test_writer_rejects_forged_or_schema_widened_results_before_writing(
         )
     elif mutation == "network_scope":
         receipt["os_network_sandbox_enforced"] = True
+    elif mutation == "timeout_scope":
+        receipt["timeout_scope"] = "inference_only"
     else:
         receipt["network_authority_granted"] = True
     out_dir = tmp_path / "must-not-exist"

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -24,6 +26,7 @@ from uns_stream.mineru_candidate import (
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
+    MineruDependencyProbeTimeoutError,
     MineruExecutionError,
     MineruInvocationResult,
     MineruRuntimeProfile,
@@ -35,6 +38,7 @@ from uns_stream.mineru_candidate import (
     resolve_mineru_runtime_python_v1,
     resolve_mineru_temp_root_v1,
     validate_mineru_model_assets_v1,
+    validate_mineru_process_tree_cancellation_v1,
 )
 from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactManifestV1,
@@ -180,6 +184,7 @@ _RECEIPT_FIELDS: Final[frozenset[str]] = frozenset(
         "runtime_profile_enforced",
         "schema_version",
         "timeout_ms",
+        "timeout_scope",
         "worker_environment_policy",
     }
 )
@@ -324,6 +329,7 @@ def run_p5_mineru_candidate_v1(
     """Run one bounded page window through the registered local MinerU candidate."""
 
     config = validate_p5_mineru_gate_config_v1(config)
+    deadline = time.monotonic() + config.timeout_ms / 1000
     _validate_request(request, max_pages=config.max_pages)
     if not config.enabled:
         raise P5ProviderGateBlockedError("MinerU candidate gate is disabled by default")
@@ -335,11 +341,20 @@ def run_p5_mineru_candidate_v1(
     config_path = resolve_mineru_config_path_v1(config.config_path)
     model_root = resolve_mineru_model_root_v1(config.model_root)
     temp_root = resolve_mineru_temp_root_v1(config.temp_root, model_root=model_root)
-    probe_mineru_dependency_v1(
-        runtime_python,
-        cuda_toolkit_root=cuda_toolkit_root,
-        temp_root=temp_root,
-    )
+    try:
+        validate_mineru_process_tree_cancellation_v1()
+        probe_mineru_dependency_v1(
+            runtime_python,
+            cuda_toolkit_root=cuda_toolkit_root,
+            temp_root=temp_root,
+            timeout_ms=_remaining_timeout_ms(deadline),
+        )
+    except MineruDependencyProbeTimeoutError as exc:
+        raise P5ProviderGateTimeoutError("MinerU candidate exceeded its total timeout") from exc
+    except MineruExecutionError as exc:
+        raise P5ProviderGateExecutionError(
+            "MinerU process-tree cancellation failed or is unavailable"
+        ) from exc
     assets = validate_mineru_model_assets_v1(
         runtime_python=runtime_python,
         cuda_toolkit_root=cuda_toolkit_root,
@@ -352,7 +367,7 @@ def run_p5_mineru_candidate_v1(
             media_type=request.media_type,
             start_page=request.start_page,
             end_page_exclusive=request.end_page_exclusive,
-            timeout_ms=config.timeout_ms,
+            timeout_ms=_remaining_timeout_ms(deadline),
             max_input_bytes=config.max_input_bytes,
             max_pages=config.max_pages,
             max_blocks=config.max_blocks,
@@ -363,13 +378,15 @@ def run_p5_mineru_candidate_v1(
         raise P5ProviderGateTimeoutError("MinerU candidate exceeded its hard timeout") from exc
     except MineruExecutionError as exc:
         raise P5ProviderGateExecutionError("MinerU candidate execution failed") from exc
-    return _build_result(
+    result = _build_result(
         config=config,
         request=request,
         invocation=invocation,
         config_sha256=assets.config_sha256,
         model_tree_sha256=assets.model_tree_sha256,
     )
+    _remaining_timeout_ms(deadline)
+    return result
 
 
 def validate_p5_mineru_public_projection_v1(
@@ -632,6 +649,7 @@ def _build_result(
         "worker_environment_policy": "allowlisted_runtime_only",
         "hard_timeout_cancellation_available": True,
         "timeout_ms": config.timeout_ms,
+        "timeout_scope": "gate_total_elapsed",
         "input_caps_enforced": True,
         "page_window_cap_enforced": True,
         "output_caps_enforced": True,
@@ -998,6 +1016,7 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         ("python_network_audit_guard_required", True),
         ("worker_environment_policy", "allowlisted_runtime_only"),
         ("hard_timeout_cancellation_available", True),
+        ("timeout_scope", "gate_total_elapsed"),
         ("input_caps_enforced", True),
         ("page_window_cap_enforced", True),
         ("output_caps_enforced", True),
@@ -1011,6 +1030,13 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
     timeout_ms = receipt.get("timeout_ms")
     if type(timeout_ms) is not int or not 1_000 <= timeout_ms <= 900_000:
         raise P5ProviderGateValidationError("MinerU receipt timeout_ms is invalid")
+
+
+def _remaining_timeout_ms(deadline: float) -> int:
+    remaining_ms = math.ceil((deadline - time.monotonic()) * 1000)
+    if remaining_ms <= 0:
+        raise P5ProviderGateTimeoutError("MinerU candidate exceeded its total timeout")
+    return remaining_ms
 
 
 def _validate_bbox(value: object) -> None:
