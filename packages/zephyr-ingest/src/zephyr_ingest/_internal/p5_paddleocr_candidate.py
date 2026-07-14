@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,8 @@ from types import MappingProxyType
 from typing import Final, Mapping, cast
 
 from uns_stream.paddleocr_candidate import (
+    PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+    PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
     PADDLEOCR_V5_DETECTION_MODEL,
     PADDLEOCR_V5_ENGINE_REQUIRED_VERSION,
     PADDLEOCR_V5_PROFILE,
@@ -19,6 +22,7 @@ from uns_stream.paddleocr_candidate import (
     PaddleOcrV5Adapter,
     PaddleOcrV5ExecutionError,
     PaddleOcrV5InvocationResult,
+    PaddleOcrV5ModelAssets,
     PaddleOcrV5TimeoutError,
     probe_paddleocr_v5_dependency_v1,
     resolve_paddleocr_v5_model_root_v1,
@@ -57,6 +61,8 @@ _REQUEST_ID_RE: Final[re.Pattern[str]] = re.compile(r"^req-[a-z0-9][a-z0-9-]{0,6
 _SOURCE_REF_RE: Final[re.Pattern[str]] = re.compile(r"^source:[a-z0-9][a-z0-9-]{0,63}$")
 _ARTIFACT_REF_RE: Final[re.Pattern[str]] = re.compile(r"^artifact:[a-z0-9][a-z0-9-]{0,63}$")
 _TASK_REF_RE: Final[re.Pattern[str]] = re.compile(r"^task:[a-z0-9][a-z0-9-]{0,63}$")
+_SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
+_CANDIDATE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^p5g02-candidate-[0-9a-f]{32}$")
 _SECRET_LIKE_REF_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:gh[pousr]_|github_pat_|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-)"
     r"|(?:^|[_.:-])(?:api[_-]?key|authorization|bearer|cookie|password|private[_-]?key|secret|token)"
@@ -214,6 +220,7 @@ def run_p5_paddleocr_candidate_v1(
     probe_paddleocr_v5_dependency_v1()
     model_root = resolve_paddleocr_v5_model_root_v1(config.model_root)
     assets = validate_paddleocr_v5_model_assets_v1(model_root)
+    _validate_approved_model_assets(assets)
     temp_root = resolve_paddleocr_v5_temp_root_v1(
         config.temp_root,
         model_root=model_root,
@@ -223,7 +230,10 @@ def run_p5_paddleocr_candidate_v1(
         invocation = adapter.invoke(
             request.image_bytes,
             timeout_ms=config.timeout_ms,
+            max_input_bytes=config.max_input_bytes,
             max_blocks=config.max_blocks,
+            max_text_chars=config.max_text_chars,
+            max_output_bytes=config.max_result_payload_chars,
         )
     except PaddleOcrV5TimeoutError as exc:
         raise P5ProviderGateTimeoutError("PP-OCRv5 candidate timed out") from exc
@@ -268,6 +278,12 @@ def validate_p5_paddleocr_public_projection_v1(
         value = payload.get(field)
         if not isinstance(value, str) or not value:
             raise P5ProviderGateValidationError(f"public projection {field} is invalid")
+    candidate_id = cast("str", payload["candidate_id"])
+    input_sha256 = cast("str", payload["input_sha256"])
+    if not _CANDIDATE_ID_RE.fullmatch(candidate_id):
+        raise P5ProviderGateValidationError("public projection candidate_id is invalid")
+    if not _SHA256_RE.fullmatch(input_sha256):
+        raise P5ProviderGateValidationError("public projection input_sha256 is invalid")
     block_count = payload.get("block_count")
     if isinstance(block_count, bool) or not isinstance(block_count, int) or block_count < 0:
         raise P5ProviderGateValidationError("public projection block_count is invalid")
@@ -284,7 +300,7 @@ def write_p5_paddleocr_artifacts_v1(
 ) -> P5PaddleOcrArtifactWriteResult:
     """Persist all four planes and account for them in the minimal manifest."""
 
-    validate_p5_paddleocr_public_projection_v1(result.public_projection)
+    _validate_result_binding(request=request, result=result)
     out_dir.mkdir(parents=True, exist_ok=True)
     candidate_path = _write_json(
         out_dir / P5_PADDLEOCR_CANDIDATE_FILENAME,
@@ -492,14 +508,17 @@ def _build_result(
         "candidate_id": candidate_id,
         "provider_id": P5_PADDLEOCR_PROVIDER_ID,
         "ok": True,
-        "model_download_performed": False,
-        "network_used": False,
-        "gpu_runtime_used": False,
+        "model_download_authority_granted": False,
+        "network_authority_granted": False,
+        "gpu_authority_granted": False,
+        "python_socket_guard_required": True,
+        "worker_environment_policy": "allowlisted_runtime_only",
         "hard_timeout_cancellation_available": True,
         "timeout_ms": config.timeout_ms,
         "input_caps_enforced": True,
         "output_caps_enforced": True,
         "model_assets_integrity_validated": True,
+        "approved_model_tree_hashes_enforced": True,
     }
     payloads = (candidate, evidence, public, receipt)
     if sum(len(_canonical_json(payload)) for payload in payloads) > config.max_result_payload_chars:
@@ -523,6 +542,313 @@ def _validate_request(request: P5PaddleOcrRequest) -> None:
         _validate_namespaced_ref("task_ref", request.task_ref, _TASK_REF_RE)
     if type(request.page_index) is not int or request.page_index < 0:
         raise P5ProviderGateValidationError("page_index is invalid")
+
+
+def _validate_approved_model_assets(assets: PaddleOcrV5ModelAssets) -> None:
+    if (
+        assets.detection_tree_sha256 != PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256
+        or assets.recognition_tree_sha256 != PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256
+    ):
+        raise P5ProviderGateBlockedError(
+            "PP-OCRv5 model assets are not the approved server model trees"
+        )
+
+
+def _validate_result_binding(
+    *,
+    request: P5PaddleOcrRequest,
+    result: P5ProviderGateResult,
+) -> None:
+    _validate_request(request)
+    width, height, media_type = _validate_image(request.image_bytes)
+    candidate = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
+    evidence = to_json_safe_p5_provider_payload_v1(result.evidence_payload)
+    public = to_json_safe_p5_provider_payload_v1(result.public_projection)
+    receipt = to_json_safe_p5_provider_payload_v1(result.receipt_payload)
+    validate_p5_paddleocr_public_projection_v1(public)
+
+    _require_exact_fields(
+        "candidate",
+        candidate,
+        {
+            "artifact_ref",
+            "blocks",
+            "candidate_id",
+            "candidate_kind",
+            "input_sha256",
+            "nonclaims",
+            "page_index",
+            "phase",
+            "provider_id",
+            "provider_profile",
+            "schema_version",
+            "source_ref",
+            "task_ref",
+            "truth_status",
+            "visibility",
+        },
+    )
+    _require_exact_fields(
+        "evidence",
+        evidence,
+        {
+            "block_count",
+            "candidate_id",
+            "evidence_id",
+            "input",
+            "license_id",
+            "models",
+            "paddleocr_version",
+            "paddlepaddle_version",
+            "phase",
+            "provider_id",
+            "provider_profile",
+            "raw_output_sha256",
+            "risk_flags",
+            "safety_profile",
+            "schema_version",
+            "text_char_count",
+            "visibility",
+        },
+    )
+    _require_exact_fields(
+        "receipt",
+        receipt,
+        {
+            "approved_model_tree_hashes_enforced",
+            "candidate_id",
+            "gpu_authority_granted",
+            "hard_timeout_cancellation_available",
+            "input_caps_enforced",
+            "model_assets_integrity_validated",
+            "model_download_authority_granted",
+            "network_authority_granted",
+            "ok",
+            "output_caps_enforced",
+            "phase",
+            "provider_id",
+            "python_socket_guard_required",
+            "receipt_kind",
+            "schema_version",
+            "timeout_ms",
+            "worker_environment_policy",
+        },
+    )
+
+    input_sha256 = _sha256_bytes(request.image_bytes)
+    raw_output_sha256 = evidence.get("raw_output_sha256")
+    models = _require_mapping("evidence.models", evidence.get("models"))
+    model_manifest_sha256 = models.get("model_manifest_sha256")
+    if not isinstance(raw_output_sha256, str) or not _SHA256_RE.fullmatch(raw_output_sha256):
+        raise P5ProviderGateValidationError("evidence raw_output_sha256 is invalid")
+    if not isinstance(model_manifest_sha256, str) or not _SHA256_RE.fullmatch(
+        model_manifest_sha256
+    ):
+        raise P5ProviderGateValidationError("evidence model_manifest_sha256 is invalid")
+    identity = {
+        "request_id": request.request_id,
+        "input_sha256": input_sha256,
+        "source_ref": request.source_ref,
+        "artifact_ref": request.artifact_ref,
+        "page_index": request.page_index,
+        "raw_output_sha256": raw_output_sha256,
+        "model_manifest_sha256": model_manifest_sha256,
+    }
+    expected_candidate_id = f"p5g02-candidate-{_sha256_json(identity)[:32]}"
+
+    for plane_name, plane in (
+        ("candidate", candidate),
+        ("evidence", evidence),
+        ("public", public),
+        ("receipt", receipt),
+    ):
+        _require_equal(plane_name, plane, "candidate_id", expected_candidate_id)
+    _require_equal("candidate", candidate, "input_sha256", input_sha256)
+    _require_equal("candidate", candidate, "source_ref", request.source_ref)
+    _require_equal("candidate", candidate, "artifact_ref", request.artifact_ref)
+    _require_equal("candidate", candidate, "task_ref", request.task_ref)
+    _require_equal("candidate", candidate, "page_index", request.page_index)
+    _require_equal("public", public, "input_sha256", input_sha256)
+    for field, expected in (
+        ("schema_version", P5_PADDLEOCR_SCHEMA_VERSION),
+        ("phase", P5_PADDLEOCR_PHASE),
+        ("candidate_kind", "ppocrv5_ocr_blocks"),
+        ("provider_id", P5_PADDLEOCR_PROVIDER_ID),
+        ("provider_profile", PADDLEOCR_V5_PROFILE),
+        ("truth_status", "candidate_not_truth"),
+        ("visibility", "evidence"),
+        (
+            "nonclaims",
+            [
+                "OCR_candidate_not_PublicElement_truth",
+                "OCR_candidate_not_DocTree_truth",
+                "parser_quality_not_claimed",
+            ],
+        ),
+    ):
+        _require_equal("candidate", candidate, field, expected)
+    for field, expected in (
+        ("schema_version", P5_PADDLEOCR_SCHEMA_VERSION),
+        ("phase", P5_PADDLEOCR_PHASE),
+        ("visibility", "internal"),
+        ("provider_id", P5_PADDLEOCR_PROVIDER_ID),
+        ("provider_profile", PADDLEOCR_V5_PROFILE),
+        ("paddleocr_version", PADDLEOCR_V5_REQUIRED_VERSION),
+        ("paddlepaddle_version", PADDLEOCR_V5_ENGINE_REQUIRED_VERSION),
+        ("license_id", P5_PADDLEOCR_LICENSE_ID),
+        ("safety_profile", P5_PADDLEOCR_SAFETY_PROFILE),
+    ):
+        _require_equal("evidence", evidence, field, expected)
+    expected_evidence_id = (
+        f"p5g02-evidence-{_sha256_json([expected_candidate_id, raw_output_sha256])[:24]}"
+    )
+    _require_equal("evidence", evidence, "evidence_id", expected_evidence_id)
+
+    input_facts = _require_mapping("evidence.input", evidence.get("input"))
+    _require_exact_fields(
+        "evidence.input",
+        input_facts,
+        {"bytes", "height", "media_type", "raw_image_included", "sha256", "width"},
+    )
+    for field, expected in (
+        ("sha256", input_sha256),
+        ("media_type", media_type),
+        ("width", width),
+        ("height", height),
+        ("bytes", len(request.image_bytes)),
+        ("raw_image_included", False),
+    ):
+        _require_equal("evidence.input", input_facts, field, expected)
+    for field, expected in (
+        ("detection", PADDLEOCR_V5_DETECTION_MODEL),
+        ("recognition", PADDLEOCR_V5_RECOGNITION_MODEL),
+        ("detection_tree_sha256", PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256),
+        ("recognition_tree_sha256", PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256),
+        ("absolute_paths_included", False),
+    ):
+        _require_equal("evidence.models", models, field, expected)
+    _require_exact_fields(
+        "evidence.models",
+        models,
+        {
+            "absolute_paths_included",
+            "detection",
+            "detection_tree_sha256",
+            "model_manifest_sha256",
+            "recognition",
+            "recognition_tree_sha256",
+        },
+    )
+
+    raw_blocks = candidate.get("blocks")
+    if not isinstance(raw_blocks, list):
+        raise P5ProviderGateValidationError("candidate blocks are invalid")
+    blocks = cast("list[object]", raw_blocks)
+    text_char_count = 0
+    for index, value in enumerate(blocks):
+        block = _require_mapping("candidate block", value)
+        _require_exact_fields(
+            "candidate block",
+            block,
+            {
+                "artifact_ref",
+                "block_index",
+                "confidence",
+                "page_index",
+                "polygon",
+                "source_ref",
+                "text",
+            },
+        )
+        for field, expected in (
+            ("block_index", index),
+            ("source_ref", request.source_ref),
+            ("artifact_ref", request.artifact_ref),
+            ("page_index", request.page_index),
+        ):
+            _require_equal("candidate block", block, field, expected)
+        text = block.get("text")
+        confidence = block.get("confidence")
+        if not isinstance(text, str):
+            raise P5ProviderGateValidationError("candidate block text is invalid")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence))
+            or not 0.0 <= float(confidence) <= 1.0
+        ):
+            raise P5ProviderGateValidationError("candidate block confidence is invalid")
+        text_char_count += len(text)
+    for plane_name, plane in (("evidence", evidence), ("public", public)):
+        _require_equal(plane_name, plane, "block_count", len(blocks))
+    _require_equal("evidence", evidence, "text_char_count", text_char_count)
+    risk_text = "\n".join(
+        cast("str", _require_mapping("candidate block", value)["text"]) for value in blocks
+    ).lower()
+    risk_flags = _require_mapping("evidence.risk_flags", evidence.get("risk_flags"))
+    _require_exact_fields(
+        "evidence.risk_flags",
+        risk_flags,
+        {
+            "marker_values_redacted_from_public_projection",
+            "prompt_injection_markers_present",
+            "secret_like_markers_present",
+        },
+    )
+    for field, expected in (
+        (
+            "prompt_injection_markers_present",
+            any(marker in risk_text for marker in _PROMPT_MARKERS),
+        ),
+        (
+            "secret_like_markers_present",
+            any(marker in risk_text for marker in _SECRET_MARKERS),
+        ),
+        ("marker_values_redacted_from_public_projection", True),
+    ):
+        _require_equal("evidence.risk_flags", risk_flags, field, expected)
+
+    for field, expected in (
+        ("schema_version", P5_PADDLEOCR_SCHEMA_VERSION),
+        ("phase", P5_PADDLEOCR_PHASE),
+        ("provider_id", P5_PADDLEOCR_PROVIDER_ID),
+        ("ok", True),
+        ("model_download_authority_granted", False),
+        ("network_authority_granted", False),
+        ("gpu_authority_granted", False),
+        ("python_socket_guard_required", True),
+        ("worker_environment_policy", "allowlisted_runtime_only"),
+        ("input_caps_enforced", True),
+        ("output_caps_enforced", True),
+        ("model_assets_integrity_validated", True),
+        ("approved_model_tree_hashes_enforced", True),
+    ):
+        _require_equal("receipt", receipt, field, expected)
+
+
+def _require_exact_fields(
+    name: str,
+    payload: Mapping[str, object],
+    expected: set[str],
+) -> None:
+    if set(payload) != expected:
+        raise P5ProviderGateValidationError(f"{name} contains forbidden or missing fields")
+
+
+def _require_mapping(name: str, value: object) -> Mapping[str, object]:
+    if not isinstance(value, dict):
+        raise P5ProviderGateValidationError(f"{name} is invalid")
+    return cast("dict[str, object]", value)
+
+
+def _require_equal(
+    name: str,
+    payload: Mapping[str, object],
+    field: str,
+    expected: object,
+) -> None:
+    if payload.get(field) != expected or type(payload.get(field)) is not type(expected):
+        raise P5ProviderGateValidationError(f"{name} {field} is invalid")
 
 
 def _validate_namespaced_ref(field: str, value: object, pattern: re.Pattern[str]) -> None:

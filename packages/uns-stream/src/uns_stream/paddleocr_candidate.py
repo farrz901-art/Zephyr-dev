@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -28,8 +30,34 @@ PADDLEOCR_V5_RECOGNITION_MODEL: Final[str] = "PP-OCRv5_server_rec"
 PADDLEOCR_V5_MODEL_MANIFEST_FILENAME: Final[str] = "model-manifest.json"
 PADDLEOCR_V5_MODEL_ROOT_ENV: Final[str] = "ZEPHYR_PADDLEOCR_MODEL_ROOT"
 PADDLEOCR_V5_TEMP_ROOT_ENV: Final[str] = "ZEPHYR_PADDLEOCR_TEMP_ROOT"
+PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256: Final[str] = (
+    "e453e7d4ad030f3c2aead276c8d5945e37d095f8181baf756a5e3478099f2d04"
+)
+PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256: Final[str] = (
+    "90b783a27472aab69d9b13b057feb39455fb5c090a006c68deb91de74e8868c3"
+)
 
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
+_WORKER_ENV_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        "COMSPEC",
+        "LANG",
+        "LC_ALL",
+        "NUMBER_OF_PROCESSORS",
+        "PATH",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "VIRTUAL_ENV",
+        "WINDIR",
+    }
+)
+_WORKER_ENV_PREFIXES: Final[tuple[str, ...]] = (
+    "MKL_",
+    "OMP_",
+    "OPENBLAS_",
+)
 
 
 class PaddleOcrV5DependencyMissingError(RuntimeError):
@@ -238,8 +266,31 @@ class PaddleOcrV5Adapter:
         image_bytes: bytes,
         *,
         timeout_ms: int,
+        max_input_bytes: int,
         max_blocks: int,
+        max_text_chars: int,
+        max_output_bytes: int,
     ) -> PaddleOcrV5InvocationResult:
+        for field, value in (
+            ("timeout_ms", timeout_ms),
+            ("max_input_bytes", max_input_bytes),
+            ("max_blocks", max_blocks),
+            ("max_text_chars", max_text_chars),
+            ("max_output_bytes", max_output_bytes),
+        ):
+            if type(value) is not int or value <= 0:
+                raise PaddleOcrV5ExecutionError(f"{field} must be a positive integer")
+        if len(image_bytes) > max_input_bytes:
+            raise PaddleOcrV5ExecutionError("PP-OCRv5 worker input exceeds max_input_bytes")
+
+        self.temp_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            dir=self.temp_root,
+            prefix="p5-g02-result-",
+            suffix=".json",
+            delete=False,
+        ) as handle:
+            result_path = Path(handle.name)
         command = [
             sys.executable,
             "-m",
@@ -250,31 +301,43 @@ class PaddleOcrV5Adapter:
             str(self.assets.recognition_model_dir),
             "--temp-root",
             str(self.temp_root),
+            "--result-path",
+            str(result_path),
+            "--max-input-bytes",
+            str(max_input_bytes),
             "--max-blocks",
             str(max_blocks),
+            "--max-text-chars",
+            str(max_text_chars),
+            "--max-output-bytes",
+            str(max_output_bytes),
         ]
-        environment = dict(os.environ)
-        environment["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
         try:
-            completed = subprocess.run(
-                command,
-                input=image_bytes,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                timeout=timeout_ms / 1000,
-                env=environment,
+            try:
+                completed = subprocess.run(
+                    command,
+                    input=image_bytes,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=timeout_ms / 1000,
+                    env=_worker_environment(self.temp_root),
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise PaddleOcrV5TimeoutError("PP-OCRv5 isolated worker timed out") from exc
+            worker_output = _read_bounded_worker_result(
+                result_path, max_output_bytes=max_output_bytes
             )
-        except subprocess.TimeoutExpired as exc:
-            raise PaddleOcrV5TimeoutError("PP-OCRv5 isolated worker timed out") from exc
-        if completed.returncode != 0:
-            error_type = _bounded_worker_error_type(completed.stdout)
-            raise PaddleOcrV5ExecutionError(f"PP-OCRv5 isolated worker failed ({error_type})")
-        try:
-            decoded: object = json.loads(completed.stdout.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise PaddleOcrV5ExecutionError("PP-OCRv5 worker returned invalid output") from exc
-        return _parse_worker_result(decoded, max_blocks=max_blocks)
+            if completed.returncode != 0:
+                error_type = _bounded_worker_error_type(worker_output)
+                raise PaddleOcrV5ExecutionError(f"PP-OCRv5 isolated worker failed ({error_type})")
+            try:
+                decoded: object = json.loads(worker_output.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise PaddleOcrV5ExecutionError("PP-OCRv5 worker returned invalid output") from exc
+            return _parse_worker_result(decoded, max_blocks=max_blocks)
+        finally:
+            result_path.unlink(missing_ok=True)
 
 
 def _parse_worker_result(value: object, *, max_blocks: int) -> PaddleOcrV5InvocationResult:
@@ -297,7 +360,13 @@ def _parse_worker_result(value: object, *, max_blocks: int) -> PaddleOcrV5Invoca
         text = block.get("text")
         confidence = block.get("confidence")
         polygon = block.get("polygon")
-        if not isinstance(text, str) or not isinstance(confidence, (int, float)):
+        if (
+            not isinstance(text, str)
+            or isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence))
+            or not 0.0 <= float(confidence) <= 1.0
+        ):
             raise PaddleOcrV5ExecutionError("PP-OCRv5 worker block fields are invalid")
         blocks.append(
             PaddleOcrV5Block(
@@ -335,6 +404,46 @@ def _bounded_worker_error_type(stdout: bytes) -> str:
     ):
         return "UnknownWorkerError"
     return error_type
+
+
+def _read_bounded_worker_result(path: Path, *, max_output_bytes: int) -> bytes:
+    try:
+        if path.stat().st_size > max_output_bytes:
+            raise PaddleOcrV5ExecutionError("PP-OCRv5 worker output exceeds max_output_bytes")
+        return path.read_bytes()
+    except OSError as exc:
+        raise PaddleOcrV5ExecutionError("PP-OCRv5 worker result is unavailable") from exc
+
+
+def _worker_environment(temp_root: Path) -> dict[str, str]:
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() in _WORKER_ENV_NAMES or key.upper().startswith(_WORKER_ENV_PREFIXES)
+    }
+    runtime_temp = str(temp_root.expanduser().resolve())
+    for key in (
+        "APPDATA",
+        "HOME",
+        "LOCALAPPDATA",
+        "PADDLE_HOME",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "USERPROFILE",
+        "XDG_CACHE_HOME",
+    ):
+        environment[key] = runtime_temp
+    environment.update(
+        {
+            "CUDA_VISIBLE_DEVICES": "",
+            "NO_PROXY": "*",
+            "PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK": "True",
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONUTF8": "1",
+        }
+    )
+    return environment
 
 
 def _parse_polygon(value: object) -> tuple[tuple[int, int], ...]:
@@ -434,6 +543,8 @@ __all__ = [
     "PADDLEOCR_V5_DISTRIBUTION",
     "PADDLEOCR_V5_ENGINE_DISTRIBUTION",
     "PADDLEOCR_V5_ENGINE_REQUIRED_VERSION",
+    "PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256",
+    "PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256",
     "PADDLEOCR_V5_MODEL_MANIFEST_FILENAME",
     "PADDLEOCR_V5_MODEL_ROOT_ENV",
     "PADDLEOCR_V5_PROFILE",

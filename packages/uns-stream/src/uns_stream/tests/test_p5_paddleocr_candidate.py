@@ -4,14 +4,18 @@ import json
 import subprocess
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 import uns_stream.paddleocr_candidate as candidate
 from uns_stream.paddleocr_candidate import (
+    PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+    PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
     PADDLEOCR_V5_MODEL_ROOT_ENV,
     PaddleOcrV5Adapter,
     PaddleOcrV5DependencyMissingError,
+    PaddleOcrV5ExecutionError,
     PaddleOcrV5ModelAssetsMissingError,
     PaddleOcrV5ModelAssetsValidationError,
     PaddleOcrV5TimeoutError,
@@ -118,20 +122,36 @@ def test_adapter_normalizes_worker_output_without_exposing_stderr(
         ],
     }
 
+    monkeypatch.setenv("ZEPHYR_TEST_TOKEN", "must-not-reach-worker")
+    monkeypatch.setenv("PYTHONPATH", "must-not-control-worker-imports")
+
     def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        del args, kwargs
+        command = cast("list[str]", args[0])
+        result_path = Path(command[command.index("--result-path") + 1])
+        result_path.write_bytes(json.dumps(worker_payload).encode("utf-8"))
+        environment = cast("dict[str, str]", kwargs["env"])
+        assert "ZEPHYR_TEST_TOKEN" not in environment
+        assert "PYTHONPATH" not in environment
+        assert environment["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] == "True"
+        assert environment["HOME"] == str((tmp_path / "temp").resolve())
+        assert environment["LOCALAPPDATA"] == str((tmp_path / "temp").resolve())
+        assert kwargs["stdout"] == subprocess.DEVNULL
+        assert kwargs["stderr"] == subprocess.DEVNULL
         return subprocess.CompletedProcess(
             args=("worker",),
             returncode=0,
-            stdout=json.dumps(worker_payload).encode("utf-8"),
-            stderr=b"private backend diagnostic",
+            stdout=b"",
+            stderr=b"",
         )
 
     monkeypatch.setattr(candidate.subprocess, "run", _run)
     result = PaddleOcrV5Adapter(assets=assets, temp_root=tmp_path / "temp").invoke(
         b"image",
         timeout_ms=1000,
+        max_input_bytes=1024,
         max_blocks=4,
+        max_text_chars=100,
+        max_output_bytes=4096,
     )
 
     assert result.blocks[0].text == "candidate text"
@@ -156,8 +176,47 @@ def test_adapter_maps_subprocess_timeout_to_bounded_error(
         PaddleOcrV5Adapter(assets=assets, temp_root=tmp_path / "temp").invoke(
             b"image",
             timeout_ms=100,
+            max_input_bytes=1024,
             max_blocks=4,
+            max_text_chars=100,
+            max_output_bytes=4096,
         )
+
+
+def test_adapter_rejects_oversized_worker_result_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _model_root(tmp_path)
+    write_paddleocr_v5_model_manifest_v1(root)
+    assets = validate_paddleocr_v5_model_assets_v1(root)
+
+    def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        del kwargs
+        command = cast("list[str]", args[0])
+        result_path = Path(command[command.index("--result-path") + 1])
+        result_path.write_bytes(b"x" * 65)
+        return subprocess.CompletedProcess(args=("worker",), returncode=0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(candidate.subprocess, "run", _run)
+    with pytest.raises(PaddleOcrV5ExecutionError, match="max_output_bytes"):
+        PaddleOcrV5Adapter(assets=assets, temp_root=tmp_path / "temp").invoke(
+            b"image",
+            timeout_ms=1000,
+            max_input_bytes=1024,
+            max_blocks=4,
+            max_text_chars=100,
+            max_output_bytes=64,
+        )
+
+
+def test_approved_model_tree_hashes_are_explicit() -> None:
+    assert PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256 == (
+        "e453e7d4ad030f3c2aead276c8d5945e37d095f8181baf756a5e3478099f2d04"
+    )
+    assert PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256 == (
+        "90b783a27472aab69d9b13b057feb39455fb5c090a006c68deb91de74e8868c3"
+    )
 
 
 def test_module_has_no_model_downloader_or_repository_fallback() -> None:
@@ -166,4 +225,5 @@ def test_module_has_no_model_downloader_or_repository_fallback() -> None:
 
     assert not any("download" in name.lower() for name in exported)
     assert ".tmp/paddleocr" not in source.replace("\\", "/")
-    assert "LOCALAPPDATA" not in source
+    assert 'env.get("LOCALAPPDATA")' not in source
+    assert 'os.environ.get("LOCALAPPDATA")' not in source

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import socket
 import sys
 import tempfile
@@ -33,6 +34,8 @@ def _blocked_network(*args: object, **kwargs: object) -> object:
 
 def _install_network_guard() -> None:
     setattr(socket, "create_connection", _blocked_network)
+    setattr(socket, "getaddrinfo", _blocked_network)
+    setattr(socket, "socket", _blocked_network)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -40,7 +43,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--detection-model-dir", required=True)
     parser.add_argument("--recognition-model-dir", required=True)
     parser.add_argument("--temp-root", required=True)
+    parser.add_argument("--result-path", required=True)
+    parser.add_argument("--max-input-bytes", required=True, type=int)
     parser.add_argument("--max-blocks", required=True, type=int)
+    parser.add_argument("--max-text-chars", required=True, type=int)
+    parser.add_argument("--max-output-bytes", required=True, type=int)
     return parser.parse_args()
 
 
@@ -67,8 +74,14 @@ def _as_list(value: object, field: str) -> list[object]:
     raise ValueError(f"PaddleOCR {field} is invalid")
 
 
-def _normalize_blocks(payloads: Sequence[Mapping[str, object]], max_blocks: int) -> list[object]:
+def _normalize_blocks(
+    payloads: Sequence[Mapping[str, object]],
+    *,
+    max_blocks: int,
+    max_text_chars: int,
+) -> list[object]:
     blocks: list[tuple[int, int, str, float, list[object]]] = []
+    text_chars = 0
     for payload in payloads:
         texts = _as_list(payload.get("rec_texts"), "rec_texts")
         scores = _as_list(payload.get("rec_scores"), "rec_scores")
@@ -80,8 +93,15 @@ def _normalize_blocks(payloads: Sequence[Mapping[str, object]], max_blocks: int)
                 not isinstance(text, str)
                 or isinstance(score, bool)
                 or not isinstance(score, (int, float))
+                or not math.isfinite(float(score))
+                or not 0.0 <= float(score) <= 1.0
             ):
                 raise ValueError("PaddleOCR block value is invalid")
+            if len(blocks) >= max_blocks:
+                raise ValueError("PaddleOCR output exceeds max_blocks")
+            text_chars += len(text)
+            if text_chars > max_text_chars:
+                raise ValueError("PaddleOCR output exceeds max_text_chars")
             points = _as_list(polygon, "rec_polys item")
             normalized_points: list[object] = []
             for point in points:
@@ -93,15 +113,23 @@ def _normalize_blocks(payloads: Sequence[Mapping[str, object]], max_blocks: int)
                     raise ValueError("PaddleOCR polygon x is invalid")
                 if isinstance(y, bool) or not isinstance(y, (int, float)):
                     raise ValueError("PaddleOCR polygon y is invalid")
+                if not math.isfinite(float(x)) or not math.isfinite(float(y)):
+                    raise ValueError("PaddleOCR polygon coordinate is invalid")
                 normalized_points.append([int(round(x)), int(round(y))])
             if len(normalized_points) != 4:
                 raise ValueError("PaddleOCR polygon must contain four points")
             xs = [cast("list[int]", point)[0] for point in normalized_points]
             ys = [cast("list[int]", point)[1] for point in normalized_points]
             blocks.append((min(ys), min(xs), text, round(float(score), 6), normalized_points))
-    blocks.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-    if len(blocks) > max_blocks:
-        raise ValueError("PaddleOCR output exceeds max_blocks")
+    blocks.sort(
+        key=lambda item: (
+            item[0],
+            item[1],
+            item[2],
+            item[3],
+            json.dumps(item[4], separators=(",", ":")),
+        )
+    )
     return [
         {"text": text, "confidence": score, "polygon": polygon}
         for _, _, text, score, polygon in blocks
@@ -114,9 +142,37 @@ def _image_suffix(image_bytes: bytes) -> str:
     return ".png"
 
 
+def _write_result(path: Path, payload: Mapping[str, object], *, max_output_bytes: int) -> None:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    if len(encoded) > max_output_bytes:
+        encoded = b'{"ok":false,"error_type":"WorkerOutputLimitError"}'
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_bytes(encoded)
+    tmp_path.replace(path)
+
+
 def main() -> int:
     args = _parse_args()
-    image_bytes = sys.stdin.buffer.read()
+    max_input_bytes = cast("int", args.max_input_bytes)
+    max_blocks = cast("int", args.max_blocks)
+    max_text_chars = cast("int", args.max_text_chars)
+    max_output_bytes = cast("int", args.max_output_bytes)
+    if min(max_input_bytes, max_blocks, max_text_chars, max_output_bytes) <= 0:
+        return 2
+    result_path = Path(cast("str", args.result_path)).expanduser().resolve()
+    image_bytes = sys.stdin.buffer.read(max_input_bytes + 1)
+    if len(image_bytes) > max_input_bytes:
+        _write_result(
+            result_path,
+            {"ok": False, "error_type": "WorkerInputLimitError"},
+            max_output_bytes=max_output_bytes,
+        )
+        return 2
     temp_root = Path(cast("str", args.temp_root)).expanduser().resolve()
     temp_root.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -154,12 +210,20 @@ def main() -> int:
                 use_textline_orientation=False,
             )
             payloads = [_json_result(result) for result in results]
-            blocks = _normalize_blocks(payloads, cast("int", args.max_blocks))
-        sys.stdout.write(json.dumps({"ok": True, "blocks": blocks}, ensure_ascii=False))
+            blocks = _normalize_blocks(
+                payloads,
+                max_blocks=max_blocks,
+                max_text_chars=max_text_chars,
+            )
+        _write_result(
+            result_path,
+            {"ok": True, "blocks": blocks},
+            max_output_bytes=max_output_bytes,
+        )
         return 0
     except Exception as exc:
         failure = {"ok": False, "error_type": type(exc).__name__}
-        sys.stdout.write(json.dumps(failure, ensure_ascii=False))
+        _write_result(result_path, failure, max_output_bytes=max_output_bytes)
         return 2
     finally:
         input_path.unlink(missing_ok=True)

@@ -4,7 +4,7 @@ import base64
 import io
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -12,6 +12,8 @@ import pytest
 
 import zephyr_ingest._internal.p5_paddleocr_candidate as gate
 from uns_stream.paddleocr_candidate import (
+    PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+    PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
     PaddleOcrV5Block,
     PaddleOcrV5InvocationResult,
     PaddleOcrV5ModelAssets,
@@ -60,11 +62,17 @@ class _FakeAdapter:
         image_bytes: bytes,
         *,
         timeout_ms: int,
+        max_input_bytes: int,
         max_blocks: int,
+        max_text_chars: int,
+        max_output_bytes: int,
     ) -> PaddleOcrV5InvocationResult:
         assert image_bytes == _PNG
         assert timeout_ms > 0
+        assert max_input_bytes >= len(image_bytes)
         assert max_blocks >= 1
+        assert max_text_chars >= len(_PRIVATE_TEXT)
+        assert max_output_bytes >= 1024
         return PaddleOcrV5InvocationResult(
             blocks=(
                 PaddleOcrV5Block(
@@ -89,8 +97,8 @@ def _install_fake_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
         detection_model_dir=det,
         recognition_model_dir=rec,
         manifest_sha256="b" * 64,
-        detection_tree_sha256="c" * 64,
-        recognition_tree_sha256="d" * 64,
+        detection_tree_sha256=PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+        recognition_tree_sha256=PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
     )
 
     def _probe() -> str:
@@ -237,6 +245,7 @@ def test_candidate_evidence_retains_ocr_text_but_public_projection_is_closed(
     candidate = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
     evidence = to_json_safe_p5_provider_payload_v1(result.evidence_payload)
     public = to_json_safe_p5_provider_payload_v1(result.public_projection)
+    receipt = to_json_safe_p5_provider_payload_v1(result.receipt_payload)
     public_text = json.dumps(public, ensure_ascii=False, sort_keys=True).lower()
 
     blocks = cast("list[dict[str, object]]", candidate["blocks"])
@@ -253,6 +262,38 @@ def test_candidate_evidence_retains_ocr_text_but_public_projection_is_closed(
     assert "pp-ocrv5_server" not in public_text
     assert "external-runtime" not in public_text
     assert public["public_output_available"] is False
+    assert receipt["model_download_authority_granted"] is False
+    assert receipt["network_authority_granted"] is False
+    assert receipt["gpu_authority_granted"] is False
+    assert receipt["worker_environment_policy"] == "allowlisted_runtime_only"
+    assert "model_download_performed" not in receipt
+    assert "network_used" not in receipt
+
+
+def test_gate_rejects_self_signed_but_unapproved_model_trees(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model_root = _install_fake_runtime(tmp_path, monkeypatch)
+    unapproved = PaddleOcrV5ModelAssets(
+        model_root=model_root,
+        detection_model_dir=model_root / "server-det",
+        recognition_model_dir=model_root / "server-rec",
+        manifest_sha256="b" * 64,
+        detection_tree_sha256="c" * 64,
+        recognition_tree_sha256="d" * 64,
+    )
+
+    def _unapproved_assets(_root: Path) -> PaddleOcrV5ModelAssets:
+        return unapproved
+
+    monkeypatch.setattr(gate, "validate_paddleocr_v5_model_assets_v1", _unapproved_assets)
+
+    with pytest.raises(P5ProviderGateBlockedError, match="approved server model trees"):
+        run_p5_paddleocr_candidate_v1(
+            config=enabled_p5_paddleocr_gate_config_v1(model_root=model_root),
+            request=_request(),
+        )
 
 
 def test_four_planes_are_deterministic_and_model_paths_are_not_emitted(
@@ -314,6 +355,45 @@ def test_writer_registers_all_four_planes_and_detector_is_clean(
     assert written.manifest["source_ref"]["source_uri"] is None
 
 
+def test_writer_rejects_result_bound_to_a_different_request(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch)
+    mismatched_request = replace(_request(), source_ref="source:different-image")
+
+    with pytest.raises(P5ProviderGateValidationError, match="candidate_id"):
+        write_p5_paddleocr_artifacts_v1(
+            out_dir=tmp_path / "mismatched-output",
+            run_id="run-p5-g02",
+            task_id="task-p5-g02",
+            request=mismatched_request,
+            result=result,
+        )
+    assert not (tmp_path / "mismatched-output").exists()
+
+
+def test_writer_rejects_nested_private_model_diagnostics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch)
+    evidence = to_json_safe_p5_provider_payload_v1(result.evidence_payload)
+    models = cast("dict[str, object]", evidence["models"])
+    models["absolute_model_path"] = r"E:\private\models"
+    tampered = replace(result, evidence_payload=evidence)
+
+    with pytest.raises(P5ProviderGateValidationError, match="evidence.models"):
+        write_p5_paddleocr_artifacts_v1(
+            out_dir=tmp_path / "tampered-output",
+            run_id="run-p5-g02",
+            task_id="task-p5-g02",
+            request=_request(),
+            result=tampered,
+        )
+    assert not (tmp_path / "tampered-output").exists()
+
+
 def test_public_projection_rejects_private_material(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -323,6 +403,11 @@ def test_public_projection_rejects_private_material(
     invalid["ocr_text"] = _PRIVATE_TEXT
 
     with pytest.raises(P5ProviderGateValidationError, match="forbidden"):
+        validate_p5_paddleocr_public_projection_v1(invalid)
+
+    invalid = to_json_safe_p5_provider_payload_v1(result.public_projection)
+    invalid["candidate_id"] = "super-secret"
+    with pytest.raises(P5ProviderGateValidationError, match="candidate_id"):
         validate_p5_paddleocr_public_projection_v1(invalid)
 
 
