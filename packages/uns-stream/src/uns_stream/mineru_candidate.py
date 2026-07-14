@@ -1,0 +1,698 @@
+"""Flow-local MinerU2.5-Pro candidate adapter for Kernel-P Phase5."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import tempfile
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Final, Mapping, cast
+
+MINERU_DISTRIBUTION: Final[str] = "mineru"
+MINERU_REQUIRED_VERSION: Final[str] = "3.4.0"
+MINERU_MODEL_PROFILE: Final[str] = "mineru2.5-pro-2605-1.2b-local-vlm-engine"
+MINERU_MODEL_ID: Final[str] = "OpenDataLab/MinerU2.5-Pro-2605-1.2B"
+MINERU_MODEL_REVISION: Final[str] = "master"
+MINERU_LICENSE_ID: Final[str] = "LicenseRef-MinerU-Open-Source-License"
+MINERU_CONFIG_ENV: Final[str] = "ZEPHYR_MINERU_CONFIG_PATH"
+MINERU_MODEL_ROOT_ENV: Final[str] = "ZEPHYR_MINERU_MODEL_ROOT"
+MINERU_RUNTIME_PYTHON_ENV: Final[str] = "ZEPHYR_MINERU_RUNTIME_PYTHON"
+MINERU_TEMP_ROOT_ENV: Final[str] = "ZEPHYR_MINERU_TEMP_ROOT"
+
+# Generated from the reviewed external MinerU2.5-Pro-2605 model tree.
+MINERU_APPROVED_MODEL_TREE_SHA256: Final[str] = (
+    "5b732a152c424fc1479ac37ad10a4c10e15b6ad77adab5329c1fe6e68d3fbed2"
+)
+
+_SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
+_WORKER_ENV_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        "COMSPEC",
+        "CUDA_PATH",
+        "CUDA_PATH_V11_8",
+        "LANG",
+        "LC_ALL",
+        "NUMBER_OF_PROCESSORS",
+        "PATH",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "WINDIR",
+    }
+)
+_WORKER_ENV_PREFIXES: Final[tuple[str, ...]] = ("MKL_", "OMP_", "OPENBLAS_")
+_REQUIRED_MODEL_FILES: Final[tuple[str, ...]] = (
+    "config.json",
+    "generation_config.json",
+    "model.safetensors",
+    "preprocessor_config.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+)
+
+
+class MineruDependencyMissingError(RuntimeError):
+    """Raised when the exact external MinerU runtime is unavailable."""
+
+
+class MineruModelAssetsMissingError(RuntimeError):
+    """Raised when the configured external model assets are unavailable."""
+
+
+class MineruModelAssetsValidationError(ValueError):
+    """Raised when the external model/config plane fails closed validation."""
+
+
+class MineruExecutionError(RuntimeError):
+    """Raised when the isolated MinerU worker fails without private diagnostics."""
+
+
+class MineruTimeoutError(MineruExecutionError):
+    """Raised when the isolated MinerU worker exceeds its hard timeout."""
+
+
+@dataclass(frozen=True, slots=True)
+class MineruModelAssets:
+    """Validated external runtime and model assets for one registered profile."""
+
+    runtime_python: Path
+    config_path: Path
+    model_root: Path
+    config_sha256: str
+    model_tree_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class MineruCandidateBlock:
+    """Normalized, untrusted block produced by MinerU."""
+
+    block_index: int
+    page_index: int
+    block_kind: str
+    text: str
+    bbox: tuple[float, float, float, float] | None
+    exact_content_status: str = "unverified_exact_content"
+
+
+@dataclass(frozen=True, slots=True)
+class MineruInvocationResult:
+    """Bounded normalized output from one isolated MinerU invocation."""
+
+    blocks: tuple[MineruCandidateBlock, ...]
+    page_count: int
+    raw_output_sha256: str
+    provider_version: str
+
+
+def resolve_mineru_runtime_python_v1(
+    runtime_python: Path | None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve an explicit external Python interpreter with no repository fallback."""
+
+    return _resolve_external_path(
+        runtime_python,
+        env_name=MINERU_RUNTIME_PYTHON_ENV,
+        kind="runtime Python",
+        environ=environ,
+        require_file=True,
+    )
+
+
+def resolve_mineru_model_root_v1(
+    model_root: Path | None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve the pre-provisioned external model root."""
+
+    return _resolve_external_path(
+        model_root,
+        env_name=MINERU_MODEL_ROOT_ENV,
+        kind="model root",
+        environ=environ,
+        require_file=False,
+    )
+
+
+def resolve_mineru_config_path_v1(
+    config_path: Path | None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve the sanitized external MinerU configuration file."""
+
+    return _resolve_external_path(
+        config_path,
+        env_name=MINERU_CONFIG_ENV,
+        kind="config path",
+        environ=environ,
+        require_file=True,
+    )
+
+
+def resolve_mineru_temp_root_v1(
+    temp_root: Path | None,
+    *,
+    model_root: Path,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve an external temporary root without HOME or repository fallback."""
+
+    env = os.environ if environ is None else environ
+    configured = temp_root
+    if configured is None:
+        raw = env.get(MINERU_TEMP_ROOT_ENV)
+        configured = Path(raw) if raw else model_root.parent / "runtime-tmp"
+    if not configured.is_absolute():
+        raise MineruModelAssetsValidationError("MinerU temp root must be absolute")
+    resolved = configured.expanduser().resolve()
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def probe_mineru_dependency_v1(
+    runtime_python: Path,
+    *,
+    temp_root: Path | None = None,
+    timeout_ms: int = 30_000,
+) -> str:
+    """Probe the exact external distribution through the same isolated worker protocol."""
+
+    worker_path = _worker_path()
+    probe_root = temp_root or runtime_python.parent.parent / "runtime-tmp"
+    probe_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        dir=probe_root,
+        prefix="zephyr-mineru-probe-",
+    ) as raw_dir:
+        result_path = Path(raw_dir) / "probe.json"
+        command = [
+            str(runtime_python),
+            str(worker_path),
+            "--probe",
+            "--result-path",
+            str(result_path),
+            "--max-output-bytes",
+            "4096",
+        ]
+        try:
+            completed = subprocess.run(
+                command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=timeout_ms / 1000,
+                env=_worker_environment(
+                    Path(raw_dir),
+                    config_path=None,
+                    runtime_python=runtime_python,
+                ),
+            )
+            payload = _read_worker_payload(result_path, max_output_bytes=4096)
+        except subprocess.TimeoutExpired as exc:
+            raise MineruDependencyMissingError("MinerU dependency probe timed out") from exc
+        except (OSError, MineruExecutionError) as exc:
+            raise MineruDependencyMissingError("MinerU external runtime probe failed") from exc
+    if completed.returncode != 0 or payload.get("ok") is not True:
+        raise MineruDependencyMissingError("MinerU external runtime probe failed")
+    version = payload.get("provider_version")
+    if version != MINERU_REQUIRED_VERSION:
+        raise MineruDependencyMissingError("MinerU external runtime version is not registered")
+    return cast("str", version)
+
+
+def validate_mineru_model_assets_v1(
+    *,
+    runtime_python: Path,
+    config_path: Path,
+    model_root: Path,
+) -> MineruModelAssets:
+    """Validate a sanitized config and code-approved local model tree."""
+
+    for name in _REQUIRED_MODEL_FILES:
+        path = model_root / name
+        if not path.is_file() or path.is_symlink():
+            raise MineruModelAssetsMissingError(f"registered MinerU model file is missing: {name}")
+    try:
+        decoded: object = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MineruModelAssetsValidationError("MinerU config is unreadable") from exc
+    if not isinstance(decoded, dict):
+        raise MineruModelAssetsValidationError("MinerU config must be an object")
+    config = cast("dict[object, object]", decoded)
+    if set(config) != {"config_version", "models-dir"}:
+        raise MineruModelAssetsValidationError(
+            "MinerU config must use the closed local-only schema"
+        )
+    if config.get("config_version") != "1.3.2":
+        raise MineruModelAssetsValidationError("MinerU config version is not registered")
+    models_dir = config.get("models-dir")
+    if not isinstance(models_dir, dict):
+        raise MineruModelAssetsValidationError("MinerU config models-dir is invalid")
+    typed_models_dir = cast("dict[object, object]", models_dir)
+    if set(typed_models_dir) != {"pipeline", "vlm"}:
+        raise MineruModelAssetsValidationError("MinerU config models-dir fields are invalid")
+    configured_vlm = typed_models_dir.get("vlm")
+    if not isinstance(configured_vlm, str):
+        raise MineruModelAssetsValidationError("MinerU config VLM model path is invalid")
+    if Path(configured_vlm).expanduser().resolve() != model_root:
+        raise MineruModelAssetsValidationError(
+            "MinerU config does not bind the registered model root"
+        )
+    if typed_models_dir.get("pipeline") != "":
+        raise MineruModelAssetsValidationError("MinerU pipeline model path must remain disabled")
+    tree_hash = sha256_directory_tree_v1(model_root)
+    if tree_hash != MINERU_APPROVED_MODEL_TREE_SHA256:
+        raise MineruModelAssetsValidationError("MinerU model tree is not code-approved")
+    return MineruModelAssets(
+        runtime_python=runtime_python,
+        config_path=config_path,
+        model_root=model_root,
+        config_sha256=_sha256_bytes(config_path.read_bytes()),
+        model_tree_sha256=tree_hash,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class MineruCandidateAdapter:
+    """Run one bounded local document through a killable MinerU subprocess."""
+
+    assets: MineruModelAssets
+    temp_root: Path
+
+    def invoke(
+        self,
+        document_bytes: bytes,
+        *,
+        media_type: str,
+        start_page: int,
+        end_page_exclusive: int,
+        timeout_ms: int,
+        max_input_bytes: int,
+        max_pages: int,
+        max_blocks: int,
+        max_text_chars: int,
+        max_output_bytes: int,
+    ) -> MineruInvocationResult:
+        """Invoke the registered local-only VLM profile and normalize its output."""
+
+        _validate_invoke_bounds(
+            document_bytes=document_bytes,
+            media_type=media_type,
+            start_page=start_page,
+            end_page_exclusive=end_page_exclusive,
+            timeout_ms=timeout_ms,
+            max_input_bytes=max_input_bytes,
+            max_pages=max_pages,
+            max_blocks=max_blocks,
+            max_text_chars=max_text_chars,
+            max_output_bytes=max_output_bytes,
+        )
+        self.temp_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.temp_root, prefix="p5-g03-") as raw_dir:
+            work_dir = Path(raw_dir)
+            result_path = work_dir / "result.json"
+            command = [
+                str(self.assets.runtime_python),
+                str(_worker_path()),
+                "--result-path",
+                str(result_path),
+                "--work-dir",
+                str(work_dir / "work"),
+                "--media-type",
+                media_type,
+                "--start-page",
+                str(start_page),
+                "--end-page-exclusive",
+                str(end_page_exclusive),
+                "--max-input-bytes",
+                str(max_input_bytes),
+                "--max-pages",
+                str(max_pages),
+                "--max-blocks",
+                str(max_blocks),
+                "--max-text-chars",
+                str(max_text_chars),
+                "--max-output-bytes",
+                str(max_output_bytes),
+            ]
+            try:
+                returncode = _run_worker_process(
+                    command,
+                    input_bytes=document_bytes,
+                    timeout_seconds=timeout_ms / 1000,
+                    env=_worker_environment(
+                        work_dir,
+                        config_path=self.assets.config_path,
+                        runtime_python=self.assets.runtime_python,
+                    ),
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise MineruTimeoutError("MinerU isolated worker timed out") from exc
+            except OSError as exc:
+                raise MineruExecutionError("MinerU isolated worker could not start") from exc
+            payload = _read_worker_payload(result_path, max_output_bytes=max_output_bytes)
+        if returncode != 0 or payload.get("ok") is not True:
+            error_type = payload.get("error_type")
+            safe_error = error_type if isinstance(error_type, str) else "UnknownWorkerError"
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", safe_error):
+                safe_error = "UnknownWorkerError"
+            raise MineruExecutionError(f"MinerU isolated worker failed ({safe_error})")
+        return _parse_invocation_result(payload, max_blocks=max_blocks)
+
+
+def sha256_directory_tree_v1(root: Path) -> str:
+    """Hash relative paths, sizes, and content hashes for one immutable model tree."""
+
+    if not root.is_dir():
+        raise MineruModelAssetsMissingError("MinerU model root is missing")
+    digest = hashlib.sha256()
+    nodes = tuple(root.rglob("*"))
+    if any(path.is_symlink() for path in nodes):
+        raise MineruModelAssetsValidationError("MinerU model tree cannot contain symlinks")
+    files = sorted((path for path in nodes if path.is_file()), key=_relative_sort_key(root))
+    if not files:
+        raise MineruModelAssetsMissingError("MinerU model root is empty")
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        content_hash = _sha256_file(path)
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(path.stat().st_size).encode("ascii"))
+        digest.update(b"\0")
+        digest.update(content_hash.encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _relative_sort_key(root: Path):
+    def key(path: Path) -> str:
+        return path.relative_to(root).as_posix()
+
+    return key
+
+
+def _resolve_external_path(
+    configured: Path | None,
+    *,
+    env_name: str,
+    kind: str,
+    environ: Mapping[str, str] | None,
+    require_file: bool,
+) -> Path:
+    env = os.environ if environ is None else environ
+    path = configured
+    if path is None:
+        raw = env.get(env_name)
+        path = Path(raw) if raw else None
+    if path is None:
+        raise MineruModelAssetsMissingError(f"MinerU {kind} must be explicitly configured")
+    if not path.is_absolute():
+        raise MineruModelAssetsValidationError(f"MinerU {kind} must be absolute")
+    resolved = path.expanduser().resolve()
+    exists = resolved.is_file() if require_file else resolved.is_dir()
+    if not exists:
+        raise MineruModelAssetsMissingError(f"MinerU {kind} is missing")
+    return resolved
+
+
+def _validate_invoke_bounds(
+    *,
+    document_bytes: bytes,
+    media_type: str,
+    start_page: int,
+    end_page_exclusive: int,
+    timeout_ms: int,
+    max_input_bytes: int,
+    max_pages: int,
+    max_blocks: int,
+    max_text_chars: int,
+    max_output_bytes: int,
+) -> None:
+    for field, value in (
+        ("timeout_ms", timeout_ms),
+        ("max_input_bytes", max_input_bytes),
+        ("max_pages", max_pages),
+        ("max_blocks", max_blocks),
+        ("max_text_chars", max_text_chars),
+        ("max_output_bytes", max_output_bytes),
+    ):
+        if type(value) is not int or value <= 0:
+            raise MineruExecutionError(f"{field} must be a positive integer")
+    if media_type not in {"application/pdf", "image/jpeg", "image/png"}:
+        raise MineruExecutionError("MinerU media type is not registered")
+    if len(document_bytes) > max_input_bytes:
+        raise MineruExecutionError("MinerU input exceeds max_input_bytes")
+    if (
+        type(start_page) is not int
+        or type(end_page_exclusive) is not int
+        or start_page < 0
+        or end_page_exclusive <= start_page
+        or end_page_exclusive - start_page > max_pages
+    ):
+        raise MineruExecutionError("MinerU page window is invalid")
+
+
+def _parse_invocation_result(
+    payload: Mapping[object, object], *, max_blocks: int
+) -> MineruInvocationResult:
+    provider_version = payload.get("provider_version")
+    page_count = payload.get("page_count")
+    raw_output_sha256 = payload.get("raw_output_sha256")
+    raw_blocks = payload.get("blocks")
+    if not isinstance(provider_version, str) or provider_version != MINERU_REQUIRED_VERSION:
+        raise MineruExecutionError("MinerU worker version is not registered")
+    if type(page_count) is not int or page_count < 0:
+        raise MineruExecutionError("MinerU worker page_count is invalid")
+    if not isinstance(raw_output_sha256, str) or not _SHA256_RE.fullmatch(raw_output_sha256):
+        raise MineruExecutionError("MinerU worker output hash is invalid")
+    if not isinstance(raw_blocks, list):
+        raise MineruExecutionError("MinerU worker blocks are invalid")
+    typed_raw_blocks = cast("list[object]", raw_blocks)
+    if len(typed_raw_blocks) > max_blocks:
+        raise MineruExecutionError("MinerU worker blocks are invalid")
+    blocks: list[MineruCandidateBlock] = []
+    for expected_index, value in enumerate(typed_raw_blocks):
+        if not isinstance(value, dict):
+            raise MineruExecutionError("MinerU worker block is invalid")
+        block = cast("dict[object, object]", value)
+        block_index = block.get("block_index")
+        page_index = block.get("page_index")
+        block_kind = block.get("block_kind")
+        text = block.get("text")
+        exact_status = block.get("exact_content_status")
+        if (
+            block_index != expected_index
+            or type(page_index) is not int
+            or page_index < 0
+            or not isinstance(block_kind, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", block_kind)
+            or not isinstance(text, str)
+            or exact_status != "unverified_exact_content"
+        ):
+            raise MineruExecutionError("MinerU worker block fields are invalid")
+        blocks.append(
+            MineruCandidateBlock(
+                block_index=expected_index,
+                page_index=page_index,
+                block_kind=block_kind,
+                text=text,
+                bbox=_parse_bbox(block.get("bbox")),
+            )
+        )
+    return MineruInvocationResult(
+        blocks=tuple(blocks),
+        page_count=page_count,
+        raw_output_sha256=raw_output_sha256,
+        provider_version=provider_version,
+    )
+
+
+def _parse_bbox(value: object) -> tuple[float, float, float, float] | None:
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise MineruExecutionError("MinerU worker bbox is invalid")
+    typed_value = cast("list[object]", value)
+    if len(typed_value) != 4:
+        raise MineruExecutionError("MinerU worker bbox is invalid")
+    coordinates: list[float] = []
+    for coordinate in typed_value:
+        if (
+            isinstance(coordinate, bool)
+            or not isinstance(coordinate, (int, float))
+            or not math.isfinite(float(coordinate))
+            or not 0.0 <= float(coordinate) <= 1000.0
+        ):
+            raise MineruExecutionError("MinerU worker bbox coordinate is invalid")
+        coordinates.append(float(coordinate))
+    x0, y0, x1, y1 = coordinates
+    if x1 < x0 or y1 < y0:
+        raise MineruExecutionError("MinerU worker bbox order is invalid")
+    return (x0, y0, x1, y1)
+
+
+def _read_worker_payload(path: Path, *, max_output_bytes: int) -> Mapping[object, object]:
+    try:
+        if path.stat().st_size > max_output_bytes:
+            raise MineruExecutionError("MinerU worker output exceeds max_output_bytes")
+        decoded: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MineruExecutionError("MinerU worker result is unavailable") from exc
+    if not isinstance(decoded, dict):
+        raise MineruExecutionError("MinerU worker result must be an object")
+    return cast("Mapping[object, object]", decoded)
+
+
+def _run_worker_process(
+    command: list[str],
+    *,
+    input_bytes: bytes,
+    timeout_seconds: float,
+    env: Mapping[str, str],
+) -> int:
+    creationflags = 0x00000200 if os.name == "nt" else 0
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creationflags,
+        start_new_session=os.name != "nt",
+        env=env,
+    )
+    try:
+        process.communicate(input=input_bytes, timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        _terminate_process_tree(process)
+        raise
+    return process.returncode
+
+
+def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
+    if os.name == "nt":
+        with suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(
+                ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
+    else:
+        kill_process_group = cast(
+            "Callable[[int, int], None] | None",
+            getattr(os, "killpg", None),
+        )
+        kill_signal = cast("int | None", getattr(signal, "SIGKILL", None))
+        if kill_process_group is not None and kill_signal is not None:
+            with suppress(ProcessLookupError):
+                kill_process_group(process.pid, kill_signal)
+    if process.poll() is None:
+        with suppress(OSError):
+            process.kill()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        with suppress(OSError):
+            process.kill()
+
+
+def _worker_environment(
+    temp_root: Path,
+    *,
+    config_path: Path | None,
+    runtime_python: Path,
+) -> dict[str, str]:
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() in _WORKER_ENV_NAMES or key.upper().startswith(_WORKER_ENV_PREFIXES)
+    }
+    runtime_temp = str(temp_root.expanduser().resolve())
+    for key in (
+        "APPDATA",
+        "HF_HOME",
+        "HOME",
+        "HUGGINGFACE_HUB_CACHE",
+        "LOCALAPPDATA",
+        "MODELSCOPE_CACHE",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "TORCH_HOME",
+        "USERPROFILE",
+        "XDG_CACHE_HOME",
+    ):
+        environment[key] = runtime_temp
+    environment.update(
+        {
+            "MINERU_MODEL_SOURCE": "local",
+            "NO_PROXY": "*",
+            "PATH": str(runtime_python.parent) + os.pathsep + environment.get("PATH", ""),
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONUTF8": "1",
+            "TOKENIZERS_PARALLELISM": "false",
+            "VIRTUAL_ENV": str(runtime_python.parent.parent),
+        }
+    )
+    if config_path is not None:
+        environment["MINERU_TOOLS_CONFIG_JSON"] = str(config_path)
+    return environment
+
+
+def _worker_path() -> Path:
+    return Path(__file__).resolve().parent / "_internal" / "mineru_candidate_worker.py"
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+__all__ = [
+    "MINERU_APPROVED_MODEL_TREE_SHA256",
+    "MINERU_CONFIG_ENV",
+    "MINERU_DISTRIBUTION",
+    "MINERU_LICENSE_ID",
+    "MINERU_MODEL_ID",
+    "MINERU_MODEL_PROFILE",
+    "MINERU_MODEL_REVISION",
+    "MINERU_MODEL_ROOT_ENV",
+    "MINERU_REQUIRED_VERSION",
+    "MINERU_RUNTIME_PYTHON_ENV",
+    "MINERU_TEMP_ROOT_ENV",
+    "MineruCandidateAdapter",
+    "MineruCandidateBlock",
+    "MineruDependencyMissingError",
+    "MineruExecutionError",
+    "MineruInvocationResult",
+    "MineruModelAssets",
+    "MineruModelAssetsMissingError",
+    "MineruModelAssetsValidationError",
+    "MineruTimeoutError",
+    "probe_mineru_dependency_v1",
+    "resolve_mineru_config_path_v1",
+    "resolve_mineru_model_root_v1",
+    "resolve_mineru_runtime_python_v1",
+    "resolve_mineru_temp_root_v1",
+    "sha256_directory_tree_v1",
+    "validate_mineru_model_assets_v1",
+]
