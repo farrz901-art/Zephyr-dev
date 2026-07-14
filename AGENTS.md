@@ -7,10 +7,9 @@ Current Kernel-P phase state from `docs/Idel_kernel`:
 - `Kernel-P-Phase1` is accepted complete for the local runtime spine.
 - `Kernel-P-Phase2` is accepted complete for the bounded UNS representative flow.
 - `Kernel-P-Phase3` is accepted complete for the bounded IT representative flow.
-- `Kernel-P-Phase4` is the current route. P4A-G01, P4A-G02, P4-G03, P4-G04,
-  P4-G05, and P4-G06 are accepted; Kernel-P-Phase4 still needs a final closeout
-  record before it is considered complete.
-- `Kernel-P-Phase5` has not started.
+- `Kernel-P-Phase4` is accepted complete for the bounded local/operator ingest runtime.
+- `Kernel-P-Phase5` is the current route. Its entry gate and P5-G01 are accepted; P5-G02 is
+  implemented pending source review.
 
 ## Kernel-P phase route namespace
 The active roadmap is the `Kernel-P-Phase` route under `docs/Idel_kernel`.
@@ -254,14 +253,14 @@ current P4 support surface unless a later change explicitly adds them to the arc
 focused anti-drift coverage.
 
 ## Kernel-P-Phase4 closeout / Kernel-P-Phase5 handoff boundary
-Treat Kernel-P-Phase4 as incomplete until its accepted final closeout record exists. Do not treat
-implemented-pending-review gate records as phase completion, and do not insert a `P4.5` phase
-between Kernel-P-Phase4 and Kernel-P-Phase5.
+Kernel-P-Phase4 has an accepted final closeout. Do not reopen it from stale handoff wording, do not
+treat implemented-pending-review Kernel-P-Phase5 gates as accepted, and do not insert a `P4.5`
+phase between Kernel-P-Phase4 and Kernel-P-Phase5.
 
 Current state at the Kernel-P-Phase4 boundary:
-- Kernel-P-Phase4 final closeout is not accepted in the current checked-in records
-- P4-G05 and P4-G06 are accepted, so the next required record step is Kernel-P-Phase4 final closeout
-- Kernel-P-Phase5 begins only after Kernel-P-Phase4 final closeout is accepted
+- Kernel-P-Phase4 final closeout is accepted in the checked-in records
+- Kernel-P-Phase5 entry and P5-G01 are accepted; P5-G02 remains implemented pending source review
+- accepted Phase1-Phase4 behavior remains subject to current-source revalidation and anti-drift tests
 - the current supported connector world is the package-level source and destination support surface
   explicitly named in `packages/it-stream/AGENTS.md`, `packages/uns-stream/AGENTS.md`, and
   `packages/zephyr-ingest/AGENTS.md`

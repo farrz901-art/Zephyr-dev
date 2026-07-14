@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 from collections.abc import Mapping
@@ -27,6 +28,7 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import validate_minimal_w
 from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
 from zephyr_ingest._internal.runtime_status import validate_runtime_status_payload_v1
 from zephyr_ingest.destinations.base import DeliveryReceipt
+from zephyr_ingest.flow_processor import build_processor_for_flow_kind
 from zephyr_ingest.runner import RetryConfig, RunnerConfig, process_task
 from zephyr_ingest.task_v1 import (
     TaskDocumentInputV1,
@@ -80,7 +82,7 @@ def _task(
 ) -> TaskV1:
     source_path = tmp_path / "source" / filename
     source_path.parent.mkdir(parents=True, exist_ok=True)
-    source_path.write_text(content, encoding="utf-8")
+    source_path.write_text(content, encoding="utf-8", newline="\n")
     extension = source_path.suffix.lower()
     return TaskV1(
         task_id=f"task-{sha256[:8]}",
@@ -306,6 +308,62 @@ def test_process_task_it_local_success_emits_contract_validated_phase1_spine(
         "it",
         "deliver",
     ]
+
+
+@pytest.mark.parametrize(
+    ("flow_kind", "source", "source_contract_id", "filename", "content", "engine_backend"),
+    [
+        (
+            "uns",
+            "local_text_file",
+            "local_text_file_v1",
+            "real.txt",
+            "Real UNS local runtime proof.\n",
+            "local",
+        ),
+        (
+            "it",
+            "local_json_file",
+            "local_json_file_v1",
+            "real.json",
+            '{"stream":"customers","records":[{"data":{"id":"001"}}]}\n',
+            "airbyte-message-json",
+        ),
+    ],
+)
+def test_process_task_real_flow_processor_emits_phase1_spine(
+    tmp_path: Path,
+    flow_kind: str,
+    source: str,
+    source_contract_id: str,
+    filename: str,
+    content: str,
+    engine_backend: str,
+) -> None:
+    sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    out_root = tmp_path / f"real-{flow_kind}"
+    result = process_task(
+        task=_task(
+            tmp_path,
+            kind=flow_kind,
+            source=source,
+            source_contract_id=source_contract_id,
+            filename=filename,
+            content=content,
+            sha256=sha256,
+        ),
+        cfg=RunnerConfig(out_root=out_root, retry=RetryConfig(enabled=False)),
+        ctx=_run_context(),
+        processor=build_processor_for_flow_kind(flow_kind=flow_kind),
+        destination=StaticDestination(),
+        flow_kind=cast("TaskKind", flow_kind),
+    )
+
+    assert result.outcome == RunOutcome.SUCCESS
+    manifest, _workflow = _assert_validated_spine(out_root / sha256)
+    run_meta = _read_json(out_root / sha256 / "run_meta.json")
+    assert cast("Mapping[str, object]", run_meta["engine"])["backend"] == engine_backend
+    assert manifest["flow_kind"] == flow_kind
 
 
 def test_process_task_local_failure_emits_failed_spine_and_not_success(

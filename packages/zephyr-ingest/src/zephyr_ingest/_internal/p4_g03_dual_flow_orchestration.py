@@ -8,16 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, cast
 
-from it_stream.service import ItLogV1, ItProcessResultV1, ItRecordV1, ItStateV1
-from zephyr_core import (
-    DocumentMetadata,
-    DocumentRef,
-    PartitionResult,
-    PartitionStrategy,
-    RunContext,
-    ZephyrElement,
-)
-from zephyr_core.contracts.v1.models import EngineInfo
+from zephyr_core import PartitionStrategy, RunContext
 from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactManifestV1,
     validate_minimal_artifact_manifest_v1,
@@ -38,7 +29,7 @@ from zephyr_ingest._internal.phase3_it_representative_runtime import (
 )
 from zephyr_ingest._internal.runtime_status import validate_runtime_status_payload_v1
 from zephyr_ingest.destinations.filesystem import FilesystemDestination
-from zephyr_ingest.flow_processor import FlowKind
+from zephyr_ingest.flow_processor import FlowKind, build_processor_for_flow_kind
 from zephyr_ingest.runner import DocProcessResult, RetryConfig, RunnerConfig, process_task
 from zephyr_ingest.task_v1 import (
     TaskDocumentInputV1,
@@ -52,8 +43,14 @@ from zephyr_ingest.task_v1 import (
 P4_G03_DUAL_FLOW_SUMMARY_FILENAME: Final = "p4_g03_dual_flow_summary.json"
 _PIPELINE_VERSION: Final = "p4-g03-dual-flow"
 _CREATED_AT: Final = "2026-07-10T00:00:00Z"
-_UNS_SHA256: Final = "3" * 64
-_IT_SHA256: Final = "4" * 64
+_UNS_CONTENT: Final = "P4-G03 UNS representative task\n"
+_IT_CONTENT: Final = (
+    '{"stream":"customers","records":['
+    '{"data":{"customer_id":"001"}},'
+    '{"data":{"customer_id":"002"}}]}\n'
+)
+_UNS_SHA256: Final = hashlib.sha256(_UNS_CONTENT.encode("utf-8")).hexdigest()
+_IT_SHA256: Final = hashlib.sha256(_IT_CONTENT.encode("utf-8")).hexdigest()
 _PROCESS_TASK_SHARED_KINDS: Final[frozenset[str]] = frozenset(
     (
         "runner_task_ref",
@@ -113,85 +110,6 @@ class P4G03DualFlowOrchestrationResultV1:
     manifest_comparison: Mapping[str, object]
     summary_path: Path
     summary: Mapping[str, object]
-
-
-class _UnsRepresentativeProcessor:
-    def process(
-        self,
-        *,
-        doc: DocumentRef,
-        strategy: PartitionStrategy,
-        unique_element_ids: bool,
-        run_id: str | None,
-        pipeline_version: str | None,
-        sha256: str,
-    ) -> PartitionResult:
-        del unique_element_ids, run_id, pipeline_version
-        return PartitionResult(
-            document=DocumentMetadata(
-                filename=doc.filename or "uns-representative.txt",
-                mime_type="text/plain",
-                sha256=sha256,
-                size_bytes=doc.size_bytes or 0,
-                created_at_utc=doc.discovered_at_utc,
-            ),
-            engine=EngineInfo(
-                name="unstructured",
-                backend="p4-g03-representative",
-                version="0.0.0",
-                strategy=strategy,
-            ),
-            elements=[
-                ZephyrElement(
-                    element_id="uns-p4-g03-001",
-                    type="Title",
-                    text="P4-G03 UNS representative title",
-                    metadata={"source_ref": "p4-g03-uns"},
-                ),
-                ZephyrElement(
-                    element_id="uns-p4-g03-002",
-                    type="NarrativeText",
-                    text="P4-G03 UNS representative body.",
-                    metadata={"source_ref": "p4-g03-uns"},
-                ),
-            ],
-            normalized_text="P4-G03 UNS representative title\n\nP4-G03 UNS representative body.\n",
-            warnings=[],
-        )
-
-
-class _ItRepresentativeProcessor:
-    def process(
-        self,
-        *,
-        doc: DocumentRef,
-        strategy: PartitionStrategy,
-        unique_element_ids: bool,
-        run_id: str | None,
-        pipeline_version: str | None,
-        sha256: str,
-    ) -> ItProcessResultV1:
-        del doc, strategy, unique_element_ids, run_id, pipeline_version
-        return ItProcessResultV1(
-            filename="p4_g03_customers.json",
-            sha256=sha256,
-            size_bytes=128,
-            backend="airbyte-message-json",
-            stream="customers",
-            records=[
-                ItRecordV1(
-                    data={"customer_id": "001", "updated_at": "2026-07-10T00:00:00Z"},
-                    emitted_at="2026-07-10T00:00:00Z",
-                ),
-                ItRecordV1(
-                    data={"customer_id": "002", "updated_at": "2026-07-10T00:01:00Z"},
-                    emitted_at="2026-07-10T00:01:00Z",
-                ),
-            ],
-            states=[ItStateV1(data={"cursor": "2026-07-10T00:01:00Z"})],
-            logs=[ItLogV1(level="INFO", message="processed p4-g03 customers")],
-            warnings=[],
-        )
 
 
 def _canonical_json(value: object) -> str:
@@ -381,7 +299,7 @@ def _task(
 ) -> TaskV1:
     source_path = tmp_root / "source" / filename
     source_path.parent.mkdir(parents=True, exist_ok=True)
-    source_path.write_text(content, encoding="utf-8")
+    source_path.write_text(content, encoding="utf-8", newline="\n")
     return TaskV1(
         task_id=task_id,
         kind=kind,
@@ -447,14 +365,14 @@ def _run_uns_process_task(*, work_root: Path) -> P4G03ProcessTaskFlowProofV1:
         source="local_text_file",
         source_contract_id="local_text_file_v1",
         filename="p4_g03_uns.txt",
-        content="P4-G03 UNS representative task\n",
+        content=_UNS_CONTENT,
         sha256=_UNS_SHA256,
     )
     process_result = process_task(
         task=task,
         cfg=RunnerConfig(out_root=out_root, retry=RetryConfig(enabled=False)),
         ctx=_run_context(run_id="p4-g03-uns-run"),
-        processor=_UnsRepresentativeProcessor(),
+        processor=build_processor_for_flow_kind(flow_kind="uns"),
         destination=FilesystemDestination(),
         flow_kind="uns",
     )
@@ -476,14 +394,14 @@ def _run_it_process_task(*, work_root: Path) -> P4G03ProcessTaskFlowProofV1:
         source="local_json_file",
         source_contract_id="local_json_file_v1",
         filename="p4_g03_customers.json",
-        content='{"records":[{"customer_id":"001"},{"customer_id":"002"}]}\n',
+        content=_IT_CONTENT,
         sha256=_IT_SHA256,
     )
     process_result = process_task(
         task=task,
         cfg=RunnerConfig(out_root=out_root, retry=RetryConfig(enabled=False)),
         ctx=_run_context(run_id="p4-g03-it-run"),
-        processor=_ItRepresentativeProcessor(),
+        processor=build_processor_for_flow_kind(flow_kind="it"),
         destination=FilesystemDestination(),
         flow_kind="it",
     )
@@ -687,7 +605,7 @@ def write_p4_g03_dual_flow_orchestration_proof_v1(
         "goal_id": "Kernel-P-Phase4-P4-G03",
         "phase": "Kernel-P-Phase4",
         "name": "Dual-Flow Orchestration Proof",
-        "status": "implemented_pending_review",
+        "status": "source_evidence_complete",
         "created_at_utc": _CREATED_AT,
         "representative_closures": _representative_summary(
             out_root=out_root,

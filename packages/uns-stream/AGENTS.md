@@ -11,9 +11,10 @@ It should be an implementation provider, not the orchestration owner.
 
 ## Kernel-P phase route namespace
 Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
-`Kernel-P-Phase1` through `Kernel-P-Phase4` naming today, with `Kernel-P-Phase5` not started.
-Short forms such as `P2-G06` or `P4-G03` are gate IDs inside the Kernel-P route, not a separate
-older plain-P route.
+`Kernel-P-Phase1` through `Kernel-P-Phase5` naming. Kernel-P-Phase1 through Kernel-P-Phase4 are
+accepted; Kernel-P-Phase5 is current, with P5-G02 implemented pending source review. Short forms
+such as `P2-G06` or `P4-G03` are gate IDs inside the Kernel-P route, not a separate older plain-P
+route.
 
 There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
 `P4.5` wording as current `uns-stream` guidance.

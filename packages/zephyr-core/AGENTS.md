@@ -10,7 +10,8 @@ It owns stable platform primitives such as:
 
 ## Kernel-P phase route namespace
 Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
-`Kernel-P-Phase1`, `Kernel-P-Phase2`, `Kernel-P-Phase3`, and `Kernel-P-Phase4` naming. Short forms
+`Kernel-P-Phase1` through `Kernel-P-Phase5` naming. Kernel-P-Phase1 through Kernel-P-Phase4 are
+accepted; Kernel-P-Phase5 is current, with P5-G02 implemented pending source review. Short forms
 such as `P3-G01` or `P4-G04` are gate IDs inside the Kernel-P route, not a separate older plain-P
 route.
 

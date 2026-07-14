@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -105,6 +106,18 @@ def test_p4_g03_process_task_manifests_and_delivery_are_classified(
         "workflow_run",
         "unregistered_output_detector_result",
     }.issubset(shared)
+
+    uns_run_meta = _json(result.uns_ingest.out_dir / "run_meta.json")
+    it_run_meta = _json(result.it_ingest.out_dir / "run_meta.json")
+    assert cast("Mapping[str, object]", uns_run_meta["engine"])["backend"] == "local"
+    assert cast("Mapping[str, object]", it_run_meta["engine"])["backend"] == "airbyte-message-json"
+    source_root = result.out_root / "source"
+    assert hashlib.sha256((source_root / "p4_g03_uns.txt").read_bytes()).hexdigest() == (
+        result.uns_ingest.sha256
+    )
+    assert hashlib.sha256((source_root / "p4_g03_customers.json").read_bytes()).hexdigest() == (
+        result.it_ingest.sha256
+    )
 
 
 def test_p4_g03_repeated_dual_flow_local_run_is_deterministic(tmp_path: Path) -> None:

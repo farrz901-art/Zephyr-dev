@@ -14,8 +14,9 @@ It should coordinate flows, not hard-code one flow forever.
 
 ## Kernel-P phase route namespace
 Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
-`Kernel-P-Phase1`, `Kernel-P-Phase2`, `Kernel-P-Phase3`, and `Kernel-P-Phase4` naming. Short forms
-such as `P4-G06` are gate IDs inside `Kernel-P-Phase4`, not a separate older plain-P route.
+`Kernel-P-Phase1` through `Kernel-P-Phase5` naming. Kernel-P-Phase1 through Kernel-P-Phase4 are
+accepted; Kernel-P-Phase5 is current, with P5-G02 implemented pending source review. Short forms
+such as `P4-G06` are gate IDs inside the Kernel-P route, not a separate older plain-P route.
 
 There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
 `P4.5` wording as current ingest guidance.
@@ -203,9 +204,8 @@ Any runtime-facing parameter added here must stay consistent across:
 Do not add knobs that are not reflected through the existing config discipline.
 
 ## Current deployment / config handoff shape
-Treat the current Kernel-P-Phase4 deployment/config shape as a bounded future handoff into
-Kernel-P-Phase5, not as a finished production deployment system. Kernel-P-Phase4 is not complete
-until its final closeout record is accepted.
+Treat the accepted Kernel-P-Phase4 deployment/config shape as the bounded handoff inherited by
+Kernel-P-Phase5, not as a finished production deployment system.
 
 The following config shape is already shared across the current expanded connector world:
 - Zephyr-owned task/orchestration/runtime settings stay ingest-owned and flow-agnostic where they

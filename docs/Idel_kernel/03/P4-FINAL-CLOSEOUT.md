@@ -13,8 +13,8 @@ record_only: true
 
 ## Scope
 
-This record closes Kernel-P-Phase4 for the bounded local/operator ingest runtime and delivery
-hardening route, pending source review acceptance of this closeout record.
+This accepted record closes Kernel-P-Phase4 for the bounded local/operator ingest runtime and
+delivery hardening route. Current-source behavior remains subject to later anti-drift revalidation.
 
 Kernel-P-Phase4 starts from the accepted Phase2 UNS representative closure and the accepted Phase3
 IT representative closure, then hardens the shared `TaskV1 -> FlowProcessor -> Delivery` spine for
@@ -187,8 +187,7 @@ Kernel-P-Phase4 does not claim:
 
 ## Next Boundary
 
-After this closeout is source-reviewed and accepted, the next route boundary is
-`Kernel-P-Phase5`.
+This closeout is accepted, and the next route boundary is `Kernel-P-Phase5`.
 
 Kernel-P-Phase5 should build on the accepted Phase4 local/operator runtime spine by adding
 productionization depth around measurement, drillability, provider gates, OCR/VLM/DocTree candidate
