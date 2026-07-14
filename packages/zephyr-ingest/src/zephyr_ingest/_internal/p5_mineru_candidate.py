@@ -12,14 +12,20 @@ from typing import Final, Mapping, cast
 
 from uns_stream.mineru_candidate import (
     MINERU_APPROVED_MODEL_TREE_SHA256,
+    MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+    MINERU_INFERENCE_ENGINE,
+    MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
     MINERU_LICENSE_ID,
     MINERU_MODEL_ID,
     MINERU_MODEL_PROFILE,
     MINERU_MODEL_REVISION,
     MINERU_REQUIRED_VERSION,
+    MINERU_TORCH_REQUIRED_VERSION,
+    MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
     MineruExecutionError,
     MineruInvocationResult,
+    MineruRuntimeProfile,
     MineruTimeoutError,
     probe_mineru_dependency_v1,
     resolve_mineru_config_path_v1,
@@ -138,6 +144,7 @@ _EVIDENCE_FIELDS: Final[frozenset[str]] = frozenset(
         "provider_version",
         "raw_output_sha256",
         "risk_flags",
+        "runtime",
         "safety_profile",
         "schema_version",
         "text_char_count",
@@ -150,9 +157,11 @@ _RECEIPT_FIELDS: Final[frozenset[str]] = frozenset(
         "candidate_id",
         "exact_content_validated",
         "gpu_authority_granted",
+        "cuda_runtime_available_observed",
         "hard_timeout_cancellation_available",
         "input_caps_enforced",
         "model_assets_integrity_validated",
+        "model_assets_integrity_validated_before_and_after_execution",
         "model_download_authority_granted",
         "model_source_policy",
         "network_authority_granted",
@@ -163,6 +172,7 @@ _RECEIPT_FIELDS: Final[frozenset[str]] = frozenset(
         "provider_id",
         "python_network_audit_guard_required",
         "receipt_kind",
+        "runtime_profile_enforced",
         "schema_version",
         "timeout_ms",
         "worker_environment_policy",
@@ -479,7 +489,9 @@ def _build_result(
     config_sha256: str,
     model_tree_sha256: str,
 ) -> P5ProviderGateResult:
+    _validate_invocation_for_request(config=config, request=request, invocation=invocation)
     input_sha256 = _sha256_bytes(request.document_bytes)
+    runtime = _runtime_profile_payload(invocation.runtime_profile)
     text_chars = sum(len(block.text) for block in invocation.blocks)
     if text_chars > config.max_text_chars:
         raise P5ProviderGateValidationError("MinerU output exceeds max_text_chars")
@@ -494,6 +506,7 @@ def _build_result(
         "raw_output_sha256": invocation.raw_output_sha256,
         "model_tree_sha256": model_tree_sha256,
         "config_sha256": config_sha256,
+        "runtime_profile_sha256": _sha256_json(runtime),
     }
     candidate_id = f"p5g03-candidate-{_sha256_json(identity)[:32]}"
     blocks = [
@@ -541,6 +554,7 @@ def _build_result(
         "provider_id": P5_MINERU_PROVIDER_ID,
         "provider_profile": MINERU_MODEL_PROFILE,
         "provider_version": invocation.provider_version,
+        "runtime": runtime,
         "license_id": MINERU_LICENSE_ID,
         "safety_profile": P5_MINERU_SAFETY_PROFILE,
         "model": {
@@ -595,6 +609,7 @@ def _build_result(
         "model_download_authority_granted": False,
         "network_authority_granted": False,
         "gpu_authority_granted": True,
+        "cuda_runtime_available_observed": True,
         "model_source_policy": "explicit_local_only",
         "python_network_audit_guard_required": True,
         "worker_environment_policy": "allowlisted_runtime_only",
@@ -604,7 +619,9 @@ def _build_result(
         "page_window_cap_enforced": True,
         "output_caps_enforced": True,
         "model_assets_integrity_validated": True,
+        "model_assets_integrity_validated_before_and_after_execution": True,
         "approved_model_tree_hash_enforced": True,
+        "runtime_profile_enforced": True,
         "exact_content_validated": False,
     }
     payloads = (candidate, evidence, public, receipt)
@@ -652,6 +669,94 @@ def _validate_request(request: P5MineruRequest, *, max_pages: int) -> None:
         raise P5ProviderGateValidationError("page window is invalid")
 
 
+def _runtime_profile_payload(profile: MineruRuntimeProfile) -> dict[str, object]:
+    return {
+        "provider_version": profile.provider_version,
+        "inference_engine": profile.inference_engine,
+        "inference_engine_version": profile.inference_engine_version,
+        "torch_version": profile.torch_version,
+        "torchvision_version": profile.torchvision_version,
+        "cuda_runtime_version": profile.cuda_runtime_version,
+        "cuda_available": profile.cuda_available,
+        "cuda_device_count": profile.cuda_device_count,
+        "cuda_device_name": profile.cuda_device_name,
+    }
+
+
+def _validate_runtime_profile_payload(profile: Mapping[str, object]) -> None:
+    _require_exact_fields(
+        "MinerU runtime profile",
+        profile,
+        frozenset(
+            {
+                "provider_version",
+                "inference_engine",
+                "inference_engine_version",
+                "torch_version",
+                "torchvision_version",
+                "cuda_runtime_version",
+                "cuda_available",
+                "cuda_device_count",
+                "cuda_device_name",
+            }
+        ),
+    )
+    for field, expected in (
+        ("provider_version", MINERU_REQUIRED_VERSION),
+        ("inference_engine", MINERU_INFERENCE_ENGINE),
+        ("inference_engine_version", MINERU_INFERENCE_ENGINE_REQUIRED_VERSION),
+        ("torch_version", MINERU_TORCH_REQUIRED_VERSION),
+        ("torchvision_version", MINERU_TORCHVISION_REQUIRED_VERSION),
+        ("cuda_runtime_version", MINERU_CUDA_RUNTIME_REQUIRED_VERSION),
+        ("cuda_available", True),
+    ):
+        _require_equal("MinerU runtime profile", profile, field, expected)
+    cuda_device_count = profile.get("cuda_device_count")
+    cuda_device_name = profile.get("cuda_device_name")
+    if (
+        type(cuda_device_count) is not int
+        or not 1 <= cuda_device_count <= 64
+        or not isinstance(cuda_device_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}", cuda_device_name)
+    ):
+        raise P5ProviderGateValidationError("MinerU runtime CUDA device profile is invalid")
+
+
+def _validate_invocation_for_request(
+    *,
+    config: P5MineruGateConfig,
+    request: P5MineruRequest,
+    invocation: MineruInvocationResult,
+) -> None:
+    runtime = _runtime_profile_payload(invocation.runtime_profile)
+    _validate_runtime_profile_payload(runtime)
+    if invocation.provider_version != invocation.runtime_profile.provider_version:
+        raise P5ProviderGateValidationError("MinerU invocation runtime profile is inconsistent")
+    page_window_count = request.end_page_exclusive - request.start_page
+    if not 0 <= invocation.page_count <= min(config.max_pages, page_window_count):
+        raise P5ProviderGateValidationError("MinerU invocation page_count is invalid")
+    if len(invocation.blocks) > config.max_blocks:
+        raise P5ProviderGateValidationError("MinerU invocation block count exceeds max_blocks")
+    text_char_count = 0
+    for expected_index, block in enumerate(invocation.blocks):
+        if (
+            block.block_index != expected_index
+            or not request.start_page
+            <= block.page_index
+            < request.start_page + invocation.page_count
+            or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", block.block_kind)
+            or block.exact_content_status != "unverified_exact_content"
+        ):
+            raise P5ProviderGateValidationError("MinerU invocation block fields are invalid")
+        if block.bbox is not None:
+            _validate_bbox(list(block.bbox))
+        text_char_count += len(block.text)
+    if text_char_count > config.max_text_chars:
+        raise P5ProviderGateValidationError("MinerU invocation text exceeds max_text_chars")
+    if not _SHA256_RE.fullmatch(invocation.raw_output_sha256):
+        raise P5ProviderGateValidationError("MinerU invocation output hash is invalid")
+
+
 def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGateResult) -> None:
     _validate_request(request, max_pages=32)
     candidate = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
@@ -681,6 +786,8 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
     )
     model_tree_sha256 = model.get("model_tree_sha256")
     config_sha256 = model.get("config_sha256")
+    runtime = _require_mapping("evidence.runtime", evidence.get("runtime"))
+    _validate_runtime_profile_payload(runtime)
     for field, value in (
         ("raw_output_sha256", raw_output_sha256),
         ("model_tree_sha256", model_tree_sha256),
@@ -702,6 +809,7 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         "raw_output_sha256": raw_output_sha256,
         "model_tree_sha256": model_tree_sha256,
         "config_sha256": config_sha256,
+        "runtime_profile_sha256": _sha256_json(runtime),
     }
     expected_candidate_id = f"p5g03-candidate-{_sha256_json(identity)[:32]}"
     for plane_name, plane in (
@@ -773,6 +881,7 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         raise P5ProviderGateValidationError("MinerU candidate blocks are invalid")
     blocks = cast("list[object]", blocks_value)
     text_char_count = 0
+    block_page_indexes: list[int] = []
     for expected_index, value in enumerate(blocks):
         block = _require_mapping("candidate block", value)
         _require_exact_fields("candidate block", block, _BLOCK_FIELDS)
@@ -795,6 +904,7 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         ):
             raise P5ProviderGateValidationError("MinerU candidate block fields are invalid")
         _validate_bbox(block.get("bbox"))
+        block_page_indexes.append(page_index)
         text_char_count += len(text)
 
     page_count = candidate.get("page_count")
@@ -803,6 +913,8 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         or not 0 <= page_count <= request.end_page_exclusive - request.start_page
     ):
         raise P5ProviderGateValidationError("MinerU candidate page_count is invalid")
+    if any(page_index >= request.start_page + page_count for page_index in block_page_indexes):
+        raise P5ProviderGateValidationError("MinerU candidate block/page_count relation is invalid")
     for plane_name, plane in (("evidence", evidence), ("public", public)):
         _require_equal(plane_name, plane, "page_count", page_count)
         _require_equal(plane_name, plane, "block_count", len(blocks))
@@ -845,6 +957,7 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         ("model_download_authority_granted", False),
         ("network_authority_granted", False),
         ("gpu_authority_granted", True),
+        ("cuda_runtime_available_observed", True),
         ("model_source_policy", "explicit_local_only"),
         ("python_network_audit_guard_required", True),
         ("worker_environment_policy", "allowlisted_runtime_only"),
@@ -853,7 +966,9 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         ("page_window_cap_enforced", True),
         ("output_caps_enforced", True),
         ("model_assets_integrity_validated", True),
+        ("model_assets_integrity_validated_before_and_after_execution", True),
         ("approved_model_tree_hash_enforced", True),
+        ("runtime_profile_enforced", True),
         ("exact_content_validated", False),
     ):
         _require_equal("receipt", receipt, field, expected)

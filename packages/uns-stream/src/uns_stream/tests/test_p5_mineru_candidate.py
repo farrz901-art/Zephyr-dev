@@ -14,9 +14,14 @@ from uns_stream._internal import mineru_candidate_worker as worker
 from uns_stream.mineru_candidate import (
     MINERU_APPROVED_MODEL_TREE_SHA256,
     MINERU_CONFIG_ENV,
+    MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+    MINERU_INFERENCE_ENGINE,
+    MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
     MINERU_MODEL_ROOT_ENV,
     MINERU_REQUIRED_VERSION,
     MINERU_RUNTIME_PYTHON_ENV,
+    MINERU_TORCH_REQUIRED_VERSION,
+    MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
     MineruDependencyMissingError,
     MineruExecutionError,
@@ -31,6 +36,20 @@ from uns_stream.mineru_candidate import (
     sha256_directory_tree_v1,
     validate_mineru_model_assets_v1,
 )
+
+
+def _runtime_profile_payload() -> dict[str, object]:
+    return {
+        "provider_version": MINERU_REQUIRED_VERSION,
+        "inference_engine": MINERU_INFERENCE_ENGINE,
+        "inference_engine_version": MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
+        "torch_version": MINERU_TORCH_REQUIRED_VERSION,
+        "torchvision_version": MINERU_TORCHVISION_REQUIRED_VERSION,
+        "cuda_runtime_version": MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+        "cuda_available": True,
+        "cuda_device_count": 1,
+        "cuda_device_name": "NVIDIA Test GPU",
+    }
 
 
 def _external_assets(
@@ -153,12 +172,19 @@ def test_dependency_probe_requires_exact_external_version(
 ) -> None:
     runtime_python = tmp_path / "python.exe"
     runtime_python.write_bytes(b"python")
+    runtime_profile = _runtime_profile_payload()
 
     def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         command = cast("list[str]", args[0])
         result_path = Path(command[command.index("--result-path") + 1])
         result_path.write_text(
-            json.dumps({"ok": True, "provider_version": MINERU_REQUIRED_VERSION}),
+            json.dumps(
+                {
+                    "ok": True,
+                    "provider_version": MINERU_REQUIRED_VERSION,
+                    "runtime_profile": runtime_profile,
+                }
+            ),
             encoding="utf-8",
         )
         assert kwargs["stdout"] == subprocess.DEVNULL
@@ -167,6 +193,60 @@ def test_dependency_probe_requires_exact_external_version(
 
     monkeypatch.setattr(candidate.subprocess, "run", _run)
     assert probe_mineru_dependency_v1(runtime_python) == MINERU_REQUIRED_VERSION
+
+    runtime_profile["inference_engine_version"] = "unreviewed"
+    with pytest.raises(MineruDependencyMissingError, match="profile"):
+        probe_mineru_dependency_v1(runtime_python)
+
+
+def test_worker_runtime_profile_requires_exact_engine_and_cuda(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    versions = {
+        "mineru": MINERU_REQUIRED_VERSION,
+        "lmdeploy": MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
+        "torch": MINERU_TORCH_REQUIRED_VERSION,
+        "torchvision": MINERU_TORCHVISION_REQUIRED_VERSION,
+    }
+
+    class _Cuda:
+        available = True
+
+        def is_available(self) -> bool:
+            return self.available
+
+        def device_count(self) -> int:
+            return 1 if self.available else 0
+
+        def get_device_name(self, device: int) -> str:
+            assert device == 0
+            return "NVIDIA Test GPU"
+
+    class _Version:
+        cuda = MINERU_CUDA_RUNTIME_REQUIRED_VERSION
+
+    class _Torch:
+        cuda = _Cuda()
+        version = _Version()
+
+    def _import_module(_name: str) -> object:
+        return _Torch()
+
+    monkeypatch.setattr(worker.importlib.metadata, "version", versions.__getitem__)
+    monkeypatch.setattr(worker.importlib, "import_module", _import_module)
+    runtime_profile = cast(
+        "Callable[[], dict[str, object]]",
+        getattr(worker, "_runtime_profile"),
+    )
+
+    assert runtime_profile() == _runtime_profile_payload()
+    versions["lmdeploy"] = "unreviewed"
+    with pytest.raises(RuntimeError, match="versions"):
+        runtime_profile()
+    versions["lmdeploy"] = MINERU_INFERENCE_ENGINE_REQUIRED_VERSION
+    _Torch.cuda.available = False
+    with pytest.raises(RuntimeError, match="CUDA"):
+        runtime_profile()
 
 
 def test_dependency_probe_maps_runtime_start_failure_to_safe_error(
@@ -193,6 +273,7 @@ def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
     worker_payload = {
         "ok": True,
         "provider_version": MINERU_REQUIRED_VERSION,
+        "runtime_profile": _runtime_profile_payload(),
         "page_count": 1,
         "raw_output_sha256": "a" * 64,
         "blocks": [
@@ -208,6 +289,11 @@ def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
     }
     monkeypatch.setenv("ZEPHYR_TEST_TOKEN", "must-not-reach-worker")
     monkeypatch.setenv("PYTHONPATH", "must-not-control-worker-imports")
+    monkeypatch.setenv(
+        "PATH",
+        str(tmp_path / "repo" / ".venv" / "Scripts") + os.pathsep + os.environ["PATH"],
+    )
+    monkeypatch.setenv("OMP_TOOL_LIBRARIES", str(tmp_path / "untrusted.dll"))
     monkeypatch.setenv("CUDA_PATH", "C:\\CUDA\\v11.8")
     monkeypatch.setenv("CUDA_PATH_V11_8", "C:\\CUDA\\v11.8")
 
@@ -224,10 +310,14 @@ def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
         assert timeout_seconds == 1.0
         assert "ZEPHYR_TEST_TOKEN" not in env
         assert "PYTHONPATH" not in env
+        assert str(tmp_path / "repo" / ".venv" / "Scripts") not in env["PATH"]
+        assert "OMP_TOOL_LIBRARIES" not in env
         assert env["CUDA_PATH"] == "C:\\CUDA\\v11.8"
         assert env["CUDA_PATH_V11_8"] == "C:\\CUDA\\v11.8"
         assert env["MINERU_MODEL_SOURCE"] == "local"
-        assert env["MINERU_TOOLS_CONFIG_JSON"] == str(assets.config_path)
+        isolated_config = Path(env["MINERU_TOOLS_CONFIG_JSON"])
+        assert isolated_config != assets.config_path
+        assert isolated_config.read_bytes() == assets.config_path.read_bytes()
         assert env["HOME"].startswith(str(tmp_path.resolve()))
         assert env["VIRTUAL_ENV"] == str(assets.runtime_python.parent.parent)
         return 0
@@ -346,6 +436,100 @@ def test_adapter_maps_worker_start_failure_to_safe_error(
         )
 
 
+def test_adapter_rejects_inconsistent_worker_page_facts() -> None:
+    parse_result = cast("Callable[..., object]", getattr(candidate, "_parse_invocation_result"))
+    payload = {
+        "provider_version": MINERU_REQUIRED_VERSION,
+        "runtime_profile": _runtime_profile_payload(),
+        "page_count": 0,
+        "raw_output_sha256": "a" * 64,
+        "blocks": [
+            {
+                "block_index": 0,
+                "page_index": 0,
+                "block_kind": "text",
+                "text": "inconsistent",
+                "bbox": None,
+                "exact_content_status": "unverified_exact_content",
+            }
+        ],
+    }
+
+    with pytest.raises(MineruExecutionError, match="block fields"):
+        parse_result(
+            payload,
+            start_page=0,
+            end_page_exclusive=1,
+            max_pages=1,
+            max_blocks=4,
+            max_text_chars=100,
+        )
+
+
+def test_adapter_rechecks_config_and_model_tree_around_execution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets = _external_assets(tmp_path, monkeypatch)
+    original_config = assets.config_path.read_bytes()
+    assets.config_path.write_bytes(b"tampered")
+    adapter = MineruCandidateAdapter(assets=assets, temp_root=tmp_path / "temp")
+    with pytest.raises(MineruExecutionError, match="config changed"):
+        adapter.invoke(
+            b"%PDF-fixture",
+            media_type="application/pdf",
+            start_page=0,
+            end_page_exclusive=1,
+            timeout_ms=1_000,
+            max_input_bytes=1_024,
+            max_pages=1,
+            max_blocks=4,
+            max_text_chars=100,
+            max_output_bytes=4_096,
+        )
+    assets.config_path.write_bytes(original_config)
+
+    def _run(
+        command: list[str],
+        *,
+        input_bytes: bytes,
+        timeout_seconds: float,
+        env: dict[str, str],
+    ) -> int:
+        del input_bytes, timeout_seconds, env
+        result_path = Path(command[command.index("--result-path") + 1])
+        result_path.write_text(
+            json.dumps(
+                {
+                    "ok": True,
+                    "provider_version": MINERU_REQUIRED_VERSION,
+                    "runtime_profile": _runtime_profile_payload(),
+                    "page_count": 1,
+                    "raw_output_sha256": "a" * 64,
+                    "blocks": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (assets.model_root / "model.safetensors").write_bytes(b"changed-during-execution")
+        return 0
+
+    monkeypatch.setattr(candidate, "_run_worker_process", _run)
+    with pytest.raises(MineruExecutionError, match="model tree changed"):
+        adapter.invoke(
+            b"%PDF-fixture",
+            media_type="application/pdf",
+            start_page=0,
+            end_page_exclusive=1,
+            timeout_ms=1_000,
+            max_input_bytes=1_024,
+            max_pages=1,
+            max_blocks=4,
+            max_text_chars=100,
+            max_output_bytes=4_096,
+        )
+
+
 def test_worker_timeout_invokes_process_tree_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -415,10 +599,13 @@ def test_worker_network_guard_allows_loopback_and_denies_external_hosts() -> Non
     audit_hook("socket.getaddrinfo", ("localhost", 8000))
     audit_hook("socket.connect", (object(), ("127.0.0.1", 8000)))
     audit_hook("socket.connect", (object(), ("::1", 8000)))
+    audit_hook("socket.getnameinfo", (("127.0.0.1", 8000),))
     with pytest.raises(RuntimeError, match="external network authority"):
         audit_hook("socket.getaddrinfo", ("models.example.com", 443))
     with pytest.raises(RuntimeError, match="external network authority"):
         audit_hook("socket.connect", (object(), ("8.8.8.8", 443)))
+    with pytest.raises(RuntimeError, match="external network authority"):
+        audit_hook("socket.getnameinfo", (("8.8.8.8", 53),))
 
 
 def test_profile_hash_is_explicit_and_runtime_has_no_downloader() -> None:

@@ -17,6 +17,11 @@ from typing import Callable, Final, Mapping, cast
 
 MINERU_DISTRIBUTION: Final[str] = "mineru"
 MINERU_REQUIRED_VERSION: Final[str] = "3.4.0"
+MINERU_INFERENCE_ENGINE: Final[str] = "lmdeploy"
+MINERU_INFERENCE_ENGINE_REQUIRED_VERSION: Final[str] = "0.11.1"
+MINERU_TORCH_REQUIRED_VERSION: Final[str] = "2.8.0+cu128"
+MINERU_TORCHVISION_REQUIRED_VERSION: Final[str] = "0.23.0+cu128"
+MINERU_CUDA_RUNTIME_REQUIRED_VERSION: Final[str] = "12.8"
 MINERU_MODEL_PROFILE: Final[str] = "mineru2.5-pro-2605-1.2b-local-vlm-engine"
 MINERU_MODEL_ID: Final[str] = "OpenDataLab/MinerU2.5-Pro-2605-1.2B"
 MINERU_MODEL_REVISION: Final[str] = "master"
@@ -40,7 +45,6 @@ _WORKER_ENV_NAMES: Final[frozenset[str]] = frozenset(
         "LANG",
         "LC_ALL",
         "NUMBER_OF_PROCESSORS",
-        "PATH",
         "PATHEXT",
         "PROCESSOR_ARCHITECTURE",
         "SYSTEMDRIVE",
@@ -48,7 +52,13 @@ _WORKER_ENV_NAMES: Final[frozenset[str]] = frozenset(
         "WINDIR",
     }
 )
-_WORKER_ENV_PREFIXES: Final[tuple[str, ...]] = ("MKL_", "OMP_", "OPENBLAS_")
+_WORKER_TUNING_ENV_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        "MKL_NUM_THREADS",
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+    }
+)
 _REQUIRED_MODEL_FILES: Final[tuple[str, ...]] = (
     "config.json",
     "generation_config.json",
@@ -103,6 +113,21 @@ class MineruCandidateBlock:
 
 
 @dataclass(frozen=True, slots=True)
+class MineruRuntimeProfile:
+    """Exact external runtime facts observed inside the isolated worker."""
+
+    provider_version: str
+    inference_engine: str
+    inference_engine_version: str
+    torch_version: str
+    torchvision_version: str
+    cuda_runtime_version: str
+    cuda_available: bool
+    cuda_device_count: int
+    cuda_device_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class MineruInvocationResult:
     """Bounded normalized output from one isolated MinerU invocation."""
 
@@ -110,6 +135,7 @@ class MineruInvocationResult:
     page_count: int
     raw_output_sha256: str
     provider_version: str
+    runtime_profile: MineruRuntimeProfile
 
 
 def resolve_mineru_runtime_python_v1(
@@ -225,10 +251,15 @@ def probe_mineru_dependency_v1(
             raise MineruDependencyMissingError("MinerU external runtime probe failed") from exc
     if completed.returncode != 0 or payload.get("ok") is not True:
         raise MineruDependencyMissingError("MinerU external runtime probe failed")
-    version = payload.get("provider_version")
-    if version != MINERU_REQUIRED_VERSION:
-        raise MineruDependencyMissingError("MinerU external runtime version is not registered")
-    return cast("str", version)
+    try:
+        runtime_profile = _parse_runtime_profile(payload.get("runtime_profile"))
+    except MineruExecutionError as exc:
+        raise MineruDependencyMissingError(
+            "MinerU external runtime profile is not registered"
+        ) from exc
+    if payload.get("provider_version") != runtime_profile.provider_version:
+        raise MineruDependencyMissingError("MinerU external runtime profile is inconsistent")
+    return runtime_profile.provider_version
 
 
 def validate_mineru_model_assets_v1(
@@ -318,10 +349,13 @@ class MineruCandidateAdapter:
             max_text_chars=max_text_chars,
             max_output_bytes=max_output_bytes,
         )
+        config_bytes = _validate_invocation_assets(self.assets)
         self.temp_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=self.temp_root, prefix="p5-g03-") as raw_dir:
             work_dir = Path(raw_dir)
             result_path = work_dir / "result.json"
+            isolated_config_path = work_dir / "mineru.local.json"
+            isolated_config_path.write_bytes(config_bytes)
             command = [
                 str(self.assets.runtime_python),
                 str(_worker_path()),
@@ -353,7 +387,7 @@ class MineruCandidateAdapter:
                     timeout_seconds=timeout_ms / 1000,
                     env=_worker_environment(
                         work_dir,
-                        config_path=self.assets.config_path,
+                        config_path=isolated_config_path,
                         runtime_python=self.assets.runtime_python,
                     ),
                 )
@@ -362,13 +396,21 @@ class MineruCandidateAdapter:
             except OSError as exc:
                 raise MineruExecutionError("MinerU isolated worker could not start") from exc
             payload = _read_worker_payload(result_path, max_output_bytes=max_output_bytes)
+        _validate_model_tree_unchanged(self.assets)
         if returncode != 0 or payload.get("ok") is not True:
             error_type = payload.get("error_type")
             safe_error = error_type if isinstance(error_type, str) else "UnknownWorkerError"
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", safe_error):
                 safe_error = "UnknownWorkerError"
             raise MineruExecutionError(f"MinerU isolated worker failed ({safe_error})")
-        return _parse_invocation_result(payload, max_blocks=max_blocks)
+        return _parse_invocation_result(
+            payload,
+            start_page=start_page,
+            end_page_exclusive=end_page_exclusive,
+            max_pages=max_pages,
+            max_blocks=max_blocks,
+            max_text_chars=max_text_chars,
+        )
 
 
 def sha256_directory_tree_v1(root: Path) -> str:
@@ -464,15 +506,27 @@ def _validate_invoke_bounds(
 
 
 def _parse_invocation_result(
-    payload: Mapping[object, object], *, max_blocks: int
+    payload: Mapping[object, object],
+    *,
+    start_page: int,
+    end_page_exclusive: int,
+    max_pages: int,
+    max_blocks: int,
+    max_text_chars: int,
 ) -> MineruInvocationResult:
     provider_version = payload.get("provider_version")
+    runtime_profile = _parse_runtime_profile(payload.get("runtime_profile"))
     page_count = payload.get("page_count")
     raw_output_sha256 = payload.get("raw_output_sha256")
     raw_blocks = payload.get("blocks")
-    if not isinstance(provider_version, str) or provider_version != MINERU_REQUIRED_VERSION:
+    if provider_version != runtime_profile.provider_version:
         raise MineruExecutionError("MinerU worker version is not registered")
-    if type(page_count) is not int or page_count < 0:
+    page_window_count = end_page_exclusive - start_page
+    if (
+        type(page_count) is not int
+        or not 0 <= page_count <= page_window_count
+        or page_count > max_pages
+    ):
         raise MineruExecutionError("MinerU worker page_count is invalid")
     if not isinstance(raw_output_sha256, str) or not _SHA256_RE.fullmatch(raw_output_sha256):
         raise MineruExecutionError("MinerU worker output hash is invalid")
@@ -482,6 +536,7 @@ def _parse_invocation_result(
     if len(typed_raw_blocks) > max_blocks:
         raise MineruExecutionError("MinerU worker blocks are invalid")
     blocks: list[MineruCandidateBlock] = []
+    text_char_count = 0
     for expected_index, value in enumerate(typed_raw_blocks):
         if not isinstance(value, dict):
             raise MineruExecutionError("MinerU worker block is invalid")
@@ -494,13 +549,16 @@ def _parse_invocation_result(
         if (
             block_index != expected_index
             or type(page_index) is not int
-            or page_index < 0
+            or not start_page <= page_index < start_page + page_count
             or not isinstance(block_kind, str)
             or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", block_kind)
             or not isinstance(text, str)
             or exact_status != "unverified_exact_content"
         ):
             raise MineruExecutionError("MinerU worker block fields are invalid")
+        text_char_count += len(text)
+        if text_char_count > max_text_chars:
+            raise MineruExecutionError("MinerU worker text exceeds max_text_chars")
         blocks.append(
             MineruCandidateBlock(
                 block_index=expected_index,
@@ -514,7 +572,60 @@ def _parse_invocation_result(
         blocks=tuple(blocks),
         page_count=page_count,
         raw_output_sha256=raw_output_sha256,
-        provider_version=provider_version,
+        provider_version=runtime_profile.provider_version,
+        runtime_profile=runtime_profile,
+    )
+
+
+def _parse_runtime_profile(value: object) -> MineruRuntimeProfile:
+    if not isinstance(value, dict):
+        raise MineruExecutionError("MinerU worker runtime profile is invalid")
+    profile = cast("dict[object, object]", value)
+    expected_fields = {
+        "provider_version",
+        "inference_engine",
+        "inference_engine_version",
+        "torch_version",
+        "torchvision_version",
+        "cuda_runtime_version",
+        "cuda_available",
+        "cuda_device_count",
+        "cuda_device_name",
+    }
+    if set(profile) != expected_fields:
+        raise MineruExecutionError("MinerU worker runtime profile fields are invalid")
+    expected_values = {
+        "provider_version": MINERU_REQUIRED_VERSION,
+        "inference_engine": MINERU_INFERENCE_ENGINE,
+        "inference_engine_version": MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
+        "torch_version": MINERU_TORCH_REQUIRED_VERSION,
+        "torchvision_version": MINERU_TORCHVISION_REQUIRED_VERSION,
+        "cuda_runtime_version": MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+        "cuda_available": True,
+    }
+    for field, expected in expected_values.items():
+        observed = profile.get(field)
+        if observed != expected or type(observed) is not type(expected):
+            raise MineruExecutionError("MinerU worker runtime profile is not registered")
+    cuda_device_count = profile.get("cuda_device_count")
+    cuda_device_name = profile.get("cuda_device_name")
+    if (
+        type(cuda_device_count) is not int
+        or not 1 <= cuda_device_count <= 64
+        or not isinstance(cuda_device_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}", cuda_device_name)
+    ):
+        raise MineruExecutionError("MinerU worker CUDA device profile is invalid")
+    return MineruRuntimeProfile(
+        provider_version=MINERU_REQUIRED_VERSION,
+        inference_engine=MINERU_INFERENCE_ENGINE,
+        inference_engine_version=MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
+        torch_version=MINERU_TORCH_REQUIRED_VERSION,
+        torchvision_version=MINERU_TORCHVISION_REQUIRED_VERSION,
+        cuda_runtime_version=MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+        cuda_available=True,
+        cuda_device_count=cuda_device_count,
+        cuda_device_name=cuda_device_name,
     )
 
 
@@ -617,7 +728,7 @@ def _worker_environment(
     environment = {
         key: value
         for key, value in os.environ.items()
-        if key.upper() in _WORKER_ENV_NAMES or key.upper().startswith(_WORKER_ENV_PREFIXES)
+        if key.upper() in _WORKER_ENV_NAMES or key.upper() in _WORKER_TUNING_ENV_NAMES
     }
     runtime_temp = str(temp_root.expanduser().resolve())
     for key in (
@@ -639,7 +750,7 @@ def _worker_environment(
         {
             "MINERU_MODEL_SOURCE": "local",
             "NO_PROXY": "*",
-            "PATH": str(runtime_python.parent) + os.pathsep + environment.get("PATH", ""),
+            "PATH": _trusted_worker_path(runtime_python, environment),
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
             "TOKENIZERS_PARALLELISM": "false",
@@ -649,6 +760,53 @@ def _worker_environment(
     if config_path is not None:
         environment["MINERU_TOOLS_CONFIG_JSON"] = str(config_path)
     return environment
+
+
+def _trusted_worker_path(runtime_python: Path, environment: Mapping[str, str]) -> str:
+    entries = [runtime_python.parent]
+    for name in ("CUDA_PATH", "CUDA_PATH_V11_8"):
+        raw = environment.get(name)
+        if raw:
+            cuda_root = Path(raw).expanduser().resolve()
+            entries.append(cuda_root / "bin")
+    if os.name == "nt":
+        system_root = environment.get("SYSTEMROOT") or environment.get("WINDIR")
+        if system_root:
+            root = Path(system_root).expanduser().resolve()
+            entries.extend((root / "System32", root))
+    else:
+        entries.extend(
+            Path(path)
+            for path in (
+                "/usr/local/sbin",
+                "/usr/local/bin",
+                "/usr/sbin",
+                "/usr/bin",
+                "/sbin",
+                "/bin",
+            )
+        )
+    return os.pathsep.join(str(path) for path in dict.fromkeys(entries))
+
+
+def _validate_invocation_assets(assets: MineruModelAssets) -> bytes:
+    try:
+        config_bytes = assets.config_path.read_bytes()
+    except OSError as exc:
+        raise MineruExecutionError("MinerU validated config became unavailable") from exc
+    if _sha256_bytes(config_bytes) != assets.config_sha256:
+        raise MineruExecutionError("MinerU validated config changed before execution")
+    _validate_model_tree_unchanged(assets)
+    return config_bytes
+
+
+def _validate_model_tree_unchanged(assets: MineruModelAssets) -> None:
+    try:
+        observed = sha256_directory_tree_v1(assets.model_root)
+    except (MineruModelAssetsMissingError, MineruModelAssetsValidationError) as exc:
+        raise MineruExecutionError("MinerU validated model tree became unavailable") from exc
+    if observed != assets.model_tree_sha256:
+        raise MineruExecutionError("MinerU validated model tree changed during execution")
 
 
 def _worker_path() -> Path:
@@ -670,7 +828,10 @@ def _sha256_bytes(value: bytes) -> str:
 __all__ = [
     "MINERU_APPROVED_MODEL_TREE_SHA256",
     "MINERU_CONFIG_ENV",
+    "MINERU_CUDA_RUNTIME_REQUIRED_VERSION",
     "MINERU_DISTRIBUTION",
+    "MINERU_INFERENCE_ENGINE",
+    "MINERU_INFERENCE_ENGINE_REQUIRED_VERSION",
     "MINERU_LICENSE_ID",
     "MINERU_MODEL_ID",
     "MINERU_MODEL_PROFILE",
@@ -679,6 +840,8 @@ __all__ = [
     "MINERU_REQUIRED_VERSION",
     "MINERU_RUNTIME_PYTHON_ENV",
     "MINERU_TEMP_ROOT_ENV",
+    "MINERU_TORCH_REQUIRED_VERSION",
+    "MINERU_TORCHVISION_REQUIRED_VERSION",
     "MineruCandidateAdapter",
     "MineruCandidateBlock",
     "MineruDependencyMissingError",
@@ -687,6 +850,7 @@ __all__ = [
     "MineruModelAssets",
     "MineruModelAssetsMissingError",
     "MineruModelAssetsValidationError",
+    "MineruRuntimeProfile",
     "MineruTimeoutError",
     "probe_mineru_dependency_v1",
     "resolve_mineru_config_path_v1",

@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Mapping, Protocol, cast
 
 _REQUIRED_VERSION = "3.4.0"
+_REQUIRED_LMDEPLOY_VERSION = "0.11.1"
+_REQUIRED_TORCH_VERSION = "2.8.0+cu128"
+_REQUIRED_TORCHVISION_VERSION = "0.23.0+cu128"
+_REQUIRED_CUDA_RUNTIME_VERSION = "12.8"
 _ALLOWED_MEDIA_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 
 
@@ -44,6 +48,23 @@ class _DoParse(Protocol):
     ) -> None: ...
 
 
+class _TorchCuda(Protocol):
+    def is_available(self) -> bool: ...
+
+    def device_count(self) -> int: ...
+
+    def get_device_name(self, device: int) -> str: ...
+
+
+class _TorchVersion(Protocol):
+    cuda: str | None
+
+
+class _TorchModule(Protocol):
+    cuda: _TorchCuda
+    version: _TorchVersion
+
+
 def _is_loopback_host(value: object) -> bool:
     if isinstance(value, bytes):
         try:
@@ -63,6 +84,12 @@ def _is_loopback_host(value: object) -> bool:
 def _network_audit_hook(event: str, args: tuple[object, ...]) -> None:
     if event in {"socket.getaddrinfo", "socket.gethostbyaddr", "socket.gethostbyname"}:
         host = args[0] if args else None
+        if not _is_loopback_host(host):
+            raise RuntimeError("external network authority is not granted to the MinerU worker")
+        return
+    if event == "socket.getnameinfo":
+        address = args[0] if args else None
+        host = cast("tuple[object, ...]", address)[0] if isinstance(address, tuple) else None
         if not _is_loopback_host(host):
             raise RuntimeError("external network authority is not granted to the MinerU worker")
         return
@@ -116,11 +143,43 @@ def _write_result(path: Path, payload: Mapping[str, object], *, max_output_bytes
     path.write_bytes(encoded)
 
 
-def _provider_version() -> str:
-    observed = importlib.metadata.version("mineru")
-    if observed != _REQUIRED_VERSION:
-        raise RuntimeError("registered MinerU version is unavailable")
-    return observed
+def _runtime_profile() -> dict[str, object]:
+    observed_versions = {
+        "provider_version": importlib.metadata.version("mineru"),
+        "inference_engine_version": importlib.metadata.version("lmdeploy"),
+        "torch_version": importlib.metadata.version("torch"),
+        "torchvision_version": importlib.metadata.version("torchvision"),
+    }
+    expected_versions = {
+        "provider_version": _REQUIRED_VERSION,
+        "inference_engine_version": _REQUIRED_LMDEPLOY_VERSION,
+        "torch_version": _REQUIRED_TORCH_VERSION,
+        "torchvision_version": _REQUIRED_TORCHVISION_VERSION,
+    }
+    if observed_versions != expected_versions:
+        raise RuntimeError("registered MinerU runtime versions are unavailable")
+
+    torch = cast("_TorchModule", importlib.import_module("torch"))
+    cuda_runtime_version = torch.version.cuda
+    cuda_available = torch.cuda.is_available()
+    cuda_device_count = torch.cuda.device_count() if cuda_available else 0
+    if (
+        cuda_runtime_version != _REQUIRED_CUDA_RUNTIME_VERSION
+        or not cuda_available
+        or cuda_device_count < 1
+    ):
+        raise RuntimeError("registered MinerU CUDA runtime is unavailable")
+    cuda_device_name = torch.cuda.get_device_name(0)
+    if not 1 <= len(cuda_device_name) <= 128:
+        raise RuntimeError("registered MinerU CUDA device identity is invalid")
+    return {
+        **observed_versions,
+        "inference_engine": "lmdeploy",
+        "cuda_runtime_version": cuda_runtime_version,
+        "cuda_available": True,
+        "cuda_device_count": cuda_device_count,
+        "cuda_device_name": cuda_device_name,
+    }
 
 
 def _validate_runtime_args(args: argparse.Namespace) -> None:
@@ -276,12 +335,16 @@ def _sha256_json(value: object) -> str:
 def main() -> int:
     args = _parse_args()
     try:
-        version = _provider_version()
+        _install_network_guard()
+        runtime_profile = _runtime_profile()
         if args.probe:
-            payload: dict[str, object] = {"ok": True, "provider_version": version}
+            payload: dict[str, object] = {
+                "ok": True,
+                "provider_version": runtime_profile["provider_version"],
+                "runtime_profile": runtime_profile,
+            }
         else:
             _validate_runtime_args(args)
-            _install_network_guard()
             document_bytes = _read_bounded_stdin(args.max_input_bytes)
             pages = _run_mineru(args, document_bytes)
             if len(pages) > args.max_pages:
@@ -294,7 +357,8 @@ def main() -> int:
             )
             payload = {
                 "ok": True,
-                "provider_version": version,
+                "provider_version": runtime_profile["provider_version"],
+                "runtime_profile": runtime_profile,
                 "page_count": len(pages),
                 "blocks": blocks,
                 "raw_output_sha256": _sha256_json(pages),
