@@ -5,11 +5,16 @@ goal_id: Kernel-P-Phase1-4-REVALIDATION-RG0
 phase: Kernel-P-Phase1_to_Phase4
 name: Kernel-P Phase1-4 Revalidation Gate 0
 mode: Record_Only_Revalidation_Gate
-status: implemented_pending_review
+status: superseded
 baseline_sha: e34d3a637e691c5d413fa5d68bf918bdbd5cc4e4
-accepted_sha: pending_review
+accepted_sha: not_applicable
 record_only: true
+superseded_by: Kernel-P-Phase1-4-FORMAL-SOURCE-REVIEW-RG1
 ---
+
+> This diagnostic record was never an acceptance gate. It is superseded by
+> `P1-P4-FORMAL-SOURCE-REVIEW-RG1.md`, which reviews current source, repairs the synthetic
+> dual-flow evidence gap, and reruns the repository quality and test gates.
 
 ## Scope
 
