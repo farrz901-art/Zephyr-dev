@@ -21,7 +21,8 @@ MINERU_INFERENCE_ENGINE: Final[str] = "lmdeploy"
 MINERU_INFERENCE_ENGINE_REQUIRED_VERSION: Final[str] = "0.11.1"
 MINERU_TORCH_REQUIRED_VERSION: Final[str] = "2.8.0+cu128"
 MINERU_TORCHVISION_REQUIRED_VERSION: Final[str] = "0.23.0+cu128"
-MINERU_CUDA_RUNTIME_REQUIRED_VERSION: Final[str] = "12.8"
+MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION: Final[str] = "12.8"
+MINERU_CUDA_TOOLKIT_REQUIRED_VERSION: Final[str] = "11.8.0"
 MINERU_MODEL_PROFILE: Final[str] = "mineru2.5-pro-2605-1.2b-local-vlm-engine"
 MINERU_MODEL_ID: Final[str] = "OpenDataLab/MinerU2.5-Pro-2605-1.2B"
 MINERU_MODEL_REVISION: Final[str] = "master"
@@ -30,6 +31,7 @@ MINERU_CONFIG_ENV: Final[str] = "ZEPHYR_MINERU_CONFIG_PATH"
 MINERU_MODEL_ROOT_ENV: Final[str] = "ZEPHYR_MINERU_MODEL_ROOT"
 MINERU_RUNTIME_PYTHON_ENV: Final[str] = "ZEPHYR_MINERU_RUNTIME_PYTHON"
 MINERU_TEMP_ROOT_ENV: Final[str] = "ZEPHYR_MINERU_TEMP_ROOT"
+MINERU_CUDA_TOOLKIT_ROOT_ENV: Final[str] = "ZEPHYR_MINERU_CUDA_TOOLKIT_ROOT"
 
 # Generated from the reviewed external MinerU2.5-Pro-2605 model tree.
 MINERU_APPROVED_MODEL_TREE_SHA256: Final[str] = (
@@ -39,13 +41,9 @@ MINERU_APPROVED_MODEL_TREE_SHA256: Final[str] = (
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 _WORKER_ENV_NAMES: Final[frozenset[str]] = frozenset(
     {
-        "COMSPEC",
-        "CUDA_PATH",
-        "CUDA_PATH_V11_8",
         "LANG",
         "LC_ALL",
         "NUMBER_OF_PROCESSORS",
-        "PATHEXT",
         "PROCESSOR_ARCHITECTURE",
         "SYSTEMDRIVE",
         "SYSTEMROOT",
@@ -66,6 +64,13 @@ _REQUIRED_MODEL_FILES: Final[tuple[str, ...]] = (
     "preprocessor_config.json",
     "tokenizer.json",
     "tokenizer_config.json",
+)
+_REQUIRED_CUDA_DLLS: Final[tuple[str, ...]] = (
+    "cublas64_11.dll",
+    "cublasLt64_11.dll",
+    "cudart64_110.dll",
+    "nvrtc64_112_0.dll",
+    "nvrtc-builtins64_118.dll",
 )
 
 
@@ -94,6 +99,7 @@ class MineruModelAssets:
     """Validated external runtime and model assets for one registered profile."""
 
     runtime_python: Path
+    cuda_toolkit_root: Path
     config_path: Path
     model_root: Path
     config_sha256: str
@@ -121,10 +127,13 @@ class MineruRuntimeProfile:
     inference_engine_version: str
     torch_version: str
     torchvision_version: str
-    cuda_runtime_version: str
-    cuda_available: bool
+    torch_cuda_build_version: str
+    cuda_toolkit_version: str
+    cuda_runtime_operational: bool
     cuda_device_count: int
+    cuda_device_index: int
     cuda_device_name: str
+    cuda_device_capability: tuple[int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +179,31 @@ def resolve_mineru_model_root_v1(
     )
 
 
+def resolve_mineru_cuda_toolkit_root_v1(
+    cuda_toolkit_root: Path | None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve and validate the explicitly registered Windows CUDA toolkit root."""
+
+    env = os.environ if environ is None else environ
+    configured_path = cuda_toolkit_root
+    if configured_path is None:
+        raw = env.get(MINERU_CUDA_TOOLKIT_ROOT_ENV)
+        configured_path = Path(raw) if raw else None
+    if configured_path is not None and configured_path.is_symlink():
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit root cannot be a symlink")
+    resolved = _resolve_external_path(
+        configured_path,
+        env_name=MINERU_CUDA_TOOLKIT_ROOT_ENV,
+        kind="CUDA toolkit root",
+        environ=env,
+        require_file=False,
+    )
+    _validate_cuda_toolkit_root(resolved)
+    return resolved
+
+
 def resolve_mineru_config_path_v1(
     config_path: Path | None,
     *,
@@ -209,12 +243,14 @@ def resolve_mineru_temp_root_v1(
 def probe_mineru_dependency_v1(
     runtime_python: Path,
     *,
+    cuda_toolkit_root: Path,
     temp_root: Path | None = None,
-    timeout_ms: int = 30_000,
+    timeout_ms: int = 120_000,
 ) -> str:
     """Probe the exact external distribution through the same isolated worker protocol."""
 
     worker_path = _worker_path()
+    _validate_cuda_toolkit_root(cuda_toolkit_root)
     probe_root = temp_root or runtime_python.parent.parent / "runtime-tmp"
     probe_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
@@ -232,16 +268,16 @@ def probe_mineru_dependency_v1(
             "4096",
         ]
         try:
-            completed = subprocess.run(
+            returncode = _run_worker_process(
                 command,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=timeout_ms / 1000,
+                input_bytes=b"",
+                timeout_seconds=timeout_ms / 1000,
+                cwd=Path(raw_dir),
                 env=_worker_environment(
                     Path(raw_dir),
                     config_path=None,
                     runtime_python=runtime_python,
+                    cuda_toolkit_root=cuda_toolkit_root,
                 ),
             )
             payload = _read_worker_payload(result_path, max_output_bytes=4096)
@@ -249,7 +285,7 @@ def probe_mineru_dependency_v1(
             raise MineruDependencyMissingError("MinerU dependency probe timed out") from exc
         except (OSError, MineruExecutionError) as exc:
             raise MineruDependencyMissingError("MinerU external runtime probe failed") from exc
-    if completed.returncode != 0 or payload.get("ok") is not True:
+    if returncode != 0 or payload.get("ok") is not True:
         raise MineruDependencyMissingError("MinerU external runtime probe failed")
     try:
         runtime_profile = _parse_runtime_profile(payload.get("runtime_profile"))
@@ -265,11 +301,13 @@ def probe_mineru_dependency_v1(
 def validate_mineru_model_assets_v1(
     *,
     runtime_python: Path,
+    cuda_toolkit_root: Path,
     config_path: Path,
     model_root: Path,
 ) -> MineruModelAssets:
     """Validate a sanitized config and code-approved local model tree."""
 
+    _validate_cuda_toolkit_root(cuda_toolkit_root)
     for name in _REQUIRED_MODEL_FILES:
         path = model_root / name
         if not path.is_file() or path.is_symlink():
@@ -307,6 +345,7 @@ def validate_mineru_model_assets_v1(
         raise MineruModelAssetsValidationError("MinerU model tree is not code-approved")
     return MineruModelAssets(
         runtime_python=runtime_python,
+        cuda_toolkit_root=cuda_toolkit_root,
         config_path=config_path,
         model_root=model_root,
         config_sha256=_sha256_bytes(config_path.read_bytes()),
@@ -385,10 +424,12 @@ class MineruCandidateAdapter:
                     command,
                     input_bytes=document_bytes,
                     timeout_seconds=timeout_ms / 1000,
+                    cwd=work_dir,
                     env=_worker_environment(
                         work_dir,
                         config_path=isolated_config_path,
                         runtime_python=self.assets.runtime_python,
+                        cuda_toolkit_root=self.assets.cuda_toolkit_root,
                     ),
                 )
             except subprocess.TimeoutExpired as exc:
@@ -396,6 +437,10 @@ class MineruCandidateAdapter:
             except OSError as exc:
                 raise MineruExecutionError("MinerU isolated worker could not start") from exc
             payload = _read_worker_payload(result_path, max_output_bytes=max_output_bytes)
+        try:
+            _validate_cuda_toolkit_root(self.assets.cuda_toolkit_root)
+        except MineruModelAssetsValidationError as exc:
+            raise MineruExecutionError("MinerU CUDA toolkit changed during execution") from exc
         _validate_model_tree_unchanged(self.assets)
         if returncode != 0 or payload.get("ok") is not True:
             error_type = payload.get("error_type")
@@ -587,10 +632,13 @@ def _parse_runtime_profile(value: object) -> MineruRuntimeProfile:
         "inference_engine_version",
         "torch_version",
         "torchvision_version",
-        "cuda_runtime_version",
-        "cuda_available",
+        "torch_cuda_build_version",
+        "cuda_toolkit_version",
+        "cuda_runtime_operational",
         "cuda_device_count",
+        "cuda_device_index",
         "cuda_device_name",
+        "cuda_device_capability",
     }
     if set(profile) != expected_fields:
         raise MineruExecutionError("MinerU worker runtime profile fields are invalid")
@@ -600,32 +648,46 @@ def _parse_runtime_profile(value: object) -> MineruRuntimeProfile:
         "inference_engine_version": MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
         "torch_version": MINERU_TORCH_REQUIRED_VERSION,
         "torchvision_version": MINERU_TORCHVISION_REQUIRED_VERSION,
-        "cuda_runtime_version": MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
-        "cuda_available": True,
+        "torch_cuda_build_version": MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
+        "cuda_toolkit_version": MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
+        "cuda_runtime_operational": True,
     }
     for field, expected in expected_values.items():
         observed = profile.get(field)
         if observed != expected or type(observed) is not type(expected):
             raise MineruExecutionError("MinerU worker runtime profile is not registered")
     cuda_device_count = profile.get("cuda_device_count")
+    cuda_device_index = profile.get("cuda_device_index")
     cuda_device_name = profile.get("cuda_device_name")
+    cuda_device_capability = profile.get("cuda_device_capability")
+    if not isinstance(cuda_device_capability, list):
+        raise MineruExecutionError("MinerU worker CUDA device profile is invalid")
+    typed_capability_values = cast("list[object]", cuda_device_capability)
     if (
         type(cuda_device_count) is not int
         or not 1 <= cuda_device_count <= 64
+        or type(cuda_device_index) is not int
+        or not 0 <= cuda_device_index < cuda_device_count
         or not isinstance(cuda_device_name, str)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}", cuda_device_name)
+        or len(typed_capability_values) != 2
+        or any(type(part) is not int or not 0 <= part <= 99 for part in typed_capability_values)
     ):
         raise MineruExecutionError("MinerU worker CUDA device profile is invalid")
+    typed_capability = cast("list[int]", typed_capability_values)
     return MineruRuntimeProfile(
         provider_version=MINERU_REQUIRED_VERSION,
         inference_engine=MINERU_INFERENCE_ENGINE,
         inference_engine_version=MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
         torch_version=MINERU_TORCH_REQUIRED_VERSION,
         torchvision_version=MINERU_TORCHVISION_REQUIRED_VERSION,
-        cuda_runtime_version=MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
-        cuda_available=True,
+        torch_cuda_build_version=MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
+        cuda_toolkit_version=MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
+        cuda_runtime_operational=True,
         cuda_device_count=cuda_device_count,
+        cuda_device_index=cuda_device_index,
         cuda_device_name=cuda_device_name,
+        cuda_device_capability=(typed_capability[0], typed_capability[1]),
     )
 
 
@@ -670,6 +732,7 @@ def _run_worker_process(
     *,
     input_bytes: bytes,
     timeout_seconds: float,
+    cwd: Path,
     env: Mapping[str, str],
 ) -> int:
     creationflags = 0x00000200 if os.name == "nt" else 0
@@ -680,6 +743,7 @@ def _run_worker_process(
         stderr=subprocess.DEVNULL,
         creationflags=creationflags,
         start_new_session=os.name != "nt",
+        cwd=cwd,
         env=env,
     )
     try:
@@ -692,14 +756,16 @@ def _run_worker_process(
 
 def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
     if os.name == "nt":
-        with suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(
-                ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-            )
+        taskkill = _windows_taskkill_path()
+        if taskkill is not None:
+            with suppress(OSError, subprocess.TimeoutExpired):
+                subprocess.run(
+                    [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                )
     else:
         kill_process_group = cast(
             "Callable[[int, int], None] | None",
@@ -724,6 +790,7 @@ def _worker_environment(
     *,
     config_path: Path | None,
     runtime_python: Path,
+    cuda_toolkit_root: Path,
 ) -> dict[str, str]:
     environment = {
         key: value
@@ -748,12 +815,14 @@ def _worker_environment(
         environment[key] = runtime_temp
     environment.update(
         {
+            "CUDA_PATH": str(cuda_toolkit_root),
+            "HF_HUB_OFFLINE": "1",
             "MINERU_MODEL_SOURCE": "local",
-            "NO_PROXY": "*",
-            "PATH": _trusted_worker_path(runtime_python, environment),
+            "PATH": _trusted_worker_path(runtime_python),
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
             "TOKENIZERS_PARALLELISM": "false",
+            "TRANSFORMERS_OFFLINE": "1",
             "VIRTUAL_ENV": str(runtime_python.parent.parent),
         }
     )
@@ -762,31 +831,43 @@ def _worker_environment(
     return environment
 
 
-def _trusted_worker_path(runtime_python: Path, environment: Mapping[str, str]) -> str:
-    entries = [runtime_python.parent]
-    for name in ("CUDA_PATH", "CUDA_PATH_V11_8"):
-        raw = environment.get(name)
-        if raw:
-            cuda_root = Path(raw).expanduser().resolve()
-            entries.append(cuda_root / "bin")
-    if os.name == "nt":
-        system_root = environment.get("SYSTEMROOT") or environment.get("WINDIR")
-        if system_root:
-            root = Path(system_root).expanduser().resolve()
-            entries.extend((root / "System32", root))
-    else:
-        entries.extend(
-            Path(path)
-            for path in (
-                "/usr/local/sbin",
-                "/usr/local/bin",
-                "/usr/sbin",
-                "/usr/bin",
-                "/sbin",
-                "/bin",
-            )
-        )
-    return os.pathsep.join(str(path) for path in dict.fromkeys(entries))
+def _trusted_worker_path(runtime_python: Path) -> str:
+    return str(runtime_python.parent)
+
+
+def _windows_taskkill_path() -> Path | None:
+    raw_root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR")
+    if not raw_root:
+        return None
+    candidate = Path(raw_root).expanduser().resolve() / "System32" / "taskkill.exe"
+    return candidate if candidate.is_file() else None
+
+
+def _validate_cuda_toolkit_root(root: Path) -> None:
+    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit root is invalid")
+    bin_dir = root / "bin"
+    version_path = root / "version.json"
+    if bin_dir.is_symlink() or not bin_dir.is_dir():
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit bin directory is invalid")
+    if version_path.is_symlink() or not version_path.is_file():
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit version is unavailable")
+    try:
+        decoded: object = json.loads(version_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit version is unreadable") from exc
+    if not isinstance(decoded, dict):
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit version is invalid")
+    cuda = cast("dict[object, object]", decoded).get("cuda")
+    if (
+        not isinstance(cuda, dict)
+        or cast("dict[object, object]", cuda).get("version") != MINERU_CUDA_TOOLKIT_REQUIRED_VERSION
+    ):
+        raise MineruModelAssetsValidationError("MinerU CUDA toolkit version is not registered")
+    for name in _REQUIRED_CUDA_DLLS:
+        dll = bin_dir / name
+        if dll.is_symlink() or not dll.is_file():
+            raise MineruModelAssetsValidationError("MinerU CUDA toolkit DLL set is incomplete")
 
 
 def _validate_invocation_assets(assets: MineruModelAssets) -> bytes:
@@ -796,6 +877,10 @@ def _validate_invocation_assets(assets: MineruModelAssets) -> bytes:
         raise MineruExecutionError("MinerU validated config became unavailable") from exc
     if _sha256_bytes(config_bytes) != assets.config_sha256:
         raise MineruExecutionError("MinerU validated config changed before execution")
+    try:
+        _validate_cuda_toolkit_root(assets.cuda_toolkit_root)
+    except MineruModelAssetsValidationError as exc:
+        raise MineruExecutionError("MinerU CUDA toolkit became unavailable") from exc
     _validate_model_tree_unchanged(assets)
     return config_bytes
 
@@ -828,7 +913,8 @@ def _sha256_bytes(value: bytes) -> str:
 __all__ = [
     "MINERU_APPROVED_MODEL_TREE_SHA256",
     "MINERU_CONFIG_ENV",
-    "MINERU_CUDA_RUNTIME_REQUIRED_VERSION",
+    "MINERU_CUDA_TOOLKIT_REQUIRED_VERSION",
+    "MINERU_CUDA_TOOLKIT_ROOT_ENV",
     "MINERU_DISTRIBUTION",
     "MINERU_INFERENCE_ENGINE",
     "MINERU_INFERENCE_ENGINE_REQUIRED_VERSION",
@@ -840,6 +926,7 @@ __all__ = [
     "MINERU_REQUIRED_VERSION",
     "MINERU_RUNTIME_PYTHON_ENV",
     "MINERU_TEMP_ROOT_ENV",
+    "MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION",
     "MINERU_TORCH_REQUIRED_VERSION",
     "MINERU_TORCHVISION_REQUIRED_VERSION",
     "MineruCandidateAdapter",
@@ -854,6 +941,7 @@ __all__ = [
     "MineruTimeoutError",
     "probe_mineru_dependency_v1",
     "resolve_mineru_config_path_v1",
+    "resolve_mineru_cuda_toolkit_root_v1",
     "resolve_mineru_model_root_v1",
     "resolve_mineru_runtime_python_v1",
     "resolve_mineru_temp_root_v1",

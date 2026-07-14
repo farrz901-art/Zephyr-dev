@@ -14,12 +14,14 @@ from uns_stream._internal import mineru_candidate_worker as worker
 from uns_stream.mineru_candidate import (
     MINERU_APPROVED_MODEL_TREE_SHA256,
     MINERU_CONFIG_ENV,
-    MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+    MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
+    MINERU_CUDA_TOOLKIT_ROOT_ENV,
     MINERU_INFERENCE_ENGINE,
     MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
     MINERU_MODEL_ROOT_ENV,
     MINERU_REQUIRED_VERSION,
     MINERU_RUNTIME_PYTHON_ENV,
+    MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
@@ -31,6 +33,7 @@ from uns_stream.mineru_candidate import (
     MineruTimeoutError,
     probe_mineru_dependency_v1,
     resolve_mineru_config_path_v1,
+    resolve_mineru_cuda_toolkit_root_v1,
     resolve_mineru_model_root_v1,
     resolve_mineru_runtime_python_v1,
     sha256_directory_tree_v1,
@@ -45,11 +48,33 @@ def _runtime_profile_payload() -> dict[str, object]:
         "inference_engine_version": MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
         "torch_version": MINERU_TORCH_REQUIRED_VERSION,
         "torchvision_version": MINERU_TORCHVISION_REQUIRED_VERSION,
-        "cuda_runtime_version": MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
-        "cuda_available": True,
+        "torch_cuda_build_version": MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
+        "cuda_toolkit_version": MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
+        "cuda_runtime_operational": True,
         "cuda_device_count": 1,
+        "cuda_device_index": 0,
         "cuda_device_name": "NVIDIA Test GPU",
+        "cuda_device_capability": [8, 9],
     }
+
+
+def _cuda_toolkit_root(tmp_path: Path) -> Path:
+    root = tmp_path / "runtime" / "cuda" / "v11.8"
+    bin_dir = root / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (root / "version.json").write_text(
+        json.dumps({"cuda": {"name": "CUDA SDK", "version": "11.8.0"}}),
+        encoding="utf-8",
+    )
+    for name in (
+        "cublas64_11.dll",
+        "cublasLt64_11.dll",
+        "cudart64_110.dll",
+        "nvrtc64_112_0.dll",
+        "nvrtc-builtins64_118.dll",
+    ):
+        (bin_dir / name).write_bytes(b"fixture-dll")
+    return root
 
 
 def _external_assets(
@@ -83,9 +108,11 @@ def _external_assets(
         encoding="utf-8",
     )
     tree_hash = sha256_directory_tree_v1(model_root)
+    cuda_toolkit_root = _cuda_toolkit_root(tmp_path)
     monkeypatch.setattr(candidate, "MINERU_APPROVED_MODEL_TREE_SHA256", tree_hash)
     return validate_mineru_model_assets_v1(
         runtime_python=runtime_python,
+        cuda_toolkit_root=cuda_toolkit_root,
         config_path=config_path,
         model_root=model_root,
     )
@@ -98,6 +125,7 @@ def test_external_paths_are_explicit_absolute_and_have_no_home_fallback(
         resolve_mineru_runtime_python_v1,
         resolve_mineru_model_root_v1,
         resolve_mineru_config_path_v1,
+        resolve_mineru_cuda_toolkit_root_v1,
     ):
         with pytest.raises(MineruModelAssetsMissingError, match="explicitly configured"):
             resolver(None, environ={})
@@ -111,14 +139,17 @@ def test_external_paths_are_explicit_absolute_and_have_no_home_fallback(
     model_root.mkdir()
     config_path = tmp_path / "external" / "config.json"
     config_path.write_text("{}", encoding="utf-8")
+    cuda_toolkit_root = _cuda_toolkit_root(tmp_path)
     environ = {
         MINERU_RUNTIME_PYTHON_ENV: str(runtime_python),
         MINERU_MODEL_ROOT_ENV: str(model_root),
         MINERU_CONFIG_ENV: str(config_path),
+        MINERU_CUDA_TOOLKIT_ROOT_ENV: str(cuda_toolkit_root),
     }
     assert resolve_mineru_runtime_python_v1(None, environ=environ) == runtime_python.resolve()
     assert resolve_mineru_model_root_v1(None, environ=environ) == model_root.resolve()
     assert resolve_mineru_config_path_v1(None, environ=environ) == config_path.resolve()
+    assert resolve_mineru_cuda_toolkit_root_v1(None, environ=environ) == cuda_toolkit_root.resolve()
 
 
 def test_model_assets_use_closed_config_and_code_approved_tree(
@@ -137,6 +168,7 @@ def test_model_assets_use_closed_config_and_code_approved_tree(
     with pytest.raises(MineruModelAssetsValidationError, match="version"):
         validate_mineru_model_assets_v1(
             runtime_python=assets.runtime_python,
+            cuda_toolkit_root=assets.cuda_toolkit_root,
             config_path=assets.config_path,
             model_root=assets.model_root,
         )
@@ -146,6 +178,7 @@ def test_model_assets_use_closed_config_and_code_approved_tree(
     with pytest.raises(MineruModelAssetsValidationError, match="closed local-only schema"):
         validate_mineru_model_assets_v1(
             runtime_python=assets.runtime_python,
+            cuda_toolkit_root=assets.cuda_toolkit_root,
             config_path=assets.config_path,
             model_root=assets.model_root,
         )
@@ -161,6 +194,36 @@ def test_model_asset_tampering_is_rejected(
     with pytest.raises(MineruModelAssetsValidationError, match="code-approved"):
         validate_mineru_model_assets_v1(
             runtime_python=assets.runtime_python,
+            cuda_toolkit_root=assets.cuda_toolkit_root,
+            config_path=assets.config_path,
+            model_root=assets.model_root,
+        )
+
+
+def test_cuda_toolkit_profile_and_required_dlls_are_fail_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets = _external_assets(tmp_path, monkeypatch)
+    version_path = assets.cuda_toolkit_root / "version.json"
+    version_path.write_text(json.dumps({"cuda": {"version": "unreviewed"}}), encoding="utf-8")
+    with pytest.raises(MineruModelAssetsValidationError, match="not registered"):
+        validate_mineru_model_assets_v1(
+            runtime_python=assets.runtime_python,
+            cuda_toolkit_root=assets.cuda_toolkit_root,
+            config_path=assets.config_path,
+            model_root=assets.model_root,
+        )
+
+    version_path.write_text(
+        json.dumps({"cuda": {"version": MINERU_CUDA_TOOLKIT_REQUIRED_VERSION}}),
+        encoding="utf-8",
+    )
+    (assets.cuda_toolkit_root / "bin" / "cudart64_110.dll").unlink()
+    with pytest.raises(MineruModelAssetsValidationError, match="DLL set"):
+        validate_mineru_model_assets_v1(
+            runtime_python=assets.runtime_python,
+            cuda_toolkit_root=assets.cuda_toolkit_root,
             config_path=assets.config_path,
             model_root=assets.model_root,
         )
@@ -172,10 +235,17 @@ def test_dependency_probe_requires_exact_external_version(
 ) -> None:
     runtime_python = tmp_path / "python.exe"
     runtime_python.write_bytes(b"python")
+    cuda_toolkit_root = _cuda_toolkit_root(tmp_path)
     runtime_profile = _runtime_profile_payload()
 
-    def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        command = cast("list[str]", args[0])
+    def _run(
+        command: list[str],
+        *,
+        input_bytes: bytes,
+        timeout_seconds: float,
+        cwd: Path,
+        env: dict[str, str],
+    ) -> int:
         result_path = Path(command[command.index("--result-path") + 1])
         result_path.write_text(
             json.dumps(
@@ -187,19 +257,32 @@ def test_dependency_probe_requires_exact_external_version(
             ),
             encoding="utf-8",
         )
-        assert kwargs["stdout"] == subprocess.DEVNULL
-        assert kwargs["stderr"] == subprocess.DEVNULL
-        return subprocess.CompletedProcess(command, 0, b"", b"")
+        assert input_bytes == b""
+        assert timeout_seconds == 120
+        assert cwd == result_path.parent
+        assert env["PATH"] == str(runtime_python.parent)
+        assert env["CUDA_PATH"] == str(cuda_toolkit_root)
+        return 0
 
-    monkeypatch.setattr(candidate.subprocess, "run", _run)
-    assert probe_mineru_dependency_v1(runtime_python) == MINERU_REQUIRED_VERSION
+    monkeypatch.setattr(candidate, "_run_worker_process", _run)
+    assert (
+        probe_mineru_dependency_v1(
+            runtime_python,
+            cuda_toolkit_root=cuda_toolkit_root,
+        )
+        == MINERU_REQUIRED_VERSION
+    )
 
     runtime_profile["inference_engine_version"] = "unreviewed"
     with pytest.raises(MineruDependencyMissingError, match="profile"):
-        probe_mineru_dependency_v1(runtime_python)
+        probe_mineru_dependency_v1(
+            runtime_python,
+            cuda_toolkit_root=cuda_toolkit_root,
+        )
 
 
 def test_worker_runtime_profile_requires_exact_engine_and_cuda(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     versions = {
@@ -211,6 +294,7 @@ def test_worker_runtime_profile_requires_exact_engine_and_cuda(
 
     class _Cuda:
         available = True
+        synchronized_device: int | None = None
 
         def is_available(self) -> bool:
             return self.available
@@ -218,19 +302,45 @@ def test_worker_runtime_profile_requires_exact_engine_and_cuda(
         def device_count(self) -> int:
             return 1 if self.available else 0
 
+        def current_device(self) -> int:
+            return 0
+
+        def get_device_capability(self, device: int) -> tuple[int, int]:
+            assert device == 0
+            return (8, 9)
+
         def get_device_name(self, device: int) -> str:
             assert device == 0
             return "NVIDIA Test GPU"
 
+        def synchronize(self, device: int) -> None:
+            self.synchronized_device = device
+
     class _Version:
-        cuda = MINERU_CUDA_RUNTIME_REQUIRED_VERSION
+        cuda = MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION
 
     class _Torch:
         cuda = _Cuda()
         version = _Version()
 
-    def _import_module(_name: str) -> object:
-        return _Torch()
+    class _MineruCommon:
+        @staticmethod
+        def do_parse(**_kwargs: object) -> None:
+            return None
+
+    cuda_toolkit_root = _cuda_toolkit_root(tmp_path)
+    monkeypatch.setenv("CUDA_PATH", str(cuda_toolkit_root))
+    imported_modules: list[str] = []
+
+    def _import_module(name: str) -> object:
+        imported_modules.append(name)
+        if name == "mineru.cli.common":
+            return _MineruCommon()
+        if name == "torch":
+            return _Torch()
+        if name in {"lmdeploy", "lmdeploy.turbomind", "torchvision"}:
+            return object()
+        raise ImportError(name)
 
     monkeypatch.setattr(worker.importlib.metadata, "version", versions.__getitem__)
     monkeypatch.setattr(worker.importlib, "import_module", _import_module)
@@ -240,12 +350,32 @@ def test_worker_runtime_profile_requires_exact_engine_and_cuda(
     )
 
     assert runtime_profile() == _runtime_profile_payload()
+    assert imported_modules == [
+        "mineru.cli.common",
+        "lmdeploy",
+        "lmdeploy.turbomind",
+        "torchvision",
+        "torch",
+    ]
+    assert _Torch.cuda.synchronized_device == 0
     versions["lmdeploy"] = "unreviewed"
     with pytest.raises(RuntimeError, match="versions"):
         runtime_profile()
     versions["lmdeploy"] = MINERU_INFERENCE_ENGINE_REQUIRED_VERSION
     _Torch.cuda.available = False
     with pytest.raises(RuntimeError, match="CUDA"):
+        runtime_profile()
+
+    _Torch.cuda.available = True
+    original_import_module = _import_module
+
+    def _broken_import(name: str) -> object:
+        if name == "lmdeploy.turbomind":
+            raise ImportError("broken runtime")
+        return original_import_module(name)
+
+    monkeypatch.setattr(worker.importlib, "import_module", _broken_import)
+    with pytest.raises(RuntimeError, match="modules"):
         runtime_profile()
 
 
@@ -255,14 +385,39 @@ def test_dependency_probe_maps_runtime_start_failure_to_safe_error(
 ) -> None:
     runtime_python = tmp_path / "python.exe"
     runtime_python.write_bytes(b"not-executable")
+    cuda_toolkit_root = _cuda_toolkit_root(tmp_path)
 
-    def _failed_start(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+    def _failed_start(*args: object, **kwargs: object) -> int:
         del args, kwargs
         raise OSError("private runtime path details")
 
-    monkeypatch.setattr(candidate.subprocess, "run", _failed_start)
+    monkeypatch.setattr(candidate, "_run_worker_process", _failed_start)
     with pytest.raises(MineruDependencyMissingError, match="probe failed"):
-        probe_mineru_dependency_v1(runtime_python)
+        probe_mineru_dependency_v1(
+            runtime_python,
+            cuda_toolkit_root=cuda_toolkit_root,
+        )
+
+
+def test_dependency_probe_maps_worker_tree_timeout_to_safe_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_python = tmp_path / "python.exe"
+    runtime_python.write_bytes(b"not-executable")
+    cuda_toolkit_root = _cuda_toolkit_root(tmp_path)
+
+    def _timeout(*args: object, **kwargs: object) -> int:
+        del args, kwargs
+        raise subprocess.TimeoutExpired([str(runtime_python)], timeout=0.001)
+
+    monkeypatch.setattr(candidate, "_run_worker_process", _timeout)
+    with pytest.raises(MineruDependencyMissingError, match="probe timed out"):
+        probe_mineru_dependency_v1(
+            runtime_python,
+            cuda_toolkit_root=cuda_toolkit_root,
+            timeout_ms=1,
+        )
 
 
 def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
@@ -294,14 +449,16 @@ def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
         str(tmp_path / "repo" / ".venv" / "Scripts") + os.pathsep + os.environ["PATH"],
     )
     monkeypatch.setenv("OMP_TOOL_LIBRARIES", str(tmp_path / "untrusted.dll"))
-    monkeypatch.setenv("CUDA_PATH", "C:\\CUDA\\v11.8")
-    monkeypatch.setenv("CUDA_PATH_V11_8", "C:\\CUDA\\v11.8")
+    monkeypatch.setenv("CUDA_PATH", str(tmp_path / "repo"))
+    monkeypatch.setenv("CUDA_PATH_V11_8", str(tmp_path / "repo"))
+    monkeypatch.setenv("COMSPEC", str(tmp_path / "repo" / "cmd.exe"))
 
     def _run(
         command: list[str],
         *,
         input_bytes: bytes,
         timeout_seconds: float,
+        cwd: Path,
         env: dict[str, str],
     ) -> int:
         result_path = Path(command[command.index("--result-path") + 1])
@@ -310,10 +467,15 @@ def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
         assert timeout_seconds == 1.0
         assert "ZEPHYR_TEST_TOKEN" not in env
         assert "PYTHONPATH" not in env
-        assert str(tmp_path / "repo" / ".venv" / "Scripts") not in env["PATH"]
+        assert env["PATH"] == str(assets.runtime_python.parent)
         assert "OMP_TOOL_LIBRARIES" not in env
-        assert env["CUDA_PATH"] == "C:\\CUDA\\v11.8"
-        assert env["CUDA_PATH_V11_8"] == "C:\\CUDA\\v11.8"
+        assert env["CUDA_PATH"] == str(assets.cuda_toolkit_root)
+        assert "CUDA_PATH_V11_8" not in env
+        assert "COMSPEC" not in env
+        assert cwd == result_path.parent
+        assert env["HF_HUB_OFFLINE"] == "1"
+        assert env["TRANSFORMERS_OFFLINE"] == "1"
+        assert "NO_PROXY" not in env
         assert env["MINERU_MODEL_SOURCE"] == "local"
         isolated_config = Path(env["MINERU_TOOLS_CONFIG_JSON"])
         assert isolated_config != assets.config_path
@@ -356,9 +518,10 @@ def test_adapter_timeout_and_output_cap_fail_closed(
         *,
         input_bytes: bytes,
         timeout_seconds: float,
+        cwd: Path,
         env: dict[str, str],
     ) -> int:
-        del command, input_bytes, timeout_seconds, env
+        del command, input_bytes, timeout_seconds, cwd, env
         raise subprocess.TimeoutExpired(cmd="worker", timeout=0.1)
 
     monkeypatch.setattr(candidate, "_run_worker_process", _timeout)
@@ -381,9 +544,10 @@ def test_adapter_timeout_and_output_cap_fail_closed(
         *,
         input_bytes: bytes,
         timeout_seconds: float,
+        cwd: Path,
         env: dict[str, str],
     ) -> int:
-        del input_bytes, timeout_seconds, env
+        del input_bytes, timeout_seconds, cwd, env
         result_path = Path(command[command.index("--result-path") + 1])
         result_path.write_bytes(b"x" * 65)
         return 0
@@ -415,9 +579,10 @@ def test_adapter_maps_worker_start_failure_to_safe_error(
         *,
         input_bytes: bytes,
         timeout_seconds: float,
+        cwd: Path,
         env: dict[str, str],
     ) -> int:
-        del command, input_bytes, timeout_seconds, env
+        del command, input_bytes, timeout_seconds, cwd, env
         raise OSError("private runtime path details")
 
     monkeypatch.setattr(candidate, "_run_worker_process", _failed_start)
@@ -494,9 +659,10 @@ def test_adapter_rechecks_config_and_model_tree_around_execution(
         *,
         input_bytes: bytes,
         timeout_seconds: float,
+        cwd: Path,
         env: dict[str, str],
     ) -> int:
-        del input_bytes, timeout_seconds, env
+        del input_bytes, timeout_seconds, cwd, env
         result_path = Path(command[command.index("--result-path") + 1])
         result_path.write_text(
             json.dumps(
@@ -547,6 +713,7 @@ def test_worker_timeout_invokes_process_tree_cancellation(
             [sys.executable, "-c", "import time; time.sleep(30)"],
             input_bytes=b"",
             timeout_seconds=0.05,
+            cwd=Path.cwd(),
             env=dict(os.environ),
         )
 

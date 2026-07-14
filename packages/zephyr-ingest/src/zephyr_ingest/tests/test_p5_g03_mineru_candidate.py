@@ -11,10 +11,11 @@ import pytest
 import zephyr_ingest._internal.p5_mineru_candidate as gate
 from uns_stream.mineru_candidate import (
     MINERU_APPROVED_MODEL_TREE_SHA256,
-    MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+    MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
     MINERU_INFERENCE_ENGINE,
     MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
     MINERU_REQUIRED_VERSION,
+    MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateBlock,
@@ -53,10 +54,13 @@ def _runtime_profile() -> MineruRuntimeProfile:
         inference_engine_version=MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
         torch_version=MINERU_TORCH_REQUIRED_VERSION,
         torchvision_version=MINERU_TORCHVISION_REQUIRED_VERSION,
-        cuda_runtime_version=MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
-        cuda_available=True,
+        torch_cuda_build_version=MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
+        cuda_toolkit_version=MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
+        cuda_runtime_operational=True,
         cuda_device_count=1,
+        cuda_device_index=0,
         cuda_device_name="NVIDIA Test GPU",
+        cuda_device_capability=(8, 9),
     )
 
 
@@ -134,8 +138,11 @@ def _install_fake_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
     config_path.write_text("{}", encoding="utf-8")
     model_root = tmp_path / "external" / "models" / "mineru2.5"
     model_root.mkdir(parents=True, exist_ok=True)
+    cuda_toolkit_root = tmp_path / "external" / "cuda" / "v11.8"
+    cuda_toolkit_root.mkdir(parents=True, exist_ok=True)
     assets = MineruModelAssets(
         runtime_python=runtime_python,
+        cuda_toolkit_root=cuda_toolkit_root,
         config_path=config_path,
         model_root=model_root,
         config_sha256="b" * 64,
@@ -151,6 +158,9 @@ def _install_fake_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
     def _resolve_model(configured: Path | None) -> Path:
         return configured or model_root
 
+    def _resolve_cuda(configured: Path | None) -> Path:
+        return configured or cuda_toolkit_root
+
     def _resolve_temp(
         configured: Path | None,
         *,
@@ -161,21 +171,25 @@ def _install_fake_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
     def _validate_assets(
         *,
         runtime_python: Path,
+        cuda_toolkit_root: Path,
         config_path: Path,
         model_root: Path,
     ) -> MineruModelAssets:
         assert runtime_python == assets.runtime_python
+        assert cuda_toolkit_root == assets.cuda_toolkit_root
         assert config_path == assets.config_path
         assert model_root == assets.model_root
         return assets
 
-    def _probe(_path: Path, *, temp_root: Path) -> str:
+    def _probe(_path: Path, *, cuda_toolkit_root: Path, temp_root: Path) -> str:
+        assert cuda_toolkit_root == assets.cuda_toolkit_root
         assert temp_root.is_absolute()
         return "3.4.0"
 
     monkeypatch.setattr(gate, "resolve_mineru_runtime_python_v1", _resolve_runtime)
     monkeypatch.setattr(gate, "resolve_mineru_config_path_v1", _resolve_config)
     monkeypatch.setattr(gate, "resolve_mineru_model_root_v1", _resolve_model)
+    monkeypatch.setattr(gate, "resolve_mineru_cuda_toolkit_root_v1", _resolve_cuda)
     monkeypatch.setattr(gate, "resolve_mineru_temp_root_v1", _resolve_temp)
     monkeypatch.setattr(gate, "probe_mineru_dependency_v1", _probe)
     monkeypatch.setattr(gate, "validate_mineru_model_assets_v1", _validate_assets)
@@ -283,9 +297,12 @@ def test_candidate_is_typed_untrusted_and_public_projection_is_safe(
     }
     assert public["public_output_available"] is False
     assert receipt["network_authority_granted"] is False
+    assert receipt["network_isolation_scope"] == "python_audit_and_offline_config_only"
+    assert receipt["offline_environment_enforced"] is True
+    assert receipt["os_network_sandbox_enforced"] is False
     assert receipt["model_download_authority_granted"] is False
     assert receipt["gpu_authority_granted"] is True
-    assert receipt["cuda_runtime_available_observed"] is True
+    assert receipt["cuda_runtime_operational_observed"] is True
     assert receipt["runtime_profile_enforced"] is True
     assert evidence["runtime"] == {
         "provider_version": MINERU_REQUIRED_VERSION,
@@ -293,10 +310,13 @@ def test_candidate_is_typed_untrusted_and_public_projection_is_safe(
         "inference_engine_version": MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
         "torch_version": MINERU_TORCH_REQUIRED_VERSION,
         "torchvision_version": MINERU_TORCHVISION_REQUIRED_VERSION,
-        "cuda_runtime_version": MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
-        "cuda_available": True,
+        "torch_cuda_build_version": MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
+        "cuda_toolkit_version": MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
+        "cuda_runtime_operational": True,
         "cuda_device_count": 1,
+        "cuda_device_index": 0,
         "cuda_device_name": "NVIDIA Test GPU",
+        "cuda_device_capability": [8, 9],
     }
     validate_p5_mineru_public_projection_v1(public)
 
@@ -354,6 +374,7 @@ def test_writer_registers_all_planes_and_unregistered_detector_is_clean(
         "runtime_profile",
         "block_field",
         "risk_flag",
+        "network_scope",
         "receipt_authority",
     ],
 )
@@ -379,6 +400,8 @@ def test_writer_rejects_forged_or_schema_widened_results_before_writing(
         cast("dict[str, object]", evidence["risk_flags"])["exact_content_requires_validation"] = (
             False
         )
+    elif mutation == "network_scope":
+        receipt["os_network_sandbox_enforced"] = True
     else:
         receipt["network_authority_granted"] = True
     out_dir = tmp_path / "must-not-exist"
@@ -484,6 +507,7 @@ def test_real_mineru_fixture_when_external_runtime_is_enabled(tmp_path: Path) ->
         pytest.skip("real MinerU fixture requires explicit runtime opt-in")
     required = {
         "runtime_python": os.environ.get("ZEPHYR_MINERU_RUNTIME_PYTHON"),
+        "cuda_toolkit_root": os.environ.get("ZEPHYR_MINERU_CUDA_TOOLKIT_ROOT"),
         "config_path": os.environ.get("ZEPHYR_MINERU_CONFIG_PATH"),
         "model_root": os.environ.get("ZEPHYR_MINERU_MODEL_ROOT"),
         "temp_root": os.environ.get("ZEPHYR_MINERU_TEMP_ROOT"),
@@ -496,6 +520,7 @@ def test_real_mineru_fixture_when_external_runtime_is_enabled(tmp_path: Path) ->
     )
     config = enabled_p5_mineru_gate_config_v1(
         runtime_python=Path(cast("str", required["runtime_python"])),
+        cuda_toolkit_root=Path(cast("str", required["cuda_toolkit_root"])),
         config_path=Path(cast("str", required["config_path"])),
         model_root=Path(cast("str", required["model_root"])),
         temp_root=Path(cast("str", required["temp_root"])),
@@ -517,9 +542,12 @@ def test_real_mineru_fixture_when_external_runtime_is_enabled(tmp_path: Path) ->
     runtime = cast("dict[str, object]", evidence["runtime"])
     assert runtime["inference_engine_version"] == MINERU_INFERENCE_ENGINE_REQUIRED_VERSION
     assert runtime["torch_version"] == MINERU_TORCH_REQUIRED_VERSION
-    assert runtime["cuda_runtime_version"] == MINERU_CUDA_RUNTIME_REQUIRED_VERSION
-    assert runtime["cuda_available"] is True
+    assert runtime["torch_cuda_build_version"] == MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION
+    assert runtime["cuda_toolkit_version"] == MINERU_CUDA_TOOLKIT_REQUIRED_VERSION
+    assert runtime["cuda_runtime_operational"] is True
     assert cast("int", runtime["cuda_device_count"]) >= 1
+    assert cast("int", runtime["cuda_device_index"]) >= 0
+    assert cast("list[int]", runtime["cuda_device_capability"])
     blocks = cast("list[dict[str, object]]", candidate["blocks"])
     assert evidence["block_count"] == len(blocks)
     assert len(blocks) > 0

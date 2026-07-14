@@ -17,7 +17,8 @@ _REQUIRED_VERSION = "3.4.0"
 _REQUIRED_LMDEPLOY_VERSION = "0.11.1"
 _REQUIRED_TORCH_VERSION = "2.8.0+cu128"
 _REQUIRED_TORCHVISION_VERSION = "0.23.0+cu128"
-_REQUIRED_CUDA_RUNTIME_VERSION = "12.8"
+_REQUIRED_TORCH_CUDA_BUILD_VERSION = "12.8"
+_REQUIRED_CUDA_TOOLKIT_VERSION = "11.8.0"
 _ALLOWED_MEDIA_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 
 
@@ -53,7 +54,13 @@ class _TorchCuda(Protocol):
 
     def device_count(self) -> int: ...
 
+    def current_device(self) -> int: ...
+
+    def get_device_capability(self, device: int) -> tuple[int, int]: ...
+
     def get_device_name(self, device: int) -> str: ...
+
+    def synchronize(self, device: int) -> None: ...
 
 
 class _TorchVersion(Protocol):
@@ -159,27 +166,71 @@ def _runtime_profile() -> dict[str, object]:
     if observed_versions != expected_versions:
         raise RuntimeError("registered MinerU runtime versions are unavailable")
 
-    torch = cast("_TorchModule", importlib.import_module("torch"))
-    cuda_runtime_version = torch.version.cuda
+    try:
+        mineru_common = importlib.import_module("mineru.cli.common")
+        importlib.import_module("lmdeploy")
+        importlib.import_module("lmdeploy.turbomind")
+        importlib.import_module("torchvision")
+        torch = cast("_TorchModule", importlib.import_module("torch"))
+    except (ImportError, OSError) as exc:
+        raise RuntimeError("registered MinerU runtime modules are unavailable") from exc
+    if not callable(getattr(mineru_common, "do_parse", None)):
+        raise RuntimeError("registered MinerU parser entrypoint is unavailable")
+    torch_cuda_build_version = torch.version.cuda
+    cuda_toolkit_version = _cuda_toolkit_version()
     cuda_available = torch.cuda.is_available()
     cuda_device_count = torch.cuda.device_count() if cuda_available else 0
     if (
-        cuda_runtime_version != _REQUIRED_CUDA_RUNTIME_VERSION
+        torch_cuda_build_version != _REQUIRED_TORCH_CUDA_BUILD_VERSION
         or not cuda_available
         or cuda_device_count < 1
     ):
         raise RuntimeError("registered MinerU CUDA runtime is unavailable")
-    cuda_device_name = torch.cuda.get_device_name(0)
+    cuda_device_index = torch.cuda.current_device()
+    if not 0 <= cuda_device_index < cuda_device_count:
+        raise RuntimeError("registered MinerU CUDA device selection is invalid")
+    cuda_device_name = torch.cuda.get_device_name(cuda_device_index)
+    cuda_device_capability = torch.cuda.get_device_capability(cuda_device_index)
     if not 1 <= len(cuda_device_name) <= 128:
         raise RuntimeError("registered MinerU CUDA device identity is invalid")
+    if len(cuda_device_capability) != 2 or any(
+        type(part) is not int or not 0 <= part <= 99 for part in cuda_device_capability
+    ):
+        raise RuntimeError("registered MinerU CUDA device capability is invalid")
+    torch.cuda.synchronize(cuda_device_index)
     return {
         **observed_versions,
         "inference_engine": "lmdeploy",
-        "cuda_runtime_version": cuda_runtime_version,
-        "cuda_available": True,
+        "torch_cuda_build_version": torch_cuda_build_version,
+        "cuda_toolkit_version": cuda_toolkit_version,
+        "cuda_runtime_operational": True,
         "cuda_device_count": cuda_device_count,
+        "cuda_device_index": cuda_device_index,
         "cuda_device_name": cuda_device_name,
+        "cuda_device_capability": list(cuda_device_capability),
     }
+
+
+def _cuda_toolkit_version() -> str:
+    raw_root = os.environ.get("CUDA_PATH")
+    if not raw_root:
+        raise RuntimeError("registered MinerU CUDA toolkit is unavailable")
+    root = Path(raw_root)
+    if not root.is_absolute():
+        raise RuntimeError("registered MinerU CUDA toolkit is unavailable")
+    try:
+        decoded: object = json.loads((root / "version.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("registered MinerU CUDA toolkit is unavailable") from exc
+    if not isinstance(decoded, dict):
+        raise RuntimeError("registered MinerU CUDA toolkit is unavailable")
+    cuda = cast("dict[object, object]", decoded).get("cuda")
+    if not isinstance(cuda, dict):
+        raise RuntimeError("registered MinerU CUDA toolkit is unavailable")
+    version = cast("dict[object, object]", cuda).get("version")
+    if version != _REQUIRED_CUDA_TOOLKIT_VERSION:
+        raise RuntimeError("registered MinerU CUDA toolkit is unavailable")
+    return _REQUIRED_CUDA_TOOLKIT_VERSION
 
 
 def _validate_runtime_args(args: argparse.Namespace) -> None:

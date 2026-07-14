@@ -12,7 +12,7 @@ from typing import Final, Mapping, cast
 
 from uns_stream.mineru_candidate import (
     MINERU_APPROVED_MODEL_TREE_SHA256,
-    MINERU_CUDA_RUNTIME_REQUIRED_VERSION,
+    MINERU_CUDA_TOOLKIT_REQUIRED_VERSION,
     MINERU_INFERENCE_ENGINE,
     MINERU_INFERENCE_ENGINE_REQUIRED_VERSION,
     MINERU_LICENSE_ID,
@@ -20,6 +20,7 @@ from uns_stream.mineru_candidate import (
     MINERU_MODEL_PROFILE,
     MINERU_MODEL_REVISION,
     MINERU_REQUIRED_VERSION,
+    MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION,
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
@@ -29,6 +30,7 @@ from uns_stream.mineru_candidate import (
     MineruTimeoutError,
     probe_mineru_dependency_v1,
     resolve_mineru_config_path_v1,
+    resolve_mineru_cuda_toolkit_root_v1,
     resolve_mineru_model_root_v1,
     resolve_mineru_runtime_python_v1,
     resolve_mineru_temp_root_v1,
@@ -157,7 +159,7 @@ _RECEIPT_FIELDS: Final[frozenset[str]] = frozenset(
         "candidate_id",
         "exact_content_validated",
         "gpu_authority_granted",
-        "cuda_runtime_available_observed",
+        "cuda_runtime_operational_observed",
         "hard_timeout_cancellation_available",
         "input_caps_enforced",
         "model_assets_integrity_validated",
@@ -165,7 +167,10 @@ _RECEIPT_FIELDS: Final[frozenset[str]] = frozenset(
         "model_download_authority_granted",
         "model_source_policy",
         "network_authority_granted",
+        "network_isolation_scope",
+        "offline_environment_enforced",
         "ok",
+        "os_network_sandbox_enforced",
         "output_caps_enforced",
         "page_window_cap_enforced",
         "phase",
@@ -205,6 +210,7 @@ class P5MineruGateConfig:
 
     enabled: bool = False
     runtime_python: Path | None = None
+    cuda_toolkit_root: Path | None = None
     config_path: Path | None = None
     model_root: Path | None = None
     temp_root: Path | None = None
@@ -256,6 +262,7 @@ def default_p5_mineru_gate_config_v1() -> P5MineruGateConfig:
 def enabled_p5_mineru_gate_config_v1(
     *,
     runtime_python: Path | None = None,
+    cuda_toolkit_root: Path | None = None,
     config_path: Path | None = None,
     model_root: Path | None = None,
     temp_root: Path | None = None,
@@ -271,6 +278,7 @@ def enabled_p5_mineru_gate_config_v1(
     return P5MineruGateConfig(
         enabled=True,
         runtime_python=runtime_python,
+        cuda_toolkit_root=cuda_toolkit_root,
         config_path=config_path,
         model_root=model_root,
         temp_root=temp_root,
@@ -323,12 +331,18 @@ def run_p5_mineru_candidate_v1(
         raise P5ProviderGateValidationError("document exceeds max_input_bytes")
 
     runtime_python = resolve_mineru_runtime_python_v1(config.runtime_python)
+    cuda_toolkit_root = resolve_mineru_cuda_toolkit_root_v1(config.cuda_toolkit_root)
     config_path = resolve_mineru_config_path_v1(config.config_path)
     model_root = resolve_mineru_model_root_v1(config.model_root)
     temp_root = resolve_mineru_temp_root_v1(config.temp_root, model_root=model_root)
-    probe_mineru_dependency_v1(runtime_python, temp_root=temp_root)
+    probe_mineru_dependency_v1(
+        runtime_python,
+        cuda_toolkit_root=cuda_toolkit_root,
+        temp_root=temp_root,
+    )
     assets = validate_mineru_model_assets_v1(
         runtime_python=runtime_python,
+        cuda_toolkit_root=cuda_toolkit_root,
         config_path=config_path,
         model_root=model_root,
     )
@@ -608,8 +622,11 @@ def _build_result(
         "ok": True,
         "model_download_authority_granted": False,
         "network_authority_granted": False,
+        "network_isolation_scope": "python_audit_and_offline_config_only",
+        "offline_environment_enforced": True,
+        "os_network_sandbox_enforced": False,
         "gpu_authority_granted": True,
-        "cuda_runtime_available_observed": True,
+        "cuda_runtime_operational_observed": True,
         "model_source_policy": "explicit_local_only",
         "python_network_audit_guard_required": True,
         "worker_environment_policy": "allowlisted_runtime_only",
@@ -676,10 +693,13 @@ def _runtime_profile_payload(profile: MineruRuntimeProfile) -> dict[str, object]
         "inference_engine_version": profile.inference_engine_version,
         "torch_version": profile.torch_version,
         "torchvision_version": profile.torchvision_version,
-        "cuda_runtime_version": profile.cuda_runtime_version,
-        "cuda_available": profile.cuda_available,
+        "torch_cuda_build_version": profile.torch_cuda_build_version,
+        "cuda_toolkit_version": profile.cuda_toolkit_version,
+        "cuda_runtime_operational": profile.cuda_runtime_operational,
         "cuda_device_count": profile.cuda_device_count,
+        "cuda_device_index": profile.cuda_device_index,
         "cuda_device_name": profile.cuda_device_name,
+        "cuda_device_capability": list(profile.cuda_device_capability),
     }
 
 
@@ -694,10 +714,13 @@ def _validate_runtime_profile_payload(profile: Mapping[str, object]) -> None:
                 "inference_engine_version",
                 "torch_version",
                 "torchvision_version",
-                "cuda_runtime_version",
-                "cuda_available",
+                "torch_cuda_build_version",
+                "cuda_toolkit_version",
+                "cuda_runtime_operational",
                 "cuda_device_count",
+                "cuda_device_index",
                 "cuda_device_name",
+                "cuda_device_capability",
             }
         ),
     )
@@ -707,17 +730,27 @@ def _validate_runtime_profile_payload(profile: Mapping[str, object]) -> None:
         ("inference_engine_version", MINERU_INFERENCE_ENGINE_REQUIRED_VERSION),
         ("torch_version", MINERU_TORCH_REQUIRED_VERSION),
         ("torchvision_version", MINERU_TORCHVISION_REQUIRED_VERSION),
-        ("cuda_runtime_version", MINERU_CUDA_RUNTIME_REQUIRED_VERSION),
-        ("cuda_available", True),
+        ("torch_cuda_build_version", MINERU_TORCH_CUDA_BUILD_REQUIRED_VERSION),
+        ("cuda_toolkit_version", MINERU_CUDA_TOOLKIT_REQUIRED_VERSION),
+        ("cuda_runtime_operational", True),
     ):
         _require_equal("MinerU runtime profile", profile, field, expected)
     cuda_device_count = profile.get("cuda_device_count")
+    cuda_device_index = profile.get("cuda_device_index")
     cuda_device_name = profile.get("cuda_device_name")
+    cuda_device_capability = profile.get("cuda_device_capability")
+    if not isinstance(cuda_device_capability, list):
+        raise P5ProviderGateValidationError("MinerU runtime CUDA device profile is invalid")
+    typed_capability = cast("list[object]", cuda_device_capability)
     if (
         type(cuda_device_count) is not int
         or not 1 <= cuda_device_count <= 64
+        or type(cuda_device_index) is not int
+        or not 0 <= cuda_device_index < cuda_device_count
         or not isinstance(cuda_device_name, str)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,127}", cuda_device_name)
+        or len(typed_capability) != 2
+        or any(type(part) is not int or not 0 <= part <= 99 for part in typed_capability)
     ):
         raise P5ProviderGateValidationError("MinerU runtime CUDA device profile is invalid")
 
@@ -956,8 +989,11 @@ def _validate_result_binding(*, request: P5MineruRequest, result: P5ProviderGate
         ("ok", True),
         ("model_download_authority_granted", False),
         ("network_authority_granted", False),
+        ("network_isolation_scope", "python_audit_and_offline_config_only"),
+        ("offline_environment_enforced", True),
+        ("os_network_sandbox_enforced", False),
         ("gpu_authority_granted", True),
-        ("cuda_runtime_available_observed", True),
+        ("cuda_runtime_operational_observed", True),
         ("model_source_policy", "explicit_local_only"),
         ("python_network_audit_guard_required", True),
         ("worker_environment_policy", "allowlisted_runtime_only"),
