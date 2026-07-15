@@ -144,6 +144,10 @@ class MineruProcessTreeTerminationError(MineruExecutionError):
     """Raised when fail-closed worker process-tree cancellation cannot be completed."""
 
 
+class _MineruWorkerStartError(OSError):
+    """Raised when the worker process could not be created."""
+
+
 @dataclass(frozen=True, slots=True)
 class _WindowsJobApi:
     create_job: Callable[..., object]
@@ -519,8 +523,10 @@ class MineruCandidateAdapter:
                 )
             except subprocess.TimeoutExpired as exc:
                 raise MineruTimeoutError("MinerU isolated worker timed out") from exc
-            except OSError as exc:
+            except _MineruWorkerStartError as exc:
                 raise MineruExecutionError("MinerU isolated worker could not start") from exc
+            except OSError as exc:
+                raise MineruExecutionError("MinerU isolated worker communication failed") from exc
             payload = _read_worker_payload(result_path, max_output_bytes=max_output_bytes)
         try:
             _validate_cuda_toolkit_root(self.assets.cuda_toolkit_root)
@@ -822,25 +828,44 @@ def _run_worker_process(
 ) -> int:
     windows_api = _prepare_process_tree_cancellation_v1()
     creationflags = 0x00000200 if os.name == "nt" else 0
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=creationflags,
-        start_new_session=os.name != "nt",
-        cwd=cwd,
-        env=env,
-    )
+    process: subprocess.Popen[bytes] | None = None
     windows_job: _WindowsProcessJob | None = None
-    if windows_api is not None:
-        windows_job = _create_windows_process_job(process, api=windows_api)
+    cleanup_already_owned = False
     try:
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
+                start_new_session=os.name != "nt",
+                cwd=cwd,
+                env=env,
+            )
+        except OSError as exc:
+            raise _MineruWorkerStartError("MinerU worker process could not start") from exc
+        if windows_api is not None:
+            windows_job = _create_windows_process_job(process, api=windows_api)
         process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=timeout_seconds)
+        if windows_job is not None:
+            try:
+                _finalize_windows_process_job(process, job=windows_job)
+            except MineruProcessTreeTerminationError:
+                cleanup_already_owned = True
+                raise
+            cleanup_already_owned = True
+        return process.returncode
     except BaseException as execution_error:
+        if process is None or cleanup_already_owned:
+            raise
         cleanup_errors: list[BaseException] = []
         try:
-            _terminate_process_tree(process, windows_job=windows_job)
+            if windows_api is not None and windows_job is None:
+                # The worker cannot pass its start-token barrier before Job assignment.
+                _kill_root_process(process)
+            else:
+                _terminate_process_tree(process, windows_job=windows_job)
         except BaseException as exc:
             cleanup_errors.append(exc)
         if windows_job is not None:
@@ -856,9 +881,6 @@ def _run_worker_process(
                 [execution_error, *cleanup_errors],
             )
         raise
-    if windows_job is not None:
-        _finalize_windows_process_job(process, job=windows_job)
-    return process.returncode
 
 
 def _finalize_windows_process_job(

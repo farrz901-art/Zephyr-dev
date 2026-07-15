@@ -92,6 +92,21 @@ class _FaultingWorkerProcess:
         return self.returncode
 
 
+class _CompletedWorkerProcess(_FaultingWorkerProcess):
+    def __init__(self) -> None:
+        super().__init__(AssertionError("communicate must complete"))
+
+    def communicate(
+        self,
+        *,
+        input: bytes | None,
+        timeout: float | None,
+    ) -> tuple[bytes | None, bytes | None]:
+        del input, timeout
+        self.returncode = 0
+        return (None, None)
+
+
 def _cuda_toolkit_root(tmp_path: Path) -> Path:
     root = tmp_path / "runtime" / "cuda" / "v11.8"
     bin_dir = root / "bin"
@@ -685,19 +700,38 @@ def test_adapter_maps_worker_start_failure_to_safe_error(
 ) -> None:
     assets = _external_assets(tmp_path, monkeypatch)
 
-    def _failed_start(
-        command: list[str],
-        *,
-        input_bytes: bytes,
-        timeout_seconds: float,
-        cwd: Path,
-        env: dict[str, str],
-    ) -> int:
-        del command, input_bytes, timeout_seconds, cwd, env
+    def _failed_start(*args: object, **kwargs: object) -> object:
+        del args, kwargs
         raise OSError("private runtime path details")
 
-    monkeypatch.setattr(candidate, "_run_worker_process", _failed_start)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _failed_start)
     with pytest.raises(MineruExecutionError, match="could not start"):
+        MineruCandidateAdapter(assets=assets, temp_root=tmp_path / "temp").invoke(
+            b"%PDF-fixture",
+            media_type="application/pdf",
+            start_page=0,
+            end_page_exclusive=1,
+            timeout_ms=1_000,
+            max_input_bytes=1_024,
+            max_pages=1,
+            max_blocks=4,
+            max_text_chars=100,
+            max_output_bytes=4_096,
+        )
+
+
+def test_adapter_distinguishes_post_start_communication_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets = _external_assets(tmp_path, monkeypatch)
+
+    def _failed_communication(*args: object, **kwargs: object) -> int:
+        del args, kwargs
+        raise OSError("private post-start communication details")
+
+    monkeypatch.setattr(candidate, "_run_worker_process", _failed_communication)
+    with pytest.raises(MineruExecutionError, match="communication failed"):
         MineruCandidateAdapter(assets=assets, temp_root=tmp_path / "temp").invoke(
             b"%PDF-fixture",
             media_type="application/pdf",
@@ -922,6 +956,149 @@ def test_worker_non_timeout_failure_preserves_cleanup_failure(
     assert len(grouped_cause.exceptions) == 2
     assert isinstance(grouped_cause.exceptions[0], KeyboardInterrupt)
     assert isinstance(grouped_cause.exceptions[1], MineruProcessTreeTerminationError)
+
+
+def test_worker_interrupt_before_windows_job_assignment_reaps_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FaultingWorkerProcess(AssertionError("communicate must not run"))
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return process
+
+    def _interrupt_assignment(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        raise KeyboardInterrupt("operator interrupt before Job assignment")
+
+    monkeypatch.setattr(candidate.os, "name", "nt")
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", object)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    monkeypatch.setattr(candidate, "_create_windows_process_job", _interrupt_assignment)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(KeyboardInterrupt, match="before Job assignment"):
+        run_worker(
+            ["worker"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=Path.cwd(),
+            env={},
+        )
+
+    assert process.killed is True
+    assert process.waited is True
+
+
+def test_worker_interrupt_before_windows_job_finalization_cleans_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _CompletedWorkerProcess()
+    job = object()
+    termination_calls = 0
+    finalization_calls = 0
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return process
+
+    def _terminate(*args: object, **kwargs: object) -> None:
+        nonlocal termination_calls
+        del args, kwargs
+        termination_calls += 1
+        process.kill()
+        process.wait(timeout=5)
+
+    def _finalize(*args: object, **kwargs: object) -> None:
+        nonlocal finalization_calls
+        del args, kwargs
+        finalization_calls += 1
+        if finalization_calls == 1:
+            raise KeyboardInterrupt("operator interrupt before Job finalization")
+
+    def _create_job(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return job
+
+    monkeypatch.setattr(candidate.os, "name", "nt")
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", object)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    monkeypatch.setattr(candidate, "_create_windows_process_job", _create_job)
+    monkeypatch.setattr(candidate, "_terminate_process_tree", _terminate)
+    monkeypatch.setattr(candidate, "_finalize_windows_process_job", _finalize)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(KeyboardInterrupt, match="before Job finalization"):
+        run_worker(
+            ["worker"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=Path.cwd(),
+            env={},
+        )
+
+    assert termination_calls == 1
+    assert finalization_calls == 2
+    assert process.waited is True
+
+
+def test_worker_interrupt_after_windows_job_finalization_does_not_cleanup_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _InterruptingReturnProcess:
+        pid = 123
+
+        @property
+        def returncode(self) -> int:
+            raise KeyboardInterrupt("operator interrupt after Job finalization")
+
+        def communicate(
+            self,
+            *,
+            input: bytes | None,
+            timeout: float | None,
+        ) -> tuple[bytes | None, bytes | None]:
+            del input, timeout
+            return (None, None)
+
+    process = _InterruptingReturnProcess()
+    finalization_calls = 0
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return process
+
+    def _finalize(*args: object, **kwargs: object) -> None:
+        nonlocal finalization_calls
+        del args, kwargs
+        finalization_calls += 1
+
+    def _unexpected_termination(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise AssertionError("closed Windows Job must not be terminated again")
+
+    def _create_job(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return object()
+
+    monkeypatch.setattr(candidate.os, "name", "nt")
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", object)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    monkeypatch.setattr(candidate, "_create_windows_process_job", _create_job)
+    monkeypatch.setattr(candidate, "_terminate_process_tree", _unexpected_termination)
+    monkeypatch.setattr(candidate, "_finalize_windows_process_job", _finalize)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(KeyboardInterrupt, match="after Job finalization"):
+        run_worker(
+            ["worker"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=Path.cwd(),
+            env={},
+        )
+
+    assert finalization_calls == 1
 
 
 def test_worker_non_timeout_failure_terminates_nested_process(
@@ -1233,6 +1410,61 @@ def test_windows_final_close_failure_cannot_leave_nested_worker_alive(
         MineruProcessTreeTerminationError,
         match="process-tree finalization failed",
     ):
+        run_worker(
+            [
+                sys.executable,
+                "-c",
+                parent_code,
+                child_code,
+                str(ready_path),
+                str(survived_path),
+            ],
+            input_bytes=b"",
+            timeout_seconds=5.0,
+            cwd=tmp_path,
+            env=dict(os.environ),
+        )
+
+    assert ready_path.is_file()
+    time.sleep(1.5)
+    assert not survived_path.exists()
+    assert close_calls == 3
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object boundary")
+def test_windows_interrupt_before_finalization_cannot_leave_nested_worker_alive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ready_path = tmp_path / "interrupt-child-ready.txt"
+    survived_path = tmp_path / "interrupt-child-survived.txt"
+    child_code = (
+        "import pathlib,sys,time; "
+        "time.sleep(1); "
+        "pathlib.Path(sys.argv[1]).write_text('survived', encoding='utf-8')"
+    )
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    parent_code = (
+        "import pathlib,subprocess,sys; "
+        f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}; "
+        "child=subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[3]]); "
+        "pathlib.Path(sys.argv[2]).write_text(str(child.pid), encoding='utf-8')"
+    )
+    job_type = cast("type[object]", getattr(candidate, "_WindowsProcessJob"))
+    original_close = getattr(job_type, "close")
+    close_calls = 0
+
+    def _close(job: object) -> None:
+        nonlocal close_calls
+        close_calls += 1
+        if close_calls == 2:
+            raise KeyboardInterrupt("operator interrupt before finalization")
+        cast("Callable[[object], None]", original_close)(job)
+
+    monkeypatch.setattr(job_type, "close", _close)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(KeyboardInterrupt, match="before finalization"):
         run_worker(
             [
                 sys.executable,
