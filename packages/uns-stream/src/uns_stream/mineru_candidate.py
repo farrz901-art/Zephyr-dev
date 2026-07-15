@@ -11,6 +11,7 @@ import re
 import signal
 import subprocess
 import tempfile
+import threading
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,6 +147,18 @@ class MineruProcessTreeTerminationError(MineruExecutionError):
 
 class _MineruWorkerStartError(OSError):
     """Raised when the worker process could not be created."""
+
+
+@dataclass(slots=True)
+class _WorkerLaunchState:
+    process: subprocess.Popen[bytes] | None = None
+    error: BaseException | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkerLaunchResult:
+    process: subprocess.Popen[bytes]
+    deferred_error: BaseException | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -833,18 +846,17 @@ def _run_worker_process(
     cleanup_already_owned = False
     try:
         try:
-            process = subprocess.Popen(
+            launch = _launch_worker_process(
                 command,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
-                start_new_session=os.name != "nt",
                 cwd=cwd,
                 env=env,
             )
         except OSError as exc:
             raise _MineruWorkerStartError("MinerU worker process could not start") from exc
+        process = launch.process
+        if launch.deferred_error is not None:
+            raise launch.deferred_error
         if windows_api is not None:
             windows_job = _create_windows_process_job(process, api=windows_api)
         process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=timeout_seconds)
@@ -854,6 +866,9 @@ def _run_worker_process(
             except MineruProcessTreeTerminationError:
                 cleanup_already_owned = True
                 raise
+            cleanup_already_owned = True
+        else:
+            _terminate_process_tree(process)
             cleanup_already_owned = True
         return process.returncode
     except BaseException as execution_error:
@@ -881,6 +896,88 @@ def _run_worker_process(
                 [execution_error, *cleanup_errors],
             )
         raise
+
+
+def _launch_worker_process(
+    command: list[str],
+    *,
+    creationflags: int,
+    cwd: Path,
+    env: Mapping[str, str],
+) -> _WorkerLaunchResult:
+    begin_launch = threading.Event()
+    cancel_launch = threading.Event()
+    launch_complete = threading.Event()
+    state = _WorkerLaunchState()
+
+    def _launch() -> None:
+        begin_launch.wait()
+        if cancel_launch.is_set():
+            launch_complete.set()
+            return
+        try:
+            state.process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
+                start_new_session=os.name != "nt",
+                cwd=cwd,
+                env=env,
+            )
+        except BaseException as exc:
+            state.error = exc
+        finally:
+            launch_complete.set()
+
+    launch_thread = threading.Thread(
+        target=_launch,
+        name="zephyr-mineru-worker-launch",
+        daemon=True,
+    )
+    launch_authorized = False
+    deferred_errors: list[BaseException] = []
+    try:
+        launch_thread.start()
+        launch_authorized = True
+        begin_launch.set()
+        deferred_errors.extend(_wait_for_worker_launch(launch_complete))
+    except BaseException as exc:
+        cancel_launch.set()
+        begin_launch.set()
+        if not launch_authorized:
+            raise
+        deferred_errors.append(exc)
+        deferred_errors.extend(_wait_for_worker_launch(launch_complete))
+
+    if state.error is not None:
+        if deferred_errors:
+            raise deferred_errors[0] from state.error
+        raise state.error
+    if state.process is None:
+        if deferred_errors:
+            raise deferred_errors[0]
+        raise MineruExecutionError("MinerU worker launch completed without a process")
+    deferred_error: BaseException | None = None
+    if len(deferred_errors) == 1:
+        deferred_error = deferred_errors[0]
+    elif deferred_errors:
+        deferred_error = BaseExceptionGroup(
+            "MinerU worker launch was interrupted more than once",
+            deferred_errors,
+        )
+    return _WorkerLaunchResult(process=state.process, deferred_error=deferred_error)
+
+
+def _wait_for_worker_launch(launch_complete: threading.Event) -> list[BaseException]:
+    deferred_errors: list[BaseException] = []
+    while not launch_complete.is_set():
+        try:
+            launch_complete.wait()
+        except BaseException as exc:
+            deferred_errors.append(exc)
+    return deferred_errors
 
 
 def _finalize_windows_process_job(

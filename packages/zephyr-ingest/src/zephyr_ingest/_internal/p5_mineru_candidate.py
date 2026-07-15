@@ -26,6 +26,7 @@ from uns_stream.mineru_candidate import (
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateAdapter,
+    MineruDependencyMissingError,
     MineruDependencyProbeTimeoutError,
     MineruExecutionError,
     MineruInvocationResult,
@@ -351,6 +352,8 @@ def run_p5_mineru_candidate_v1(
         )
     except MineruDependencyProbeTimeoutError as exc:
         raise P5ProviderGateTimeoutError("MinerU candidate exceeded its total timeout") from exc
+    except MineruDependencyMissingError as exc:
+        raise P5ProviderGateExecutionError("MinerU dependency probe failed") from exc
     except MineruExecutionError as exc:
         raise P5ProviderGateExecutionError(
             "MinerU process-tree cancellation failed or is unavailable"

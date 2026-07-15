@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import _thread
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable, cast
@@ -990,6 +992,63 @@ def test_worker_interrupt_before_windows_job_assignment_reaps_root(
     assert process.waited is True
 
 
+def test_worker_interrupt_during_process_launch_reaps_started_process(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    started_path = tmp_path / "provider-started.txt"
+    parent_code = (
+        "import pathlib,sys,time; "
+        f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}; "
+        "pathlib.Path(sys.argv[1]).write_text('started', encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    original_popen = cast("Callable[..., subprocess.Popen[bytes]]", subprocess.Popen)
+    process_created = threading.Event()
+    release_popen = threading.Event()
+    created: list[subprocess.Popen[bytes]] = []
+
+    def _delayed_popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        process = original_popen(*args, **kwargs)
+        created.append(process)
+        process_created.set()
+        assert release_popen.wait(timeout=5)
+        return process
+
+    def _interrupt_main() -> None:
+        assert process_created.wait(timeout=5)
+        _thread.interrupt_main()
+        release_popen.set()
+
+    monkeypatch.setattr(candidate.subprocess, "Popen", _delayed_popen)
+    interrupter = threading.Thread(target=_interrupt_main)
+    interrupter.start()
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_worker(
+                [sys.executable, "-c", parent_code, str(started_path)],
+                input_bytes=b"",
+                timeout_seconds=5,
+                cwd=tmp_path,
+                env=dict(os.environ),
+            )
+        interrupter.join(timeout=5)
+        assert not interrupter.is_alive()
+        assert len(created) == 1
+        assert created[0].poll() is not None
+        assert not started_path.exists()
+    finally:
+        release_popen.set()
+        interrupter.join(timeout=5)
+        for process in created:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+
+
 def test_worker_interrupt_before_windows_job_finalization_cleans_tree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1099,6 +1158,41 @@ def test_worker_interrupt_after_windows_job_finalization_does_not_cleanup_twice(
         )
 
     assert finalization_calls == 1
+
+
+def test_worker_posix_success_finalizes_process_group_before_return(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _CompletedWorkerProcess()
+    finalized: list[object] = []
+    cwd = Path.cwd()
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return process
+
+    def _finalize(candidate_process: object, **kwargs: object) -> None:
+        assert candidate_process is process
+        assert kwargs == {}
+        finalized.append(candidate_process)
+
+    monkeypatch.setattr(candidate.os, "name", "posix")
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", lambda: None)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    monkeypatch.setattr(candidate, "_terminate_process_tree", _finalize)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    assert (
+        run_worker(
+            ["worker"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=cwd,
+            env={},
+        )
+        == 0
+    )
+    assert finalized == [process]
 
 
 def test_worker_non_timeout_failure_terminates_nested_process(
@@ -1236,6 +1330,52 @@ def test_worker_timeout_terminates_nested_process_before_it_can_continue(tmp_pat
 
     assert ready_path.is_file()
     time.sleep(1.5)
+    assert not survived_path.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group finalization boundary")
+def test_worker_success_terminates_nested_process_before_return(tmp_path: Path) -> None:
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+    ready_path = tmp_path / "success-child-ready.txt"
+    survived_path = tmp_path / "success-child-survived.txt"
+    child_code = (
+        "import pathlib,sys,time; "
+        "pathlib.Path(sys.argv[1]).write_text('ready', encoding='utf-8'); "
+        "time.sleep(1.5); "
+        "pathlib.Path(sys.argv[2]).write_text('survived', encoding='utf-8')"
+    )
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    parent_code = "\n".join(
+        (
+            "import pathlib,subprocess,sys,time",
+            f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}",
+            "child=subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]])",
+            "deadline=time.monotonic()+5",
+            "ready=pathlib.Path(sys.argv[2])",
+            "while not ready.exists() and time.monotonic()<deadline:",
+            "    time.sleep(0.01)",
+            "raise SystemExit(0 if ready.exists() else 3)",
+        )
+    )
+
+    returncode = run_worker(
+        [
+            sys.executable,
+            "-c",
+            parent_code,
+            child_code,
+            str(ready_path),
+            str(survived_path),
+        ],
+        input_bytes=b"",
+        timeout_seconds=10,
+        cwd=tmp_path,
+        env=dict(os.environ),
+    )
+
+    assert returncode == 0
+    assert ready_path.exists()
+    time.sleep(2)
     assert not survived_path.exists()
 
 

@@ -19,6 +19,7 @@ from uns_stream.mineru_candidate import (
     MINERU_TORCH_REQUIRED_VERSION,
     MINERU_TORCHVISION_REQUIRED_VERSION,
     MineruCandidateBlock,
+    MineruDependencyMissingError,
     MineruDependencyProbeTimeoutError,
     MineruInvocationResult,
     MineruModelAssets,
@@ -428,6 +429,17 @@ def test_probe_timeout_and_missing_tree_cancellation_map_to_gate_errors(
 
     monkeypatch.setattr(gate, "probe_mineru_dependency_v1", _probe_timeout)
     with pytest.raises(P5ProviderGateTimeoutError, match="total timeout"):
+        run_p5_mineru_candidate_v1(
+            config=enabled_p5_mineru_gate_config_v1(model_root=model_root),
+            request=_request(),
+        )
+
+    def _probe_missing(*args: object, **kwargs: object) -> str:
+        del args, kwargs
+        raise MineruDependencyMissingError("private runtime details")
+
+    monkeypatch.setattr(gate, "probe_mineru_dependency_v1", _probe_missing)
+    with pytest.raises(P5ProviderGateExecutionError, match="dependency probe failed"):
         run_p5_mineru_candidate_v1(
             config=enabled_p5_mineru_gate_config_v1(model_root=model_root),
             request=_request(),
