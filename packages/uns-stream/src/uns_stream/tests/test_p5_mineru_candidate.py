@@ -61,6 +61,37 @@ def _runtime_profile_payload() -> dict[str, object]:
     }
 
 
+class _FaultingWorkerProcess:
+    pid = 123
+
+    def __init__(self, error: BaseException) -> None:
+        self.returncode: int | None = None
+        self.killed = False
+        self.waited = False
+        self._error = error
+
+    def communicate(
+        self,
+        *,
+        input: bytes | None,
+        timeout: float | None,
+    ) -> tuple[bytes | None, bytes | None]:
+        del input, timeout
+        raise self._error
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        self.waited = True
+        self.returncode = -9
+        return self.returncode
+
+
 def _cuda_toolkit_root(tmp_path: Path) -> Path:
     root = tmp_path / "runtime" / "cuda" / "v11.8"
     bin_dir = root / "bin"
@@ -803,6 +834,195 @@ def test_worker_timeout_invokes_process_tree_cancellation(
         )
 
     assert len(terminated_pids) == 1
+
+
+@pytest.mark.parametrize(
+    "execution_error",
+    [
+        OSError("injected communicate failure"),
+        KeyboardInterrupt("operator interrupt"),
+    ],
+    ids=["io_error", "operator_interrupt"],
+)
+def test_worker_non_timeout_failure_terminates_and_reaps_before_reraise(
+    execution_error: BaseException,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FaultingWorkerProcess(execution_error)
+    cancellation_calls = 0
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return process
+
+    def _terminate(
+        candidate_process: object,
+        *,
+        windows_job: object,
+    ) -> None:
+        nonlocal cancellation_calls
+        assert candidate_process is process
+        assert windows_job is None
+        cancellation_calls += 1
+        process.kill()
+        process.wait(timeout=5)
+
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", lambda: None)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    monkeypatch.setattr(candidate, "_terminate_process_tree", _terminate)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(type(execution_error), match=str(execution_error)):
+        run_worker(
+            ["worker"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=Path.cwd(),
+            env={},
+        )
+
+    assert cancellation_calls == 1
+    assert process.killed is True
+    assert process.waited is True
+
+
+def test_worker_non_timeout_failure_preserves_cleanup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FaultingWorkerProcess(KeyboardInterrupt("operator interrupt"))
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        return process
+
+    def _failed_termination(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise MineruProcessTreeTerminationError("injected cancellation failure")
+
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", lambda: None)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    monkeypatch.setattr(candidate, "_terminate_process_tree", _failed_termination)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(
+        MineruProcessTreeTerminationError,
+        match="worker execution cleanup failed",
+    ) as captured:
+        run_worker(
+            ["worker"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=Path.cwd(),
+            env={},
+        )
+
+    cause = captured.value.__cause__
+    assert isinstance(cause, BaseExceptionGroup)
+    grouped_cause = cast("BaseExceptionGroup[BaseException]", cause)
+    assert len(grouped_cause.exceptions) == 2
+    assert isinstance(grouped_cause.exceptions[0], KeyboardInterrupt)
+    assert isinstance(grouped_cause.exceptions[1], MineruProcessTreeTerminationError)
+
+
+def test_worker_non_timeout_failure_terminates_nested_process(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ready_path = tmp_path / "non-timeout-child-ready.txt"
+    survived_path = tmp_path / "non-timeout-child-survived.txt"
+    child_code = (
+        "import pathlib,sys,time; "
+        "time.sleep(1.5); "
+        "pathlib.Path(sys.argv[1]).write_text('survived', encoding='utf-8')"
+    )
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    parent_code = (
+        "import pathlib,subprocess,sys,time; "
+        f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}; "
+        "child=subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[3]]); "
+        "pathlib.Path(sys.argv[2]).write_text(str(child.pid), encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    original_popen = cast("Callable[..., subprocess.Popen[bytes]]", subprocess.Popen)
+
+    class _FaultingCommunicateProcess:
+        def __init__(self, process: subprocess.Popen[bytes]) -> None:
+            self._process = process
+            self.waited = False
+
+        @property
+        def pid(self) -> int:
+            return self._process.pid
+
+        @property
+        def returncode(self) -> int | None:
+            return self._process.returncode
+
+        def communicate(
+            self,
+            *,
+            input: bytes | None,
+            timeout: float | None,
+        ) -> tuple[bytes | None, bytes | None]:
+            assert input is not None
+            assert self._process.stdin is not None
+            self._process.stdin.write(input)
+            self._process.stdin.flush()
+            self._process.stdin.close()
+            deadline = time.monotonic() + min(timeout or 5.0, 5.0)
+            while not ready_path.is_file() and time.monotonic() < deadline:
+                if self._process.poll() is not None:
+                    break
+                time.sleep(0.01)
+            assert ready_path.is_file()
+            raise OSError("injected communicate failure")
+
+        def poll(self) -> int | None:
+            return self._process.poll()
+
+        def kill(self) -> None:
+            self._process.kill()
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.waited = True
+            return self._process.wait(timeout=timeout)
+
+    created: list[_FaultingCommunicateProcess] = []
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        process = _FaultingCommunicateProcess(original_popen(*args, **kwargs))
+        created.append(process)
+        return process
+
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    try:
+        with pytest.raises(OSError, match="injected communicate failure"):
+            run_worker(
+                [
+                    sys.executable,
+                    "-c",
+                    parent_code,
+                    child_code,
+                    str(ready_path),
+                    str(survived_path),
+                ],
+                input_bytes=b"",
+                timeout_seconds=5.0,
+                cwd=tmp_path,
+                env=dict(os.environ),
+            )
+        assert len(created) == 1
+        assert created[0].waited is True
+        assert created[0].poll() is not None
+        time.sleep(2.0)
+        assert not survived_path.exists()
+    finally:
+        for process in created:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
 
 
 def test_worker_timeout_terminates_nested_process_before_it_can_continue(tmp_path: Path) -> None:

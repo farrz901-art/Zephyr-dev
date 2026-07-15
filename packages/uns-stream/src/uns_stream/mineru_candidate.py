@@ -833,16 +833,31 @@ def _run_worker_process(
         env=env,
     )
     windows_job: _WindowsProcessJob | None = None
+    if windows_api is not None:
+        windows_job = _create_windows_process_job(process, api=windows_api)
     try:
-        if windows_api is not None:
-            windows_job = _create_windows_process_job(process, api=windows_api)
         process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        _terminate_process_tree(process, windows_job=windows_job)
-        raise
-    finally:
+    except BaseException as execution_error:
+        cleanup_errors: list[BaseException] = []
+        try:
+            _terminate_process_tree(process, windows_job=windows_job)
+        except BaseException as exc:
+            cleanup_errors.append(exc)
         if windows_job is not None:
-            _finalize_windows_process_job(process, job=windows_job)
+            try:
+                _finalize_windows_process_job(process, job=windows_job)
+            except BaseException as exc:
+                cleanup_errors.append(exc)
+        if cleanup_errors:
+            raise MineruProcessTreeTerminationError(
+                "MinerU worker execution cleanup failed"
+            ) from BaseExceptionGroup(
+                "MinerU worker execution and cleanup failures",
+                [execution_error, *cleanup_errors],
+            )
+        raise
+    if windows_job is not None:
+        _finalize_windows_process_job(process, job=windows_job)
     return process.returncode
 
 
