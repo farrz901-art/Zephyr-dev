@@ -12,8 +12,10 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Callable, Final, Mapping, cast
 
@@ -153,12 +155,16 @@ class _MineruWorkerStartError(OSError):
 class _WorkerLaunchState:
     process: subprocess.Popen[bytes] | None = None
     error: BaseException | None = None
+    begin_launch: threading.Event = dataclass_field(default_factory=threading.Event)
+    cancel_launch: threading.Event = dataclass_field(default_factory=threading.Event)
+    launch_complete: threading.Event = dataclass_field(default_factory=threading.Event)
+    launch_authorized: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class _WorkerLaunchResult:
-    process: subprocess.Popen[bytes]
     deferred_error: BaseException | None
+    timed_out: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,8 +845,10 @@ def _run_worker_process(
     cwd: Path,
     env: Mapping[str, str],
 ) -> int:
+    deadline = time.monotonic() + timeout_seconds
     windows_api = _prepare_process_tree_cancellation_v1()
     creationflags = 0x00000200 if os.name == "nt" else 0
+    launch_state = _WorkerLaunchState()
     process: subprocess.Popen[bytes] | None = None
     windows_job: _WindowsProcessJob | None = None
     cleanup_already_owned = False
@@ -848,18 +856,27 @@ def _run_worker_process(
         try:
             launch = _launch_worker_process(
                 command,
+                state=launch_state,
                 creationflags=creationflags,
                 cwd=cwd,
                 env=env,
+                deadline=deadline,
             )
         except OSError as exc:
             raise _MineruWorkerStartError("MinerU worker process could not start") from exc
-        process = launch.process
+        process = launch_state.process
         if launch.deferred_error is not None:
             raise launch.deferred_error
+        if launch.timed_out:
+            raise subprocess.TimeoutExpired(command, timeout_seconds)
+        if process is None:
+            raise MineruExecutionError("MinerU worker launch completed without a process")
         if windows_api is not None:
             windows_job = _create_windows_process_job(process, api=windows_api)
-        process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=timeout_seconds)
+        remaining_timeout = deadline - time.monotonic()
+        if remaining_timeout <= 0:
+            raise subprocess.TimeoutExpired(command, timeout_seconds)
+        process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=remaining_timeout)
         if windows_job is not None:
             try:
                 _finalize_windows_process_job(process, job=windows_job)
@@ -872,9 +889,18 @@ def _run_worker_process(
             cleanup_already_owned = True
         return process.returncode
     except BaseException as execution_error:
+        cleanup_errors = _settle_worker_launch(launch_state)
+        if process is None:
+            process = launch_state.process
         if process is None or cleanup_already_owned:
+            if cleanup_errors:
+                raise MineruProcessTreeTerminationError(
+                    "MinerU worker launch settlement failed"
+                ) from BaseExceptionGroup(
+                    "MinerU worker execution and launch settlement failures",
+                    [execution_error, *cleanup_errors],
+                )
             raise
-        cleanup_errors: list[BaseException] = []
         try:
             if windows_api is not None and windows_job is None:
                 # The worker cannot pass its start-token barrier before Job assignment.
@@ -901,19 +927,16 @@ def _run_worker_process(
 def _launch_worker_process(
     command: list[str],
     *,
+    state: _WorkerLaunchState,
     creationflags: int,
     cwd: Path,
     env: Mapping[str, str],
+    deadline: float,
 ) -> _WorkerLaunchResult:
-    begin_launch = threading.Event()
-    cancel_launch = threading.Event()
-    launch_complete = threading.Event()
-    state = _WorkerLaunchState()
-
     def _launch() -> None:
-        begin_launch.wait()
-        if cancel_launch.is_set():
-            launch_complete.set()
+        state.begin_launch.wait()
+        if state.cancel_launch.is_set():
+            state.launch_complete.set()
             return
         try:
             state.process = subprocess.Popen(
@@ -929,33 +952,46 @@ def _launch_worker_process(
         except BaseException as exc:
             state.error = exc
         finally:
-            launch_complete.set()
+            state.launch_complete.set()
 
     launch_thread = threading.Thread(
         target=_launch,
         name="zephyr-mineru-worker-launch",
         daemon=True,
     )
-    launch_authorized = False
     deferred_errors: list[BaseException] = []
+    timed_out = False
     try:
         launch_thread.start()
-        launch_authorized = True
-        begin_launch.set()
-        deferred_errors.extend(_wait_for_worker_launch(launch_complete))
+        state.launch_authorized = True
+        state.begin_launch.set()
+        wait_errors, timed_out = _wait_for_worker_launch(
+            state.launch_complete,
+            deadline=deadline,
+        )
+        deferred_errors.extend(wait_errors)
     except BaseException as exc:
-        cancel_launch.set()
-        begin_launch.set()
-        if not launch_authorized:
+        state.cancel_launch.set()
+        state.begin_launch.set()
+        if not state.launch_authorized:
             raise
         deferred_errors.append(exc)
-        deferred_errors.extend(_wait_for_worker_launch(launch_complete))
+        wait_errors, timed_out = _wait_for_worker_launch(
+            state.launch_complete,
+            deadline=deadline,
+        )
+        deferred_errors.extend(wait_errors)
+
+    if timed_out:
+        deferred_errors.extend(_settle_worker_launch(state))
 
     if state.error is not None:
         if deferred_errors:
             raise deferred_errors[0] from state.error
+        if timed_out:
+            return _WorkerLaunchResult(deferred_error=None, timed_out=True)
         raise state.error
-    if state.process is None:
+    if state.process is None and not timed_out:
         if deferred_errors:
             raise deferred_errors[0]
         raise MineruExecutionError("MinerU worker launch completed without a process")
@@ -967,16 +1003,44 @@ def _launch_worker_process(
             "MinerU worker launch was interrupted more than once",
             deferred_errors,
         )
-    return _WorkerLaunchResult(process=state.process, deferred_error=deferred_error)
+    return _WorkerLaunchResult(deferred_error=deferred_error, timed_out=timed_out)
 
 
-def _wait_for_worker_launch(launch_complete: threading.Event) -> list[BaseException]:
+def _wait_for_worker_launch(
+    launch_complete: threading.Event,
+    *,
+    deadline: float | None,
+) -> tuple[list[BaseException], bool]:
     deferred_errors: list[BaseException] = []
     while not launch_complete.is_set():
+        timeout: float | None = None
+        if deadline is not None:
+            timeout = deadline - time.monotonic()
+            if timeout <= 0:
+                return deferred_errors, True
         try:
-            launch_complete.wait()
+            completed = launch_complete.wait(timeout=timeout)
         except BaseException as exc:
             deferred_errors.append(exc)
+        else:
+            if not completed:
+                return deferred_errors, True
+    return deferred_errors, False
+
+
+def _settle_worker_launch(state: _WorkerLaunchState) -> list[BaseException]:
+    """Resolve launch ownership before an execution exception can escape."""
+
+    deferred_errors: list[BaseException] = []
+    for event in (state.cancel_launch, state.begin_launch):
+        while not event.is_set():
+            try:
+                event.set()
+            except BaseException as exc:
+                deferred_errors.append(exc)
+    if state.launch_authorized:
+        wait_errors, _ = _wait_for_worker_launch(state.launch_complete, deadline=None)
+        deferred_errors.extend(wait_errors)
     return deferred_errors
 
 

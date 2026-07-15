@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import _thread
+import inspect
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import FrameType
 from typing import Callable, cast
 
 import pytest
@@ -1043,6 +1045,127 @@ def test_worker_interrupt_during_process_launch_reaps_started_process(
     finally:
         release_popen.set()
         interrupter.join(timeout=5)
+        for process in created:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+
+
+def test_worker_interrupt_after_launch_completion_before_helper_return_reaps_process(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    started_path = tmp_path / "provider-started.txt"
+    parent_code = (
+        "import pathlib,sys,time; "
+        f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}; "
+        "pathlib.Path(sys.argv[1]).write_text('started', encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    original_popen = cast("Callable[..., subprocess.Popen[bytes]]", subprocess.Popen)
+    created: list[subprocess.Popen[bytes]] = []
+
+    def _recording_popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        process = original_popen(*args, **kwargs)
+        created.append(process)
+        return process
+
+    launch_worker = cast(
+        "Callable[..., object]",
+        getattr(candidate, "_launch_worker_process"),
+    )
+    source_lines, first_line = inspect.getsourcelines(launch_worker)
+    target_line = next(
+        first_line + offset
+        for offset, source_line in enumerate(source_lines)
+        if source_line.strip() == "if state.error is not None:"
+    )
+
+    class _TransferWindowTrace:
+        interrupted = False
+
+        def __call__(
+            self,
+            frame: FrameType,
+            event: str,
+            arg: object,
+        ) -> _TransferWindowTrace | None:
+            del arg
+            if (
+                event == "line"
+                and frame.f_code is getattr(launch_worker, "__code__")
+                and frame.f_lineno == target_line
+            ):
+                self.interrupted = True
+                sys.settrace(None)
+                raise KeyboardInterrupt("operator interrupt during launch ownership transfer")
+            return self
+
+    transfer_window_trace = _TransferWindowTrace()
+
+    monkeypatch.setattr(candidate.subprocess, "Popen", _recording_popen)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    try:
+        sys.settrace(transfer_window_trace)
+        with pytest.raises(KeyboardInterrupt, match="launch ownership transfer"):
+            run_worker(
+                [sys.executable, "-c", parent_code, str(started_path)],
+                input_bytes=b"",
+                timeout_seconds=5,
+                cwd=tmp_path,
+                env=dict(os.environ),
+            )
+        assert transfer_window_trace.interrupted is True
+        assert len(created) == 1
+        assert created[0].poll() is not None
+        assert not started_path.exists()
+    finally:
+        sys.settrace(None)
+        for process in created:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+
+
+def test_worker_launch_timeout_settles_and_reaps_before_reraise(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    started_path = tmp_path / "provider-started.txt"
+    parent_code = (
+        "import pathlib,sys,time; "
+        f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}; "
+        "pathlib.Path(sys.argv[1]).write_text('started', encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    original_popen = cast("Callable[..., subprocess.Popen[bytes]]", subprocess.Popen)
+    created: list[subprocess.Popen[bytes]] = []
+
+    def _slow_returning_popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        process = original_popen(*args, **kwargs)
+        created.append(process)
+        time.sleep(0.15)
+        return process
+
+    monkeypatch.setattr(candidate.subprocess, "Popen", _slow_returning_popen)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_worker(
+                [sys.executable, "-c", parent_code, str(started_path)],
+                input_bytes=b"",
+                timeout_seconds=0.03,
+                cwd=tmp_path,
+                env=dict(os.environ),
+            )
+        assert len(created) == 1
+        assert created[0].poll() is not None
+        assert not started_path.exists()
+    finally:
         for process in created:
             if process.poll() is None:
                 process.kill()
