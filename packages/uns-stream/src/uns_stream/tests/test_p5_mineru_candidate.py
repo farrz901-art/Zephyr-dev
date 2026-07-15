@@ -801,6 +801,124 @@ def test_windows_job_cancellation_failure_is_visible_and_kills_root(
     assert process.poll() is not None
 
 
+def test_process_tree_preflight_failure_does_not_start_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = False
+
+    def _unavailable() -> object:
+        raise MineruProcessTreeTerminationError("preflight unavailable")
+
+    def _unexpected_popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        nonlocal started
+        del args, kwargs
+        started = True
+        raise AssertionError("worker must not start before process-tree preflight succeeds")
+
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", _unavailable)
+    monkeypatch.setattr(candidate.subprocess, "Popen", _unexpected_popen)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(MineruProcessTreeTerminationError, match="preflight unavailable"):
+        run_worker(
+            [sys.executable, "-c", "raise SystemExit(0)"],
+            input_bytes=b"",
+            timeout_seconds=1.0,
+            cwd=Path.cwd(),
+            env=dict(os.environ),
+        )
+
+    assert started is False
+
+
+@pytest.mark.parametrize(
+    "failure_stage",
+    [
+        "create_job",
+        "set_information",
+        "open_process",
+        "assign_process",
+        "close_process_handle",
+        "close_job_handle",
+    ],
+)
+def test_windows_job_acquisition_failure_reaps_worker(
+    failure_stage: str,
+) -> None:
+    job_handle = 101
+    process_handle = 202
+    calls: list[tuple[str, int | None]] = []
+
+    def _handle_value(value: object) -> int | None:
+        raw = getattr(value, "value", None)
+        return raw if isinstance(raw, int) else None
+
+    def _create_job(*args: object) -> object:
+        del args
+        calls.append(("create_job", None))
+        if failure_stage == "create_job":
+            return 0
+        return job_handle
+
+    def _set_information(*args: object) -> object:
+        del args
+        calls.append(("set_information", None))
+        return failure_stage != "set_information"
+
+    def _open_process(*args: object) -> object:
+        del args
+        calls.append(("open_process", None))
+        if failure_stage in {"open_process", "close_job_handle"}:
+            return 0
+        return process_handle
+
+    def _assign_process(*args: object) -> object:
+        del args
+        calls.append(("assign_process", None))
+        return failure_stage != "assign_process"
+
+    def _terminate_job(*args: object) -> object:
+        del args
+        calls.append(("terminate_job", job_handle))
+        return True
+
+    def _close_handle(handle: object) -> object:
+        raw_handle = _handle_value(handle)
+        calls.append(("close_handle", raw_handle))
+        if failure_stage == "close_process_handle" and raw_handle == process_handle:
+            return False
+        return not (failure_stage == "close_job_handle" and raw_handle == job_handle)
+
+    api_factory = cast("Callable[..., object]", getattr(candidate, "_WindowsJobApi"))
+    acquire_job = cast(
+        "Callable[..., object]",
+        getattr(candidate, "_create_windows_process_job"),
+    )
+    api = api_factory(
+        create_job=_create_job,
+        set_information=_set_information,
+        open_process=_open_process,
+        assign_process=_assign_process,
+        terminate_job=_terminate_job,
+        close_handle=_close_handle,
+    )
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        with pytest.raises(MineruProcessTreeTerminationError):
+            acquire_job(process, api=api)
+        assert process.poll() is not None
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+
+    if failure_stage != "create_job":
+        assert ("close_handle", job_handle) in calls
+    if failure_stage in {"assign_process", "close_process_handle"}:
+        assert ("close_handle", process_handle) in calls
+        assert ("terminate_job", job_handle) in calls
+
+
 def test_worker_normalization_marks_exact_content_unverified_and_bounded() -> None:
     normalize_pages = cast(
         "Callable[..., list[dict[str, object]]]",

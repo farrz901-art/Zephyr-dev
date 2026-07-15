@@ -145,22 +145,34 @@ class MineruProcessTreeTerminationError(MineruExecutionError):
 
 
 @dataclass(frozen=True, slots=True)
+class _WindowsJobApi:
+    create_job: Callable[..., object]
+    set_information: Callable[..., object]
+    open_process: Callable[..., object]
+    assign_process: Callable[..., object]
+    terminate_job: Callable[..., object]
+    close_handle: Callable[..., object]
+
+
+@dataclass(frozen=True, slots=True)
 class _WindowsProcessJob:
     handle: int
+    api: _WindowsJobApi
 
     def terminate(self) -> None:
-        terminate_job = _windows_api(
-            "TerminateJobObject",
-            (ctypes.c_void_p, wintypes.UINT),
-            wintypes.BOOL,
-        )
-        if not bool(terminate_job(ctypes.c_void_p(self.handle), 1)):
+        try:
+            terminated = bool(self.api.terminate_job(ctypes.c_void_p(self.handle), 1))
+        except Exception as exc:
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows process-tree cancellation failed"
+            ) from exc
+        if not terminated:
             raise MineruProcessTreeTerminationError(
                 "MinerU Windows process-tree cancellation failed"
             )
 
     def close(self) -> None:
-        _close_windows_handle(self.handle)
+        _close_windows_handle(self.handle, close_handle=self.api.close_handle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -806,7 +818,7 @@ def _run_worker_process(
     cwd: Path,
     env: Mapping[str, str],
 ) -> int:
-    validate_mineru_process_tree_cancellation_v1()
+    windows_api = _prepare_process_tree_cancellation_v1()
     creationflags = 0x00000200 if os.name == "nt" else 0
     process = subprocess.Popen(
         command,
@@ -820,8 +832,8 @@ def _run_worker_process(
     )
     windows_job: _WindowsProcessJob | None = None
     try:
-        if os.name == "nt":
-            windows_job = _create_windows_process_job(process)
+        if windows_api is not None:
+            windows_job = _create_windows_process_job(process, api=windows_api)
         process.communicate(input=_WORKER_START_TOKEN + input_bytes, timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
         _terminate_process_tree(process, windows_job=windows_job)
@@ -941,14 +953,20 @@ def _trusted_worker_path(runtime_python: Path) -> str:
 def validate_mineru_process_tree_cancellation_v1() -> None:
     """Fail closed unless this host exposes the registered tree-cancellation primitive."""
 
+    _prepare_process_tree_cancellation_v1()
+
+
+def _prepare_process_tree_cancellation_v1() -> _WindowsJobApi | None:
     if os.name == "nt":
-        job = _create_windows_kill_on_close_job()
+        api = _resolve_windows_job_api()
+        job = _create_windows_kill_on_close_job(api=api)
         job.close()
-        return
+        return api
     if not callable(getattr(os, "killpg", None)) or getattr(signal, "SIGKILL", None) is None:
         raise MineruProcessTreeTerminationError(
             "MinerU POSIX process-group cancellation is unavailable"
         )
+    return None
 
 
 def _windows_api(
@@ -974,85 +992,179 @@ def _windows_api(
     return function
 
 
-def _create_windows_kill_on_close_job() -> _WindowsProcessJob:
-    create_job = _windows_api(
-        "CreateJobObjectW",
-        (ctypes.c_void_p, ctypes.c_wchar_p),
-        ctypes.c_void_p,
+def _resolve_windows_job_api() -> _WindowsJobApi:
+    return _WindowsJobApi(
+        create_job=_windows_api(
+            "CreateJobObjectW",
+            (ctypes.c_void_p, ctypes.c_wchar_p),
+            ctypes.c_void_p,
+        ),
+        set_information=_windows_api(
+            "SetInformationJobObject",
+            (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD),
+            wintypes.BOOL,
+        ),
+        open_process=_windows_api(
+            "OpenProcess",
+            (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD),
+            ctypes.c_void_p,
+        ),
+        assign_process=_windows_api(
+            "AssignProcessToJobObject",
+            (ctypes.c_void_p, ctypes.c_void_p),
+            wintypes.BOOL,
+        ),
+        terminate_job=_windows_api(
+            "TerminateJobObject",
+            (ctypes.c_void_p, wintypes.UINT),
+            wintypes.BOOL,
+        ),
+        close_handle=_windows_api(
+            "CloseHandle",
+            (ctypes.c_void_p,),
+            wintypes.BOOL,
+        ),
     )
-    raw_handle = create_job(None, None)
+
+
+def _create_windows_kill_on_close_job(*, api: _WindowsJobApi) -> _WindowsProcessJob:
+    try:
+        raw_handle = api.create_job(None, None)
+    except Exception as exc:
+        raise MineruProcessTreeTerminationError("Windows Job Object could not be created") from exc
     if not isinstance(raw_handle, int) or raw_handle <= 0:
         raise MineruProcessTreeTerminationError("Windows Job Object could not be created")
-    job = _WindowsProcessJob(handle=raw_handle)
+    job = _WindowsProcessJob(handle=raw_handle, api=api)
     limits = _JobObjectExtendedLimitInformation()
     limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    set_information = _windows_api(
-        "SetInformationJobObject",
-        (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD),
-        wintypes.BOOL,
-    )
-    if not bool(
-        set_information(
-            ctypes.c_void_p(job.handle),
-            _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-            ctypes.byref(limits),
-            ctypes.sizeof(limits),
+    try:
+        configured = bool(
+            api.set_information(
+                ctypes.c_void_p(job.handle),
+                _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                ctypes.byref(limits),
+                ctypes.sizeof(limits),
+            )
         )
-    ):
+    except BaseException as setup_exc:
+        try:
+            job.close()
+        except MineruProcessTreeTerminationError as cleanup_exc:
+            raise cleanup_exc from setup_exc
+        if isinstance(setup_exc, Exception):
+            raise MineruProcessTreeTerminationError(
+                "Windows Job Object policy could not be set"
+            ) from setup_exc
+        raise
+    if not configured:
         job.close()
         raise MineruProcessTreeTerminationError("Windows Job Object policy could not be set")
     return job
 
 
-def _create_windows_process_job(process: subprocess.Popen[bytes]) -> _WindowsProcessJob:
-    job = _create_windows_kill_on_close_job()
-    open_process = _windows_api(
-        "OpenProcess",
-        (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD),
-        ctypes.c_void_p,
-    )
-    raw_process_handle = open_process(
-        _PROCESS_TERMINATE | _PROCESS_SET_QUOTA,
-        False,
-        process.pid,
-    )
-    if not isinstance(raw_process_handle, int) or raw_process_handle <= 0:
-        job.close()
-        _kill_root_process(process)
-        raise MineruProcessTreeTerminationError(
-            "MinerU Windows worker process handle could not be opened"
-        )
-    assign_process = _windows_api(
-        "AssignProcessToJobObject",
-        (ctypes.c_void_p, ctypes.c_void_p),
-        wintypes.BOOL,
-    )
+def _create_windows_process_job(
+    process: subprocess.Popen[bytes],
+    *,
+    api: _WindowsJobApi,
+) -> _WindowsProcessJob:
+    job: _WindowsProcessJob | None = None
+    raw_process_handle: int | None = None
+    assignment_attempted = False
     try:
-        assigned = bool(
-            assign_process(
-                ctypes.c_void_p(job.handle),
-                ctypes.c_void_p(raw_process_handle),
+        job = _create_windows_kill_on_close_job(api=api)
+        try:
+            raw_handle = api.open_process(
+                _PROCESS_TERMINATE | _PROCESS_SET_QUOTA,
+                False,
+                process.pid,
             )
-        )
-    finally:
-        _close_windows_handle(raw_process_handle)
-    if not assigned:
-        job.close()
+        except Exception as exc:
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows worker process handle could not be opened"
+            ) from exc
+        if not isinstance(raw_handle, int) or raw_handle <= 0:
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows worker process handle could not be opened"
+            )
+        raw_process_handle = raw_handle
+        assignment_attempted = True
+        try:
+            assigned = bool(
+                api.assign_process(
+                    ctypes.c_void_p(job.handle),
+                    ctypes.c_void_p(raw_process_handle),
+                )
+            )
+        except Exception as exc:
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows worker could not join the cancellation job"
+            ) from exc
+        if not assigned:
+            raise MineruProcessTreeTerminationError(
+                "MinerU Windows worker could not join the cancellation job"
+            )
+        _close_windows_handle(raw_process_handle, close_handle=api.close_handle)
+        raw_process_handle = None
+        return job
+    except BaseException as acquisition_exc:
+        try:
+            _rollback_windows_process_job(
+                process,
+                job=job,
+                raw_process_handle=raw_process_handle,
+                assignment_attempted=assignment_attempted,
+                api=api,
+            )
+        except MineruProcessTreeTerminationError as rollback_exc:
+            raise rollback_exc from acquisition_exc
+        raise
+
+
+def _rollback_windows_process_job(
+    process: subprocess.Popen[bytes],
+    *,
+    job: _WindowsProcessJob | None,
+    raw_process_handle: int | None,
+    assignment_attempted: bool,
+    api: _WindowsJobApi,
+) -> None:
+    failures: list[BaseException] = []
+    if assignment_attempted and job is not None:
+        try:
+            job.terminate()
+        except BaseException as exc:
+            failures.append(exc)
+    if raw_process_handle is not None:
+        try:
+            _close_windows_handle(raw_process_handle, close_handle=api.close_handle)
+        except BaseException as exc:
+            failures.append(exc)
+    if job is not None:
+        try:
+            job.close()
+        except BaseException as exc:
+            failures.append(exc)
+    try:
         _kill_root_process(process)
+    except BaseException as exc:
+        failures.append(exc)
+    if failures:
         raise MineruProcessTreeTerminationError(
-            "MinerU Windows worker could not join the cancellation job"
-        )
-    return job
+            "MinerU Windows worker acquisition rollback could not be completed"
+        ) from failures[0]
 
 
-def _close_windows_handle(handle: int) -> None:
-    close_handle = _windows_api(
-        "CloseHandle",
-        (ctypes.c_void_p,),
-        wintypes.BOOL,
-    )
-    if not bool(close_handle(ctypes.c_void_p(handle))):
-        raise MineruProcessTreeTerminationError("Windows Job Object handle could not be closed")
+def _close_windows_handle(
+    handle: int,
+    *,
+    close_handle: Callable[..., object],
+) -> None:
+    try:
+        closed = bool(close_handle(ctypes.c_void_p(handle)))
+    except Exception as exc:
+        raise MineruProcessTreeTerminationError("Windows handle could not be closed") from exc
+    if not closed:
+        raise MineruProcessTreeTerminationError("Windows handle could not be closed")
 
 
 def _validate_cuda_toolkit_root(root: Path) -> None:
