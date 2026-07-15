@@ -117,6 +117,27 @@ def _install_network_guard() -> None:
     sys.addaudithook(_network_audit_hook)
 
 
+def _activate_registered_runtime_site_packages() -> None:
+    raw_runtime_root = os.environ.get("VIRTUAL_ENV")
+    if not raw_runtime_root:
+        raise RuntimeError("registered MinerU runtime environment is unavailable")
+    runtime_root = Path(raw_runtime_root)
+    if not runtime_root.is_absolute() or not runtime_root.is_dir() or runtime_root.is_symlink():
+        raise RuntimeError("registered MinerU runtime environment is unavailable")
+    if os.name == "nt":
+        site_packages = runtime_root / "Lib" / "site-packages"
+    else:
+        version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+        site_packages = runtime_root / "lib" / version / "site-packages"
+    if not site_packages.is_dir() or site_packages.is_symlink():
+        raise RuntimeError("registered MinerU runtime site-packages is unavailable")
+    resolved_runtime_root = runtime_root.resolve()
+    resolved_site_packages = site_packages.resolve()
+    if not resolved_site_packages.is_relative_to(resolved_runtime_root):
+        raise RuntimeError("registered MinerU runtime site-packages is unavailable")
+    sys.path.append(str(resolved_site_packages))
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--probe", action="store_true")
@@ -389,6 +410,7 @@ def main() -> int:
     try:
         _await_parent_start()
         _install_network_guard()
+        _activate_registered_runtime_site_packages()
         runtime_profile = _runtime_profile()
         if args.probe:
             payload: dict[str, object] = {

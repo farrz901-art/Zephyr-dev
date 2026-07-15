@@ -263,6 +263,9 @@ def test_dependency_probe_requires_exact_external_version(
         assert input_bytes == b""
         assert timeout_seconds == 120
         assert cwd == result_path.parent
+        assert command[0] == str(runtime_python)
+        assert command[1] == "-S"
+        assert Path(command[2]).name == "mineru_candidate_worker.py"
         assert env["PATH"] == str(runtime_python.parent)
         assert env["CUDA_PATH"] == str(cuda_toolkit_root)
         return 0
@@ -382,6 +385,77 @@ def test_worker_runtime_profile_requires_exact_engine_and_cuda(
         runtime_profile()
 
 
+def test_worker_skips_external_site_initialization_before_start_authority(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_root = tmp_path / "external-runtime" / ".venv"
+    if os.name == "nt":
+        site_packages = runtime_root / "Lib" / "site-packages"
+    else:
+        version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+        site_packages = runtime_root / "lib" / version / "site-packages"
+    site_packages.mkdir(parents=True)
+    sitecustomize_marker = tmp_path / "sitecustomize-ran.txt"
+    pth_marker = tmp_path / "pth-ran.txt"
+    (site_packages / "sitecustomize.py").write_text(
+        "from pathlib import Path\n"
+        f"Path({str(sitecustomize_marker)!r}).write_text('ran', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    (site_packages / "untrusted-startup.pth").write_text(
+        f"import pathlib; pathlib.Path({str(pth_marker)!r}).write_text('ran', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    result_path = tmp_path / "result.json"
+    worker_path = cast(
+        "Callable[[], Path]",
+        getattr(candidate, "_worker_path"),
+    )()
+    environment = dict(os.environ)
+    environment.pop("PYTHONPATH", None)
+    environment["VIRTUAL_ENV"] = str(runtime_root)
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            str(worker_path),
+            "--probe",
+            "--result-path",
+            str(result_path),
+            "--max-output-bytes",
+            "4096",
+        ],
+        input=b"",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=tmp_path,
+        env=environment,
+        timeout=10,
+        check=False,
+    )
+
+    assert completed.returncode == 2
+    assert json.loads(result_path.read_text(encoding="utf-8"))["error_type"] == "RuntimeError"
+    assert not sitecustomize_marker.exists()
+    assert not pth_marker.exists()
+
+    activate_site_packages = cast(
+        "Callable[[], None]",
+        getattr(worker, "_activate_registered_runtime_site_packages"),
+    )
+    original_sys_path = list(worker.sys.path)
+    monkeypatch.setenv("VIRTUAL_ENV", str(runtime_root))
+    try:
+        activate_site_packages()
+        assert worker.sys.path[-1] == str(site_packages.resolve())
+    finally:
+        worker.sys.path[:] = original_sys_path
+    assert not sitecustomize_marker.exists()
+    assert not pth_marker.exists()
+
+
 def test_dependency_probe_maps_runtime_start_failure_to_safe_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -468,6 +542,9 @@ def test_adapter_isolates_environment_and_normalizes_candidate_blocks(
         result_path.write_text(json.dumps(worker_payload), encoding="utf-8")
         assert input_bytes == b"%PDF-fixture"
         assert timeout_seconds == 1.0
+        assert command[0] == str(assets.runtime_python)
+        assert command[1] == "-S"
+        assert Path(command[2]).name == "mineru_candidate_worker.py"
         assert "ZEPHYR_TEST_TOKEN" not in env
         assert "PYTHONPATH" not in env
         assert env["PATH"] == str(assets.runtime_python.parent)
@@ -829,6 +906,132 @@ def test_process_tree_preflight_failure_does_not_start_worker(
         )
 
     assert started is False
+
+
+def test_windows_job_final_close_failure_terminates_retries_and_reaps_root() -> None:
+    class _FirstCloseFails:
+        close_calls = 0
+        terminate_calls = 0
+
+        def terminate(self) -> None:
+            self.terminate_calls += 1
+
+        def close(self) -> None:
+            self.close_calls += 1
+            if self.close_calls == 1:
+                raise MineruProcessTreeTerminationError("injected final close failure")
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    job = _FirstCloseFails()
+    finalize = cast(
+        "Callable[..., None]",
+        getattr(candidate, "_finalize_windows_process_job"),
+    )
+    try:
+        with pytest.raises(
+            MineruProcessTreeTerminationError,
+            match="process-tree finalization failed",
+        ) as captured:
+            finalize(process, job=job)
+        assert isinstance(captured.value.__cause__, MineruProcessTreeTerminationError)
+        assert job.terminate_calls == 1
+        assert job.close_calls == 2
+        assert process.poll() is not None
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+
+
+def test_windows_job_finalization_preserves_cleanup_failures() -> None:
+    class _CleanupFails:
+        close_calls = 0
+
+        def terminate(self) -> None:
+            raise MineruProcessTreeTerminationError("injected terminate failure")
+
+        def close(self) -> None:
+            self.close_calls += 1
+            raise MineruProcessTreeTerminationError(f"injected close failure {self.close_calls}")
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    finalize = cast(
+        "Callable[..., None]",
+        getattr(candidate, "_finalize_windows_process_job"),
+    )
+    try:
+        with pytest.raises(MineruProcessTreeTerminationError) as captured:
+            finalize(process, job=_CleanupFails())
+        cause = captured.value.__cause__
+        assert isinstance(cause, BaseExceptionGroup)
+        grouped_cause = cast(
+            "BaseExceptionGroup[BaseException]",
+            cause,
+        )
+        assert len(grouped_cause.exceptions) == 3
+        assert process.poll() is not None
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object boundary")
+def test_windows_final_close_failure_cannot_leave_nested_worker_alive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ready_path = tmp_path / "child-ready.txt"
+    survived_path = tmp_path / "child-survived.txt"
+    child_code = (
+        "import pathlib,sys,time; "
+        "time.sleep(1); "
+        "pathlib.Path(sys.argv[1]).write_text('survived', encoding='utf-8')"
+    )
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    parent_code = (
+        "import pathlib,subprocess,sys; "
+        f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}; "
+        "child=subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[3]]); "
+        "pathlib.Path(sys.argv[2]).write_text(str(child.pid), encoding='utf-8')"
+    )
+    job_type = cast("type[object]", getattr(candidate, "_WindowsProcessJob"))
+    original_close = getattr(job_type, "close")
+    close_calls = 0
+
+    def _close(job: object) -> None:
+        nonlocal close_calls
+        close_calls += 1
+        if close_calls == 2:
+            raise MineruProcessTreeTerminationError("injected final close failure")
+        cast("Callable[[object], None]", original_close)(job)
+
+    monkeypatch.setattr(job_type, "close", _close)
+    run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
+
+    with pytest.raises(
+        MineruProcessTreeTerminationError,
+        match="process-tree finalization failed",
+    ):
+        run_worker(
+            [
+                sys.executable,
+                "-c",
+                parent_code,
+                child_code,
+                str(ready_path),
+                str(survived_path),
+            ],
+            input_bytes=b"",
+            timeout_seconds=5.0,
+            cwd=tmp_path,
+            env=dict(os.environ),
+        )
+
+    assert ready_path.is_file()
+    time.sleep(1.5)
+    assert not survived_path.exists()
+    assert close_calls == 3
 
 
 @pytest.mark.parametrize(

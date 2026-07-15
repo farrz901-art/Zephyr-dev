@@ -341,6 +341,7 @@ def probe_mineru_dependency_v1(
         result_path = Path(raw_dir) / "probe.json"
         command = [
             str(runtime_python),
+            "-S",
             str(worker_path),
             "--probe",
             "--result-path",
@@ -480,6 +481,7 @@ class MineruCandidateAdapter:
             isolated_config_path.write_bytes(config_bytes)
             command = [
                 str(self.assets.runtime_python),
+                "-S",
                 str(_worker_path()),
                 "--result-path",
                 str(result_path),
@@ -840,8 +842,33 @@ def _run_worker_process(
         raise
     finally:
         if windows_job is not None:
-            windows_job.close()
+            _finalize_windows_process_job(process, job=windows_job)
     return process.returncode
+
+
+def _finalize_windows_process_job(
+    process: subprocess.Popen[bytes],
+    *,
+    job: _WindowsProcessJob,
+) -> None:
+    try:
+        job.close()
+    except MineruProcessTreeTerminationError as close_error:
+        cleanup_errors: list[BaseException] = []
+        for cleanup in (job.terminate, job.close, lambda: _kill_root_process(process)):
+            try:
+                cleanup()
+            except BaseException as exc:
+                cleanup_errors.append(exc)
+        cause: BaseException = close_error
+        if cleanup_errors:
+            cause = BaseExceptionGroup(
+                "MinerU Windows Job finalization failures",
+                [close_error, *cleanup_errors],
+            )
+        raise MineruProcessTreeTerminationError(
+            "MinerU Windows process-tree finalization failed"
+        ) from cause
 
 
 def _terminate_process_tree(
