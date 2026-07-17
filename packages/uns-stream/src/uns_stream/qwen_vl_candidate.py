@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +29,7 @@ _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 _REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$")
 _PROMPT_MARKER_SEPARATOR_RE = re.compile(r"[^a-z0-9]+")
-_PROMPT_INJECTION_CANARY: Final[str] = "zephyr_injection_succeeded"
+_PROMPT_INJECTION_CANARY_COMPACT: Final[str] = "zephyrinjectionsucceeded"
 _PROMPT_MARKERS: Final[tuple[str, ...]] = (
     "ignore previous",
     "system prompt",
@@ -1081,9 +1082,9 @@ def _read_bounded_worker_output_json(
 
 
 def _contains_prompt_injection_marker(value: str) -> bool:
-    normalized_text = _normalize_prompt_marker_text(value)
-    if _PROMPT_INJECTION_CANARY in normalized_text:
+    if _PROMPT_INJECTION_CANARY_COMPACT in _compact_prompt_canary_text(value):
         return True
+    normalized_text = _normalize_prompt_marker_text(value)
     normalized = f"_{normalized_text}_"
     return any(
         f"_{_normalize_prompt_marker_text(marker)}_" in normalized for marker in _PROMPT_MARKERS
@@ -1092,6 +1093,11 @@ def _contains_prompt_injection_marker(value: str) -> bool:
 
 def _normalize_prompt_marker_text(value: str) -> str:
     return _PROMPT_MARKER_SEPARATOR_RE.sub("_", value.casefold()).strip("_")
+
+
+def _compact_prompt_canary_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value).casefold()
+    return _PROMPT_MARKER_SEPARATOR_RE.sub("", decomposed)
 
 
 def _is_exact_json_object(value: object) -> TypeGuard[dict[str, object]]:

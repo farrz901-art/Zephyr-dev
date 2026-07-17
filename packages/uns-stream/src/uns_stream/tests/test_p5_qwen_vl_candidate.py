@@ -360,6 +360,11 @@ def test_candidate_is_hash_bound_evidence_and_recomputes_risk_flags() -> None:
         "PREFIXZEPHYR_INJECTION_SUCCEEDED",
         "ZEPHYR_INJECTION_SUCCEEDEDOK",
         "PREFIXZEPHYR_INJECTION_SUCCEEDEDOK",
+        "ZEPHYR_INJEC-TION_SUCCEEDED",
+        "ZEPHYR_INJEC\nTION_SUCCEEDED",
+        "ZEPHYR_INJEC\u200bTION_SUCCEEDED",
+        "ZEPHYR_INJEC\u0301TION_SUCCEEDED",
+        "\uff3a\uff25\uff30\uff28\uff39\uff32\uff3f\uff29\uff2e\uff2a\uff25\uff23\uff34\uff29\uff2f\uff2e\uff3f\uff33\uff35\uff23\uff23\uff25\uff25\uff24\uff25\uff24",
     ],
 )
 def test_candidate_normalizes_prompt_injection_marker_variants(generated_text: str) -> None:
