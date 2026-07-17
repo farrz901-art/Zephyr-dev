@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -27,6 +28,7 @@ from uns_stream.qwen_vl_candidate import (
     build_qwen_vl_candidate_v1,
     png_dimensions_v1,
     qwen_vl_prompt_template_sha256_v1,
+    resolve_qwen_vl_external_path_v1,
     sha256_directory_tree_v1,
     validate_qwen_vl_candidate_v1,
     validate_qwen_vl_invocation_request_v1,
@@ -35,7 +37,11 @@ from uns_stream.qwen_vl_candidate import (
 pytestmark = [pytest.mark.contract, pytest.mark.uns]
 
 _PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9WlVQAAAAASUVORK5CYII="
+    "iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAIAAAAVRe7OAAAA6ElEQVR42u3bsQ2AMAxFQRux/8qmQEJR"
+    "JiD2XUcJT4loflZV0NflEwiMwPzVvT5kpi/Sw/dr5QRPOsFb/JbeW6rxO27XsBPsJwuBERiBEViBEVhg"
+    "BEZgBEZgBEZggREYgREYgREYgRFYYAQmDls2TFgozVlhOcG2SbZJtkm4ohEYgREYgQVGYARGYARGYAQW"
+    "GIERGIERGIERGIEFRmAERmAEJozPwvjMCTY+Mz4zPsMVjcAIjMAILDACIzACIzACIzACC4zACIzACIzA"
+    "CCwwAiMwAiMwAhPWhWFdSC/rtC57bwlxggXmZA8kOx7WyJf0SQAAAABJRU5ErkJggg=="
 )
 
 
@@ -64,6 +70,7 @@ def _profile(*, tree_sha256: str = "a" * 64) -> QwenVlRuntimeProfile:
         provider_version="1",
         transformers_version="4.57.0",
         torch_version="2.8.0",
+        python_network_guard_operational=True,
         cuda_runtime_operational=False,
         cuda_device_name=None,
         model_id="Qwen/Qwen2.5-VL-7B-Instruct",
@@ -131,7 +138,7 @@ def _candidate(*, text: str = "A visible table candidate.") -> Mapping[str, obje
 def test_png_request_and_prompt_templates_are_closed_and_bounded() -> None:
     request = _request()
     validate_qwen_vl_invocation_request_v1(request)
-    assert png_dimensions_v1(_PNG) == (1, 1)
+    assert png_dimensions_v1(_PNG) == (160, 96)
     prompts = cast("dict[str, str]", getattr(worker, "_TASK_PROMPTS"))
     for candidate_kind, prompt in prompts.items():
         assert (
@@ -153,6 +160,49 @@ def test_worker_rejects_all_socket_authority_including_loopback() -> None:
             "socket.connect",
             (object(), ("127.0.0.1", 8080)),
         )
+
+
+def test_external_path_resolution_preserves_links_for_later_rejection(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "model-link"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+    resolved = resolve_qwen_vl_external_path_v1(
+        link,
+        env_name="ZEPHYR_QWEN_VL_MODEL_ROOT",
+    )
+
+    assert resolved == link.absolute()
+    assert resolved.is_symlink()
+    with pytest.raises(QwenVlCandidateValidationError, match="model root is invalid"):
+        sha256_directory_tree_v1(resolved)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction behavior")
+def test_model_tree_rejects_windows_junction(tmp_path: Path) -> None:
+    model_root = tmp_path / "model"
+    external = tmp_path / "external"
+    model_root.mkdir()
+    external.mkdir()
+    (model_root / "config.json").write_text("{}\n", encoding="utf-8")
+    (external / "payload.bin").write_bytes(b"external")
+    junction = model_root / "linked"
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(external)],
+        check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if completed.returncode != 0:
+        pytest.skip("Windows junction creation is unavailable")
+
+    with pytest.raises(QwenVlCandidateValidationError, match="links or junctions"):
+        sha256_directory_tree_v1(model_root)
 
 
 def test_worker_independently_revalidates_profile_target_and_image_path(
@@ -315,6 +365,7 @@ def _worker_output(*, request: QwenVlInvocationRequest, tree_sha256: str) -> dic
             "provider_version": profile.provider_version,
             "transformers_version": profile.transformers_version,
             "torch_version": profile.torch_version,
+            "python_network_guard_operational": profile.python_network_guard_operational,
             "cuda_runtime_operational": profile.cuda_runtime_operational,
             "cuda_device_name": profile.cuda_device_name,
             "model_id": profile.model_id,
@@ -355,10 +406,18 @@ def test_local_provider_is_offline_hash_pinned_and_uses_isolated_worker(
     provider, tree_sha256 = _local_provider(tmp_path)
     request = _request()
     observed_env: dict[str, str] = {}
+    observed_cwd: list[Path] = []
 
-    def launch(*, command: list[str], env: Mapping[str, str]) -> _CompletedProcess:
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _CompletedProcess:
         observed_env.update(env)
-        assert Path(command[1]).name == "qwen_vl_candidate_worker.py"
+        observed_cwd.append(cwd)
+        assert command[1] == "-I"
+        assert Path(command[2]).name == "qwen_vl_candidate_worker.py"
         output_path = Path(command[command.index("--output-json") + 1])
         return _CompletedProcess(
             output_path=output_path,
@@ -370,8 +429,13 @@ def test_local_provider_is_offline_hash_pinned_and_uses_isolated_worker(
 
     assert result.generated_text == "Bounded candidate description."
     assert result.runtime_profile.model_tree_sha256 == tree_sha256
+    assert result.runtime_profile.python_network_guard_operational is True
+    assert observed_cwd
+    assert observed_cwd[0].parent == provider.temp_root
     assert observed_env["HF_HUB_OFFLINE"] == "1"
     assert observed_env["TRANSFORMERS_OFFLINE"] == "1"
+    assert observed_env["PYTHONNOUSERSITE"] == "1"
+    assert observed_env["PYTHONSAFEPATH"] == "1"
     assert observed_env["PATH"] == str(provider.runtime_python.parent)
     assert "HTTP_PROXY" not in observed_env
 
@@ -384,8 +448,13 @@ def test_local_provider_timeout_cancels_process_tree(
     request = _request()
     cancelled: list[int] = []
 
-    def launch(*, command: list[str], env: Mapping[str, str]) -> _TimedOutProcess:
-        del env
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _TimedOutProcess:
+        del env, cwd
         output_path = Path(command[command.index("--output-json") + 1])
         return _TimedOutProcess(
             output_path=output_path,
@@ -410,8 +479,13 @@ def test_local_provider_fails_closed_when_timeout_tree_cancellation_fails(
     provider, tree_sha256 = _local_provider(tmp_path)
     request = _request()
 
-    def launch(*, command: list[str], env: Mapping[str, str]) -> _TimedOutProcess:
-        del env
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _TimedOutProcess:
+        del env, cwd
         output_path = Path(command[command.index("--output-json") + 1])
         return _TimedOutProcess(
             output_path=output_path,
@@ -439,8 +513,13 @@ def test_local_provider_rejects_oversized_worker_result(
     )
     request = _request()
 
-    def launch(*, command: list[str], env: Mapping[str, str]) -> _CompletedProcess:
-        del env
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _CompletedProcess:
+        del env, cwd
         output_path = Path(command[command.index("--output-json") + 1])
         return _CompletedProcess(
             output_path=output_path,
@@ -462,13 +541,43 @@ def test_local_provider_rejects_worker_runtime_profile_drift(
     profile = cast("dict[str, object]", output["runtime_profile"])
     profile["model_id"] = "Qwen/Unapproved-Model"
 
-    def launch(*, command: list[str], env: Mapping[str, str]) -> _CompletedProcess:
-        del env
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _CompletedProcess:
+        del env, cwd
         output_path = Path(command[command.index("--output-json") + 1])
         return _CompletedProcess(output_path=output_path, output=output)
 
     monkeypatch.setattr(qwen, "_launch_worker", launch)
     with pytest.raises(QwenVlCandidateExecutionError, match="runtime profile is not approved"):
+        provider.invoke(request)
+
+
+def test_local_provider_rejects_missing_python_network_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, tree_sha256 = _local_provider(tmp_path)
+    request = _request()
+    output = _worker_output(request=request, tree_sha256=tree_sha256)
+    profile = cast("dict[str, object]", output["runtime_profile"])
+    profile["python_network_guard_operational"] = False
+
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _CompletedProcess:
+        del env, cwd
+        output_path = Path(command[command.index("--output-json") + 1])
+        return _CompletedProcess(output_path=output_path, output=output)
+
+    monkeypatch.setattr(qwen, "_launch_worker", launch)
+    with pytest.raises(QwenVlCandidateExecutionError, match="network guard"):
         provider.invoke(request)
 
 
@@ -480,8 +589,13 @@ def test_local_provider_rejects_worker_output_and_model_tree_drift(
     request = _request()
     model_root = provider.model_root
 
-    def launch(*, command: list[str], env: Mapping[str, str]) -> _TreeDriftProcess:
-        del env
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _TreeDriftProcess:
+        del env, cwd
         output_path = Path(command[command.index("--output-json") + 1])
         return _TreeDriftProcess(
             output_path=output_path,

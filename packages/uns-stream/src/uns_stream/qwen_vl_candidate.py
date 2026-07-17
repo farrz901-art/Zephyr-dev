@@ -131,6 +131,7 @@ class QwenVlRuntimeProfile:
     provider_version: str
     transformers_version: str
     torch_version: str
+    python_network_guard_operational: bool
     cuda_runtime_operational: bool
     cuda_device_name: str | None
     model_id: str
@@ -224,6 +225,7 @@ class LocalQwenVlProvider:
             )
             command = [
                 str(runtime_python),
+                "-I",
                 str(worker_path),
                 "--model-root",
                 str(model_root),
@@ -235,6 +237,7 @@ class LocalQwenVlProvider:
             process = _launch_worker(
                 command=command,
                 env=_worker_environment(work_dir, runtime_python=runtime_python),
+                cwd=work_dir,
             )
             try:
                 process.communicate(timeout=self.timeout_ms / 1000)
@@ -260,6 +263,7 @@ class LocalQwenVlProvider:
             result.runtime_profile.model_id != self.model_id
             or result.runtime_profile.model_revision != self.model_revision
             or result.runtime_profile.model_tree_sha256 != self.expected_model_tree_sha256
+            or result.runtime_profile.python_network_guard_operational is not True
             or result.runtime_profile.cuda_runtime_operational is not self.allow_gpu
         ):
             raise QwenVlCandidateExecutionError("Qwen worker runtime profile is not approved")
@@ -303,20 +307,24 @@ def resolve_qwen_vl_external_path_v1(
         value = Path(raw) if raw else None
     if value is None or not value.is_absolute():
         raise QwenVlCandidateValidationError(f"{env_name} must name an absolute external path")
-    return value.expanduser().resolve()
+    return value.expanduser().absolute()
 
 
 def sha256_directory_tree_v1(root: Path) -> str:
-    resolved = root.expanduser().resolve()
-    if not resolved.is_dir() or root.is_symlink():
+    expanded = root.expanduser()
+    if _path_has_link_or_junction_component(expanded):
+        raise QwenVlCandidateValidationError("Qwen model root is invalid")
+    resolved = expanded.resolve()
+    if not resolved.is_dir():
         raise QwenVlCandidateValidationError("Qwen model root is invalid")
     digest = hashlib.sha256()
-    files = sorted(path for path in resolved.rglob("*") if path.is_file())
+    entries = sorted(resolved.rglob("*"))
+    if any(_is_link_or_junction(path) for path in entries):
+        raise QwenVlCandidateValidationError("Qwen model tree cannot contain links or junctions")
+    files = [path for path in entries if path.is_file()]
     if not files:
         raise QwenVlCandidateValidationError("Qwen model root is empty")
     for path in files:
-        if path.is_symlink():
-            raise QwenVlCandidateValidationError("Qwen model tree cannot contain symlinks")
         relative = path.relative_to(resolved).as_posix()
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
@@ -363,6 +371,9 @@ def build_qwen_vl_candidate_v1(
         "provider_version": invocation.runtime_profile.provider_version,
         "transformers_version": invocation.runtime_profile.transformers_version,
         "torch_version": invocation.runtime_profile.torch_version,
+        "python_network_guard_operational": (
+            invocation.runtime_profile.python_network_guard_operational
+        ),
         "cuda_runtime_operational": invocation.runtime_profile.cuda_runtime_operational,
         "cuda_device_name": invocation.runtime_profile.cuda_device_name,
         "model_id": invocation.runtime_profile.model_id,
@@ -427,6 +438,7 @@ def build_qwen_vl_candidate_v1(
             "description_factuality_not_validated",
             "table_structure_not_repaired",
             "direct_public_output_not_available",
+            "os_network_isolation_not_proven",
             "production_readiness_not_claimed",
         ],
     }
@@ -525,6 +537,7 @@ def validate_qwen_vl_candidate_v1(payload: Mapping[str, object]) -> Mapping[str,
         "description_factuality_not_validated",
         "table_structure_not_repaired",
         "direct_public_output_not_available",
+        "os_network_isolation_not_proven",
         "production_readiness_not_claimed",
     ]:
         raise QwenVlCandidateValidationError("Qwen candidate nonclaims are invalid")
@@ -647,6 +660,8 @@ def _validate_invocation_result_shape(result: QwenVlInvocationResult) -> None:
             raise QwenVlCandidateValidationError(f"Qwen runtime {name} is invalid")
     if type(result.runtime_profile.cuda_runtime_operational) is not bool:
         raise QwenVlCandidateValidationError("Qwen CUDA runtime status is invalid")
+    if result.runtime_profile.python_network_guard_operational is not True:
+        raise QwenVlCandidateValidationError("Qwen Python network guard is not operational")
     device_name = result.runtime_profile.cuda_device_name
     if device_name is not None and not 1 <= len(device_name) <= 128:
         raise QwenVlCandidateValidationError("Qwen CUDA device identity is invalid")
@@ -674,6 +689,7 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
         "provider_version",
         "transformers_version",
         "torch_version",
+        "python_network_guard_operational",
         "cuda_runtime_operational",
         "cuda_device_name",
         "model_id",
@@ -709,6 +725,8 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
         )
     ):
         raise QwenVlCandidateExecutionError("Qwen worker runtime profile types are invalid")
+    if profile["python_network_guard_operational"] is not True:
+        raise QwenVlCandidateExecutionError("Qwen worker network guard is not operational")
     if type(profile["cuda_runtime_operational"]) is not bool or (
         profile["cuda_device_name"] is not None and not isinstance(profile["cuda_device_name"], str)
     ):
@@ -726,6 +744,7 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
                 provider_version=cast("str", profile["provider_version"]),
                 transformers_version=cast("str", profile["transformers_version"]),
                 torch_version=cast("str", profile["torch_version"]),
+                python_network_guard_operational=True,
                 cuda_runtime_operational=profile["cuda_runtime_operational"],
                 cuda_device_name=profile["cuda_device_name"],
                 model_id=cast("str", profile["model_id"]),
@@ -740,28 +759,36 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
 def _validate_model_root(root: Path, *, expected_tree_sha256: str) -> Path:
     if not _SHA256_RE.fullmatch(expected_tree_sha256):
         raise QwenVlCandidateValidationError("Qwen expected model tree hash is invalid")
-    resolved = root.expanduser().resolve()
-    if not root.is_absolute() or root.is_symlink() or not resolved.is_dir():
+    expanded = root.expanduser()
+    if not expanded.is_absolute() or _path_has_link_or_junction_component(expanded):
         raise QwenVlCandidateValidationError("Qwen model root is invalid")
-    observed = sha256_directory_tree_v1(resolved)
+    resolved = expanded.resolve()
+    if not resolved.is_dir():
+        raise QwenVlCandidateValidationError("Qwen model root is invalid")
+    observed = sha256_directory_tree_v1(expanded)
     if observed != expected_tree_sha256:
         raise QwenVlCandidateValidationError("Qwen model tree hash is not approved")
     return resolved
 
 
 def _validate_absolute_file(name: str, value: Path) -> Path:
-    resolved = value.expanduser().resolve()
-    if not value.is_absolute() or value.is_symlink() or not resolved.is_file():
+    expanded = value.expanduser()
+    if not expanded.is_absolute() or _path_has_link_or_junction_component(expanded):
+        raise QwenVlCandidateValidationError(f"Qwen {name} is invalid")
+    resolved = expanded.resolve()
+    if not resolved.is_file():
         raise QwenVlCandidateValidationError(f"Qwen {name} is invalid")
     return resolved
 
 
 def _validate_temp_root(value: Path) -> Path:
-    if not value.is_absolute() or value.is_symlink():
+    expanded = value.expanduser()
+    if not expanded.is_absolute() or _path_has_link_or_junction_component(expanded):
         raise QwenVlCandidateValidationError("Qwen temp root is invalid")
-    resolved = value.expanduser().resolve()
-    resolved.mkdir(parents=True, exist_ok=True)
-    return resolved
+    expanded.mkdir(parents=True, exist_ok=True)
+    if _path_has_link_or_junction_component(expanded):
+        raise QwenVlCandidateValidationError("Qwen temp root is invalid")
+    return expanded.resolve()
 
 
 def _validate_limits(limits: QwenVlCandidateLimits) -> None:
@@ -801,7 +828,12 @@ def _validate_ref(name: str, value: str) -> None:
         raise QwenVlCandidateValidationError(f"Qwen {name} is invalid")
 
 
-def _launch_worker(*, command: list[str], env: Mapping[str, str]) -> subprocess.Popen[bytes]:
+def _launch_worker(
+    *,
+    command: list[str],
+    env: Mapping[str, str],
+    cwd: Path,
+) -> subprocess.Popen[bytes]:
     try:
         if sys.platform == "win32":
             return subprocess.Popen(
@@ -810,6 +842,7 @@ def _launch_worker(*, command: list[str], env: Mapping[str, str]) -> subprocess.
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=dict(env),
+                cwd=cwd,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
             )
         return subprocess.Popen(
@@ -818,6 +851,7 @@ def _launch_worker(*, command: list[str], env: Mapping[str, str]) -> subprocess.
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=dict(env),
+            cwd=cwd,
             start_new_session=True,
         )
     except OSError as exc:
@@ -884,6 +918,8 @@ def _worker_environment(work_dir: Path, *, runtime_python: Path) -> dict[str, st
     allowed.update(
         {
             "PYTHONIOENCODING": "utf-8",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONSAFEPATH": "1",
             "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1",
             "HF_DATASETS_OFFLINE": "1",
@@ -897,6 +933,15 @@ def _worker_environment(work_dir: Path, *, runtime_python: Path) -> dict[str, st
         }
     )
     return allowed
+
+
+def _is_link_or_junction(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def _path_has_link_or_junction_component(path: Path) -> bool:
+    absolute = path.absolute()
+    return any(_is_link_or_junction(candidate) for candidate in (absolute, *absolute.parents))
 
 
 def _is_exact_json_object(value: object) -> TypeGuard[dict[str, object]]:

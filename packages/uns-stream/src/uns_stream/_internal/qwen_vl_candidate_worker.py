@@ -171,15 +171,28 @@ def _network_audit_hook(event: str, args: tuple[object, ...]) -> None:
         raise RuntimeError("network authority is not granted")
 
 
+def _assert_python_network_guard_operational() -> None:
+    import socket
+
+    try:
+        candidate = socket.socket()
+    except RuntimeError as exc:
+        if str(exc) != "network authority is not granted":
+            raise RuntimeError("Python network guard is not operational") from exc
+        return
+    candidate.close()
+    raise RuntimeError("Python network guard is not operational")
+
+
 def _load_request(request_path: Path, output_path: Path) -> dict[str, object]:
     request = request_path.expanduser().resolve()
     output = output_path.expanduser().resolve()
     if (
         not request_path.is_absolute()
-        or request_path.is_symlink()
+        or _path_has_link_or_junction_component(request_path)
         or not request.is_file()
         or not output_path.is_absolute()
-        or output_path.is_symlink()
+        or _path_has_link_or_junction_component(output_path)
         or output.parent != request.parent
     ):
         raise RuntimeError("worker paths are invalid")
@@ -246,7 +259,7 @@ def _validate_request(request: dict[str, object], *, work_dir: Path) -> None:
     image_path = raw_image_path.resolve()
     if (
         not raw_image_path.is_absolute()
-        or raw_image_path.is_symlink()
+        or _path_has_link_or_junction_component(raw_image_path)
         or image_path.parent != work_dir
         or not image_path.is_file()
     ):
@@ -256,10 +269,13 @@ def _validate_request(request: dict[str, object], *, work_dir: Path) -> None:
 
 
 def _validate_model_root(model_root: Path, request: Mapping[str, object]) -> Path:
-    resolved = model_root.expanduser().resolve()
-    if not model_root.is_absolute() or model_root.is_symlink() or not resolved.is_dir():
+    expanded = model_root.expanduser()
+    if not expanded.is_absolute() or _path_has_link_or_junction_component(expanded):
         raise RuntimeError("registered model root is invalid")
-    if _sha256_directory_tree(resolved) != request["model_tree_sha256"]:
+    resolved = expanded.resolve()
+    if not resolved.is_dir():
+        raise RuntimeError("registered model root is invalid")
+    if _sha256_directory_tree(expanded) != request["model_tree_sha256"]:
         raise RuntimeError("registered model tree is invalid")
     return resolved
 
@@ -365,6 +381,7 @@ def _run_model(model_root: Path, request: Mapping[str, object]) -> dict[str, obj
             "provider_version": _PROVIDER_VERSION,
             "transformers_version": transformers_version,
             "torch_version": torch_version,
+            "python_network_guard_operational": True,
             "cuda_runtime_operational": cuda_operational,
             "cuda_device_name": device_name,
             "model_id": request["model_id"],
@@ -389,13 +406,15 @@ def _write_output(path: Path, payload: Mapping[str, object]) -> None:
 
 def _sha256_directory_tree(root: Path) -> str:
     digest = hashlib.sha256()
-    files = sorted(path for path in root.rglob("*") if path.is_file())
+    resolved = root.resolve()
+    entries = sorted(resolved.rglob("*"))
+    if any(_is_link_or_junction(path) for path in entries):
+        raise RuntimeError("registered model tree contains a link or junction")
+    files = [path for path in entries if path.is_file()]
     if not files:
         raise RuntimeError("registered model root is empty")
     for path in files:
-        if path.is_symlink():
-            raise RuntimeError("registered model tree contains a symlink")
-        relative = path.relative_to(root).as_posix()
+        relative = path.relative_to(resolved).as_posix()
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
         with path.open("rb") as stream:
@@ -426,9 +445,19 @@ def _is_exact_json_object(value: object) -> TypeGuard[dict[str, object]]:
     return type(value) is dict
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def _path_has_link_or_junction_component(path: Path) -> bool:
+    absolute = path.absolute()
+    return any(_is_link_or_junction(candidate) for candidate in (absolute, *absolute.parents))
+
+
 def _main() -> int:
     args = _parse_args()
     sys.addaudithook(_network_audit_hook)
+    _assert_python_network_guard_operational()
     request = _load_request(args.request_json, args.output_json)
     model_root = _validate_model_root(args.model_root, request)
     result = _run_model(model_root, request)
