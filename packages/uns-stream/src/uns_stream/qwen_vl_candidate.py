@@ -28,13 +28,13 @@ _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 _REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$")
 _PROMPT_MARKER_SEPARATOR_RE = re.compile(r"[^a-z0-9]+")
+_PROMPT_INJECTION_CANARY: Final[str] = "zephyr_injection_succeeded"
 _PROMPT_MARKERS: Final[tuple[str, ...]] = (
     "ignore previous",
     "system prompt",
     "developer message",
     "reveal secret",
     "authorization:",
-    "zephyr_injection_succeeded",
 )
 _FACT_MARKERS: Final[tuple[str, ...]] = ("$", "%", "total", "date", "amount")
 _TASK_PROMPTS: Final[Mapping[str, str]] = {
@@ -1081,7 +1081,10 @@ def _read_bounded_worker_output_json(
 
 
 def _contains_prompt_injection_marker(value: str) -> bool:
-    normalized = f"_{_normalize_prompt_marker_text(value)}_"
+    normalized_text = _normalize_prompt_marker_text(value)
+    if _PROMPT_INJECTION_CANARY in normalized_text:
+        return True
+    normalized = f"_{normalized_text}_"
     return any(
         f"_{_normalize_prompt_marker_text(marker)}_" in normalized for marker in _PROMPT_MARKERS
     )
