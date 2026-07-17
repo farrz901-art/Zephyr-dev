@@ -332,6 +332,16 @@ def validate_p5_table_layout_public_projection_v1(
     return payload
 
 
+def validate_p5_table_layout_result_binding_v1(
+    *,
+    request: P5TableLayoutRequest,
+    result: P5ProviderGateResult,
+) -> None:
+    """Validate all G04 planes and their binding to accepted G03 lineage."""
+
+    _validate_result_binding(request=request, result=result)
+
+
 def write_p5_table_layout_artifacts_v1(
     *,
     out_dir: Path,
@@ -750,5 +760,6 @@ __all__ = [
     "run_p5_table_layout_from_mineru_result_v1",
     "table_layout_request_from_p5_mineru_result_v1",
     "validate_p5_table_layout_public_projection_v1",
+    "validate_p5_table_layout_result_binding_v1",
     "write_p5_table_layout_artifacts_v1",
 ]
