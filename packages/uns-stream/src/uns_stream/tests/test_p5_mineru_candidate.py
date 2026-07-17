@@ -848,30 +848,56 @@ def test_adapter_rechecks_config_and_model_tree_around_execution(
 def test_worker_timeout_invokes_process_tree_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    timeout_error = subprocess.TimeoutExpired("worker", 1.0)
+    process = _FaultingWorkerProcess(timeout_error)
+    launch_result = cast("Callable[..., object]", getattr(candidate, "_WorkerLaunchResult"))
     run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
-    terminated_pids: list[int] = []
+    cancellation_calls = 0
+
+    def _launch(
+        command: list[str],
+        *,
+        state: object,
+        creationflags: int,
+        cwd: Path,
+        env: object,
+        deadline: float,
+    ) -> object:
+        del command, creationflags, cwd, env, deadline
+        setattr(state, "process", process)
+        setattr(state, "launch_authorized", True)
+        cast("threading.Event", getattr(state, "begin_launch")).set()
+        cast("threading.Event", getattr(state, "launch_complete")).set()
+        return launch_result(deferred_error=None, timed_out=False)
 
     def _terminate(
-        process: subprocess.Popen[bytes],
+        candidate_process: object,
         *,
         windows_job: object,
     ) -> None:
-        del windows_job
-        terminated_pids.append(process.pid)
+        nonlocal cancellation_calls
+        assert candidate_process is process
+        assert windows_job is None
+        cancellation_calls += 1
         process.kill()
         process.wait(timeout=5)
 
+    monkeypatch.setattr(candidate, "_prepare_process_tree_cancellation_v1", lambda: None)
+    monkeypatch.setattr(candidate, "_launch_worker_process", _launch)
     monkeypatch.setattr(candidate, "_terminate_process_tree", _terminate)
-    with pytest.raises(subprocess.TimeoutExpired):
+    with pytest.raises(subprocess.TimeoutExpired) as captured:
         run_worker(
-            [sys.executable, "-c", "import time; time.sleep(30)"],
+            ["worker"],
             input_bytes=b"",
-            timeout_seconds=0.05,
+            timeout_seconds=1.0,
             cwd=Path.cwd(),
-            env=dict(os.environ),
+            env={},
         )
 
-    assert len(terminated_pids) == 1
+    assert captured.value is timeout_error
+    assert cancellation_calls == 1
+    assert process.killed is True
+    assert process.waited is True
 
 
 @pytest.mark.parametrize(
