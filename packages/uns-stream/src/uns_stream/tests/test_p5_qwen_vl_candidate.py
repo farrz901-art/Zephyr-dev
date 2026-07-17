@@ -156,13 +156,21 @@ def test_png_request_and_prompt_templates_are_closed_and_bounded() -> None:
         )
 
 
-def test_worker_rejects_all_socket_authority_including_loopback() -> None:
-    network_guard = cast("object", getattr(worker, "_network_audit_hook"))
-    with pytest.raises(RuntimeError, match="network authority is not granted"):
-        cast("Callable[[str, tuple[object, ...]], None]", network_guard)(
-            "socket.connect",
-            (object(), ("127.0.0.1", 8080)),
-        )
+def test_worker_allows_local_hostname_but_rejects_network_socket_authority() -> None:
+    network_guard = cast(
+        "Callable[[str, tuple[object, ...]], None]",
+        getattr(worker, "_network_audit_hook"),
+    )
+
+    network_guard("socket.gethostname", ())
+    for event, args in (
+        ("socket.__new__", (object(),)),
+        ("socket.bind", (object(), ("127.0.0.1", 8080))),
+        ("socket.connect", (object(), ("127.0.0.1", 8080))),
+        ("socket.getaddrinfo", ("localhost", 8080)),
+    ):
+        with pytest.raises(RuntimeError, match="network authority is not granted"):
+            network_guard(event, args)
 
 
 def test_worker_installs_network_guard_before_venv_pth(tmp_path: Path) -> None:
@@ -182,13 +190,19 @@ def test_worker_installs_network_guard_before_venv_pth(tmp_path: Path) -> None:
     )
     site_packages = Path(site_query.stdout.strip())
     loaded_marker = tmp_path / "pth-loaded.txt"
+    platform_marker = tmp_path / "platform-loaded.txt"
     escaped_marker = tmp_path / "network-escaped.txt"
     (site_packages / "00-zephyr-loaded.pth").write_text(
         "import pathlib; "
         f"pathlib.Path({str(loaded_marker)!r}).write_text('loaded', encoding='utf-8')\n",
         encoding="utf-8",
     )
-    (site_packages / "01-zephyr-network.pth").write_text(
+    (site_packages / "01-zephyr-platform.pth").write_text(
+        "import pathlib, platform; platform.machine(); "
+        f"pathlib.Path({str(platform_marker)!r}).write_text('loaded', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    (site_packages / "02-zephyr-network.pth").write_text(
         "import pathlib, socket; socket.socket(); "
         f"pathlib.Path({str(escaped_marker)!r}).write_text('escaped', encoding='utf-8')\n",
         encoding="utf-8",
@@ -215,6 +229,7 @@ def test_worker_installs_network_guard_before_venv_pth(tmp_path: Path) -> None:
 
     assert completed.returncode == 2
     assert loaded_marker.read_text(encoding="utf-8") == "loaded"
+    assert platform_marker.read_text(encoding="utf-8") == "loaded"
     assert not escaped_marker.exists()
 
 

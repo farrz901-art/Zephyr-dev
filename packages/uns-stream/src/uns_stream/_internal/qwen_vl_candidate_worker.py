@@ -16,6 +16,7 @@ from typing import Protocol, TypeGuard, cast
 
 _SHA256_LENGTH = 64
 _PROVIDER_VERSION = "2"
+_LOCAL_SOCKET_AUDIT_EVENTS = frozenset({"socket.gethostname"})
 _REQUEST_FIELDS = frozenset(
     {
         "schema_version",
@@ -170,7 +171,7 @@ def _parse_args() -> argparse.Namespace:
 
 def _network_audit_hook(event: str, args: tuple[object, ...]) -> None:
     del args
-    if event.startswith("socket."):
+    if event.startswith("socket.") and event not in _LOCAL_SOCKET_AUDIT_EVENTS:
         raise RuntimeError("network authority is not granted")
 
 

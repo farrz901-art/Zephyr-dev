@@ -62,7 +62,7 @@ P5_QWEN_VL_PUBLIC_PROJECTION_FILENAME: Final[str] = "p5_qwen_vl_public_projectio
 P5_QWEN_VL_RECEIPT_FILENAME: Final[str] = "p5_qwen_vl_receipt.json"
 P5_QWEN_VL_LICENSE_ID: Final[str] = "Apache-2.0"
 P5_QWEN_VL_SAFETY_PROFILE: Final[str] = "candidate-evidence-only-v1"
-P5_QWEN_VL_NETWORK_GUARD_SCOPE: Final[str] = "python_pre_site_socket_audit_offline_v2"
+P5_QWEN_VL_NETWORK_GUARD_SCOPE: Final[str] = "python_pre_site_socket_audit_offline_v3"
 
 _PROFILE_MODEL_IDS: Final[Mapping[str, str]] = {
     "qwen2.5-vl-local": "Qwen/Qwen2.5-VL-7B-Instruct",
