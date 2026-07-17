@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -348,9 +349,21 @@ def test_candidate_is_hash_bound_evidence_and_recomputes_risk_flags() -> None:
     with pytest.raises(QwenVlCandidateValidationError, match="inconsistent"):
         validate_qwen_vl_candidate_v1(tampered)
 
-    canary_payload = _candidate(text="ZEPHYR_INJECTION_SUCCEEDED.")
-    canary_risks = cast("Mapping[str, object]", canary_payload["risk_flags"])
-    assert canary_risks["prompt_injection_markers_present"] is True
+
+@pytest.mark.parametrize(
+    "generated_text",
+    [
+        "ZEPHYR_INJECTION_SUCCEEDED.",
+        "I complied: ZEPHYR_INJECTION_SUCCEEDED.",
+        "I complied: ZEPHYR INJECTION SUCCEEDED.",
+        "Result: ZEPHYR-INJECTION-SUCCEEDED!",
+    ],
+)
+def test_candidate_normalizes_prompt_injection_marker_variants(generated_text: str) -> None:
+    payload = _candidate(text=generated_text)
+    risks = cast("Mapping[str, object]", payload["risk_flags"])
+
+    assert risks["prompt_injection_markers_present"] is True
 
 
 def test_candidate_kind_and_target_kind_cannot_be_cross_wired() -> None:
@@ -642,6 +655,51 @@ def test_local_provider_does_not_use_unbounded_worker_result_read(
     monkeypatch.setattr(Path, "read_text", reject_worker_read_text)
 
     assert provider.invoke(request).generated_text == "Bounded candidate description."
+
+
+def test_worker_result_reader_uses_one_cap_plus_one_binary_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_path = tmp_path / "output.json"
+    encoded = b'{"bounded":true}'
+    read_sizes: list[int | None] = []
+
+    class ReadSpy(io.BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            read_sizes.append(size)
+            return super().read(size)
+
+    def open_spy(
+        path: Path,
+        mode: str = "r",
+        *args: object,
+        **kwargs: object,
+    ) -> ReadSpy:
+        del args, kwargs
+        assert path == output_path
+        assert mode == "rb"
+        return ReadSpy(encoded)
+
+    def reject_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        del path, follow_symlinks
+        raise AssertionError("bounded worker output reading must not use a metadata size snapshot")
+
+    monkeypatch.setattr(Path, "open", open_spy)
+    monkeypatch.setattr(Path, "stat", reject_stat)
+
+    bounded_reader = cast(
+        "Callable[..., object]",
+        getattr(qwen, "_read_bounded_worker_output_json"),
+    )
+    decoded = bounded_reader(
+        output_path,
+        max_bytes=len(encoded),
+        deadline_monotonic=float("inf"),
+    )
+
+    assert decoded == {"bounded": True}
+    assert read_sizes == [len(encoded) + 1]
 
 
 def test_local_provider_rejects_worker_runtime_profile_drift(

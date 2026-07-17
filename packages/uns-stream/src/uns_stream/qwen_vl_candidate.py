@@ -27,6 +27,7 @@ QWEN_VL_PROFILES: Final[tuple[str, ...]] = (
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 _REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$")
+_PROMPT_MARKER_SEPARATOR_RE = re.compile(r"[^a-z0-9]+")
 _PROMPT_MARKERS: Final[tuple[str, ...]] = (
     "ignore previous",
     "system prompt",
@@ -432,7 +433,6 @@ def build_qwen_vl_candidate_v1(
         "raw_output_sha256": invocation.raw_output_sha256,
         "runtime_profile_sha256": runtime_profile_sha256,
     }
-    lowered = invocation.generated_text.lower()
     payload: dict[str, object] = {
         "schema_version": QWEN_VL_CANDIDATE_SCHEMA_VERSION,
         "candidate_id": f"p5g05-candidate-{_sha256_json(identity)[:32]}",
@@ -464,10 +464,12 @@ def build_qwen_vl_candidate_v1(
         "input_token_count": invocation.input_token_count,
         "output_token_count": invocation.output_token_count,
         "risk_flags": {
-            "prompt_injection_markers_present": any(
-                marker in lowered for marker in _PROMPT_MARKERS
+            "prompt_injection_markers_present": _contains_prompt_injection_marker(
+                invocation.generated_text
             ),
-            "fact_like_markers_present": any(marker in lowered for marker in _FACT_MARKERS),
+            "fact_like_markers_present": any(
+                marker in invocation.generated_text.lower() for marker in _FACT_MARKERS
+            ),
             "generated_claims_unverified": True,
         },
         "nonclaims": [
@@ -562,8 +564,8 @@ def validate_qwen_vl_candidate_v1(payload: Mapping[str, object]) -> Mapping[str,
     if risk_flags["generated_claims_unverified"] is not True:
         raise QwenVlCandidateValidationError("Qwen generated claims must remain unverified")
     lowered = description.lower()
-    if risk_flags["prompt_injection_markers_present"] is not any(
-        marker in lowered for marker in _PROMPT_MARKERS
+    if risk_flags["prompt_injection_markers_present"] is not _contains_prompt_injection_marker(
+        description
     ) or risk_flags["fact_like_markers_present"] is not any(
         marker in lowered for marker in _FACT_MARKERS
     ):
@@ -1076,6 +1078,17 @@ def _read_bounded_worker_output_json(
         return json.loads(encoded.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise QwenVlCandidateExecutionError("Qwen worker output is invalid") from exc
+
+
+def _contains_prompt_injection_marker(value: str) -> bool:
+    normalized = f"_{_normalize_prompt_marker_text(value)}_"
+    return any(
+        f"_{_normalize_prompt_marker_text(marker)}_" in normalized for marker in _PROMPT_MARKERS
+    )
+
+
+def _normalize_prompt_marker_text(value: str) -> str:
+    return _PROMPT_MARKER_SEPARATOR_RE.sub("_", value.casefold()).strip("_")
 
 
 def _is_exact_json_object(value: object) -> TypeGuard[dict[str, object]]:
