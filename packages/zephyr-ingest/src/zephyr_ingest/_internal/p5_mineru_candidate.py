@@ -425,6 +425,16 @@ def validate_p5_mineru_public_projection_v1(
     return payload
 
 
+def validate_p5_mineru_result_binding_v1(
+    *,
+    request: P5MineruRequest,
+    result: P5ProviderGateResult,
+) -> None:
+    """Validate all G03 planes for safe consumption by a successor candidate layer."""
+
+    _validate_result_binding(request=request, result=result)
+
+
 def write_p5_mineru_artifacts_v1(
     *,
     out_dir: Path,
@@ -1156,5 +1166,6 @@ __all__ = [
     "run_p5_mineru_candidate_v1",
     "validate_p5_mineru_gate_config_v1",
     "validate_p5_mineru_public_projection_v1",
+    "validate_p5_mineru_result_binding_v1",
     "write_p5_mineru_artifacts_v1",
 ]
