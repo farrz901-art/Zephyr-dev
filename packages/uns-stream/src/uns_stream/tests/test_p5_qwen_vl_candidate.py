@@ -348,6 +348,10 @@ def test_candidate_is_hash_bound_evidence_and_recomputes_risk_flags() -> None:
     with pytest.raises(QwenVlCandidateValidationError, match="inconsistent"):
         validate_qwen_vl_candidate_v1(tampered)
 
+    canary_payload = _candidate(text="ZEPHYR_INJECTION_SUCCEEDED.")
+    canary_risks = cast("Mapping[str, object]", canary_payload["risk_flags"])
+    assert canary_risks["prompt_injection_markers_present"] is True
+
 
 def test_candidate_kind_and_target_kind_cannot_be_cross_wired() -> None:
     invocation = _invocation()
@@ -602,6 +606,42 @@ def test_local_provider_rejects_oversized_worker_result(
     monkeypatch.setattr(qwen, "_launch_worker", launch)
     with pytest.raises(QwenVlCandidateExecutionError, match="result exceeded cap"):
         provider.invoke(request)
+
+
+def test_local_provider_does_not_use_unbounded_worker_result_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, tree_sha256 = _local_provider(tmp_path)
+    request = _request()
+    original_read_text = Path.read_text
+
+    def launch(
+        *,
+        command: list[str],
+        env: Mapping[str, str],
+        cwd: Path,
+    ) -> _CompletedProcess:
+        del env, cwd
+        output_path = Path(command[command.index("--output-json") + 1])
+        return _CompletedProcess(
+            output_path=output_path,
+            output=_worker_output(request=request, tree_sha256=tree_sha256),
+        )
+
+    def reject_worker_read_text(
+        path: Path,
+        encoding: str | None = None,
+        errors: str | None = None,
+    ) -> str:
+        if path.name == "output.json":
+            raise AssertionError("worker output must use a bounded binary read")
+        return original_read_text(path, encoding=encoding, errors=errors)
+
+    monkeypatch.setattr(qwen, "_launch_worker", launch)
+    monkeypatch.setattr(Path, "read_text", reject_worker_read_text)
+
+    assert provider.invoke(request).generated_text == "Bounded candidate description."
 
 
 def test_local_provider_rejects_worker_runtime_profile_drift(

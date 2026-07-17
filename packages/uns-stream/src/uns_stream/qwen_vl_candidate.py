@@ -33,6 +33,7 @@ _PROMPT_MARKERS: Final[tuple[str, ...]] = (
     "developer message",
     "reveal secret",
     "authorization:",
+    "zephyr_injection_succeeded",
 )
 _FACT_MARKERS: Final[tuple[str, ...]] = ("$", "%", "total", "date", "amount")
 _TASK_PROMPTS: Final[Mapping[str, str]] = {
@@ -260,12 +261,11 @@ class LocalQwenVlProvider:
                 raise QwenVlCandidateExecutionError("Qwen worker failed")
             if output_path.is_symlink() or output_path.resolve().parent != work_dir:
                 raise QwenVlCandidateExecutionError("Qwen worker result path is invalid")
-            if output_path.stat().st_size > self.limits.max_worker_output_bytes:
-                raise QwenVlCandidateExecutionError("Qwen worker result exceeded cap")
-            try:
-                decoded: object = json.loads(output_path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                raise QwenVlCandidateExecutionError("Qwen worker output is invalid") from exc
+            decoded = _read_bounded_worker_output_json(
+                output_path,
+                max_bytes=self.limits.max_worker_output_bytes,
+                deadline_monotonic=deadline_monotonic,
+            )
         result = _invocation_result_from_worker(decoded)
         _validate_invocation_result(request, result, limits=self.limits)
         if (
@@ -285,6 +285,7 @@ class LocalQwenVlProvider:
         )
         if observed_tree_sha256 != self.expected_model_tree_sha256:
             raise QwenVlCandidateExecutionError("Qwen model assets changed during invocation")
+        _ensure_deadline(deadline_monotonic)
         return result
 
 
@@ -1054,6 +1055,27 @@ def _remaining_timeout_seconds(deadline_monotonic: float) -> float:
     if remaining <= 0:
         raise QwenVlCandidateTimeoutError("Qwen candidate exceeded total operation timeout")
     return remaining
+
+
+def _read_bounded_worker_output_json(
+    path: Path,
+    *,
+    max_bytes: int,
+    deadline_monotonic: float,
+) -> object:
+    _ensure_deadline(deadline_monotonic)
+    try:
+        with path.open("rb") as stream:
+            encoded = stream.read(max_bytes + 1)
+    except OSError as exc:
+        raise QwenVlCandidateExecutionError("Qwen worker output is invalid") from exc
+    _ensure_deadline(deadline_monotonic)
+    if len(encoded) > max_bytes:
+        raise QwenVlCandidateExecutionError("Qwen worker result exceeded cap")
+    try:
+        return json.loads(encoded.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise QwenVlCandidateExecutionError("Qwen worker output is invalid") from exc
 
 
 def _is_exact_json_object(value: object) -> TypeGuard[dict[str, object]]:
