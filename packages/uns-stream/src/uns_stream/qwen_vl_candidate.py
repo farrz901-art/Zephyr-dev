@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -110,6 +111,8 @@ class QwenVlCandidateLimits:
     max_output_chars: int = 8192
     max_new_tokens: int = 1024
     max_worker_output_bytes: int = 1_000_000
+    max_model_tree_entries: int = 50_000
+    max_model_tree_bytes: int = 64 * 1024 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +134,7 @@ class QwenVlRuntimeProfile:
     provider_version: str
     transformers_version: str
     torch_version: str
+    network_guard_installed_before_site: bool
     python_network_guard_operational: bool
     cuda_runtime_operational: bool
     cuda_device_name: str | None
@@ -175,10 +179,15 @@ class LocalQwenVlProvider:
     def invoke(self, request: QwenVlInvocationRequest) -> QwenVlInvocationResult:
         _validate_limits(self.limits)
         _validate_invocation_request(request, limits=self.limits)
+        if type(self.timeout_ms) is not int or not 1 <= self.timeout_ms <= 900_000:
+            raise QwenVlCandidateValidationError("Qwen timeout_ms is invalid")
+        deadline_monotonic = time.monotonic() + (self.timeout_ms / 1000)
         runtime_python = _validate_absolute_file("runtime Python", self.runtime_python)
         model_root = _validate_model_root(
             self.model_root,
             expected_tree_sha256=self.expected_model_tree_sha256,
+            limits=self.limits,
+            deadline_monotonic=deadline_monotonic,
         )
         temp_root = _validate_temp_root(self.temp_root)
         if self.provider_profile not in QWEN_VL_PROFILES:
@@ -190,9 +199,6 @@ class LocalQwenVlProvider:
             )
         if type(self.allow_gpu) is not bool:
             raise QwenVlCandidateValidationError("Qwen GPU policy is invalid")
-        if type(self.timeout_ms) is not int or not 1 <= self.timeout_ms <= 900_000:
-            raise QwenVlCandidateValidationError("Qwen timeout_ms is invalid")
-
         worker_path = Path(__file__).parent / "_internal" / "qwen_vl_candidate_worker.py"
         if not worker_path.is_file():
             raise QwenVlCandidateExecutionError("Qwen worker is unavailable")
@@ -205,7 +211,7 @@ class LocalQwenVlProvider:
             request_path.write_text(
                 _canonical_json(
                     {
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "image_path": str(image_path),
                         "image_sha256": request.image_sha256,
                         "candidate_kind": request.candidate_kind,
@@ -218,6 +224,8 @@ class LocalQwenVlProvider:
                         "model_tree_sha256": self.expected_model_tree_sha256,
                         "max_new_tokens": self.limits.max_new_tokens,
                         "max_output_chars": self.limits.max_output_chars,
+                        "max_model_tree_entries": self.limits.max_model_tree_entries,
+                        "max_model_tree_bytes": self.limits.max_model_tree_bytes,
                         "allow_gpu": self.allow_gpu,
                     }
                 ),
@@ -226,6 +234,7 @@ class LocalQwenVlProvider:
             command = [
                 str(runtime_python),
                 "-I",
+                "-S",
                 str(worker_path),
                 "--model-root",
                 str(model_root),
@@ -240,7 +249,7 @@ class LocalQwenVlProvider:
                 cwd=work_dir,
             )
             try:
-                process.communicate(timeout=self.timeout_ms / 1000)
+                process.communicate(timeout=_remaining_timeout_seconds(deadline_monotonic))
             except subprocess.TimeoutExpired as exc:
                 _cancel_process_tree(process)
                 raise QwenVlCandidateTimeoutError("Qwen worker exceeded timeout") from exc
@@ -263,11 +272,17 @@ class LocalQwenVlProvider:
             result.runtime_profile.model_id != self.model_id
             or result.runtime_profile.model_revision != self.model_revision
             or result.runtime_profile.model_tree_sha256 != self.expected_model_tree_sha256
+            or result.runtime_profile.network_guard_installed_before_site is not True
             or result.runtime_profile.python_network_guard_operational is not True
             or result.runtime_profile.cuda_runtime_operational is not self.allow_gpu
         ):
             raise QwenVlCandidateExecutionError("Qwen worker runtime profile is not approved")
-        observed_tree_sha256 = sha256_directory_tree_v1(model_root)
+        observed_tree_sha256 = sha256_directory_tree_v1(
+            model_root,
+            max_entries=self.limits.max_model_tree_entries,
+            max_bytes=self.limits.max_model_tree_bytes,
+            deadline_monotonic=deadline_monotonic,
+        )
         if observed_tree_sha256 != self.expected_model_tree_sha256:
             raise QwenVlCandidateExecutionError("Qwen model assets changed during invocation")
         return result
@@ -310,7 +325,17 @@ def resolve_qwen_vl_external_path_v1(
     return value.expanduser().absolute()
 
 
-def sha256_directory_tree_v1(root: Path) -> str:
+def sha256_directory_tree_v1(
+    root: Path,
+    *,
+    max_entries: int = 50_000,
+    max_bytes: int = 64 * 1024 * 1024 * 1024,
+    deadline_monotonic: float | None = None,
+) -> str:
+    if type(max_entries) is not int or not 1 <= max_entries <= 1_000_000:
+        raise QwenVlCandidateValidationError("Qwen model tree entry cap is invalid")
+    if type(max_bytes) is not int or not 1 <= max_bytes <= 1024 * 1024 * 1024 * 1024:
+        raise QwenVlCandidateValidationError("Qwen model tree byte cap is invalid")
     expanded = root.expanduser()
     if _path_has_link_or_junction_component(expanded):
         raise QwenVlCandidateValidationError("Qwen model root is invalid")
@@ -318,18 +343,26 @@ def sha256_directory_tree_v1(root: Path) -> str:
     if not resolved.is_dir():
         raise QwenVlCandidateValidationError("Qwen model root is invalid")
     digest = hashlib.sha256()
-    entries = sorted(resolved.rglob("*"))
-    if any(_is_link_or_junction(path) for path in entries):
-        raise QwenVlCandidateValidationError("Qwen model tree cannot contain links or junctions")
-    files = [path for path in entries if path.is_file()]
+    files = _bounded_model_tree_files(
+        resolved,
+        max_entries=max_entries,
+        max_bytes=max_bytes,
+        deadline_monotonic=deadline_monotonic,
+    )
     if not files:
         raise QwenVlCandidateValidationError("Qwen model root is empty")
+    observed_bytes = 0
     for path in files:
+        _ensure_deadline(deadline_monotonic)
         relative = path.relative_to(resolved).as_posix()
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
         with path.open("rb") as stream:
             while chunk := stream.read(1024 * 1024):
+                _ensure_deadline(deadline_monotonic)
+                observed_bytes += len(chunk)
+                if observed_bytes > max_bytes:
+                    raise QwenVlCandidateValidationError("Qwen model tree exceeds byte cap")
                 digest.update(chunk)
         digest.update(b"\0")
     return digest.hexdigest()
@@ -371,6 +404,9 @@ def build_qwen_vl_candidate_v1(
         "provider_version": invocation.runtime_profile.provider_version,
         "transformers_version": invocation.runtime_profile.transformers_version,
         "torch_version": invocation.runtime_profile.torch_version,
+        "network_guard_installed_before_site": (
+            invocation.runtime_profile.network_guard_installed_before_site
+        ),
         "python_network_guard_operational": (
             invocation.runtime_profile.python_network_guard_operational
         ),
@@ -660,6 +696,8 @@ def _validate_invocation_result_shape(result: QwenVlInvocationResult) -> None:
             raise QwenVlCandidateValidationError(f"Qwen runtime {name} is invalid")
     if type(result.runtime_profile.cuda_runtime_operational) is not bool:
         raise QwenVlCandidateValidationError("Qwen CUDA runtime status is invalid")
+    if result.runtime_profile.network_guard_installed_before_site is not True:
+        raise QwenVlCandidateValidationError("Qwen pre-site network guard is not operational")
     if result.runtime_profile.python_network_guard_operational is not True:
         raise QwenVlCandidateValidationError("Qwen Python network guard is not operational")
     device_name = result.runtime_profile.cuda_device_name
@@ -689,6 +727,7 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
         "provider_version",
         "transformers_version",
         "torch_version",
+        "network_guard_installed_before_site",
         "python_network_guard_operational",
         "cuda_runtime_operational",
         "cuda_device_name",
@@ -725,7 +764,10 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
         )
     ):
         raise QwenVlCandidateExecutionError("Qwen worker runtime profile types are invalid")
-    if profile["python_network_guard_operational"] is not True:
+    if (
+        profile["network_guard_installed_before_site"] is not True
+        or profile["python_network_guard_operational"] is not True
+    ):
         raise QwenVlCandidateExecutionError("Qwen worker network guard is not operational")
     if type(profile["cuda_runtime_operational"]) is not bool or (
         profile["cuda_device_name"] is not None and not isinstance(profile["cuda_device_name"], str)
@@ -744,6 +786,7 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
                 provider_version=cast("str", profile["provider_version"]),
                 transformers_version=cast("str", profile["transformers_version"]),
                 torch_version=cast("str", profile["torch_version"]),
+                network_guard_installed_before_site=True,
                 python_network_guard_operational=True,
                 cuda_runtime_operational=profile["cuda_runtime_operational"],
                 cuda_device_name=profile["cuda_device_name"],
@@ -756,7 +799,13 @@ def _invocation_result_from_worker(value: object) -> QwenVlInvocationResult:
         raise QwenVlCandidateExecutionError("Qwen worker output is malformed") from exc
 
 
-def _validate_model_root(root: Path, *, expected_tree_sha256: str) -> Path:
+def _validate_model_root(
+    root: Path,
+    *,
+    expected_tree_sha256: str,
+    limits: QwenVlCandidateLimits,
+    deadline_monotonic: float,
+) -> Path:
     if not _SHA256_RE.fullmatch(expected_tree_sha256):
         raise QwenVlCandidateValidationError("Qwen expected model tree hash is invalid")
     expanded = root.expanduser()
@@ -765,7 +814,12 @@ def _validate_model_root(root: Path, *, expected_tree_sha256: str) -> Path:
     resolved = expanded.resolve()
     if not resolved.is_dir():
         raise QwenVlCandidateValidationError("Qwen model root is invalid")
-    observed = sha256_directory_tree_v1(expanded)
+    observed = sha256_directory_tree_v1(
+        expanded,
+        max_entries=limits.max_model_tree_entries,
+        max_bytes=limits.max_model_tree_bytes,
+        deadline_monotonic=deadline_monotonic,
+    )
     if observed != expected_tree_sha256:
         raise QwenVlCandidateValidationError("Qwen model tree hash is not approved")
     return resolved
@@ -798,6 +852,13 @@ def _validate_limits(limits: QwenVlCandidateLimits) -> None:
         ("max_output_chars", limits.max_output_chars, 1, 8192),
         ("max_new_tokens", limits.max_new_tokens, 1, 8192),
         ("max_worker_output_bytes", limits.max_worker_output_bytes, 1, 10_000_000),
+        ("max_model_tree_entries", limits.max_model_tree_entries, 1, 1_000_000),
+        (
+            "max_model_tree_bytes",
+            limits.max_model_tree_bytes,
+            1,
+            1024 * 1024 * 1024 * 1024,
+        ),
     ):
         if type(value) is not int or not lower <= value <= upper:
             raise QwenVlCandidateValidationError(f"Qwen {name} is invalid")
@@ -942,6 +1003,57 @@ def _is_link_or_junction(path: Path) -> bool:
 def _path_has_link_or_junction_component(path: Path) -> bool:
     absolute = path.absolute()
     return any(_is_link_or_junction(candidate) for candidate in (absolute, *absolute.parents))
+
+
+def _bounded_model_tree_files(
+    root: Path,
+    *,
+    max_entries: int,
+    max_bytes: int,
+    deadline_monotonic: float | None,
+) -> list[Path]:
+    files: list[Path] = []
+    entry_count = 0
+    observed_bytes = 0
+    for raw_directory, directory_names, file_names in os.walk(root, followlinks=False):
+        _ensure_deadline(deadline_monotonic)
+        directory_names.sort()
+        file_names.sort()
+        directory = Path(raw_directory)
+        for name in directory_names:
+            entry_count += 1
+            candidate = directory / name
+            if entry_count > max_entries:
+                raise QwenVlCandidateValidationError("Qwen model tree exceeds entry cap")
+            if _is_link_or_junction(candidate):
+                raise QwenVlCandidateValidationError(
+                    "Qwen model tree cannot contain links or junctions"
+                )
+        for name in file_names:
+            entry_count += 1
+            candidate = directory / name
+            if entry_count > max_entries:
+                raise QwenVlCandidateValidationError("Qwen model tree exceeds entry cap")
+            if _is_link_or_junction(candidate) or not candidate.is_file():
+                raise QwenVlCandidateValidationError("Qwen model tree contains an invalid entry")
+            observed_bytes += candidate.stat().st_size
+            if observed_bytes > max_bytes:
+                raise QwenVlCandidateValidationError("Qwen model tree exceeds byte cap")
+            files.append(candidate)
+    files.sort(key=lambda path: path.relative_to(root).as_posix())
+    return files
+
+
+def _ensure_deadline(deadline_monotonic: float | None) -> None:
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        raise QwenVlCandidateTimeoutError("Qwen candidate exceeded total operation timeout")
+
+
+def _remaining_timeout_seconds(deadline_monotonic: float) -> float:
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        raise QwenVlCandidateTimeoutError("Qwen candidate exceeded total operation timeout")
+    return remaining
 
 
 def _is_exact_json_object(value: object) -> TypeGuard[dict[str, object]]:

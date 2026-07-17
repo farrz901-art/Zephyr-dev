@@ -62,7 +62,7 @@ P5_QWEN_VL_PUBLIC_PROJECTION_FILENAME: Final[str] = "p5_qwen_vl_public_projectio
 P5_QWEN_VL_RECEIPT_FILENAME: Final[str] = "p5_qwen_vl_receipt.json"
 P5_QWEN_VL_LICENSE_ID: Final[str] = "Apache-2.0"
 P5_QWEN_VL_SAFETY_PROFILE: Final[str] = "candidate-evidence-only-v1"
-P5_QWEN_VL_NETWORK_GUARD_SCOPE: Final[str] = "python_socket_audit_offline_v1"
+P5_QWEN_VL_NETWORK_GUARD_SCOPE: Final[str] = "python_pre_site_socket_audit_offline_v2"
 
 _PROFILE_MODEL_IDS: Final[Mapping[str, str]] = {
     "qwen2.5-vl-local": "Qwen/Qwen2.5-VL-7B-Instruct",
@@ -97,7 +97,7 @@ class P5QwenVlGateConfig:
     model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct"
     model_revision: str = "operator-pinned"
     expected_model_tree_sha256: str = ""
-    expected_provider_version: str = "1"
+    expected_provider_version: str = "2"
     expected_transformers_version: str = ""
     expected_torch_version: str = ""
     runtime_python: Path | None = None
@@ -199,7 +199,7 @@ def validate_p5_qwen_vl_gate_config_v1(config: P5QwenVlGateConfig) -> P5QwenVlGa
         raise P5ProviderGateValidationError("Qwen-VL model revision is invalid")
     if config.enabled and not _SHA256_RE.fullmatch(config.expected_model_tree_sha256):
         raise P5ProviderGateValidationError("Qwen-VL model tree hash is required")
-    if config.expected_provider_version != "1":
+    if config.expected_provider_version != "2":
         raise P5ProviderGateValidationError("Qwen-VL provider version is not registered")
     if config.enabled and any(
         not 1 <= len(value) <= 128
@@ -355,8 +355,14 @@ def _build_result(
         "runtime_profile": runtime_profile_payload,
         "runtime_profile_sha256": candidate["runtime_profile_sha256"],
         "network_guard_scope": P5_QWEN_VL_NETWORK_GUARD_SCOPE,
+        "network_guard_installed_before_site": (
+            runtime_profile.network_guard_installed_before_site
+        ),
         "python_network_guard_operational": runtime_profile.python_network_guard_operational,
         "os_network_isolation_proven": False,
+        "total_operation_deadline_enforced": True,
+        "model_tree_entry_cap": config.limits.max_model_tree_entries,
+        "model_tree_byte_cap": config.limits.max_model_tree_bytes,
         "provider_profile": config.provider_profile,
         "model_id": config.model_id,
         "model_revision": config.model_revision,
@@ -404,8 +410,14 @@ def _build_result(
         "model_download_authority_granted": False,
         "network_authority_granted": False,
         "network_guard_scope": P5_QWEN_VL_NETWORK_GUARD_SCOPE,
+        "network_guard_installed_before_site": (
+            runtime_profile.network_guard_installed_before_site
+        ),
         "python_network_guard_operational": runtime_profile.python_network_guard_operational,
         "os_network_isolation_proven": False,
+        "total_operation_deadline_enforced": True,
+        "model_tree_entry_cap": config.limits.max_model_tree_entries,
+        "model_tree_byte_cap": config.limits.max_model_tree_bytes,
         "gpu_authority_granted": config.allow_gpu,
         "caps_enforced": True,
         "public_output_written": False,
@@ -528,8 +540,12 @@ def validate_p5_qwen_vl_result_binding_v1(
         "runtime_profile": dict(runtime_profile),
         "runtime_profile_sha256": candidate["runtime_profile_sha256"],
         "network_guard_scope": P5_QWEN_VL_NETWORK_GUARD_SCOPE,
+        "network_guard_installed_before_site": True,
         "python_network_guard_operational": True,
         "os_network_isolation_proven": False,
+        "total_operation_deadline_enforced": True,
+        "model_tree_entry_cap": config.limits.max_model_tree_entries,
+        "model_tree_byte_cap": config.limits.max_model_tree_bytes,
         "provider_profile": config.provider_profile,
         "model_id": config.model_id,
         "model_revision": config.model_revision,
@@ -586,8 +602,12 @@ def validate_p5_qwen_vl_result_binding_v1(
         "model_download_authority_granted": False,
         "network_authority_granted": False,
         "network_guard_scope": P5_QWEN_VL_NETWORK_GUARD_SCOPE,
+        "network_guard_installed_before_site": True,
         "python_network_guard_operational": True,
         "os_network_isolation_proven": False,
+        "total_operation_deadline_enforced": True,
+        "model_tree_entry_cap": config.limits.max_model_tree_entries,
+        "model_tree_byte_cap": config.limits.max_model_tree_bytes,
         "gpu_authority_granted": config.allow_gpu,
         "caps_enforced": True,
         "public_output_written": False,
@@ -701,8 +721,12 @@ def write_p5_qwen_vl_artifacts_v1(
             "DocTree_reconciliation": False,
             "network_authority": False,
             "network_guard_scope": P5_QWEN_VL_NETWORK_GUARD_SCOPE,
+            "network_guard_installed_before_site": True,
             "os_network_isolation_proven": False,
             "model_download_authority": False,
+            "total_operation_deadline_enforced": True,
+            "model_tree_entry_cap": config.limits.max_model_tree_entries,
+            "model_tree_byte_cap": config.limits.max_model_tree_bytes,
         },
     )
     try:
@@ -791,6 +815,7 @@ def _validate_runtime_profile(
         or profile.provider_version != config.expected_provider_version
         or profile.transformers_version != config.expected_transformers_version
         or profile.torch_version != config.expected_torch_version
+        or profile.network_guard_installed_before_site is not True
         or profile.python_network_guard_operational is not True
         or profile.cuda_runtime_operational is not config.allow_gpu
     ):
@@ -807,6 +832,7 @@ def _validate_runtime_profile_mapping(
             "provider_version",
             "transformers_version",
             "torch_version",
+            "network_guard_installed_before_site",
             "python_network_guard_operational",
             "cuda_runtime_operational",
             "cuda_device_name",
@@ -831,6 +857,7 @@ def _validate_runtime_profile_mapping(
         "model_id": config.model_id,
         "model_revision": config.model_revision,
         "model_tree_sha256": config.expected_model_tree_sha256,
+        "network_guard_installed_before_site": True,
         "python_network_guard_operational": True,
         "cuda_runtime_operational": config.allow_gpu,
     }
@@ -845,6 +872,7 @@ def _runtime_profile_payload(profile: QwenVlRuntimeProfile) -> dict[str, object]
         "provider_version": profile.provider_version,
         "transformers_version": profile.transformers_version,
         "torch_version": profile.torch_version,
+        "network_guard_installed_before_site": profile.network_guard_installed_before_site,
         "python_network_guard_operational": profile.python_network_guard_operational,
         "cuda_runtime_operational": profile.cuda_runtime_operational,
         "cuda_device_name": profile.cuda_device_name,
@@ -861,6 +889,13 @@ def _validate_limits(limits: QwenVlCandidateLimits) -> None:
         ("max_output_chars", limits.max_output_chars, 1, 8192),
         ("max_new_tokens", limits.max_new_tokens, 1, 8192),
         ("max_worker_output_bytes", limits.max_worker_output_bytes, 1, 10_000_000),
+        ("max_model_tree_entries", limits.max_model_tree_entries, 1, 1_000_000),
+        (
+            "max_model_tree_bytes",
+            limits.max_model_tree_bytes,
+            1,
+            1024 * 1024 * 1024 * 1024,
+        ),
     ):
         if type(value) is not int or not lower <= value <= upper:
             raise P5ProviderGateValidationError(f"Qwen-VL {name} is outside the accepted bound")

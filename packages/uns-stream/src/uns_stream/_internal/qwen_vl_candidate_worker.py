@@ -7,6 +7,7 @@ import hashlib
 import importlib
 import importlib.metadata
 import json
+import os
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Protocol, TypeGuard, cast
 
 _SHA256_LENGTH = 64
-_PROVIDER_VERSION = "1"
+_PROVIDER_VERSION = "2"
 _REQUEST_FIELDS = frozenset(
     {
         "schema_version",
@@ -30,6 +31,8 @@ _REQUEST_FIELDS = frozenset(
         "model_tree_sha256",
         "max_new_tokens",
         "max_output_chars",
+        "max_model_tree_entries",
+        "max_model_tree_bytes",
         "allow_gpu",
     }
 )
@@ -184,6 +187,20 @@ def _assert_python_network_guard_operational() -> None:
     raise RuntimeError("Python network guard is not operational")
 
 
+def _activate_runtime_site_after_network_guard() -> None:
+    if (
+        sys.flags.isolated != 1
+        or sys.flags.no_site != 1
+        or sys.flags.no_user_site != 1
+        or not sys.flags.safe_path
+        or "site" in sys.modules
+    ):
+        raise RuntimeError("worker did not start in pre-site isolated mode")
+    import site
+
+    site.main()
+
+
 def _load_request(request_path: Path, output_path: Path) -> dict[str, object]:
     request = request_path.expanduser().resolve()
     output = output_path.expanduser().resolve()
@@ -207,7 +224,7 @@ def _load_request(request_path: Path, output_path: Path) -> dict[str, object]:
 
 
 def _validate_request(request: dict[str, object], *, work_dir: Path) -> None:
-    if request["schema_version"] != 1:
+    if request["schema_version"] != 2:
         raise RuntimeError("worker request is invalid")
     for name in (
         "image_path",
@@ -249,6 +266,8 @@ def _validate_request(request: dict[str, object], *, work_dir: Path) -> None:
     for name, lower, upper in (
         ("max_new_tokens", 1, 8192),
         ("max_output_chars", 1, 8192),
+        ("max_model_tree_entries", 1, 1_000_000),
+        ("max_model_tree_bytes", 1, 1024 * 1024 * 1024 * 1024),
     ):
         limit_value = request[name]
         if type(limit_value) is not int or not lower <= limit_value <= upper:
@@ -275,7 +294,14 @@ def _validate_model_root(model_root: Path, request: Mapping[str, object]) -> Pat
     resolved = expanded.resolve()
     if not resolved.is_dir():
         raise RuntimeError("registered model root is invalid")
-    if _sha256_directory_tree(expanded) != request["model_tree_sha256"]:
+    if (
+        _sha256_directory_tree(
+            expanded,
+            max_entries=cast("int", request["max_model_tree_entries"]),
+            max_bytes=cast("int", request["max_model_tree_bytes"]),
+        )
+        != request["model_tree_sha256"]
+    ):
         raise RuntimeError("registered model tree is invalid")
     return resolved
 
@@ -381,6 +407,7 @@ def _run_model(model_root: Path, request: Mapping[str, object]) -> dict[str, obj
             "provider_version": _PROVIDER_VERSION,
             "transformers_version": transformers_version,
             "torch_version": torch_version,
+            "network_guard_installed_before_site": True,
             "python_network_guard_operational": True,
             "cuda_runtime_operational": cuda_operational,
             "cuda_device_name": device_name,
@@ -404,21 +431,31 @@ def _write_output(path: Path, payload: Mapping[str, object]) -> None:
     temporary.replace(path)
 
 
-def _sha256_directory_tree(root: Path) -> str:
+def _sha256_directory_tree(
+    root: Path,
+    *,
+    max_entries: int,
+    max_bytes: int,
+) -> str:
     digest = hashlib.sha256()
     resolved = root.resolve()
-    entries = sorted(resolved.rglob("*"))
-    if any(_is_link_or_junction(path) for path in entries):
-        raise RuntimeError("registered model tree contains a link or junction")
-    files = [path for path in entries if path.is_file()]
+    files = _bounded_model_tree_files(
+        resolved,
+        max_entries=max_entries,
+        max_bytes=max_bytes,
+    )
     if not files:
         raise RuntimeError("registered model root is empty")
+    observed_bytes = 0
     for path in files:
         relative = path.relative_to(resolved).as_posix()
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                observed_bytes += len(chunk)
+                if observed_bytes > max_bytes:
+                    raise RuntimeError("registered model tree exceeds byte cap")
                 digest.update(chunk)
         digest.update(b"\0")
     return digest.hexdigest()
@@ -454,14 +491,58 @@ def _path_has_link_or_junction_component(path: Path) -> bool:
     return any(_is_link_or_junction(candidate) for candidate in (absolute, *absolute.parents))
 
 
+def _bounded_model_tree_files(
+    root: Path,
+    *,
+    max_entries: int,
+    max_bytes: int,
+) -> list[Path]:
+    files: list[Path] = []
+    entry_count = 0
+    observed_bytes = 0
+    for raw_directory, directory_names, file_names in os.walk(root, followlinks=False):
+        directory_names.sort()
+        file_names.sort()
+        directory = Path(raw_directory)
+        for name in directory_names:
+            entry_count += 1
+            candidate = directory / name
+            if entry_count > max_entries:
+                raise RuntimeError("registered model tree exceeds entry cap")
+            if _is_link_or_junction(candidate):
+                raise RuntimeError("registered model tree contains a link or junction")
+        for name in file_names:
+            entry_count += 1
+            candidate = directory / name
+            if entry_count > max_entries:
+                raise RuntimeError("registered model tree exceeds entry cap")
+            if _is_link_or_junction(candidate) or not candidate.is_file():
+                raise RuntimeError("registered model tree contains an invalid entry")
+            observed_bytes += candidate.stat().st_size
+            if observed_bytes > max_bytes:
+                raise RuntimeError("registered model tree exceeds byte cap")
+            files.append(candidate)
+    files.sort(key=lambda path: path.relative_to(root).as_posix())
+    return files
+
+
 def _main() -> int:
     args = _parse_args()
     sys.addaudithook(_network_audit_hook)
     _assert_python_network_guard_operational()
+    _activate_runtime_site_after_network_guard()
+    _assert_python_network_guard_operational()
     request = _load_request(args.request_json, args.output_json)
     model_root = _validate_model_root(args.model_root, request)
     result = _run_model(model_root, request)
-    if _sha256_directory_tree(model_root) != request["model_tree_sha256"]:
+    if (
+        _sha256_directory_tree(
+            model_root,
+            max_entries=cast("int", request["max_model_tree_entries"]),
+            max_bytes=cast("int", request["max_model_tree_bytes"]),
+        )
+        != request["model_tree_sha256"]
+    ):
         raise RuntimeError("registered model tree changed during invocation")
     _write_output(args.output_json, result)
     return 0

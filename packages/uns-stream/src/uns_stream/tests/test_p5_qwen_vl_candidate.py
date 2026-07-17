@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
+import venv
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -67,9 +68,10 @@ def _request(
 
 def _profile(*, tree_sha256: str = "a" * 64) -> QwenVlRuntimeProfile:
     return QwenVlRuntimeProfile(
-        provider_version="1",
+        provider_version="2",
         transformers_version="4.57.0",
         torch_version="2.8.0",
+        network_guard_installed_before_site=True,
         python_network_guard_operational=True,
         cuda_runtime_operational=False,
         cuda_device_name=None,
@@ -162,6 +164,59 @@ def test_worker_rejects_all_socket_authority_including_loopback() -> None:
         )
 
 
+def test_worker_installs_network_guard_before_venv_pth(tmp_path: Path) -> None:
+    runtime_root = tmp_path / "runtime"
+    venv.EnvBuilder(with_pip=False).create(runtime_root)
+    runtime_python = runtime_root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    site_query = subprocess.run(
+        [
+            str(runtime_python),
+            "-c",
+            "import site; print(site.getsitepackages()[0])",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    site_packages = Path(site_query.stdout.strip())
+    loaded_marker = tmp_path / "pth-loaded.txt"
+    escaped_marker = tmp_path / "network-escaped.txt"
+    (site_packages / "00-zephyr-loaded.pth").write_text(
+        "import pathlib; "
+        f"pathlib.Path({str(loaded_marker)!r}).write_text('loaded', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    (site_packages / "01-zephyr-network.pth").write_text(
+        "import pathlib, socket; socket.socket(); "
+        f"pathlib.Path({str(escaped_marker)!r}).write_text('escaped', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    worker_path = Path(worker.__file__).resolve()
+    completed = subprocess.run(
+        [
+            str(runtime_python),
+            "-I",
+            "-S",
+            str(worker_path),
+            "--model-root",
+            str(tmp_path / "missing-model"),
+            "--request-json",
+            str(tmp_path / "missing-request.json"),
+            "--output-json",
+            str(tmp_path / "output.json"),
+        ],
+        check=False,
+        capture_output=True,
+        cwd=tmp_path,
+        timeout=30,
+    )
+
+    assert completed.returncode == 2
+    assert loaded_marker.read_text(encoding="utf-8") == "loaded"
+    assert not escaped_marker.exists()
+
+
 def test_external_path_resolution_preserves_links_for_later_rejection(tmp_path: Path) -> None:
     target = tmp_path / "target"
     target.mkdir()
@@ -205,6 +260,20 @@ def test_model_tree_rejects_windows_junction(tmp_path: Path) -> None:
         sha256_directory_tree_v1(model_root)
 
 
+def test_model_tree_hash_enforces_entry_byte_and_deadline_caps(tmp_path: Path) -> None:
+    model_root = tmp_path / "model"
+    model_root.mkdir()
+    (model_root / "config.json").write_bytes(b"{}\n")
+    (model_root / "weights.bin").write_bytes(b"weights")
+
+    with pytest.raises(QwenVlCandidateValidationError, match="entry cap"):
+        sha256_directory_tree_v1(model_root, max_entries=1)
+    with pytest.raises(QwenVlCandidateValidationError, match="byte cap"):
+        sha256_directory_tree_v1(model_root, max_bytes=1)
+    with pytest.raises(QwenVlCandidateTimeoutError, match="total operation timeout"):
+        sha256_directory_tree_v1(model_root, deadline_monotonic=0.0)
+
+
 def test_worker_independently_revalidates_profile_target_and_image_path(
     tmp_path: Path,
 ) -> None:
@@ -212,7 +281,7 @@ def test_worker_independently_revalidates_profile_target_and_image_path(
     image_path = tmp_path / "input.png"
     image_path.write_bytes(_PNG)
     payload: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "image_path": str(image_path),
         "image_sha256": request.image_sha256,
         "candidate_kind": request.candidate_kind,
@@ -225,6 +294,8 @@ def test_worker_independently_revalidates_profile_target_and_image_path(
         "model_tree_sha256": "a" * 64,
         "max_new_tokens": 32,
         "max_output_chars": 128,
+        "max_model_tree_entries": 50_000,
+        "max_model_tree_bytes": 64 * 1024 * 1024 * 1024,
         "allow_gpu": False,
     }
 
@@ -365,6 +436,7 @@ def _worker_output(*, request: QwenVlInvocationRequest, tree_sha256: str) -> dic
             "provider_version": profile.provider_version,
             "transformers_version": profile.transformers_version,
             "torch_version": profile.torch_version,
+            "network_guard_installed_before_site": (profile.network_guard_installed_before_site),
             "python_network_guard_operational": profile.python_network_guard_operational,
             "cuda_runtime_operational": profile.cuda_runtime_operational,
             "cuda_device_name": profile.cuda_device_name,
@@ -416,8 +488,8 @@ def test_local_provider_is_offline_hash_pinned_and_uses_isolated_worker(
     ) -> _CompletedProcess:
         observed_env.update(env)
         observed_cwd.append(cwd)
-        assert command[1] == "-I"
-        assert Path(command[2]).name == "qwen_vl_candidate_worker.py"
+        assert command[1:3] == ["-I", "-S"]
+        assert Path(command[3]).name == "qwen_vl_candidate_worker.py"
         output_path = Path(command[command.index("--output-json") + 1])
         return _CompletedProcess(
             output_path=output_path,
@@ -429,6 +501,7 @@ def test_local_provider_is_offline_hash_pinned_and_uses_isolated_worker(
 
     assert result.generated_text == "Bounded candidate description."
     assert result.runtime_profile.model_tree_sha256 == tree_sha256
+    assert result.runtime_profile.network_guard_installed_before_site is True
     assert result.runtime_profile.python_network_guard_operational is True
     assert observed_cwd
     assert observed_cwd[0].parent == provider.temp_root
