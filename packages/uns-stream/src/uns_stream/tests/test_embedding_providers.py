@@ -27,6 +27,7 @@ def _request(provider_id: str, *, dimensions: int | None = 8) -> EmbeddingProvid
             "deterministic_local": "deterministic-hash-v1",
             "fake_semantic": "fake-semantic-v1",
             "openai_compatible": "text-embedding-test",
+            "qwen3_embedding_local": "Qwen/Qwen3-Embedding-0.6B",
         }[provider_id],
         "input_texts": ["alpha", "beta"],
         "dimensions": dimensions,
@@ -83,6 +84,26 @@ def test_fake_semantic_provider_adapter_is_deterministic() -> None:
     assert result["model"] == "fake-semantic-v1"
     assert len(result["items"]) == 2
     assert all(item["provider_vector_id"] is not None for item in result["items"])
+
+
+def test_qwen_provider_cannot_bypass_isolated_candidate_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = default_embedding_provider_config_v1(
+        provider_id="qwen3_embedding_local",
+        batch_size=2,
+    )
+
+    def _unexpected_urlopen(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        raise AssertionError("Qwen local candidate must not use HTTP")
+
+    monkeypatch.setattr(provider_mod.urllib_request, "urlopen", _unexpected_urlopen)
+    with pytest.raises(ValueError, match="isolated P5-G07 local gate"):
+        run_embedding_provider_request_v1(
+            request=_request("qwen3_embedding_local", dimensions=1024),
+            config=config,
+        )
 
 
 def test_openai_compatible_response_parser_uses_stubbed_stdlib_http(

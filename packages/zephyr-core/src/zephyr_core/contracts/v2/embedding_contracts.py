@@ -13,8 +13,18 @@ from zephyr_core.contracts.v2.module_runtime_contracts import (
 )
 
 EMBEDDING_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
-EmbeddingProviderIdV1 = Literal["deterministic_local", "fake_semantic", "openai_compatible"]
-_KNOWN_EMBEDDING_PROVIDERS = {"deterministic_local", "fake_semantic", "openai_compatible"}
+EmbeddingProviderIdV1 = Literal[
+    "deterministic_local",
+    "fake_semantic",
+    "openai_compatible",
+    "qwen3_embedding_local",
+]
+_KNOWN_EMBEDDING_PROVIDERS = {
+    "deterministic_local",
+    "fake_semantic",
+    "openai_compatible",
+    "qwen3_embedding_local",
+}
 _SECRET_KEY_MARKERS = ("api_key", "apikey", "token", "secret", "password", "passwd", "auth")
 _SECRET_VALUE_PREFIXES = ("sk-",)
 

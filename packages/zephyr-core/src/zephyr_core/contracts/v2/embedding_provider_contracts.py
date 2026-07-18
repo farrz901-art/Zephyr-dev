@@ -20,8 +20,20 @@ from zephyr_core.contracts.v2.module_runtime_contracts import (
 )
 
 EMBEDDING_PROVIDER_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
-EmbeddingProviderIdV1 = Literal["deterministic_local", "fake_semantic", "openai_compatible"]
-_KNOWN_PROVIDER_IDS = {"deterministic_local", "fake_semantic", "openai_compatible"}
+EmbeddingProviderIdV1 = Literal[
+    "deterministic_local",
+    "fake_semantic",
+    "openai_compatible",
+    "qwen3_embedding_local",
+]
+_KNOWN_PROVIDER_IDS = {
+    "deterministic_local",
+    "fake_semantic",
+    "openai_compatible",
+    "qwen3_embedding_local",
+}
+_QWEN3_EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-0.6B"
+_QWEN3_EMBEDDING_DIMENSIONS = 1024
 _SECRET_KEY_MARKERS = ("api_key", "apikey", "token", "secret", "password", "passwd", "auth")
 _SECRET_VALUE_PREFIXES = ("sk-",)
 _ENV_VAR_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
@@ -362,7 +374,15 @@ def validate_embedding_provider_config_v1(
         "live_enabled": _require_bool(payload, "live_enabled"),
         "preserve_metadata": _require_bool(payload, "preserve_metadata"),
     }
-    if provider_id in {"fake_semantic", "openai_compatible"} and not config["model"].strip():
+    if (
+        provider_id
+        in {
+            "fake_semantic",
+            "openai_compatible",
+            "qwen3_embedding_local",
+        }
+        and not config["model"].strip()
+    ):
         raise ValueError("Embedding provider config model must be non-empty for semantic providers")
     if config["dimensions"] is not None and config["dimensions"] <= 0:
         raise ValueError("Embedding provider config dimensions must be positive when provided")
@@ -370,6 +390,28 @@ def validate_embedding_provider_config_v1(
         raise ValueError("Embedding provider config batch_size must be in range 1..2048")
     if config["timeout_seconds"] is not None and config["timeout_seconds"] <= 0:
         raise ValueError("Embedding provider config timeout_seconds must be positive when provided")
+    if provider_id == "qwen3_embedding_local":
+        if config["model"] != _QWEN3_EMBEDDING_MODEL:
+            raise ValueError(
+                f"qwen3_embedding_local provider config model must be '{_QWEN3_EMBEDDING_MODEL}'"
+            )
+        if config["dimensions"] != _QWEN3_EMBEDDING_DIMENSIONS:
+            raise ValueError("qwen3_embedding_local provider config dimensions must be 1024")
+        if not config["normalize"]:
+            raise ValueError("qwen3_embedding_local provider config normalize must be true")
+        if config["live_enabled"]:
+            raise ValueError("qwen3_embedding_local provider config live_enabled must be false")
+        if any(
+            value is not None
+            for value in (
+                config["base_url"],
+                config["api_key_env_var"],
+                config["api_key_ref"],
+            )
+        ):
+            raise ValueError(
+                "qwen3_embedding_local provider config must not define network or credential fields"
+            )
     metadata = _optional_metadata(payload)
     if metadata is not None:
         config["metadata"] = metadata

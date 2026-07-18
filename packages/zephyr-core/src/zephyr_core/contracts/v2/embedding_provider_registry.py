@@ -113,6 +113,26 @@ _DEFAULT_PROVIDER_CONTRACTS_V1: dict[str, EmbeddingProviderContractV1] = {
             "live_enabled_default": False,
         },
     ),
+    "qwen3_embedding_local": _provider_contract(
+        provider_id="qwen3_embedding_local",
+        display_name="Qwen3 Embedding Local Candidate",
+        currently_implemented=True,
+        runtime_ready_by_default=False,
+        requires_network=False,
+        requires_credentials=False,
+        requires_model_download=True,
+        dependency_free=False,
+        deterministic=False,
+        semantic_provider=True,
+        default_model="Qwen/Qwen3-Embedding-0.6B",
+        supported_models=["Qwen/Qwen3-Embedding-0.6B"],
+        supported_dimensions=[1024],
+        notes={
+            "status": "p5_g07_gated_local_candidate",
+            "represented_by": ("packages/uns-stream/src/uns_stream/qwen3_embedding_candidate.py"),
+            "runtime_assets": "external_runtime_plane_only",
+        },
+    ),
 }
 
 
@@ -213,6 +233,24 @@ def resolve_embedding_provider_readiness_v1(
                 "warnings": [],
                 "errors": [],
             }
+        )
+
+    if validated_config["provider_id"] == "qwen3_embedding_local":
+        return _missing_readiness(
+            provider_id="qwen3_embedding_local",
+            live_enabled=False,
+            requires_network=False,
+            requires_credentials=False,
+            credentials_ready=True,
+            dependency_ready=False,
+            model_ready=(
+                validated_config["model"] == "Qwen/Qwen3-Embedding-0.6B"
+                and validated_config["dimensions"] == 1024
+            ),
+            missing_reason=(
+                "runtime readiness is owned by the isolated P5-G07 local candidate gate"
+            ),
+            warnings=["generic provider runtime is intentionally disabled"],
         )
 
     if not validated_config["live_enabled"]:

@@ -165,7 +165,8 @@ def _manifest_metadata(
     metadata: dict[str, Any] = {
         "provider_id": provider_id,
         "model": model,
-        "semantic_provider": provider_id in {"fake_semantic", "openai_compatible"},
+        "semantic_provider": provider_id
+        in {"fake_semantic", "openai_compatible", "qwen3_embedding_local"},
         "live_enabled": readiness["live_enabled"],
         "requires_network": readiness["requires_network"],
         "requires_credentials": readiness["requires_credentials"],

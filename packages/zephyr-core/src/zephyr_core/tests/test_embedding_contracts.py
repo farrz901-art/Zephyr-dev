@@ -202,6 +202,24 @@ def test_embedded_chunk_round_trips() -> None:
     assert restored == payload
 
 
+def test_qwen_embedded_chunk_and_manifest_provider_identity_round_trip() -> None:
+    embedded_chunk = {
+        **_embedded_chunk_payload(),
+        "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+        "embedding_provider": "qwen3_embedding_local",
+    }
+    manifest = {
+        **_manifest_payload(),
+        "provider": "qwen3_embedding_local",
+        "model": "Qwen/Qwen3-Embedding-0.6B",
+    }
+
+    assert validate_embedded_chunk_v1(embedded_chunk)["embedding_provider"] == (
+        "qwen3_embedding_local"
+    )
+    assert validate_embedding_manifest_v1(manifest)["provider"] == "qwen3_embedding_local"
+
+
 def test_embedding_config_round_trips() -> None:
     payload = _config_payload()
     restored = validate_embedding_config_v1(json.loads(json.dumps(payload)))

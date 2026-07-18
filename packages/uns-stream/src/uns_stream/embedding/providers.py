@@ -160,7 +160,10 @@ def _raise_provider_error(provider_id: str, error_code: str) -> None:
 def default_embedding_provider_config_v1(
     *,
     provider_id: Literal[
-        "deterministic_local", "fake_semantic", "openai_compatible"
+        "deterministic_local",
+        "fake_semantic",
+        "openai_compatible",
+        "qwen3_embedding_local",
     ] = "deterministic_local",
     model: str | None = None,
     dimensions: int | None = None,
@@ -176,11 +179,13 @@ def default_embedding_provider_config_v1(
         "deterministic_local": "deterministic-hash-v1",
         "fake_semantic": "fake-semantic-v1",
         "openai_compatible": "text-embedding-3-small",
+        "qwen3_embedding_local": "Qwen/Qwen3-Embedding-0.6B",
     }[provider_id]
     default_dimensions = {
         "deterministic_local": 16,
         "fake_semantic": 16,
         "openai_compatible": None,
+        "qwen3_embedding_local": 1024,
     }[provider_id]
     return validate_embedding_provider_config_v1(
         {
@@ -454,6 +459,10 @@ def run_embedding_provider_request_v1(
         return _deterministic_response(request=validated_request)
     if provider_id == "fake_semantic":
         return _fake_semantic_response(request=validated_request, config=validated_config)
+    if provider_id == "qwen3_embedding_local":
+        raise ValueError(
+            "qwen3_embedding_local provider must run through the isolated P5-G07 local gate"
+        )
     return _openai_compatible_response(
         request=validated_request,
         config=validated_config,

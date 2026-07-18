@@ -13,10 +13,18 @@ pytestmark = [pytest.mark.contract, pytest.mark.fixture]
 def test_default_provider_registry_contains_expected_ids() -> None:
     registry = default_embedding_provider_contract_registry_v1()
 
-    assert set(registry) == {"deterministic_local", "fake_semantic", "openai_compatible"}
+    assert set(registry) == {
+        "deterministic_local",
+        "fake_semantic",
+        "openai_compatible",
+        "qwen3_embedding_local",
+    }
     assert registry["deterministic_local"]["runtime_ready_by_default"] is True
     assert registry["fake_semantic"]["runtime_ready_by_default"] is True
     assert registry["openai_compatible"]["runtime_ready_by_default"] is False
+    assert registry["qwen3_embedding_local"]["runtime_ready_by_default"] is False
+    assert registry["qwen3_embedding_local"]["requires_network"] is False
+    assert registry["qwen3_embedding_local"]["supported_dimensions"] == [1024]
 
 
 def test_deterministic_local_readiness_is_true_without_env() -> None:
@@ -86,6 +94,33 @@ def test_openai_compatible_default_readiness_is_false() -> None:
     assert readiness["runtime_ready"] is False
     assert readiness["missing_reason"] == "live provider is disabled by default"
     assert readiness["warnings"] == ["live provider disabled"]
+
+
+def test_qwen_readiness_is_owned_by_isolated_candidate_gate() -> None:
+    readiness = resolve_embedding_provider_readiness_v1(
+        config={
+            "schema_version": 1,
+            "provider_id": "qwen3_embedding_local",
+            "model": "Qwen/Qwen3-Embedding-0.6B",
+            "dimensions": 1024,
+            "batch_size": 4,
+            "normalize": True,
+            "timeout_seconds": 120.0,
+            "base_url": None,
+            "api_key_env_var": None,
+            "api_key_ref": None,
+            "live_enabled": False,
+            "preserve_metadata": True,
+        }
+    )
+
+    assert readiness["runtime_ready"] is False
+    assert readiness["requires_network"] is False
+    assert readiness["requires_credentials"] is False
+    assert readiness["credentials_ready"] is True
+    assert readiness["dependency_ready"] is False
+    assert readiness["model_ready"] is True
+    assert "P5-G07" in (readiness["missing_reason"] or "")
 
 
 def test_openai_compatible_explicit_config_readiness_is_true_without_network() -> None:

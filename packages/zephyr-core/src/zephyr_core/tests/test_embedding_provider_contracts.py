@@ -83,6 +83,23 @@ def _provider_config() -> EmbeddingProviderConfigV1:
     }
 
 
+def _qwen_provider_config() -> EmbeddingProviderConfigV1:
+    return {
+        "schema_version": EMBEDDING_PROVIDER_CONTRACT_SCHEMA_VERSION,
+        "provider_id": "qwen3_embedding_local",
+        "model": "Qwen/Qwen3-Embedding-0.6B",
+        "dimensions": 1024,
+        "batch_size": 4,
+        "normalize": True,
+        "timeout_seconds": 120.0,
+        "base_url": None,
+        "api_key_env_var": None,
+        "api_key_ref": None,
+        "live_enabled": False,
+        "preserve_metadata": True,
+    }
+
+
 def _provider_readiness() -> EmbeddingProviderReadinessV1:
     return {
         "schema_version": EMBEDDING_PROVIDER_CONTRACT_SCHEMA_VERSION,
@@ -263,6 +280,31 @@ def test_provider_contract_round_trips() -> None:
 def test_provider_config_round_trips() -> None:
     payload = _provider_config()
     assert validate_embedding_provider_config_v1(json.loads(json.dumps(payload))) == payload
+
+
+def test_qwen_provider_config_is_fixed_to_bounded_local_profile() -> None:
+    payload = _qwen_provider_config()
+
+    assert validate_embedding_provider_config_v1(json.loads(json.dumps(payload))) == payload
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {**_qwen_provider_config(), "model": "Qwen/Qwen3-Embedding-8B"},
+        {**_qwen_provider_config(), "dimensions": 512},
+        {**_qwen_provider_config(), "normalize": False},
+        {**_qwen_provider_config(), "live_enabled": True},
+        {**_qwen_provider_config(), "base_url": "https://example.invalid/v1"},
+        {**_qwen_provider_config(), "api_key_env_var": "QWEN_API_KEY"},
+        {**_qwen_provider_config(), "api_key_ref": "vault/qwen"},
+    ],
+)
+def test_qwen_provider_config_rejects_unbounded_or_networked_profiles(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="qwen3_embedding_local"):
+        validate_embedding_provider_config_v1(payload)
 
 
 def test_provider_readiness_round_trips() -> None:
