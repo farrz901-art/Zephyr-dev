@@ -11,6 +11,16 @@ from typing import cast
 import pytest
 
 from uns_stream.qwen3_embedding_candidate import (
+    QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+    QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
+    QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+    QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
+    QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256,
+    QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION,
+    QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+    QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
+    QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
+    QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION,
     DeterministicQwen3EmbeddingProvider,
     Qwen3EmbeddingCandidateExecutionError,
     Qwen3EmbeddingInvocationRequest,
@@ -75,6 +85,7 @@ def _chunk(*, index: int, text: str, source_artifact_id: str) -> dict[str, objec
 def _request() -> P5Qwen3EmbeddingRequest:
     source_artifact_id = "chunks_v1_fixture"
     return P5Qwen3EmbeddingRequest(
+        run_id="run_p5_g07",
         source_ref="source:document/red-team",
         source_artifact_id=source_artifact_id,
         chunks=(
@@ -93,13 +104,7 @@ def _request() -> P5Qwen3EmbeddingRequest:
 
 
 def _config() -> P5Qwen3EmbeddingGateConfig:
-    return enabled_p5_qwen3_embedding_gate_config_v1(
-        model_revision="fixture-revision",
-        expected_model_tree_sha256="0" * 64,
-        expected_sentence_transformers_version="fixture-sentence-transformers",
-        expected_transformers_version="fixture-transformers",
-        expected_torch_version="fixture-torch",
-    )
+    return enabled_p5_qwen3_embedding_gate_config_v1()
 
 
 class _FixtureProvider:
@@ -110,15 +115,27 @@ class _FixtureProvider:
             input_sha256=fixture.input_sha256,
             runtime_profile=Qwen3EmbeddingRuntimeProfile(
                 provider_version="1",
-                sentence_transformers_version="fixture-sentence-transformers",
-                transformers_version="fixture-transformers",
-                torch_version="fixture-torch",
+                python_version=QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+                runtime_python_sha256=QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
+                sentence_transformers_version=(
+                    QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION
+                ),
+                sentence_transformers_record_sha256=(
+                    QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256
+                ),
+                transformers_version=QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION,
+                transformers_record_sha256=(QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256),
+                torch_version=QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
+                torch_record_sha256=QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+                distribution_integrity_verified=True,
                 network_guard_installed_before_site=True,
                 python_network_guard_operational=True,
-                cuda_runtime_operational=False,
+                execution_device="cpu",
+                gpu_used=False,
+                cuda_available=True,
                 model_id="Qwen/Qwen3-Embedding-0.6B",
-                model_revision="fixture-revision",
-                model_tree_sha256="0" * 64,
+                model_revision=QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+                model_tree_sha256=QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
             ),
         )
 
@@ -335,6 +352,78 @@ def test_source_refs_and_chunk_contracts_fail_closed(monkeypatch: pytest.MonkeyP
         run_p5_qwen3_embedding_candidate_v1(config=_config(), request=bad_binding)
 
 
+def test_mixed_source_artifact_kinds_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gate_mod, "_local_provider_from_config", _fixture_provider_factory)
+    request = _request()
+    second = dict(request.chunks[1])
+    second_source = dict(cast("dict[str, object]", second["source"]))
+    second_source["source_artifact_kind"] = "elements"
+    second["source"] = second_source
+
+    with pytest.raises(P5ProviderGateValidationError, match="source artifact kind binding"):
+        run_p5_qwen3_embedding_candidate_v1(
+            config=_config(),
+            request=replace(request, chunks=(request.chunks[0], second)),
+        )
+
+
+def test_embedded_source_kind_and_page_tampering_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run_with_fixture(monkeypatch)
+    first = dict(result.embedded_chunks[0])
+    source = dict(cast("dict[str, object]", first["source"]))
+    source["page_number"] = 99
+    first["source"] = source
+
+    with pytest.raises(P5ProviderGateValidationError, match="chunk binding"):
+        validate_p5_qwen3_embedding_result_binding_v1(
+            request=_request(),
+            result=replace(
+                result,
+                embedded_chunks=(
+                    cast("EmbeddedChunkV1", first),
+                    result.embedded_chunks[1],
+                ),
+            ),
+        )
+
+
+def test_writer_rejects_cross_run_artifact_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(P5ProviderGateValidationError, match="run_id does not match"):
+        write_p5_qwen3_embedding_artifacts_v1(
+            out_dir=tmp_path / "out",
+            run_id="different_run",
+            task_id="task_p5_g07",
+            request=_request(),
+            result=_run_with_fixture(monkeypatch),
+        )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        replace(_config(), model_revision="operator-self-asserted"),
+        replace(_config(), expected_model_tree_sha256="0" * 64),
+        replace(_config(), expected_python_version="3.12.7"),
+        replace(_config(), expected_runtime_python_sha256="0" * 64),
+        replace(_config(), expected_sentence_transformers_version="5.6.1"),
+        replace(_config(), expected_transformers_version="4.57.7"),
+        replace(_config(), expected_torch_version="2.13.1"),
+    ],
+)
+def test_enabled_gate_rejects_nonapproved_runtime_identity(
+    config: P5Qwen3EmbeddingGateConfig,
+) -> None:
+    with pytest.raises(P5ProviderGateValidationError, match="not code-approved"):
+        run_p5_qwen3_embedding_candidate_v1(config=config, request=_request())
+
+
 def test_no_vector_runtime_or_provider_artifact_is_emitted(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -364,16 +453,10 @@ def test_real_qwen3_embedding_selected_corpus_when_external_runtime_is_enabled(
     if os.environ.get("ZEPHYR_QWEN3_EMBEDDING_REAL_TEST") != "1":
         pytest.skip("real Qwen3 embedding fixture requires explicit external runtime opt-in")
     required = {
+        "external_runtime_root": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_EXTERNAL_RUNTIME_ROOT"),
         "runtime_python": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_RUNTIME_PYTHON"),
         "model_root": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_MODEL_ROOT"),
         "temp_root": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_TEMP_ROOT"),
-        "model_revision": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_MODEL_REVISION"),
-        "model_tree_sha256": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_MODEL_TREE_SHA256"),
-        "sentence_transformers_version": os.environ.get(
-            "ZEPHYR_QWEN3_EMBEDDING_SENTENCE_TRANSFORMERS_VERSION"
-        ),
-        "transformers_version": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_TRANSFORMERS_VERSION"),
-        "torch_version": os.environ.get("ZEPHYR_QWEN3_EMBEDDING_TORCH_VERSION"),
     }
     if any(value is None for value in required.values()):
         pytest.fail("all explicit Qwen3 embedding external runtime facts are required")
@@ -382,6 +465,7 @@ def test_real_qwen3_embedding_selected_corpus_when_external_runtime_is_enabled(
     assert not model_root.resolve().is_relative_to(repo_root)
     source_artifact_id = "chunks_v1_real_qwen3"
     request = P5Qwen3EmbeddingRequest(
+        run_id="run-real-p5g07",
         source_ref="source:real-qwen3-selected",
         source_artifact_id=source_artifact_id,
         chunks=tuple(
@@ -396,13 +480,7 @@ def test_real_qwen3_embedding_selected_corpus_when_external_runtime_is_enabled(
         ),
     )
     config = enabled_p5_qwen3_embedding_gate_config_v1(
-        model_revision=cast("str", required["model_revision"]),
-        expected_model_tree_sha256=cast("str", required["model_tree_sha256"]),
-        expected_sentence_transformers_version=cast(
-            "str", required["sentence_transformers_version"]
-        ),
-        expected_transformers_version=cast("str", required["transformers_version"]),
-        expected_torch_version=cast("str", required["torch_version"]),
+        external_runtime_root=Path(cast("str", required["external_runtime_root"])),
         runtime_python=Path(cast("str", required["runtime_python"])),
         model_root=model_root,
         temp_root=Path(cast("str", required["temp_root"])),

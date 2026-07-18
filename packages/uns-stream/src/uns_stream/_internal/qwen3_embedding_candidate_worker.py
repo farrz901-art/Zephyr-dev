@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import importlib
 import importlib.metadata
@@ -18,6 +19,24 @@ _PROVIDER_VERSION = "1"
 _PROVIDER_PROFILE = "qwen3-embedding-0.6b-local-cpu-v1"
 _MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
 _DIMENSIONS = 1024
+_APPROVED_MODEL_REVISION = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+_APPROVED_MODEL_TREE_SHA256 = "bb69b9ce2cf9f59713d0cce393b732a48431a3fe50d63f34306500f7b34d9cbd"
+_APPROVED_PYTHON_VERSION = "3.12.6"
+_APPROVED_RUNTIME_PYTHON_SHA256 = "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238"
+_APPROVED_DISTRIBUTIONS = {
+    "sentence-transformers": (
+        "5.6.0",
+        "0c0d12c96d9271ecac1ac0d28575d609a0c1b79d90a81ebfbc0790869dafe914",
+    ),
+    "transformers": (
+        "4.57.6",
+        "c252b589839f27b8df5c12d7d489265fe420fcd429d00a74cc741f134f8e6e3b",
+    ),
+    "torch": (
+        "2.13.0",
+        "5bde1156b5b350b0ab3d3c5b72db4db79f96c0d93e5f513a901d2d427a188e63",
+    ),
+}
 _LOCAL_SOCKET_AUDIT_EVENTS = frozenset({"socket.gethostname"})
 _REQUEST_FIELDS = frozenset(
     {
@@ -26,6 +45,14 @@ _REQUEST_FIELDS = frozenset(
         "model_id",
         "model_revision",
         "model_tree_sha256",
+        "python_version",
+        "runtime_python_sha256",
+        "sentence_transformers_version",
+        "sentence_transformers_record_sha256",
+        "transformers_version",
+        "transformers_record_sha256",
+        "torch_version",
+        "torch_record_sha256",
         "dimensions",
         "normalize",
         "items",
@@ -149,6 +176,18 @@ def _validate_request(request: Mapping[str, object]) -> None:
         request["schema_version"] != 1
         or request["provider_profile"] != _PROVIDER_PROFILE
         or request["model_id"] != _MODEL_ID
+        or request["model_revision"] != _APPROVED_MODEL_REVISION
+        or request["model_tree_sha256"] != _APPROVED_MODEL_TREE_SHA256
+        or request["python_version"] != _APPROVED_PYTHON_VERSION
+        or request["runtime_python_sha256"] != _APPROVED_RUNTIME_PYTHON_SHA256
+        or request["sentence_transformers_version"]
+        != _APPROVED_DISTRIBUTIONS["sentence-transformers"][0]
+        or request["sentence_transformers_record_sha256"]
+        != _APPROVED_DISTRIBUTIONS["sentence-transformers"][1]
+        or request["transformers_version"] != _APPROVED_DISTRIBUTIONS["transformers"][0]
+        or request["transformers_record_sha256"] != _APPROVED_DISTRIBUTIONS["transformers"][1]
+        or request["torch_version"] != _APPROVED_DISTRIBUTIONS["torch"][0]
+        or request["torch_record_sha256"] != _APPROVED_DISTRIBUTIONS["torch"][1]
         or request["dimensions"] != _DIMENSIONS
         or request["normalize"] is not True
     ):
@@ -231,7 +270,84 @@ def _validate_model_root(model_root: Path, request: Mapping[str, object]) -> Pat
     return resolved
 
 
-def _run_model(model_root: Path, request: Mapping[str, object]) -> dict[str, object]:
+def _validate_runtime_python_identity(request: Mapping[str, object]) -> None:
+    executable = Path(sys.executable).resolve()
+    if (
+        _python_version() != request["python_version"]
+        or _sha256_file(executable) != request["runtime_python_sha256"]
+    ):
+        raise RuntimeError("registered Qwen3 embedding Python runtime is invalid")
+
+
+def _validate_distribution_integrity(request: Mapping[str, object]) -> dict[str, str]:
+    runtime_root = Path(sys.prefix).resolve()
+    observed_records: dict[str, str] = {}
+    for distribution_name, (
+        expected_version,
+        expected_record_sha256,
+    ) in _APPROVED_DISTRIBUTIONS.items():
+        request_version_field = distribution_name.replace("-", "_") + "_version"
+        request_record_field = distribution_name.replace("-", "_") + "_record_sha256"
+        if (
+            request[request_version_field] != expected_version
+            or request[request_record_field] != expected_record_sha256
+        ):
+            raise RuntimeError("registered Qwen3 embedding distribution identity is invalid")
+        try:
+            distribution = importlib.metadata.distribution(distribution_name)
+            if distribution.version != expected_version or distribution.files is None:
+                raise RuntimeError("registered Qwen3 embedding distribution is invalid")
+            record_entries = [
+                entry
+                for entry in distribution.files
+                if entry.name == "RECORD" and ".dist-info" in entry.as_posix()
+            ]
+            if len(record_entries) != 1:
+                raise RuntimeError("registered Qwen3 embedding distribution RECORD is invalid")
+            record_path = Path(str(distribution.locate_file(record_entries[0]))).resolve()
+            if (
+                not record_path.is_relative_to(runtime_root)
+                or _path_has_link_component(record_path)
+                or not record_path.is_file()
+                or _sha256_file(record_path) != expected_record_sha256
+            ):
+                raise RuntimeError("registered Qwen3 embedding distribution RECORD is invalid")
+            hashed_entries = 0
+            for entry in distribution.files:
+                file_hash = entry.hash
+                if file_hash is None:
+                    continue
+                if file_hash.mode != "sha256":
+                    raise RuntimeError("registered Qwen3 embedding distribution hash is invalid")
+                installed_path = Path(str(distribution.locate_file(entry))).resolve()
+                if (
+                    not installed_path.is_relative_to(runtime_root)
+                    or _path_has_link_component(installed_path)
+                    or not installed_path.is_file()
+                ):
+                    raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
+                actual = (
+                    base64.urlsafe_b64encode(bytes.fromhex(_sha256_file(installed_path)))
+                    .rstrip(b"=")
+                    .decode("ascii")
+                )
+                if actual != file_hash.value:
+                    raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
+                hashed_entries += 1
+            if hashed_entries == 0:
+                raise RuntimeError("registered Qwen3 embedding distribution is empty")
+        except (ImportError, importlib.metadata.PackageNotFoundError, OSError) as exc:
+            raise RuntimeError("registered Qwen3 embedding distribution is unavailable") from exc
+        observed_records[distribution_name] = expected_record_sha256
+    return observed_records
+
+
+def _run_model(
+    model_root: Path,
+    request: Mapping[str, object],
+    *,
+    distribution_record_sha256s: Mapping[str, str],
+) -> dict[str, object]:
     try:
         sentence_transformers = importlib.import_module("sentence_transformers")
         torch = cast("_Torch", importlib.import_module("torch"))
@@ -244,9 +360,7 @@ def _run_model(model_root: Path, request: Mapping[str, object]) -> dict[str, obj
         torch_version = importlib.metadata.version("torch")
     except (AttributeError, ImportError, importlib.metadata.PackageNotFoundError) as exc:
         raise RuntimeError("registered Qwen3 embedding runtime is unavailable") from exc
-    if torch.cuda.is_available():
-        # Availability is recorded as an environment fact; execution remains pinned to CPU.
-        pass
+    cuda_available = torch.cuda.is_available()
     model = model_factory(
         str(model_root),
         device="cpu",
@@ -268,12 +382,22 @@ def _run_model(model_root: Path, request: Mapping[str, object]) -> dict[str, obj
         "input_sha256": request["input_sha256"],
         "runtime_profile": {
             "provider_version": _PROVIDER_VERSION,
+            "python_version": _python_version(),
+            "runtime_python_sha256": _sha256_file(Path(sys.executable)),
             "sentence_transformers_version": sentence_transformers_version,
+            "sentence_transformers_record_sha256": distribution_record_sha256s[
+                "sentence-transformers"
+            ],
             "transformers_version": transformers_version,
+            "transformers_record_sha256": distribution_record_sha256s["transformers"],
             "torch_version": torch_version,
+            "torch_record_sha256": distribution_record_sha256s["torch"],
+            "distribution_integrity_verified": True,
             "network_guard_installed_before_site": True,
             "python_network_guard_operational": True,
-            "cuda_runtime_operational": False,
+            "execution_device": "cpu",
+            "gpu_used": False,
+            "cuda_available": cuda_available,
             "model_id": request["model_id"],
             "model_revision": request["model_revision"],
             "model_tree_sha256": request["model_tree_sha256"],
@@ -374,6 +498,18 @@ def _vector_sha256(values: Sequence[float]) -> str:
     return _sha256_json({"dimensions": _DIMENSIONS, "values": list(values)})
 
 
+def _python_version() -> str:
+    return ".".join(str(part) for part in sys.version_info[:3])
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _is_exact_object(value: object) -> TypeGuard[dict[str, object]]:
     return type(value) is dict
 
@@ -400,10 +536,16 @@ def _main() -> int:
     args = _parse_args()
     sys.addaudithook(_network_audit_hook)
     _assert_network_guard_operational()
-    _activate_runtime_site_after_guard()
     request = _load_request(args.request_json, args.output_json)
+    _validate_runtime_python_identity(request)
+    _activate_runtime_site_after_guard()
+    distribution_record_sha256s = _validate_distribution_integrity(request)
     model_root = _validate_model_root(args.model_root, request)
-    result = _run_model(model_root, request)
+    result = _run_model(
+        model_root,
+        request,
+        distribution_record_sha256s=distribution_record_sha256s,
+    )
     _write_output(args.output_json, result)
     return 0
 

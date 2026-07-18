@@ -3,12 +3,20 @@ from __future__ import annotations
 import hashlib
 import inspect
 import math
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Protocol, cast
 
 import pytest
 
 from uns_stream import qwen3_embedding_candidate as candidate_mod
+from uns_stream._internal import qwen3_embedding_candidate_worker as worker_mod
 from uns_stream.qwen3_embedding_candidate import (
+    QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+    QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
+    QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256,
+    QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+    QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
     DeterministicQwen3EmbeddingProvider,
     LocalQwen3EmbeddingProvider,
     Qwen3EmbeddingCandidateValidationError,
@@ -23,6 +31,16 @@ from uns_stream.qwen3_embedding_candidate import (
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+
+class _WorkerRunModel(Protocol):
+    def __call__(
+        self,
+        model_root: Path,
+        request: Mapping[str, object],
+        *,
+        distribution_record_sha256s: Mapping[str, str],
+    ) -> dict[str, object]: ...
 
 
 def _sha256_text(value: str) -> str:
@@ -114,6 +132,7 @@ def test_result_tamper_is_rejected() -> None:
 
 def test_local_provider_rejects_network_download_and_gpu_authority(tmp_path: Path) -> None:
     provider = LocalQwen3EmbeddingProvider(
+        external_runtime_root=tmp_path,
         runtime_python=tmp_path / "python",
         model_root=tmp_path / "model",
         temp_root=tmp_path,
@@ -126,6 +145,35 @@ def test_local_provider_rejects_network_download_and_gpu_authority(tmp_path: Pat
     )
 
     with pytest.raises(Qwen3EmbeddingCandidateValidationError, match="authority"):
+        provider.invoke(_request())
+
+
+def test_local_provider_rejects_nonapproved_model_identity(tmp_path: Path) -> None:
+    provider = LocalQwen3EmbeddingProvider(
+        external_runtime_root=tmp_path,
+        runtime_python=tmp_path / "python",
+        model_root=tmp_path / "model",
+        temp_root=tmp_path,
+        model_revision="operator-self-asserted",
+    )
+
+    with pytest.raises(Qwen3EmbeddingCandidateValidationError, match="code-approved"):
+        provider.invoke(_request())
+
+
+def test_local_provider_rejects_runtime_path_outside_external_root(tmp_path: Path) -> None:
+    external_root = tmp_path / "external-runtime"
+    external_root.mkdir()
+    outside_python = tmp_path / "outside-python.exe"
+    outside_python.write_bytes(b"not-approved")
+    provider = LocalQwen3EmbeddingProvider(
+        external_runtime_root=external_root,
+        runtime_python=outside_python,
+        model_root=external_root / "model",
+        temp_root=external_root,
+    )
+
+    with pytest.raises(Qwen3EmbeddingCandidateValidationError, match="runtime Python is invalid"):
         provider.invoke(_request())
 
 
@@ -171,6 +219,67 @@ def test_worker_installs_network_guard_before_runtime_site_and_model_imports() -
     assert "local_files_only=True" in source
     assert "trust_remote_code=False" in source
     assert 'device="cpu"' in source
+    assert "_validate_runtime_python_identity" in main_source
+    assert "_validate_distribution_integrity" in main_source
+
+
+def test_worker_reports_cuda_availability_without_claiming_gpu_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Cuda:
+        def is_available(self) -> bool:
+            return True
+
+    class _Torch:
+        cuda = _Cuda()
+
+    class _Array:
+        def tolist(self) -> list[list[float]]:
+            return [[1.0] + [0.0] * 1023]
+
+    class _Model:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            del args, kwargs
+
+        def encode(self, texts: list[str], **kwargs: object) -> _Array:
+            del texts, kwargs
+            return _Array()
+
+    class _SentenceTransformers:
+        SentenceTransformer = _Model
+
+    def _import_module(name: str) -> object:
+        return _SentenceTransformers if name == "sentence_transformers" else _Torch()
+
+    monkeypatch.setattr(worker_mod.importlib, "import_module", _import_module)
+
+    def _version(name: str) -> str:
+        del name
+        return "approved"
+
+    monkeypatch.setattr(worker_mod.importlib.metadata, "version", _version)
+    run_model = cast("_WorkerRunModel", getattr(worker_mod, "_run_model"))
+    result = run_model(
+        Path("."),
+        {
+            "items": [{"text": "bounded text"}],
+            "input_sha256": "0" * 64,
+            "model_id": "Qwen/Qwen3-Embedding-0.6B",
+            "model_revision": QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+            "model_tree_sha256": QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
+        },
+        distribution_record_sha256s={
+            "sentence-transformers": (QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256),
+            "transformers": QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
+            "torch": QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+        },
+    )
+    profile = result["runtime_profile"]
+
+    assert isinstance(profile, dict)
+    assert profile["cuda_available"] is True
+    assert profile["execution_device"] == "cpu"
+    assert profile["gpu_used"] is False
 
 
 def test_candidate_source_has_no_network_or_vector_runtime_dependencies() -> None:

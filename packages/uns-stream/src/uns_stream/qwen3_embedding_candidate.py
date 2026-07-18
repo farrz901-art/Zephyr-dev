@@ -26,6 +26,29 @@ QWEN3_EMBEDDING_PROVIDER_ID: Final[str] = "qwen3_embedding_local"
 QWEN3_EMBEDDING_PROVIDER_PROFILE: Final[str] = "qwen3-embedding-0.6b-local-cpu-v1"
 QWEN3_EMBEDDING_MODEL_ID: Final[str] = "Qwen/Qwen3-Embedding-0.6B"
 QWEN3_EMBEDDING_DIMENSIONS: Final[int] = 1024
+QWEN3_EMBEDDING_APPROVED_MODEL_REVISION: Final[str] = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256: Final[str] = (
+    "bb69b9ce2cf9f59713d0cce393b732a48431a3fe50d63f34306500f7b34d9cbd"
+)
+QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION: Final[str] = "3.12.6"
+QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256: Final[str] = (
+    "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238"
+)
+QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION: Final[str] = "5.6.0"
+QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION: Final[str] = "4.57.6"
+QWEN3_EMBEDDING_APPROVED_TORCH_VERSION: Final[str] = "2.13.0"
+QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256: Final[str] = (
+    "0c0d12c96d9271ecac1ac0d28575d609a0c1b79d90a81ebfbc0790869dafe914"
+)
+QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256: Final[str] = (
+    "c252b589839f27b8df5c12d7d489265fe420fcd429d00a74cc741f134f8e6e3b"
+)
+QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256: Final[str] = (
+    "5bde1156b5b350b0ab3d3c5b72db4db79f96c0d93e5f513a901d2d427a188e63"
+)
+QWEN3_EMBEDDING_EXTERNAL_RUNTIME_ROOT_ENV: Final[str] = (
+    "ZEPHYR_QWEN3_EMBEDDING_EXTERNAL_RUNTIME_ROOT"
+)
 QWEN3_EMBEDDING_MODEL_ROOT_ENV: Final[str] = "ZEPHYR_QWEN3_EMBEDDING_MODEL_ROOT"
 QWEN3_EMBEDDING_RUNTIME_PYTHON_ENV: Final[str] = "ZEPHYR_QWEN3_EMBEDDING_RUNTIME_PYTHON"
 QWEN3_EMBEDDING_TEMP_ROOT_ENV: Final[str] = "ZEPHYR_QWEN3_EMBEDDING_TEMP_ROOT"
@@ -81,12 +104,20 @@ class Qwen3EmbeddingInvocationRequest:
 @dataclass(frozen=True, slots=True)
 class Qwen3EmbeddingRuntimeProfile:
     provider_version: str
+    python_version: str
+    runtime_python_sha256: str
     sentence_transformers_version: str
+    sentence_transformers_record_sha256: str
     transformers_version: str
+    transformers_record_sha256: str
     torch_version: str
+    torch_record_sha256: str
+    distribution_integrity_verified: bool
     network_guard_installed_before_site: bool
     python_network_guard_operational: bool
-    cuda_runtime_operational: bool
+    execution_device: str
+    gpu_used: bool
+    cuda_available: bool
     model_id: str
     model_revision: str
     model_tree_sha256: str
@@ -120,12 +151,20 @@ class DeterministicQwen3EmbeddingProvider:
             input_sha256=_request_input_sha256(request),
             runtime_profile=Qwen3EmbeddingRuntimeProfile(
                 provider_version="deterministic-fixture-v1",
+                python_version="not-loaded",
+                runtime_python_sha256="0" * 64,
                 sentence_transformers_version="not-loaded",
+                sentence_transformers_record_sha256="0" * 64,
                 transformers_version="not-loaded",
+                transformers_record_sha256="0" * 64,
                 torch_version="not-loaded",
+                torch_record_sha256="0" * 64,
+                distribution_integrity_verified=False,
                 network_guard_installed_before_site=True,
                 python_network_guard_operational=True,
-                cuda_runtime_operational=False,
+                execution_device="deterministic-fixture",
+                gpu_used=False,
+                cuda_available=False,
                 model_id=QWEN3_EMBEDDING_MODEL_ID,
                 model_revision=self.model_revision,
                 model_tree_sha256=self.model_tree_sha256,
@@ -135,14 +174,19 @@ class DeterministicQwen3EmbeddingProvider:
 
 @dataclass(frozen=True, slots=True)
 class LocalQwen3EmbeddingProvider:
+    external_runtime_root: Path
     runtime_python: Path
     model_root: Path
     temp_root: Path
-    model_revision: str
-    expected_model_tree_sha256: str
-    expected_sentence_transformers_version: str
-    expected_transformers_version: str
-    expected_torch_version: str
+    model_revision: str = QWEN3_EMBEDDING_APPROVED_MODEL_REVISION
+    expected_model_tree_sha256: str = QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256
+    expected_python_version: str = QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION
+    expected_runtime_python_sha256: str = QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256
+    expected_sentence_transformers_version: str = (
+        QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION
+    )
+    expected_transformers_version: str = QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION
+    expected_torch_version: str = QWEN3_EMBEDDING_APPROVED_TORCH_VERSION
     timeout_ms: int = 300_000
     allow_network: bool = False
     allow_model_download: bool = False
@@ -158,26 +202,25 @@ class LocalQwen3EmbeddingProvider:
             raise Qwen3EmbeddingCandidateValidationError(
                 "Qwen3 embedding network, download, and GPU authority must remain disabled"
             )
-        _validate_model_identity(self.model_revision, self.expected_model_tree_sha256)
-        for name, value in (
-            ("sentence-transformers", self.expected_sentence_transformers_version),
-            ("transformers", self.expected_transformers_version),
-            ("torch", self.expected_torch_version),
-        ):
-            if not value or len(value) > 128 or any(character.isspace() for character in value):
-                raise Qwen3EmbeddingCandidateValidationError(
-                    f"Qwen3 embedding expected {name} version is invalid"
-                )
+        _validate_approved_runtime_identity(self)
 
         deadline = time.monotonic() + (self.timeout_ms / 1000)
-        runtime_python = _validate_absolute_file("runtime Python", self.runtime_python)
+        external_runtime_root = _validate_external_runtime_root(self.external_runtime_root)
+        runtime_python = _validate_absolute_file(
+            "runtime Python", self.runtime_python, external_runtime_root=external_runtime_root
+        )
+        if _sha256_file(runtime_python) != self.expected_runtime_python_sha256:
+            raise Qwen3EmbeddingCandidateValidationError(
+                "Qwen3 embedding runtime Python is not the approved executable"
+            )
         model_root = _validate_model_root(
             self.model_root,
+            external_runtime_root=external_runtime_root,
             expected_tree_sha256=self.expected_model_tree_sha256,
             limits=self.limits,
             deadline_monotonic=deadline,
         )
-        temp_root = _validate_temp_root(self.temp_root)
+        temp_root = _validate_temp_root(self.temp_root, external_runtime_root=external_runtime_root)
         worker_path = Path(__file__).parent / "_internal" / "qwen3_embedding_candidate_worker.py"
         if not worker_path.is_file():
             raise Qwen3EmbeddingCandidateExecutionError("Qwen3 embedding worker is unavailable")
@@ -193,6 +236,20 @@ class LocalQwen3EmbeddingProvider:
                         "model_id": QWEN3_EMBEDDING_MODEL_ID,
                         "model_revision": self.model_revision,
                         "model_tree_sha256": self.expected_model_tree_sha256,
+                        "python_version": self.expected_python_version,
+                        "runtime_python_sha256": self.expected_runtime_python_sha256,
+                        "sentence_transformers_version": (
+                            self.expected_sentence_transformers_version
+                        ),
+                        "sentence_transformers_record_sha256": (
+                            QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256
+                        ),
+                        "transformers_version": self.expected_transformers_version,
+                        "transformers_record_sha256": (
+                            QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256
+                        ),
+                        "torch_version": self.expected_torch_version,
+                        "torch_record_sha256": QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
                         "dimensions": request.dimensions,
                         "normalize": request.normalize,
                         "items": [_input_payload(item) for item in request.items],
@@ -246,12 +303,22 @@ class LocalQwen3EmbeddingProvider:
         runtime = result.runtime_profile
         if (
             runtime.provider_version != "1"
+            or runtime.python_version != self.expected_python_version
+            or runtime.runtime_python_sha256 != self.expected_runtime_python_sha256
             or runtime.sentence_transformers_version != self.expected_sentence_transformers_version
+            or runtime.sentence_transformers_record_sha256
+            != QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256
             or runtime.transformers_version != self.expected_transformers_version
+            or runtime.transformers_record_sha256
+            != QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256
             or runtime.torch_version != self.expected_torch_version
+            or runtime.torch_record_sha256 != QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256
+            or runtime.distribution_integrity_verified is not True
             or runtime.network_guard_installed_before_site is not True
             or runtime.python_network_guard_operational is not True
-            or runtime.cuda_runtime_operational is not False
+            or runtime.execution_device != "cpu"
+            or runtime.gpu_used is not False
+            or type(runtime.cuda_available) is not bool
             or runtime.model_id != QWEN3_EMBEDDING_MODEL_ID
             or runtime.model_revision != self.model_revision
             or runtime.model_tree_sha256 != self.expected_model_tree_sha256
@@ -444,12 +511,20 @@ def _invocation_result_from_worker(value: object) -> Qwen3EmbeddingInvocationRes
         raise Qwen3EmbeddingCandidateExecutionError("Qwen3 embedding worker output is invalid")
     runtime_fields = {
         "provider_version",
+        "python_version",
+        "runtime_python_sha256",
         "sentence_transformers_version",
+        "sentence_transformers_record_sha256",
         "transformers_version",
+        "transformers_record_sha256",
         "torch_version",
+        "torch_record_sha256",
+        "distribution_integrity_verified",
         "network_guard_installed_before_site",
         "python_network_guard_operational",
-        "cuda_runtime_operational",
+        "execution_device",
+        "gpu_used",
+        "cuda_available",
         "model_id",
         "model_revision",
         "model_tree_sha256",
@@ -472,18 +547,30 @@ def _invocation_result_from_worker(value: object) -> Qwen3EmbeddingInvocationRes
             input_sha256=cast("str", value["input_sha256"]),
             runtime_profile=Qwen3EmbeddingRuntimeProfile(
                 provider_version=cast("str", runtime_value["provider_version"]),
+                python_version=cast("str", runtime_value["python_version"]),
+                runtime_python_sha256=cast("str", runtime_value["runtime_python_sha256"]),
                 sentence_transformers_version=cast(
                     "str", runtime_value["sentence_transformers_version"]
                 ),
+                sentence_transformers_record_sha256=cast(
+                    "str", runtime_value["sentence_transformers_record_sha256"]
+                ),
                 transformers_version=cast("str", runtime_value["transformers_version"]),
+                transformers_record_sha256=cast("str", runtime_value["transformers_record_sha256"]),
                 torch_version=cast("str", runtime_value["torch_version"]),
+                torch_record_sha256=cast("str", runtime_value["torch_record_sha256"]),
+                distribution_integrity_verified=cast(
+                    "bool", runtime_value["distribution_integrity_verified"]
+                ),
                 network_guard_installed_before_site=cast(
                     "bool", runtime_value["network_guard_installed_before_site"]
                 ),
                 python_network_guard_operational=cast(
                     "bool", runtime_value["python_network_guard_operational"]
                 ),
-                cuda_runtime_operational=cast("bool", runtime_value["cuda_runtime_operational"]),
+                execution_device=cast("str", runtime_value["execution_device"]),
+                gpu_used=cast("bool", runtime_value["gpu_used"]),
+                cuda_available=cast("bool", runtime_value["cuda_available"]),
                 model_id=cast("str", runtime_value["model_id"]),
                 model_revision=cast("str", runtime_value["model_revision"]),
                 model_tree_sha256=cast("str", runtime_value["model_tree_sha256"]),
@@ -511,15 +598,63 @@ def _validate_limits(limits: Qwen3EmbeddingLimits) -> None:
             raise Qwen3EmbeddingCandidateValidationError(f"Qwen3 embedding {name} is invalid")
 
 
-def _validate_model_identity(model_revision: str, tree_sha256: str) -> None:
-    if (
-        not model_revision
-        or len(model_revision) > 256
-        or any(character.isspace() for character in model_revision)
-    ):
-        raise Qwen3EmbeddingCandidateValidationError("Qwen3 embedding model revision is invalid")
-    if not _SHA256_RE.fullmatch(tree_sha256):
-        raise Qwen3EmbeddingCandidateValidationError("Qwen3 embedding model tree hash is invalid")
+def _validate_approved_runtime_identity(provider: LocalQwen3EmbeddingProvider) -> None:
+    approved = (
+        (
+            "model revision",
+            provider.model_revision,
+            QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+        ),
+        (
+            "model tree",
+            provider.expected_model_tree_sha256,
+            QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
+        ),
+        (
+            "Python version",
+            provider.expected_python_version,
+            QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+        ),
+        (
+            "runtime Python",
+            provider.expected_runtime_python_sha256,
+            QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
+        ),
+        (
+            "sentence-transformers version",
+            provider.expected_sentence_transformers_version,
+            QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION,
+        ),
+        (
+            "transformers version",
+            provider.expected_transformers_version,
+            QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION,
+        ),
+        (
+            "torch version",
+            provider.expected_torch_version,
+            QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
+        ),
+    )
+    for name, observed, expected in approved:
+        if observed != expected:
+            raise Qwen3EmbeddingCandidateValidationError(
+                f"Qwen3 embedding {name} is not code-approved"
+            )
+
+
+def _validate_external_runtime_root(value: Path) -> Path:
+    expanded = value.expanduser()
+    if not expanded.is_absolute() or _path_has_link_component(expanded):
+        raise Qwen3EmbeddingCandidateValidationError(
+            "Qwen3 embedding external runtime root is invalid"
+        )
+    resolved = expanded.resolve()
+    if not resolved.is_dir():
+        raise Qwen3EmbeddingCandidateValidationError(
+            "Qwen3 embedding external runtime root is invalid"
+        )
+    return resolved
 
 
 def _validate_ref(name: str, value: str) -> None:
@@ -527,12 +662,12 @@ def _validate_ref(name: str, value: str) -> None:
         raise Qwen3EmbeddingCandidateValidationError(f"Qwen3 embedding {name} is invalid")
 
 
-def _validate_absolute_file(name: str, value: Path) -> Path:
+def _validate_absolute_file(name: str, value: Path, *, external_runtime_root: Path) -> Path:
     expanded = value.expanduser()
     if not expanded.is_absolute() or _path_has_link_component(expanded):
         raise Qwen3EmbeddingCandidateValidationError(f"Qwen3 embedding {name} is invalid")
     resolved = expanded.resolve()
-    if not resolved.is_file():
+    if not resolved.is_file() or not resolved.is_relative_to(external_runtime_root):
         raise Qwen3EmbeddingCandidateValidationError(f"Qwen3 embedding {name} is invalid")
     return resolved
 
@@ -540,6 +675,7 @@ def _validate_absolute_file(name: str, value: Path) -> Path:
 def _validate_model_root(
     value: Path,
     *,
+    external_runtime_root: Path,
     expected_tree_sha256: str,
     limits: Qwen3EmbeddingLimits,
     deadline_monotonic: float,
@@ -548,7 +684,7 @@ def _validate_model_root(
     if not expanded.is_absolute() or _path_has_link_component(expanded):
         raise Qwen3EmbeddingCandidateValidationError("Qwen3 embedding model root is invalid")
     resolved = expanded.resolve()
-    if not resolved.is_dir():
+    if not resolved.is_dir() or not resolved.is_relative_to(external_runtime_root):
         raise Qwen3EmbeddingCandidateValidationError("Qwen3 embedding model root is invalid")
     observed = sha256_qwen3_embedding_model_tree_v1(
         resolved,
@@ -563,12 +699,12 @@ def _validate_model_root(
     return resolved
 
 
-def _validate_temp_root(value: Path) -> Path:
+def _validate_temp_root(value: Path, *, external_runtime_root: Path) -> Path:
     expanded = value.expanduser()
     if not expanded.is_absolute() or _path_has_link_component(expanded):
         raise Qwen3EmbeddingCandidateValidationError("Qwen3 embedding temp root is invalid")
     resolved = expanded.resolve()
-    if not resolved.is_dir():
+    if not resolved.is_dir() or not resolved.is_relative_to(external_runtime_root):
         raise Qwen3EmbeddingCandidateValidationError("Qwen3 embedding temp root is invalid")
     return resolved
 
@@ -732,6 +868,14 @@ def _vector_sha256(values: Sequence[float]) -> str:
     return _sha256_json({"dimensions": QWEN3_EMBEDDING_DIMENSIONS, "values": list(values)})
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _is_exact_object(value: object) -> TypeGuard[dict[str, object]]:
     return type(value) is dict
 
@@ -755,7 +899,18 @@ def _sha256_text(value: str) -> str:
 
 
 __all__ = [
+    "QWEN3_EMBEDDING_APPROVED_MODEL_REVISION",
+    "QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256",
+    "QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION",
+    "QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256",
+    "QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256",
+    "QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION",
+    "QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256",
+    "QWEN3_EMBEDDING_APPROVED_TORCH_VERSION",
+    "QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256",
+    "QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION",
     "QWEN3_EMBEDDING_DIMENSIONS",
+    "QWEN3_EMBEDDING_EXTERNAL_RUNTIME_ROOT_ENV",
     "QWEN3_EMBEDDING_MODEL_ID",
     "QWEN3_EMBEDDING_MODEL_ROOT_ENV",
     "QWEN3_EMBEDDING_PROVIDER_ID",
