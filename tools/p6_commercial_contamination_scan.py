@@ -263,7 +263,13 @@ def _path_context(root: Path, path: Path) -> ContextKind:
     return "other"
 
 
-def _should_ignore_false_positive(term: str, context_lower: str) -> bool:
+def _should_ignore_false_positive(
+    term: str,
+    path: Path,
+    line_text: str,
+    context_lower: str,
+) -> bool:
+    line_lower = line_text.lower()
     if term == "checkout" and any(
         marker in context_lower
         for marker in ("actions/checkout", "sparse-checkout", "checkout state", "ambient checkout")
@@ -277,6 +283,12 @@ def _should_ignore_false_positive(term: str, context_lower: str) -> bool:
             'profile="invoice"',
             "invoice profile",
         )
+    ):
+        return True
+    if (
+        term == "invoice"
+        and "invoice_number" in line_lower
+        and "gliner2_ner_candidate" in path.name.lower()
     ):
         return True
     return term == "subscription" and "subscription selector" in context_lower
@@ -324,7 +336,7 @@ def classify_hit(
 ) -> Classification | None:
     context_kind = _path_context(root, path)
     context_lower = context_window.lower()
-    if _should_ignore_false_positive(entry.term, context_lower):
+    if _should_ignore_false_positive(entry.term, path, line_text, context_lower):
         return None
     if context_kind == "boundary_doc":
         return "allowed_boundary"
