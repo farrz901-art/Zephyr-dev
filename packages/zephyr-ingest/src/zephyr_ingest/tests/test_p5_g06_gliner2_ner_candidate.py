@@ -5,7 +5,7 @@ import json
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import Never, cast
 
 import pytest
 
@@ -13,6 +13,7 @@ from uns_stream.gliner2_ner_candidate import (
     GLINER2_NER_MODEL_ID,
     DeterministicGliner2NerProvider,
     Gliner2EntitySpan,
+    Gliner2NerCandidateValidationError,
     Gliner2NerInvocationRequest,
     Gliner2NerInvocationResult,
     Gliner2NerRuntimeProfile,
@@ -159,6 +160,47 @@ def test_default_gate_is_disabled_and_has_no_runtime_authority() -> None:
 
 def test_production_entrypoint_has_no_provider_injection_parameter() -> None:
     assert "provider" not in inspect.signature(run_p5_gliner2_ner_candidate_v1).parameters
+
+
+def test_entrypoint_normalizes_flow_local_request_limit_errors() -> None:
+    config = default_p5_gliner2_ner_gate_config_v1()
+    config = replace(config, limits=replace(config.limits, max_input_chars=1))
+
+    with pytest.raises(P5ProviderGateValidationError, match="invocation request") as exc_info:
+        run_p5_gliner2_ner_candidate_v1(config=config, request=_request("Alice"))
+
+    assert isinstance(exc_info.value.__cause__, Gliner2NerCandidateValidationError)
+
+
+def test_entrypoint_normalizes_flow_local_runtime_path_errors() -> None:
+    config = replace(_config(), runtime_python=Path("relative-python"))
+
+    with pytest.raises(P5ProviderGateValidationError, match="runtime configuration") as exc_info:
+        run_p5_gliner2_ner_candidate_v1(config=config, request=_request())
+
+    assert isinstance(exc_info.value.__cause__, Gliner2NerCandidateValidationError)
+
+
+def test_entrypoint_normalizes_flow_local_candidate_build_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    provider = _ApprovedFixtureProvider(_spans(cast("str", request.public_element["text"])))
+
+    def provider_factory(_config: P5Gliner2NerGateConfig) -> _ApprovedFixtureProvider:
+        return provider
+
+    monkeypatch.setattr(gate, "_local_provider_from_config", provider_factory)
+
+    def fail_candidate_build(**_kwargs: object) -> Never:
+        raise Gliner2NerCandidateValidationError("private candidate failure")
+
+    monkeypatch.setattr(gate, "build_gliner2_ner_candidate_v1", fail_candidate_build)
+
+    with pytest.raises(P5ProviderGateValidationError, match="candidate binding") as exc_info:
+        run_p5_gliner2_ner_candidate_v1(config=_config(), request=request)
+
+    assert isinstance(exc_info.value.__cause__, Gliner2NerCandidateValidationError)
 
 
 @pytest.mark.parametrize("field", ["allow_network", "allow_model_download", "allow_gpu"])
@@ -331,7 +373,7 @@ def test_cross_plane_tampering_is_rejected(
     target["candidate_id"] = "p5g06-candidate-" + "f" * 32
     tampered = P5Gliner2NerResult(candidate, raw, evidence, public, receipt)
 
-    with pytest.raises((P5ProviderGateValidationError, ValueError)):
+    with pytest.raises(P5ProviderGateValidationError):
         validate_p5_gliner2_ner_result_binding_v1(request=request, result=tampered)
 
 

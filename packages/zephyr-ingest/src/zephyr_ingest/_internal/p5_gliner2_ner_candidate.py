@@ -313,10 +313,18 @@ def run_p5_gliner2_ner_candidate_v1(
     """Run one element through the sole production local-provider path."""
 
     config = validate_p5_gliner2_ner_gate_config_v1(config)
-    invocation_request = _invocation_request(config=config, request=request)
+    try:
+        invocation_request = _invocation_request(config=config, request=request)
+    except Gliner2NerCandidateValidationError as exc:
+        raise P5ProviderGateValidationError("GLiNER2 invocation request is invalid") from exc
     if not config.enabled:
         raise P5ProviderGateBlockedError("GLiNER2 candidate gate is disabled by default")
-    provider = _local_provider_from_config(config)
+    try:
+        provider = _local_provider_from_config(config)
+    except Gliner2NerCandidateValidationError as exc:
+        raise P5ProviderGateValidationError(
+            "GLiNER2 local runtime configuration is invalid"
+        ) from exc
     try:
         invocation = provider.invoke(invocation_request)
     except Gliner2NerCandidateTimeoutError as exc:
@@ -326,7 +334,10 @@ def run_p5_gliner2_ner_candidate_v1(
     except Gliner2NerCandidateValidationError as exc:
         raise P5ProviderGateValidationError("GLiNER2 candidate result is invalid") from exc
     _validate_runtime_against_config(invocation.runtime_profile, config=config)
-    result = _build_result(request=invocation_request, invocation=invocation)
+    try:
+        result = _build_result(request=invocation_request, invocation=invocation)
+    except Gliner2NerCandidateValidationError as exc:
+        raise P5ProviderGateValidationError("GLiNER2 candidate binding is invalid") from exc
     validate_p5_gliner2_ner_result_binding_v1(request=request, result=result)
     if (
         sum(
@@ -379,10 +390,13 @@ def validate_p5_gliner2_ner_result_binding_v1(
 ) -> None:
     public_element = _validate_request(request)
     text = public_element["text"]
-    candidate = validate_gliner2_ner_candidate_v1(
-        result.candidate_payload,
-        source_text=text,
-    )
+    try:
+        candidate = validate_gliner2_ner_candidate_v1(
+            result.candidate_payload,
+            source_text=text,
+        )
+    except Gliner2NerCandidateValidationError as exc:
+        raise P5ProviderGateValidationError("GLiNER2 candidate payload is invalid") from exc
     raw = result.raw_payload
     evidence = result.evidence_payload
     receipt = result.receipt_payload
