@@ -954,11 +954,12 @@ def _invocation_result_from_worker(value: object) -> Gliner2NerInvocationResult:
 
 
 def _validate_limits(limits: Gliner2NerLimits) -> None:
+    defaults = default_gliner2_ner_limits_v1()
     bounds = (
-        ("max_input_chars", limits.max_input_chars, 1, 1_000_000),
-        ("max_input_bytes", limits.max_input_bytes, 1, 4_000_000),
+        ("max_input_chars", limits.max_input_chars, 1, defaults.max_input_chars),
+        ("max_input_bytes", limits.max_input_bytes, 1, defaults.max_input_bytes),
         ("max_schema_labels", limits.max_schema_labels, 1, len(GLINER2_ENTITY_TYPES)),
-        ("max_entities", limits.max_entities, 1, 20_000),
+        ("max_entities", limits.max_entities, 1, defaults.max_entities),
         ("max_worker_output_bytes", limits.max_worker_output_bytes, 1024, 32_000_000),
         ("max_model_tree_entries", limits.max_model_tree_entries, 1, 1_000_000),
         ("max_model_tree_bytes", limits.max_model_tree_bytes, 1, 1024 * 1024 * 1024 * 1024),

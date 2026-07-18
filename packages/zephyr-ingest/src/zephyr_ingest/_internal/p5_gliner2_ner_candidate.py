@@ -72,6 +72,7 @@ _SECRET_REF_RE = re.compile(
     re.IGNORECASE,
 )
 _WINDOWS_ABSOLUTE_PATH_RE = re.compile(r"^[A-Za-z]:/")
+_CONCRETE_PATH_TYPE: Final[type[Path]] = type(Path())
 _PUBLIC_FIELDS: Final[frozenset[str]] = frozenset(
     {
         "schema_version",
@@ -285,6 +286,13 @@ def validate_p5_gliner2_ner_gate_config_v1(
         or not 4096 <= config.max_result_payload_chars <= 16_000_000
     ):
         raise P5ProviderGateValidationError("GLiNER2 result payload cap is invalid")
+    for path_name, path_value in (
+        ("runtime_python", config.runtime_python),
+        ("model_root", config.model_root),
+        ("temp_root", config.temp_root),
+    ):
+        if path_value is not None and type(path_value) is not _CONCRETE_PATH_TYPE:
+            raise P5ProviderGateValidationError(f"GLiNER2 {path_name} path type is invalid")
     _validate_limits(config.limits)
     if config.enabled:
         if not _SHA256_RE.fullmatch(config.expected_model_tree_sha256):
@@ -592,7 +600,8 @@ def _invocation_request(
 
 def _validate_request(request: P5Gliner2NerRequest) -> PublicElementV1:
     if (
-        not _SAFE_REF_RE.fullmatch(request.source_ref)
+        type(request.source_ref) is not str
+        or not _SAFE_REF_RE.fullmatch(request.source_ref)
         or not request.source_ref.startswith("source:")
         or _SECRET_REF_RE.search(request.source_ref)
         or _WINDOWS_ABSOLUTE_PATH_RE.match(request.source_ref)
@@ -891,11 +900,12 @@ def _validate_runtime_against_config(
 
 
 def _validate_limits(limits: Gliner2NerLimits) -> None:
+    defaults = default_gliner2_ner_limits_v1()
     bounds = (
-        (limits.max_input_chars, 1, 1_000_000),
-        (limits.max_input_bytes, 1, 4_000_000),
+        (limits.max_input_chars, 1, defaults.max_input_chars),
+        (limits.max_input_bytes, 1, defaults.max_input_bytes),
         (limits.max_schema_labels, 1, 14),
-        (limits.max_entities, 1, 20_000),
+        (limits.max_entities, 1, defaults.max_entities),
         (limits.max_worker_output_bytes, 1024, 32_000_000),
         (limits.max_model_tree_entries, 1, 1_000_000),
         (limits.max_model_tree_bytes, 1, 1024 * 1024 * 1024 * 1024),

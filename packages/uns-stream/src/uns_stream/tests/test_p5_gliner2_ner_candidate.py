@@ -18,6 +18,7 @@ from uns_stream.gliner2_ner_candidate import (
     Gliner2NerInvocationRequest,
     LocalGliner2NerProvider,
     build_gliner2_ner_candidate_v1,
+    default_gliner2_ner_limits_v1,
     gliner2_entity_schema_v1,
     resolve_gliner2_ner_external_path_v1,
     sha256_gliner2_model_tree_v1,
@@ -130,6 +131,24 @@ def test_request_rejects_long_text_without_silent_chunking() -> None:
 
     with pytest.raises(Gliner2NerCandidateValidationError, match="char cap"):
         validate_gliner2_ner_invocation_request_v1(request)
+
+
+def test_semantic_limits_may_tighten_but_not_widen_candidate_contract() -> None:
+    request = _request()
+    defaults = default_gliner2_ner_limits_v1()
+    validate_gliner2_ner_invocation_request_v1(
+        request,
+        limits=replace(defaults, max_input_chars=len(request.text)),
+    )
+
+    widened = (
+        replace(defaults, max_input_chars=defaults.max_input_chars + 1),
+        replace(defaults, max_input_bytes=defaults.max_input_bytes + 1),
+        replace(defaults, max_entities=defaults.max_entities + 1),
+    )
+    for limits in widened:
+        with pytest.raises(Gliner2NerCandidateValidationError, match="invalid"):
+            validate_gliner2_ner_invocation_request_v1(request, limits=limits)
 
 
 def test_request_rejects_unregistered_description() -> None:

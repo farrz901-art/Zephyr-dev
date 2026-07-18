@@ -32,6 +32,7 @@ from zephyr_ingest._internal.p5_gliner2_ner_candidate import (
     default_p5_gliner2_ner_gate_config_v1,
     enabled_p5_gliner2_ner_gate_config_v1,
     run_p5_gliner2_ner_candidate_v1,
+    validate_p5_gliner2_ner_gate_config_v1,
     validate_p5_gliner2_ner_public_projection_v1,
     validate_p5_gliner2_ner_result_binding_v1,
     write_p5_gliner2_ner_artifacts_v1,
@@ -170,6 +171,38 @@ def test_entrypoint_normalizes_flow_local_request_limit_errors() -> None:
         run_p5_gliner2_ner_candidate_v1(config=config, request=_request("Alice"))
 
     assert isinstance(exc_info.value.__cause__, Gliner2NerCandidateValidationError)
+
+
+def test_gate_rejects_limits_wider_than_candidate_contract() -> None:
+    config = default_p5_gliner2_ner_gate_config_v1()
+    defaults = config.limits
+    widened = (
+        replace(defaults, max_input_chars=defaults.max_input_chars + 1),
+        replace(defaults, max_input_bytes=defaults.max_input_bytes + 1),
+        replace(defaults, max_entities=defaults.max_entities + 1),
+    )
+
+    for limits in widened:
+        with pytest.raises(P5ProviderGateValidationError, match="limits"):
+            validate_p5_gliner2_ner_gate_config_v1(replace(config, limits=limits))
+
+
+@pytest.mark.parametrize("source_ref", [None, 123, b"source:bytes"])
+def test_entrypoint_rejects_non_string_source_ref(source_ref: object) -> None:
+    request = replace(_request(), source_ref=cast("str", source_ref))
+
+    with pytest.raises(P5ProviderGateValidationError, match="source_ref"):
+        run_p5_gliner2_ner_candidate_v1(
+            config=default_p5_gliner2_ner_gate_config_v1(),
+            request=request,
+        )
+
+
+def test_gate_rejects_non_path_external_runtime_fields() -> None:
+    config = replace(_config(), runtime_python=cast("Path", "E:/runtime/python.exe"))
+
+    with pytest.raises(P5ProviderGateValidationError, match="runtime_python path type"):
+        validate_p5_gliner2_ner_gate_config_v1(config)
 
 
 def test_entrypoint_normalizes_flow_local_runtime_path_errors() -> None:
