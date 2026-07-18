@@ -11,6 +11,9 @@ from typing import cast
 import pytest
 
 from uns_stream.qwen3_embedding_candidate import (
+    QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
     QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
     QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
     QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
@@ -127,12 +130,27 @@ class _FixtureProvider:
                 transformers_record_sha256=(QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256),
                 torch_version=QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
                 torch_record_sha256=QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+                base_runtime_manifest_sha256=(
+                    QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+                ),
+                base_runtime_integrity_verified=True,
+                distribution_count=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+                distribution_inventory_sha256=(
+                    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
+                ),
                 distribution_integrity_verified=True,
                 network_guard_installed_before_site=True,
                 python_network_guard_operational=True,
+                site_activation_disabled=True,
+                pth_files_absent=True,
+                third_party_bytecode_absent=True,
+                bytecode_writes_disabled=True,
                 execution_device="cpu",
+                observed_model_device="cpu",
+                observed_parameter_devices=("cpu",),
+                gpu_visibility_blocked=True,
                 gpu_used=False,
-                cuda_available=True,
+                cuda_available=False,
                 model_id="Qwen/Qwen3-Embedding-0.6B",
                 model_revision=QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
                 model_tree_sha256=QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
@@ -412,6 +430,10 @@ def test_writer_rejects_cross_run_artifact_binding(
         replace(_config(), expected_model_tree_sha256="0" * 64),
         replace(_config(), expected_python_version="3.12.7"),
         replace(_config(), expected_runtime_python_sha256="0" * 64),
+        replace(_config(), expected_pyvenv_config_sha256="0" * 64),
+        replace(_config(), expected_base_runtime_manifest_sha256="0" * 64),
+        replace(_config(), expected_distribution_count=29),
+        replace(_config(), expected_distribution_inventory_sha256="0" * 64),
         replace(_config(), expected_sentence_transformers_version="5.6.1"),
         replace(_config(), expected_transformers_version="4.57.7"),
         replace(_config(), expected_torch_version="2.13.1"),
@@ -422,6 +444,32 @@ def test_enabled_gate_rejects_nonapproved_runtime_identity(
 ) -> None:
     with pytest.raises(P5ProviderGateValidationError, match="not code-approved"):
         run_p5_qwen3_embedding_candidate_v1(config=config, request=_request())
+
+
+def test_gate_rejects_contradictory_cuda_visibility_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _ContradictoryProvider:
+        def invoke(
+            self, request: Qwen3EmbeddingInvocationRequest
+        ) -> Qwen3EmbeddingInvocationResult:
+            valid = _FixtureProvider().invoke(request)
+            return replace(
+                valid,
+                runtime_profile=replace(valid.runtime_profile, cuda_available=True),
+            )
+
+    def _provider_factory(_config: P5Qwen3EmbeddingGateConfig) -> _ContradictoryProvider:
+        return _ContradictoryProvider()
+
+    monkeypatch.setattr(
+        gate_mod,
+        "_local_provider_from_config",
+        _provider_factory,
+    )
+
+    with pytest.raises(P5ProviderGateExecutionError, match="runtime profile is not approved"):
+        run_p5_qwen3_embedding_candidate_v1(config=_config(), request=_request())
 
 
 def test_no_vector_runtime_or_provider_artifact_is_emitted(
@@ -484,7 +532,7 @@ def test_real_qwen3_embedding_selected_corpus_when_external_runtime_is_enabled(
         runtime_python=Path(cast("str", required["runtime_python"])),
         model_root=model_root,
         temp_root=Path(cast("str", required["temp_root"])),
-        timeout_ms=900_000,
+        timeout_ms=2_700_000,
     )
 
     first = run_p5_qwen3_embedding_candidate_v1(config=config, request=request)

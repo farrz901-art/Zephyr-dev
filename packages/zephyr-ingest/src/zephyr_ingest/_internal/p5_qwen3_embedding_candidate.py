@@ -12,9 +12,13 @@ from typing import Final, TypeGuard, cast
 
 from uns_stream.embedding.deterministic import build_embedded_chunk_id_v1
 from uns_stream.qwen3_embedding_candidate import (
+    QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
     QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
     QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
     QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+    QWEN3_EMBEDDING_APPROVED_PYVENV_CONFIG_SHA256,
     QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
     QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256,
     QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION,
@@ -177,10 +181,21 @@ _RUNTIME_PROFILE_FIELDS: Final[frozenset[str]] = frozenset(
         "transformers_record_sha256",
         "torch_version",
         "torch_record_sha256",
+        "base_runtime_manifest_sha256",
+        "base_runtime_integrity_verified",
+        "distribution_count",
+        "distribution_inventory_sha256",
         "distribution_integrity_verified",
         "network_guard_installed_before_site",
         "python_network_guard_operational",
+        "site_activation_disabled",
+        "pth_files_absent",
+        "third_party_bytecode_absent",
+        "bytecode_writes_disabled",
         "execution_device",
+        "observed_model_device",
+        "observed_parameter_devices",
+        "gpu_visibility_blocked",
         "gpu_used",
         "cuda_available",
         "model_id",
@@ -207,6 +222,14 @@ class P5Qwen3EmbeddingGateConfig:
     expected_provider_version: str = "1"
     expected_python_version: str = QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION
     expected_runtime_python_sha256: str = QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256
+    expected_pyvenv_config_sha256: str = QWEN3_EMBEDDING_APPROVED_PYVENV_CONFIG_SHA256
+    expected_base_runtime_manifest_sha256: str = (
+        QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+    )
+    expected_distribution_count: int = QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT
+    expected_distribution_inventory_sha256: str = (
+        QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
+    )
     expected_sentence_transformers_version: str = (
         QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION
     )
@@ -221,7 +244,7 @@ class P5Qwen3EmbeddingGateConfig:
     allow_network: bool = False
     allow_model_download: bool = False
     allow_gpu: bool = False
-    timeout_ms: int = 300_000
+    timeout_ms: int = 2_700_000
     limits: Qwen3EmbeddingLimits = field(default_factory=default_qwen3_embedding_limits_v1)
     max_result_payload_chars: int = 20_000_000
 
@@ -268,6 +291,14 @@ def enabled_p5_qwen3_embedding_gate_config_v1(
     expected_model_tree_sha256: str = QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
     expected_python_version: str = QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
     expected_runtime_python_sha256: str = QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
+    expected_pyvenv_config_sha256: str = QWEN3_EMBEDDING_APPROVED_PYVENV_CONFIG_SHA256,
+    expected_base_runtime_manifest_sha256: str = (
+        QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+    ),
+    expected_distribution_count: int = QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+    expected_distribution_inventory_sha256: str = (
+        QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
+    ),
     expected_sentence_transformers_version: str = (
         QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION
     ),
@@ -277,7 +308,7 @@ def enabled_p5_qwen3_embedding_gate_config_v1(
     runtime_python: Path | None = None,
     model_root: Path | None = None,
     temp_root: Path | None = None,
-    timeout_ms: int = 300_000,
+    timeout_ms: int = 2_700_000,
     limits: Qwen3EmbeddingLimits | None = None,
 ) -> P5Qwen3EmbeddingGateConfig:
     return P5Qwen3EmbeddingGateConfig(
@@ -286,6 +317,10 @@ def enabled_p5_qwen3_embedding_gate_config_v1(
         expected_model_tree_sha256=expected_model_tree_sha256,
         expected_python_version=expected_python_version,
         expected_runtime_python_sha256=expected_runtime_python_sha256,
+        expected_pyvenv_config_sha256=expected_pyvenv_config_sha256,
+        expected_base_runtime_manifest_sha256=expected_base_runtime_manifest_sha256,
+        expected_distribution_count=expected_distribution_count,
+        expected_distribution_inventory_sha256=expected_distribution_inventory_sha256,
         expected_sentence_transformers_version=expected_sentence_transformers_version,
         expected_transformers_version=expected_transformers_version,
         expected_torch_version=expected_torch_version,
@@ -313,7 +348,7 @@ def validate_p5_qwen3_embedding_gate_config_v1(
         raise P5ProviderGateValidationError("Qwen3 embedding safety profile is not approved")
     if config.expected_provider_version != "1":
         raise P5ProviderGateValidationError("Qwen3 embedding provider version is not approved")
-    if type(config.timeout_ms) is not int or not 100 <= config.timeout_ms <= 900_000:
+    if type(config.timeout_ms) is not int or not 100 <= config.timeout_ms <= 3_600_000:
         raise P5ProviderGateValidationError("Qwen3 embedding timeout is outside the bound")
     if (
         type(config.max_result_payload_chars) is not int
@@ -345,6 +380,26 @@ def validate_p5_qwen3_embedding_gate_config_v1(
                 "runtime Python",
                 config.expected_runtime_python_sha256,
                 QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
+            ),
+            (
+                "pyvenv config",
+                config.expected_pyvenv_config_sha256,
+                QWEN3_EMBEDDING_APPROVED_PYVENV_CONFIG_SHA256,
+            ),
+            (
+                "base runtime manifest",
+                config.expected_base_runtime_manifest_sha256,
+                QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
+            ),
+            (
+                "distribution count",
+                config.expected_distribution_count,
+                QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+            ),
+            (
+                "distribution inventory",
+                config.expected_distribution_inventory_sha256,
+                QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
             ),
             (
                 "sentence-transformers version",
@@ -553,12 +608,25 @@ def validate_p5_qwen3_embedding_result_binding_v1(
         or runtime_profile.get("torch_version") != QWEN3_EMBEDDING_APPROVED_TORCH_VERSION
         or runtime_profile.get("torch_record_sha256")
         != QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256
+        or runtime_profile.get("base_runtime_manifest_sha256")
+        != QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+        or runtime_profile.get("base_runtime_integrity_verified") is not True
+        or runtime_profile.get("distribution_count") != QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT
+        or runtime_profile.get("distribution_inventory_sha256")
+        != QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
         or runtime_profile.get("distribution_integrity_verified") is not True
         or runtime_profile.get("network_guard_installed_before_site") is not True
         or runtime_profile.get("python_network_guard_operational") is not True
+        or runtime_profile.get("site_activation_disabled") is not True
+        or runtime_profile.get("pth_files_absent") is not True
+        or runtime_profile.get("third_party_bytecode_absent") is not True
+        or runtime_profile.get("bytecode_writes_disabled") is not True
         or runtime_profile.get("execution_device") != "cpu"
+        or runtime_profile.get("observed_model_device") != "cpu"
+        or runtime_profile.get("observed_parameter_devices") != ["cpu"]
+        or runtime_profile.get("gpu_visibility_blocked") is not True
         or runtime_profile.get("gpu_used") is not False
-        or type(runtime_profile.get("cuda_available")) is not bool
+        or runtime_profile.get("cuda_available") is not False
         or runtime_profile.get("model_id") != QWEN3_EMBEDDING_MODEL_ID
         or runtime_profile.get("model_revision") != candidate.get("model_revision")
         or runtime_profile.get("model_tree_sha256") != candidate.get("model_tree_sha256")
@@ -835,6 +903,10 @@ def _local_provider_from_config(
         expected_model_tree_sha256=config.expected_model_tree_sha256,
         expected_python_version=config.expected_python_version,
         expected_runtime_python_sha256=config.expected_runtime_python_sha256,
+        expected_pyvenv_config_sha256=config.expected_pyvenv_config_sha256,
+        expected_base_runtime_manifest_sha256=config.expected_base_runtime_manifest_sha256,
+        expected_distribution_count=config.expected_distribution_count,
+        expected_distribution_inventory_sha256=config.expected_distribution_inventory_sha256,
         expected_sentence_transformers_version=config.expected_sentence_transformers_version,
         expected_transformers_version=config.expected_transformers_version,
         expected_torch_version=config.expected_torch_version,
@@ -858,6 +930,10 @@ def _build_result(
         "model_tree_sha256": config.expected_model_tree_sha256,
         "python_version": config.expected_python_version,
         "runtime_python_sha256": config.expected_runtime_python_sha256,
+        "pyvenv_config_sha256": config.expected_pyvenv_config_sha256,
+        "base_runtime_manifest_sha256": config.expected_base_runtime_manifest_sha256,
+        "distribution_count": config.expected_distribution_count,
+        "distribution_inventory_sha256": config.expected_distribution_inventory_sha256,
         "dimensions": QWEN3_EMBEDDING_DIMENSIONS,
         "normalize": True,
         "batch_size": len(chunks),
@@ -1033,12 +1109,23 @@ def _validate_runtime_against_config(
         or runtime.transformers_record_sha256 != QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256
         or runtime.torch_version != config.expected_torch_version
         or runtime.torch_record_sha256 != QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256
+        or runtime.base_runtime_manifest_sha256 != config.expected_base_runtime_manifest_sha256
+        or runtime.base_runtime_integrity_verified is not True
+        or runtime.distribution_count != config.expected_distribution_count
+        or runtime.distribution_inventory_sha256 != config.expected_distribution_inventory_sha256
         or runtime.distribution_integrity_verified is not True
         or runtime.network_guard_installed_before_site is not True
         or runtime.python_network_guard_operational is not True
+        or runtime.site_activation_disabled is not True
+        or runtime.pth_files_absent is not True
+        or runtime.third_party_bytecode_absent is not True
+        or runtime.bytecode_writes_disabled is not True
         or runtime.execution_device != "cpu"
+        or runtime.observed_model_device != "cpu"
+        or runtime.observed_parameter_devices != ("cpu",)
+        or runtime.gpu_visibility_blocked is not True
         or runtime.gpu_used is not False
-        or type(runtime.cuda_available) is not bool
+        or runtime.cuda_available is not False
         or runtime.model_id != QWEN3_EMBEDDING_MODEL_ID
         or runtime.model_revision != config.model_revision
         or runtime.model_tree_sha256 != config.expected_model_tree_sha256
@@ -1057,10 +1144,21 @@ def _runtime_profile_payload(profile: Qwen3EmbeddingRuntimeProfile) -> dict[str,
         "transformers_record_sha256": profile.transformers_record_sha256,
         "torch_version": profile.torch_version,
         "torch_record_sha256": profile.torch_record_sha256,
+        "base_runtime_manifest_sha256": profile.base_runtime_manifest_sha256,
+        "base_runtime_integrity_verified": profile.base_runtime_integrity_verified,
+        "distribution_count": profile.distribution_count,
+        "distribution_inventory_sha256": profile.distribution_inventory_sha256,
         "distribution_integrity_verified": profile.distribution_integrity_verified,
         "network_guard_installed_before_site": profile.network_guard_installed_before_site,
         "python_network_guard_operational": profile.python_network_guard_operational,
+        "site_activation_disabled": profile.site_activation_disabled,
+        "pth_files_absent": profile.pth_files_absent,
+        "third_party_bytecode_absent": profile.third_party_bytecode_absent,
+        "bytecode_writes_disabled": profile.bytecode_writes_disabled,
         "execution_device": profile.execution_device,
+        "observed_model_device": profile.observed_model_device,
+        "observed_parameter_devices": list(profile.observed_parameter_devices),
+        "gpu_visibility_blocked": profile.gpu_visibility_blocked,
         "gpu_used": profile.gpu_used,
         "cuda_available": profile.cuda_available,
         "model_id": profile.model_id,

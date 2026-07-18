@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import math
-from collections.abc import Mapping
+import time
+from base64 import urlsafe_b64encode
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -12,6 +15,9 @@ import pytest
 from uns_stream import qwen3_embedding_candidate as candidate_mod
 from uns_stream._internal import qwen3_embedding_candidate_worker as worker_mod
 from uns_stream.qwen3_embedding_candidate import (
+    QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
     QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
     QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
     QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256,
@@ -40,11 +46,47 @@ class _WorkerRunModel(Protocol):
         request: Mapping[str, object],
         *,
         distribution_record_sha256s: Mapping[str, str],
+        distribution_count: int,
+        distribution_inventory_sha256: str,
     ) -> dict[str, object]: ...
 
 
 def _sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _wheel_record_hash(value: bytes) -> str:
+    encoded = urlsafe_b64encode(hashlib.sha256(value).digest()).rstrip(b"=").decode("ascii")
+    return f"sha256={encoded}"
+
+
+def _write_demo_distribution(site_packages: Path) -> tuple[str, str]:
+    package_path = site_packages / "demo" / "__init__.py"
+    metadata_path = site_packages / "demo-1.0.dist-info" / "METADATA"
+    record_path = site_packages / "demo-1.0.dist-info" / "RECORD"
+    package_path.parent.mkdir(parents=True)
+    metadata_path.parent.mkdir()
+    package_bytes = b"VALUE = 1\n"
+    metadata_bytes = b"Metadata-Version: 2.1\nName: demo\nVersion: 1.0\n"
+    package_path.write_bytes(package_bytes)
+    metadata_path.write_bytes(metadata_bytes)
+    record_path.write_text(
+        "\n".join(
+            (
+                f"demo/__init__.py,{_wheel_record_hash(package_bytes)},{len(package_bytes)}",
+                (
+                    "demo-1.0.dist-info/METADATA,"
+                    f"{_wheel_record_hash(metadata_bytes)},{len(metadata_bytes)}"
+                ),
+                "demo-1.0.dist-info/RECORD,,",
+                "",
+            )
+        ),
+        encoding="utf-8",
+    )
+    record_sha256 = hashlib.sha256(record_path.read_bytes()).hexdigest()
+    inventory_sha256 = _sha256_text(f"demo\x001.0\x00{record_sha256}")
+    return record_sha256, inventory_sha256
 
 
 def _request(*, text: str = "Zephyr embedding candidate") -> Qwen3EmbeddingInvocationRequest:
@@ -205,30 +247,33 @@ def test_model_tree_hash_is_stable_and_content_sensitive(tmp_path: Path) -> None
     assert changed != first
 
 
-def test_worker_installs_network_guard_before_runtime_site_and_model_imports() -> None:
+def test_worker_validates_full_closure_before_explicit_package_activation() -> None:
     worker_path = (
         Path(candidate_mod.__file__).parent / "_internal" / "qwen3_embedding_candidate_worker.py"
     )
     source = worker_path.read_text(encoding="utf-8")
     main_source = source[source.index("def _main()") :]
 
-    assert main_source.index("sys.addaudithook") < main_source.index(
-        "_activate_runtime_site_after_guard"
+    assert main_source.index("sys.addaudithook") < main_source.index("_assert_pre_site_isolation")
+    assert main_source.index("_validate_distribution_integrity") < main_source.index(
+        "_activate_verified_site_packages"
     )
-    assert main_source.index("_activate_runtime_site_after_guard") < main_source.index("_run_model")
+    assert main_source.index("_activate_verified_site_packages") < main_source.index("_run_model")
+    assert "site.main()" not in source
     assert "local_files_only=True" in source
     assert "trust_remote_code=False" in source
     assert 'device="cpu"' in source
     assert "_validate_runtime_python_identity" in main_source
     assert "_validate_distribution_integrity" in main_source
+    assert '"-B"' in inspect.getsource(candidate_mod.LocalQwen3EmbeddingProvider.invoke)
 
 
-def test_worker_reports_cuda_availability_without_claiming_gpu_use(
+def test_worker_reports_observed_cpu_device_without_claiming_gpu_use(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _Cuda:
         def is_available(self) -> bool:
-            return True
+            return False
 
     class _Torch:
         cuda = _Cuda()
@@ -238,8 +283,14 @@ def test_worker_reports_cuda_availability_without_claiming_gpu_use(
             return [[1.0] + [0.0] * 1023]
 
     class _Model:
+        device = "cpu"
+
         def __init__(self, *args: object, **kwargs: object) -> None:
             del args, kwargs
+
+        def parameters(self) -> tuple[object, ...]:
+            parameter = type("Parameter", (), {"device": "cpu"})()
+            return (parameter,)
 
         def encode(self, texts: list[str], **kwargs: object) -> _Array:
             del texts, kwargs
@@ -258,6 +309,7 @@ def test_worker_reports_cuda_availability_without_claiming_gpu_use(
         return "approved"
 
     monkeypatch.setattr(worker_mod.importlib.metadata, "version", _version)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     run_model = cast("_WorkerRunModel", getattr(worker_mod, "_run_model"))
     result = run_model(
         Path("."),
@@ -273,13 +325,225 @@ def test_worker_reports_cuda_availability_without_claiming_gpu_use(
             "transformers": QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
             "torch": QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
         },
+        distribution_count=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+        distribution_inventory_sha256=(QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256),
     )
     profile = result["runtime_profile"]
 
     assert isinstance(profile, dict)
-    assert profile["cuda_available"] is True
+    assert profile["cuda_available"] is False
     assert profile["execution_device"] == "cpu"
+    assert profile["observed_model_device"] == "cpu"
+    assert profile["observed_parameter_devices"] == ["cpu"]
+    assert profile["gpu_visibility_blocked"] is True
     assert profile["gpu_used"] is False
+
+
+def test_worker_rejects_model_that_ignores_cpu_device_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Cuda:
+        def is_available(self) -> bool:
+            return False
+
+    class _Torch:
+        cuda = _Cuda()
+
+    class _Array:
+        def tolist(self) -> list[list[float]]:
+            return [[1.0] + [0.0] * 1023]
+
+    class _Model:
+        device = "cuda:0"
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            del args, kwargs
+
+        def parameters(self) -> tuple[object, ...]:
+            parameter = type("Parameter", (), {"device": "cuda:0"})()
+            return (parameter,)
+
+        def encode(self, texts: list[str], **kwargs: object) -> _Array:
+            del texts, kwargs
+            return _Array()
+
+    class _SentenceTransformers:
+        SentenceTransformer = _Model
+
+    def _import_module(name: str) -> object:
+        return _SentenceTransformers if name == "sentence_transformers" else _Torch()
+
+    def _version(_name: str) -> str:
+        return "approved"
+
+    monkeypatch.setattr(
+        worker_mod.importlib,
+        "import_module",
+        _import_module,
+    )
+    monkeypatch.setattr(worker_mod.importlib.metadata, "version", _version)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    run_model = cast("_WorkerRunModel", getattr(worker_mod, "_run_model"))
+
+    with pytest.raises(RuntimeError, match="not executing on CPU"):
+        run_model(
+            Path("."),
+            {
+                "items": [{"text": "bounded text"}],
+                "input_sha256": "0" * 64,
+                "model_id": "Qwen/Qwen3-Embedding-0.6B",
+                "model_revision": QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+                "model_tree_sha256": QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
+            },
+            distribution_record_sha256s={
+                "sentence-transformers": (
+                    QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256
+                ),
+                "transformers": QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
+                "torch": QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+            },
+            distribution_count=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+            distribution_inventory_sha256=(QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256),
+        )
+
+
+def test_worker_validates_transitive_distribution_and_exact_file_closure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    venv_root = tmp_path / "venv"
+    site_packages = venv_root / "Lib" / "site-packages"
+    record_sha256, inventory_sha256 = _write_demo_distribution(site_packages)
+    monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTIONS", {"demo": ("1.0", record_sha256)})
+    monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTION_COUNT", 1)
+    monkeypatch.setattr(
+        worker_mod,
+        "_APPROVED_DISTRIBUTION_INVENTORY_SHA256",
+        inventory_sha256,
+    )
+    validate = cast(
+        "Callable[..., tuple[dict[str, str], int, str]]",
+        getattr(worker_mod, "_validate_distribution_integrity"),
+    )
+    request: dict[str, object] = {
+        "distribution_count": 1,
+        "distribution_inventory_sha256": inventory_sha256,
+        "demo_version": "1.0",
+        "demo_record_sha256": record_sha256,
+    }
+
+    records, count, observed_inventory = validate(
+        request,
+        venv_root=venv_root,
+        site_packages=site_packages,
+    )
+
+    assert records == {"demo": record_sha256}
+    assert count == 1
+    assert observed_inventory == inventory_sha256
+    (site_packages / "demo" / "__init__.py").write_text("VALUE = 2\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="distribution file is invalid"):
+        validate(request, venv_root=venv_root, site_packages=site_packages)
+
+
+@pytest.mark.parametrize("unregistered_name", ["unregistered.py", "activate.pth", "cached.pyc"])
+def test_worker_rejects_unregistered_or_preimport_executable_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    unregistered_name: str,
+) -> None:
+    venv_root = tmp_path / "venv"
+    site_packages = venv_root / "Lib" / "site-packages"
+    record_sha256, inventory_sha256 = _write_demo_distribution(site_packages)
+    (site_packages / unregistered_name).write_bytes(b"untrusted")
+    monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTIONS", {"demo": ("1.0", record_sha256)})
+    monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTION_COUNT", 1)
+    monkeypatch.setattr(
+        worker_mod,
+        "_APPROVED_DISTRIBUTION_INVENTORY_SHA256",
+        inventory_sha256,
+    )
+    validate = cast(
+        "Callable[..., tuple[dict[str, str], int, str]]",
+        getattr(worker_mod, "_validate_distribution_integrity"),
+    )
+
+    with pytest.raises(RuntimeError, match="package (?:tree|file inventory)"):
+        validate(
+            {
+                "distribution_count": 1,
+                "distribution_inventory_sha256": inventory_sha256,
+                "demo_version": "1.0",
+                "demo_record_sha256": record_sha256,
+            },
+            venv_root=venv_root,
+            site_packages=site_packages,
+        )
+
+
+def test_parent_validates_base_runtime_manifest_before_worker_launch(tmp_path: Path) -> None:
+    external_root = tmp_path / "external"
+    base_root = external_root / "base"
+    venv_root = external_root / "venv"
+    runtime_python = venv_root / "Scripts" / "python.exe"
+    base_file = base_root / "Lib" / "json.py"
+    base_file.parent.mkdir(parents=True)
+    runtime_python.parent.mkdir(parents=True)
+    runtime_python.write_bytes(b"launcher")
+    base_file.write_bytes(b"trusted stdlib")
+    pyvenv_config = venv_root / "pyvenv.cfg"
+    pyvenv_config.write_text(f"home = {base_root}\n", encoding="utf-8")
+    manifest = {
+        "schema_version": 1,
+        "python_version": candidate_mod.QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+        "files": [
+            {
+                "path": "Lib/json.py",
+                "sha256": hashlib.sha256(base_file.read_bytes()).hexdigest(),
+                "size_bytes": base_file.stat().st_size,
+            }
+        ],
+    }
+    manifest_path = venv_root / candidate_mod.QWEN3_EMBEDDING_BASE_RUNTIME_MANIFEST_FILENAME
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    validate = cast(
+        "Callable[..., Path]",
+        getattr(candidate_mod, "_validate_base_runtime_trust_chain"),
+    )
+    expected_manifest_sha256 = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+
+    assert (
+        validate(
+            runtime_python=runtime_python,
+            external_runtime_root=external_root,
+            expected_pyvenv_config_sha256=hashlib.sha256(pyvenv_config.read_bytes()).hexdigest(),
+            expected_manifest_sha256=expected_manifest_sha256,
+            deadline_monotonic=time.monotonic() + 10,
+        )
+        == base_root
+    )
+    base_file.write_bytes(b"tampered stdlib")
+    with pytest.raises(Qwen3EmbeddingCandidateValidationError, match="file integrity"):
+        validate(
+            runtime_python=runtime_python,
+            external_runtime_root=external_root,
+            expected_pyvenv_config_sha256=hashlib.sha256(pyvenv_config.read_bytes()).hexdigest(),
+            expected_manifest_sha256=expected_manifest_sha256,
+            deadline_monotonic=time.monotonic() + 10,
+        )
+
+
+def test_hf02_approved_runtime_closure_identities_are_fixed() -> None:
+    assert QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256 == (
+        "b7f5fe124a0fd2e5968bb7a7e30acbd8060ae452055a5338cd88f6a0999f57bd"
+    )
+    assert QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT == 30
+    assert QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256 == (
+        "f35db23e0324d4f02ce335ccdedbee7fa47c29caee1f04c16755e24bcf266be1"
+    )
 
 
 def test_candidate_source_has_no_network_or_vector_runtime_dependencies() -> None:
