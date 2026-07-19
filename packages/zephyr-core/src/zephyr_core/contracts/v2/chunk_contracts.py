@@ -11,7 +11,7 @@ from zephyr_core.contracts.v2.module_runtime_contracts import (
 )
 
 CHUNK_CONTRACT_SCHEMA_VERSION: Literal[1] = 1
-ChunkingStrategyV1 = Literal["by_title", "by_character", "by_page"]
+ChunkingStrategyV1 = Literal["by_title", "by_character", "by_page", "layout_aware"]
 
 
 class ChunkSourceRefV1(TypedDict):
@@ -19,6 +19,8 @@ class ChunkSourceRefV1(TypedDict):
     source_artifact_kind: str
     source_artifact_id: str | None
     source_element_ids: list[str]
+    source_node_ids: NotRequired[list[str]]
+    source_page_refs: NotRequired[list[str]]
     source_sha256: str | None
     page_number: int | None
     metadata: NotRequired[dict[str, Any]]
@@ -72,7 +74,7 @@ class ChunkingResultV1(TypedDict):
 
 
 def _is_chunking_strategy_v1(value: object) -> TypeGuard[ChunkingStrategyV1]:
-    return value in ("by_title", "by_character", "by_page")
+    return value in ("by_title", "by_character", "by_page", "layout_aware")
 
 
 def _sha256_text(value: str) -> str:
@@ -128,6 +130,17 @@ def _require_str_list(payload: Mapping[str, object], key: str) -> list[str]:
     return values
 
 
+def _optional_nonempty_unique_str_list(payload: Mapping[str, object], key: str) -> list[str] | None:
+    if key not in payload:
+        return None
+    values = _require_str_list(payload, key)
+    if any(not value for value in values):
+        raise ValueError(f"Chunk contract field '{key}' entries must be non-empty")
+    if len(values) != len(set(values)):
+        raise ValueError(f"Chunk contract field '{key}' entries must be unique")
+    return values
+
+
 def _require_mapping(payload: Mapping[str, object], key: str) -> Mapping[str, object]:
     value = payload.get(key)
     if not isinstance(value, Mapping):
@@ -175,6 +188,12 @@ def validate_chunk_source_ref_v1(payload: Mapping[str, object]) -> ChunkSourceRe
     }
     if source_ref["source_sha256"] is not None:
         _validate_sha256(source_ref["source_sha256"], field_name="source_sha256")
+    source_node_ids = _optional_nonempty_unique_str_list(payload, "source_node_ids")
+    if source_node_ids is not None:
+        source_ref["source_node_ids"] = source_node_ids
+    source_page_refs = _optional_nonempty_unique_str_list(payload, "source_page_refs")
+    if source_page_refs is not None:
+        source_ref["source_page_refs"] = source_page_refs
     metadata = _optional_notes(payload)
     if metadata is not None:
         source_ref["metadata"] = metadata
@@ -187,7 +206,7 @@ def validate_chunk_v1(payload: Mapping[str, object]) -> ChunkV1:
         raise ValueError("Chunk schema_version must be 1")
     strategy = payload.get("strategy")
     if not _is_chunking_strategy_v1(strategy):
-        raise ValueError("Chunk strategy must be by_title, by_character, or by_page")
+        raise ValueError("Chunk strategy must be by_title, by_character, by_page, or layout_aware")
     chunk: ChunkV1 = {
         "schema_version": CHUNK_CONTRACT_SCHEMA_VERSION,
         "chunk_id": _require_str(payload, "chunk_id"),
@@ -216,6 +235,18 @@ def validate_chunk_v1(payload: Mapping[str, object]) -> ChunkV1:
         and chunk["char_end"] < chunk["char_start"]
     ):
         raise ValueError("Chunk char_end must be >= char_start")
+    if chunk["strategy"] == "layout_aware":
+        source_node_ids = chunk["source"].get("source_node_ids", [])
+        source_page_refs = chunk["source"].get("source_page_refs", [])
+        page_number = chunk["source"]["page_number"]
+        if not source_node_ids:
+            raise ValueError("Layout-aware chunks must include source_node_ids")
+        if page_number is None or page_number <= 0:
+            raise ValueError("Layout-aware chunks must include a positive page_number")
+        if source_page_refs != [f"page:{page_number - 1}"]:
+            raise ValueError(
+                "Layout-aware chunks must bind one zero-based source_page_ref to page_number"
+            )
     metadata = _optional_notes(payload)
     if metadata is not None:
         chunk["metadata"] = metadata
@@ -228,7 +259,9 @@ def validate_chunking_config_v1(payload: Mapping[str, object]) -> ChunkingConfig
         raise ValueError("Chunking config schema_version must be 1")
     strategy = payload.get("strategy")
     if not _is_chunking_strategy_v1(strategy):
-        raise ValueError("Chunking config strategy must be by_title, by_character, or by_page")
+        raise ValueError(
+            "Chunking config strategy must be by_title, by_character, by_page, or layout_aware"
+        )
     config: ChunkingConfigV1 = {
         "schema_version": CHUNK_CONTRACT_SCHEMA_VERSION,
         "strategy": strategy,
@@ -256,7 +289,9 @@ def validate_chunk_manifest_v1(payload: Mapping[str, object]) -> ChunkManifestV1
         raise ValueError("Chunk manifest schema_version must be 1")
     strategy = _require_str(payload, "strategy")
     if not _is_chunking_strategy_v1(strategy):
-        raise ValueError("Chunk manifest strategy must be by_title, by_character, or by_page")
+        raise ValueError(
+            "Chunk manifest strategy must be by_title, by_character, by_page, or layout_aware"
+        )
     manifest: ChunkManifestV1 = {
         "schema_version": CHUNK_CONTRACT_SCHEMA_VERSION,
         "module_id": _require_str(payload, "module_id"),

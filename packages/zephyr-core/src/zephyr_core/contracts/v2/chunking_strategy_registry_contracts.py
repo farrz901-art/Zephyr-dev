@@ -10,6 +10,7 @@ ChunkingStrategyIdV1 = Literal[
     "by_title",
     "by_character",
     "by_page",
+    "layout_aware",
     "similarity",
     "contextual",
     "table_aware",
@@ -63,6 +64,7 @@ _STRATEGY_IDS: set[str] = {
     "by_title",
     "by_character",
     "by_page",
+    "layout_aware",
     "similarity",
     "contextual",
     "table_aware",
@@ -96,8 +98,13 @@ _RUNTIME_OWNER_VALUES = {
     "future_table_runtime",
     "not_implemented",
 }
-_SUPPORTED_INPUT_ARTIFACT_KINDS = {"partition_elements", "cleaned_elements", "text_documents"}
-_REQUIRED_RUNTIME_READY_IDS = {"by_title", "by_character", "by_page"}
+_SUPPORTED_INPUT_ARTIFACT_KINDS = {
+    "partition_elements",
+    "cleaned_elements",
+    "text_documents",
+    "table_layout_candidate",
+}
+_REQUIRED_RUNTIME_READY_IDS = {"by_title", "by_character", "by_page", "layout_aware"}
 _REQUIRED_DEFERRED_IDS = _STRATEGY_IDS - _REQUIRED_RUNTIME_READY_IDS
 
 

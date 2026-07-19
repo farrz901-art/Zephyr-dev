@@ -159,6 +159,8 @@ def build_chunk_id_v1(
     source_artifact_id: str | None,
     source_element_ids: list[str],
     config_sha256: str,
+    source_node_ids: list[str] | None = None,
+    source_page_refs: list[str] | None = None,
 ) -> str:
     material = {
         "chunk_index": chunk_index,
@@ -169,6 +171,11 @@ def build_chunk_id_v1(
         "strategy": strategy,
         "text_sha256": text_sha256,
     }
+    # Optional G08 refs are omitted for legacy strategies so existing IDs stay stable.
+    if source_node_ids is not None:
+        material["source_node_ids"] = list(source_node_ids)
+    if source_page_refs is not None:
+        material["source_page_refs"] = list(source_page_refs)
     return f"chunk_v1_{_sha256_text(_canonical_json_text(material))}"
 
 

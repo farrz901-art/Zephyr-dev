@@ -210,8 +210,38 @@ def test_invalid_config_rejected(field_name: str, field_value: object, message: 
 def test_invalid_strategy_rejected() -> None:
     payload = dict(_config())
     payload["strategy"] = "similarity"
-    with pytest.raises(ValueError, match="strategy must be by_title, by_character, or by_page"):
+    with pytest.raises(ValueError, match="strategy must be by_title.*layout_aware"):
         validate_chunking_config_v1(payload)
+
+
+def test_layout_aware_chunk_requires_node_and_page_refs() -> None:
+    payload: dict[str, object] = dict(_chunk())
+    payload["strategy"] = "layout_aware"
+    payload["source"] = {
+        **_source_ref(),
+        "source_element_ids": [],
+        "source_node_ids": ["p5g04-region-0123456789abcdef01234567"],
+        "source_page_refs": ["page:0"],
+        "page_number": 1,
+    }
+
+    validated = validate_chunk_v1(payload)
+
+    assert validated["source"]["source_element_ids"] == []
+    assert validated["source"].get("source_page_refs") == ["page:0"]
+
+
+def test_layout_aware_chunk_rejects_missing_node_refs() -> None:
+    payload: dict[str, object] = dict(_chunk())
+    payload["strategy"] = "layout_aware"
+    payload["source"] = {
+        **_source_ref(),
+        "source_element_ids": [],
+        "source_page_refs": ["page:0"],
+        "page_number": 1,
+    }
+    with pytest.raises(ValueError, match="source_node_ids"):
+        validate_chunk_v1(payload)
 
 
 def test_contiguous_chunk_index_enforced() -> None:

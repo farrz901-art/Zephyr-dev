@@ -94,6 +94,7 @@ def test_chunking_strategy_registry_lists_runtime_ready_and_deferred_ids() -> No
         "by_title",
         "by_character",
         "by_page",
+        "layout_aware",
     ]
     assert list_deferred_chunking_strategy_ids_v1() == [
         "similarity",
@@ -111,6 +112,7 @@ def test_chunking_strategy_registry_capabilities_and_verification() -> None:
     verification = verify_chunking_strategy_registry_v1(registry=registry)
     by_title = get_chunking_strategy_capability_v1("by_title")
     similarity = get_chunking_strategy_capability_v1("similarity")
+    layout_aware = get_chunking_strategy_capability_v1("layout_aware")
 
     assert verification["ok"] is True
     assert by_title is not None
@@ -123,6 +125,10 @@ def test_chunking_strategy_registry_capabilities_and_verification() -> None:
     assert similarity["runtime_ready"] is False
     assert similarity["implemented"] is False
     assert similarity["deferred_reason"] == "similarity scoring contract not defined"
+    assert layout_aware is not None
+    assert layout_aware["runtime_ready"] is True
+    assert layout_aware["model_required"] is False
+    assert layout_aware["embedding_required"] is False
 
 
 def test_chunking_strategy_registry_placement_metadata_is_coherent() -> None:
@@ -152,6 +158,7 @@ def test_chunking_strategy_registry_placement_metadata_is_coherent() -> None:
         ("by_title", "partition_elements"),
         ("by_character", "text_documents"),
         ("by_page", "cleaned_elements"),
+        ("layout_aware", "table_layout_candidate"),
     ],
 )
 def test_chunking_strategy_registry_resolves_runtime_ready_strategies(

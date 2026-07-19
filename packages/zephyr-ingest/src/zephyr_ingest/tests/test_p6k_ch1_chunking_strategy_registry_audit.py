@@ -18,6 +18,7 @@ def test_ch1_audit_report_fields() -> None:
         "by_title",
         "by_character",
         "by_page",
+        "layout_aware",
     ]
     assert report["registry_verification_ok"] is True
     assert report["by_title_resolution_ok"] is True

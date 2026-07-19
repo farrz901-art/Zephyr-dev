@@ -72,6 +72,9 @@ def _capability(
     supports_title_metadata: bool,
     supports_overlap: bool,
     deferred_reason: str | None,
+    supports_partition_elements: bool = True,
+    supports_cleaned_elements: bool = True,
+    supports_text_documents: bool = True,
     metadata: dict[str, Any] | None = None,
 ) -> ChunkingStrategyCapabilityV1:
     payload: dict[str, object] = {
@@ -92,9 +95,9 @@ def _capability(
         "embedding_required": embedding_required,
         "table_semantics_required": table_semantics_required,
         "image_or_table_description_required": image_or_table_description_required,
-        "supports_partition_elements": True,
-        "supports_cleaned_elements": True,
-        "supports_text_documents": True,
+        "supports_partition_elements": supports_partition_elements,
+        "supports_cleaned_elements": supports_cleaned_elements,
+        "supports_text_documents": supports_text_documents,
         "supports_page_metadata": supports_page_metadata,
         "supports_title_metadata": supports_title_metadata,
         "supports_overlap": supports_overlap,
@@ -109,6 +112,7 @@ def _capability(
 def _placement(
     *,
     strategy_id: ChunkingStrategyIdV1,
+    input_artifact_kinds: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> ChunkingStrategyPlacementRuleV1:
     payload: dict[str, object] = {
@@ -126,7 +130,7 @@ def _placement(
         ],
         "forbidden_after": list(_COMMON_FORBIDDEN_AFTER),
         "forbidden_before": [],
-        "requires_input_artifact_kinds": list(_COMMON_INPUT_ARTIFACT_KINDS),
+        "requires_input_artifact_kinds": list(input_artifact_kinds or _COMMON_INPUT_ARTIFACT_KINDS),
         "produces_artifact_kind": "chunks",
     }
     if metadata is not None:
@@ -254,6 +258,49 @@ def default_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
                 },
             ),
             placement=_placement(strategy_id="by_page"),
+        ),
+        _entry(
+            strategy_id="layout_aware",
+            capability=_capability(
+                strategy_id="layout_aware",
+                display_name="Layout Aware",
+                category="rule_based",
+                readiness="runtime_ready",
+                dependency_class="rule_based",
+                risk_level="medium",
+                runtime_owner="uns_stream",
+                implemented=True,
+                runtime_ready=True,
+                deterministic=True,
+                side_effect_free=True,
+                network_required=False,
+                model_required=False,
+                embedding_required=False,
+                table_semantics_required=False,
+                image_or_table_description_required=False,
+                supports_page_metadata=True,
+                supports_title_metadata=True,
+                supports_overlap=False,
+                deferred_reason=None,
+                supports_partition_elements=False,
+                supports_cleaned_elements=False,
+                supports_text_documents=False,
+                metadata={
+                    "candidate_truth_boundary": "layout_candidate_not_truth",
+                    "implemented_in": (
+                        "packages/uns-stream/src/uns_stream/chunking/layout_aware.py"
+                    ),
+                },
+            ),
+            placement=_placement(
+                strategy_id="layout_aware",
+                input_artifact_kinds=["table_layout_candidate"],
+                metadata={
+                    "placement_basis": (
+                        "chunker after validated table/layout candidate, before DocTree/embed/stage"
+                    )
+                },
+            ),
         ),
         _entry(
             strategy_id="similarity",
@@ -446,7 +493,12 @@ def default_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
         "module_id": "chunker",
         "entries": entries,
         "default_strategy_id": "by_character",
-        "runtime_ready_strategy_ids": ["by_title", "by_character", "by_page"],
+        "runtime_ready_strategy_ids": [
+            "by_title",
+            "by_character",
+            "by_page",
+            "layout_aware",
+        ],
         "deferred_strategy_ids": [
             "similarity",
             "contextual",
@@ -458,8 +510,8 @@ def default_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
         ],
         "registry_sha256": "0" * 64,
         "metadata": {
-            "phase": "P6K-CH1",
-            "runtime_boundary": "registry_only_no_new_algorithms",
+            "phase": "Kernel-P-Phase5-P5-G08",
+            "runtime_boundary": "rule_default_plus_validated_layout_candidate",
         },
     }
     registry["registry_sha256"] = build_chunking_strategy_registry_sha256_v1(registry=registry)

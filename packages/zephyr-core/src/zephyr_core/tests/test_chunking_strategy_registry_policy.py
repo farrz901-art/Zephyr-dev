@@ -110,12 +110,13 @@ def _entry(
     *,
     strategy_id: ChunkingStrategyIdV1,
     capability: dict[str, object],
+    placement: dict[str, object] | None = None,
 ) -> dict[str, object]:
     return {
         "schema_version": 1,
         "strategy_id": strategy_id,
         "capability": capability,
-        "placement": _placement(strategy_id),
+        "placement": placement or _placement(strategy_id),
         "config_schema_version": 1,
     }
 
@@ -375,13 +376,52 @@ def _core_test_chunking_strategy_registry_v1() -> ChunkingStrategyRegistryV1:
             ),
         ),
     ]
+    layout_capability = _capability(
+        strategy_id="layout_aware",
+        display_name="Layout Aware",
+        category="rule_based",
+        readiness="runtime_ready",
+        dependency_class="rule_based",
+        risk_level="medium",
+        runtime_owner="uns_stream",
+        implemented=True,
+        runtime_ready=True,
+        deterministic=True,
+        side_effect_free=True,
+        network_required=False,
+        model_required=False,
+        embedding_required=False,
+        table_semantics_required=False,
+        image_or_table_description_required=False,
+        supports_page_metadata=True,
+        supports_title_metadata=True,
+        supports_overlap=False,
+        deferred_reason=None,
+    )
+    layout_capability["supports_partition_elements"] = False
+    layout_capability["supports_cleaned_elements"] = False
+    layout_capability["supports_text_documents"] = False
+    layout_placement = _placement("layout_aware")
+    layout_placement["requires_input_artifact_kinds"] = ["table_layout_candidate"]
+    entries.append(
+        _entry(
+            strategy_id="layout_aware",
+            capability=layout_capability,
+            placement=layout_placement,
+        )
+    )
     registry: dict[str, object] = {
         "schema_version": 1,
         "registry_id": "core_test_chunking_strategy_registry_v1",
         "module_id": "chunker",
         "entries": entries,
         "default_strategy_id": "by_title",
-        "runtime_ready_strategy_ids": ["by_title", "by_character", "by_page"],
+        "runtime_ready_strategy_ids": [
+            "by_title",
+            "by_character",
+            "by_page",
+            "layout_aware",
+        ],
         "deferred_strategy_ids": [
             "similarity",
             "contextual",
@@ -409,6 +449,7 @@ def test_chunking_strategy_registry_policy_verifies_and_lists_strategies() -> No
         "by_title",
         "by_character",
         "by_page",
+        "layout_aware",
     ]
     assert list_deferred_chunking_strategies_v1(registry=registry) == [
         "similarity",
@@ -427,6 +468,7 @@ def test_chunking_strategy_registry_policy_verifies_and_lists_strategies() -> No
         ("by_title", "partition_elements"),
         ("by_character", "text_documents"),
         ("by_page", "cleaned_elements"),
+        ("layout_aware", "table_layout_candidate"),
     ],
 )
 def test_chunking_strategy_registry_policy_resolves_runtime_ready_strategies(

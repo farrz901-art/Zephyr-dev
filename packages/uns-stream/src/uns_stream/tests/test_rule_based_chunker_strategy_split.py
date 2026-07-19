@@ -161,6 +161,7 @@ def test_ch2_runtime_strategy_registry_sets_remain_locked() -> None:
         "by_title",
         "by_character",
         "by_page",
+        "layout_aware",
     ]
     assert list_deferred_chunking_strategy_ids_v1() == [
         "similarity",
