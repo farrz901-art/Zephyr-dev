@@ -30,23 +30,81 @@ _BASE_RUNTIME_MANIFEST_FILENAME = "qwen3_embedding_base_runtime_manifest.json"
 _APPROVED_BASE_RUNTIME_MANIFEST_SHA256 = (
     "b7f5fe124a0fd2e5968bb7a7e30acbd8060ae452055a5338cd88f6a0999f57bd"
 )
+_VENV_RUNTIME_MANIFEST_FILENAME = "qwen3_embedding_venv_runtime_manifest.json"
+_APPROVED_VENV_RUNTIME_MANIFEST_SHA256 = (
+    "423bc65ca29f289f9e4a17682669567980d5a627f2a244144a2c9e3e1190f645"
+)
 _APPROVED_DISTRIBUTION_COUNT = 30
 _APPROVED_DISTRIBUTION_INVENTORY_SHA256 = (
     "f35db23e0324d4f02ce335ccdedbee7fa47c29caee1f04c16755e24bcf266be1"
 )
-_APPROVED_DISTRIBUTIONS = {
-    "sentence-transformers": (
+_APPROVED_DISTRIBUTION_INVENTORY = (
+    ("certifi", "2026.6.17", "f010bf8e6401172bf2ac5eb50c0a44e60d4f5917b88a8f95ac05e37633a1803b"),
+    (
+        "charset-normalizer",
+        "3.4.9",
+        "7a7f49fb17a01d95ddf2a0265dc0416f27215e0def67a204df2d35b8f884bfd9",
+    ),
+    ("colorama", "0.4.6", "88413e126edc8a81419b409279ef89424081f27bccd4aeec0140d6f03f1ade7f"),
+    ("filelock", "3.31.0", "6399ca09b1c46d67a05266d6831230909ece68916f6786782ed8759b508f3f51"),
+    ("fsspec", "2026.6.0", "49d74c7ad21b7267b1843b7e95c11bc559cf91a9790f14eaa62071304e137e9a"),
+    (
+        "huggingface-hub",
+        "0.36.2",
+        "c06204b7d752e45bad1cbc99e3b9083901709dfa61e6dcd5f8a4b4bd1fb8e4cf",
+    ),
+    ("idna", "3.18", "0000de5fb7e3bbce46a586fb959f8e46543a2fbeae256ff5c3327222a952f533"),
+    ("jinja2", "3.1.6", "4551b3fb657b85a9f01e961c0f8a235da65d758149b619400211964b3ac02bdc"),
+    ("joblib", "1.5.3", "de09a1190b65801ed7ada8395671b94da2278e33d15356223b2b2d3201180e76"),
+    (
+        "markupsafe",
+        "3.0.3",
+        "3fccc26f889a0d7ed3f84148f7045bcc5e014e51aa3bfd07d8e2e35eec3587cb",
+    ),
+    ("mpmath", "1.3.0", "09cbd04e87d0c5ab64aab08291b31883e4ea27e8d2c640710e0beb1995e86b9b"),
+    ("narwhals", "2.24.0", "84b81901888fba4975b695f2ebdab261d0d9652ddb6520616022844e80f0879a"),
+    ("networkx", "3.6.1", "f6833bb525b720a7809dd6280817601af3dbd78efef02d9e55d4b887ec1f52da"),
+    ("numpy", "2.5.1", "a7d6736b5073138c7a3dab61e90af6390003c747ce07da074229f3734c6badf1"),
+    ("packaging", "26.2", "34a791dcc687723f1d7601aa68319f6d51aa00e44d85818995dd33a1b7c5a49c"),
+    ("pyyaml", "6.0.3", "6fef717920e6590ce79f8f922755690f9d1f3199508e9d79baeb382ea4813c9c"),
+    ("regex", "2026.7.10", "52b49554f8c7dff1f926737369acc871fa8387f0c2c724ffd0c13ccc17c6658e"),
+    ("requests", "2.34.2", "fc8c5216d0e865d815bd04cc240b5adc5d56f6c3dbe9aef3b4ea3b83d735bdfe"),
+    ("safetensors", "0.8.0", "5104da9df47c2cfd517218e0450554a9045addf1f97b31cc83fda17f1e556625"),
+    (
+        "scikit-learn",
+        "1.9.0",
+        "c565de2da08d772c70af34ab4af6c57a91666e4f31287874b07d0fba21b63142",
+    ),
+    ("scipy", "1.18.0", "0153cf7f2fbb1398aaff83ba9a390584a724d2c767619e122f542378582833cf"),
+    (
+        "sentence-transformers",
         "5.6.0",
         "0c0d12c96d9271ecac1ac0d28575d609a0c1b79d90a81ebfbc0790869dafe914",
     ),
-    "transformers": (
+    ("sympy", "1.14.0", "7d2695e8e16755256c3730c13f0a2f78482fd474979fa5b5821af629e3dacca2"),
+    (
+        "threadpoolctl",
+        "3.6.0",
+        "21fd60a7b59ad0785db0d87b7f45a58b9c6961097749168c577efa5b1619e95e",
+    ),
+    ("tokenizers", "0.22.2", "d943687f4a80a55035b20111b22b042511fcd31cedc244ff7b3b8c8e0521254d"),
+    ("torch", "2.13.0", "5bde1156b5b350b0ab3d3c5b72db4db79f96c0d93e5f513a901d2d427a188e63"),
+    ("tqdm", "4.69.0", "d233592530a580bd12a5c5f07df0d53c4c59303c8ab834e50cca3b28f74bb00e"),
+    (
+        "transformers",
         "4.57.6",
         "c252b589839f27b8df5c12d7d489265fe420fcd429d00a74cc741f134f8e6e3b",
     ),
-    "torch": (
-        "2.13.0",
-        "5bde1156b5b350b0ab3d3c5b72db4db79f96c0d93e5f513a901d2d427a188e63",
+    (
+        "typing-extensions",
+        "4.16.0",
+        "9e07fea845cac76293d927afa7157a14ecba39b318bc8af236b8de530b7656c1",
     ),
+    ("urllib3", "2.7.0", "4869c7ca2082c964b4e2bb8244deda15cfa069d93e4543d3a16eca6a63cbb81f"),
+)
+_APPROVED_DISTRIBUTIONS = {
+    name: (version, record_sha256)
+    for name, version, record_sha256 in _APPROVED_DISTRIBUTION_INVENTORY
 }
 _LOCAL_SOCKET_AUDIT_EVENTS = frozenset({"socket.gethostname"})
 _REQUEST_FIELDS = frozenset(
@@ -60,7 +118,9 @@ _REQUEST_FIELDS = frozenset(
         "runtime_python_sha256",
         "pyvenv_config_sha256",
         "base_runtime_manifest_sha256",
+        "venv_runtime_manifest_sha256",
         "distribution_count",
+        "distribution_inventory",
         "distribution_inventory_sha256",
         "sentence_transformers_version",
         "sentence_transformers_record_sha256",
@@ -74,6 +134,8 @@ _REQUEST_FIELDS = frozenset(
         "input_sha256",
         "max_model_tree_entries",
         "max_model_tree_bytes",
+        "max_venv_tree_entries",
+        "max_venv_tree_bytes",
     }
 )
 _ITEM_FIELDS = frozenset(
@@ -199,6 +261,7 @@ def _validate_request(request: Mapping[str, object]) -> None:
         or request["runtime_python_sha256"] != _APPROVED_RUNTIME_PYTHON_SHA256
         or request["pyvenv_config_sha256"] != _APPROVED_PYVENV_CONFIG_SHA256
         or request["base_runtime_manifest_sha256"] != _APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+        or request["venv_runtime_manifest_sha256"] != _APPROVED_VENV_RUNTIME_MANIFEST_SHA256
         or request["distribution_count"] != _APPROVED_DISTRIBUTION_COUNT
         or request["distribution_inventory_sha256"] != _APPROVED_DISTRIBUTION_INVENTORY_SHA256
         or request["sentence_transformers_version"]
@@ -213,6 +276,9 @@ def _validate_request(request: Mapping[str, object]) -> None:
         or request["normalize"] is not True
     ):
         raise RuntimeError("worker request is invalid")
+    distribution_inventory = _validated_distribution_inventory(request["distribution_inventory"])
+    if distribution_inventory != _APPROVED_DISTRIBUTION_INVENTORY:
+        raise RuntimeError("worker distribution inventory is invalid")
     revision = request["model_revision"]
     if (
         not isinstance(revision, str)
@@ -226,6 +292,7 @@ def _validate_request(request: Mapping[str, object]) -> None:
         "input_sha256",
         "pyvenv_config_sha256",
         "base_runtime_manifest_sha256",
+        "venv_runtime_manifest_sha256",
         "distribution_inventory_sha256",
     ):
         value = request[name]
@@ -238,6 +305,8 @@ def _validate_request(request: Mapping[str, object]) -> None:
     for name, upper in (
         ("max_model_tree_entries", 1_000_000),
         ("max_model_tree_bytes", 1024**4),
+        ("max_venv_tree_entries", 1_000_000),
+        ("max_venv_tree_bytes", 1024**4),
     ):
         value = request[name]
         if type(value) is not int or not 1 <= value <= upper:
@@ -280,6 +349,39 @@ def _validate_request(request: Mapping[str, object]) -> None:
         raise RuntimeError("worker input hash is invalid")
 
 
+def _validated_distribution_inventory(value: object) -> tuple[tuple[str, str, str], ...]:
+    if not _is_exact_array(value) or len(value) != _APPROVED_DISTRIBUTION_COUNT:
+        raise RuntimeError("worker distribution inventory is invalid")
+    rows: list[tuple[str, str, str]] = []
+    for raw_identity in value:
+        if not _is_exact_object(raw_identity) or set(raw_identity) != {
+            "name",
+            "version",
+            "record_sha256",
+        }:
+            raise RuntimeError("worker distribution inventory is invalid")
+        name = _canonical_distribution_name(raw_identity["name"])
+        version = raw_identity["version"]
+        record_sha256 = raw_identity["record_sha256"]
+        if (
+            type(version) is not str
+            or not version
+            or len(version) > 128
+            or type(record_sha256) is not str
+            or not re.fullmatch(r"[0-9a-f]{64}", record_sha256)
+        ):
+            raise RuntimeError("worker distribution inventory is invalid")
+        rows.append((name, version, record_sha256))
+    inventory = tuple(rows)
+    inventory_sha256 = _sha256_text("\n".join("\0".join(row) for row in inventory))
+    if (
+        inventory != tuple(sorted(inventory))
+        or inventory_sha256 != _APPROVED_DISTRIBUTION_INVENTORY_SHA256
+    ):
+        raise RuntimeError("worker distribution inventory is invalid")
+    return inventory
+
+
 def _validate_model_root(model_root: Path, request: Mapping[str, object]) -> Path:
     expanded = model_root.expanduser()
     if not expanded.is_absolute() or _path_has_link_component(expanded):
@@ -307,6 +409,7 @@ def _validate_runtime_python_identity(request: Mapping[str, object]) -> tuple[Pa
     venv_root = executable.parent.parent.resolve()
     pyvenv_config = venv_root / "pyvenv.cfg"
     base_runtime_manifest = venv_root / _BASE_RUNTIME_MANIFEST_FILENAME
+    venv_runtime_manifest = venv_root / _VENV_RUNTIME_MANIFEST_FILENAME
     if (
         _path_has_link_component(pyvenv_config)
         or not pyvenv_config.is_file()
@@ -316,6 +419,10 @@ def _validate_runtime_python_identity(request: Mapping[str, object]) -> tuple[Pa
         or not base_runtime_manifest.is_file()
         or base_runtime_manifest.stat().st_size > 4 * 1024 * 1024
         or _sha256_file(base_runtime_manifest) != request["base_runtime_manifest_sha256"]
+        or _path_has_link_component(venv_runtime_manifest)
+        or not venv_runtime_manifest.is_file()
+        or venv_runtime_manifest.stat().st_size > 8 * 1024 * 1024
+        or _sha256_file(venv_runtime_manifest) != request["venv_runtime_manifest_sha256"]
     ):
         raise RuntimeError("registered Qwen3 embedding base runtime identity is invalid")
     base_runtime_home = _base_runtime_home_from_pyvenv(pyvenv_config)
@@ -331,18 +438,108 @@ def _validate_runtime_python_identity(request: Mapping[str, object]) -> tuple[Pa
     return venv_root, site_packages
 
 
+def _validate_venv_runtime_integrity(
+    request: Mapping[str, object],
+    *,
+    venv_root: Path,
+) -> dict[Path, tuple[int, str]]:
+    manifest_path = (venv_root / _VENV_RUNTIME_MANIFEST_FILENAME).resolve()
+    try:
+        decoded: object = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("registered Qwen3 embedding venv manifest is invalid") from exc
+    max_entries = cast("int", request["max_venv_tree_entries"])
+    max_bytes = cast("int", request["max_venv_tree_bytes"])
+    if (
+        not _is_exact_object(decoded)
+        or set(decoded) != {"schema_version", "python_version", "files"}
+        or decoded["schema_version"] != 1
+        or decoded["python_version"] != _APPROVED_PYTHON_VERSION
+        or not _is_exact_array(decoded["files"])
+        or not 1 <= len(decoded["files"]) <= max_entries
+    ):
+        raise RuntimeError("registered Qwen3 embedding venv manifest is invalid")
+    expected_by_relative: dict[str, tuple[int, str]] = {}
+    for raw_entry in decoded["files"]:
+        if not _is_exact_object(raw_entry) or set(raw_entry) != {
+            "path",
+            "sha256",
+            "size_bytes",
+        }:
+            raise RuntimeError("registered Qwen3 embedding venv manifest entry is invalid")
+        relative_path = raw_entry["path"]
+        size_bytes = raw_entry["size_bytes"]
+        sha256 = raw_entry["sha256"]
+        if (
+            type(relative_path) is not str
+            or not relative_path
+            or "\\" in relative_path
+            or relative_path.startswith("/")
+            or any(part in {"", ".", ".."} for part in relative_path.split("/"))
+            or relative_path in expected_by_relative
+            or type(size_bytes) is not int
+            or size_bytes < 0
+            or type(sha256) is not str
+            or not re.fullmatch(r"[0-9a-f]{64}", sha256)
+        ):
+            raise RuntimeError("registered Qwen3 embedding venv manifest entry is invalid")
+        expected_by_relative[relative_path] = (size_bytes, sha256)
+    if list(expected_by_relative) != sorted(expected_by_relative):
+        raise RuntimeError("registered Qwen3 embedding venv manifest ordering is invalid")
+    actual_files: list[Path] = []
+    observed_bytes = 0
+    for path in sorted(venv_root.rglob("*"), key=lambda item: item.as_posix()):
+        if path.is_symlink() or _is_windows_reparse_point(path):
+            raise RuntimeError("registered Qwen3 embedding venv contains a link")
+        if not path.is_file():
+            continue
+        resolved = Path(os.path.abspath(path))
+        if resolved == manifest_path:
+            continue
+        actual_files.append(resolved)
+        if len(actual_files) > max_entries:
+            raise RuntimeError("registered Qwen3 embedding venv exceeds entry cap")
+        observed_bytes += resolved.stat().st_size
+        if observed_bytes > max_bytes:
+            raise RuntimeError("registered Qwen3 embedding venv exceeds byte cap")
+    actual_relative = tuple(path.relative_to(venv_root).as_posix() for path in actual_files)
+    if actual_relative != tuple(expected_by_relative):
+        raise RuntimeError("registered Qwen3 embedding venv file inventory is invalid")
+    expected_by_path = {
+        path: expected_by_relative[relative_path]
+        for relative_path, path in zip(actual_relative, actual_files, strict=True)
+    }
+    try:
+        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="qwen3-venv") as executor:
+            if not all(executor.map(_runtime_file_integrity_matches, expected_by_path.items())):
+                raise RuntimeError("registered Qwen3 embedding venv file integrity is invalid")
+    except OSError as exc:
+        raise RuntimeError("registered Qwen3 embedding venv is unavailable") from exc
+    return expected_by_path
+
+
+def _runtime_file_integrity_matches(item: tuple[Path, tuple[int, str]]) -> bool:
+    path, (expected_size, expected_sha256) = item
+    return path.stat().st_size == expected_size and _sha256_file(path) == expected_sha256
+
+
 def _validate_distribution_integrity(
     request: Mapping[str, object],
     *,
     venv_root: Path,
     site_packages: Path,
+    venv_integrity: Mapping[Path, tuple[int, str]],
 ) -> tuple[dict[str, str], int, str]:
     observed_records: dict[str, str] = {}
     inventory_rows: list[tuple[str, str, str]] = []
     recorded_site_files: set[Path] = set()
-    expected_file_integrity: dict[Path, tuple[int, str]] = {}
+    distribution_file_integrity: dict[Path, tuple[int, str]] = {}
     observed_names: set[str] = set()
     actual_site_files: set[Path] = set()
+    expected_inventory = _validated_distribution_inventory(request["distribution_inventory"])
+    expected_distributions = {
+        name: (version, record_sha256) for name, version, record_sha256 in expected_inventory
+    }
     for path in site_packages.rglob("*"):
         if path.is_symlink() or _is_windows_reparse_point(path):
             raise RuntimeError("registered Qwen3 embedding package tree contains a link")
@@ -385,11 +582,18 @@ def _validate_distribution_integrity(
                 or record_path.stat().st_size > 16 * 1024 * 1024
             ):
                 raise RuntimeError("registered Qwen3 embedding distribution RECORD is invalid")
-            record_sha256 = _sha256_file(record_path)
+            record_integrity = venv_integrity.get(record_path)
+            if record_integrity is None or record_integrity[0] != record_path.stat().st_size:
+                raise RuntimeError("registered Qwen3 embedding distribution RECORD is invalid")
+            distribution_file_integrity[record_path] = record_integrity
+            record_sha256 = record_integrity[1]
             inventory_rows.append((distribution_name, distribution_version, record_sha256))
             approved_distribution = _APPROVED_DISTRIBUTIONS.get(distribution_name)
-            if approved_distribution is not None:
-                expected_version, expected_record_sha256 = approved_distribution
+            requested_distribution = expected_distributions.get(distribution_name)
+            if approved_distribution is None or requested_distribution != approved_distribution:
+                raise RuntimeError("registered Qwen3 embedding distribution identity is invalid")
+            expected_version, expected_record_sha256 = approved_distribution
+            if distribution_name in {"sentence-transformers", "transformers", "torch"}:
                 request_version_field = distribution_name.replace("-", "_") + "_version"
                 request_record_field = distribution_name.replace("-", "_") + "_record_sha256"
                 if (
@@ -401,7 +605,9 @@ def _validate_distribution_integrity(
                     raise RuntimeError(
                         "registered Qwen3 embedding distribution identity is invalid"
                     )
-                observed_records[distribution_name] = record_sha256
+            if distribution_version != expected_version or record_sha256 != expected_record_sha256:
+                raise RuntimeError("registered Qwen3 embedding distribution identity is invalid")
+            observed_records[distribution_name] = record_sha256
             hashed_entries = 0
             for entry in distribution.files:
                 file_hash = entry.hash
@@ -429,12 +635,22 @@ def _validate_distribution_integrity(
                     installed_path
                 ):
                     raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
-                expected_integrity = (expected_size, file_hash.value)
-                previous_integrity = expected_file_integrity.setdefault(
-                    installed_path,
-                    expected_integrity,
+                verified_integrity = venv_integrity.get(installed_path)
+                if verified_integrity is None:
+                    raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
+                verified_size, verified_sha256 = verified_integrity
+                verified_wheel_hash = (
+                    base64.urlsafe_b64encode(bytes.fromhex(verified_sha256))
+                    .rstrip(b"=")
+                    .decode("ascii")
                 )
-                if previous_integrity != expected_integrity:
+                if verified_size != expected_size or verified_wheel_hash != file_hash.value:
+                    raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
+                previous_integrity = distribution_file_integrity.setdefault(
+                    installed_path,
+                    verified_integrity,
+                )
+                if previous_integrity != verified_integrity:
                     raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
                 if installed_path.is_relative_to(site_packages):
                     recorded_site_files.add(installed_path)
@@ -449,6 +665,8 @@ def _validate_distribution_integrity(
     inventory_sha256 = _sha256_text("\n".join("\0".join(row) for row in inventory_rows))
     if (
         len(inventory_rows) != _APPROVED_DISTRIBUTION_COUNT
+        or tuple(inventory_rows) != expected_inventory
+        or tuple(inventory_rows) != _APPROVED_DISTRIBUTION_INVENTORY
         or inventory_sha256 != request["distribution_inventory_sha256"]
         or inventory_sha256 != _APPROVED_DISTRIBUTION_INVENTORY_SHA256
     ):
@@ -456,28 +674,14 @@ def _validate_distribution_integrity(
     if actual_site_files != recorded_site_files:
         raise RuntimeError("registered Qwen3 embedding package file inventory is invalid")
     try:
-        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="qwen3-integrity") as executor:
-            integrity_results = executor.map(
-                _distribution_file_integrity_matches,
-                expected_file_integrity.items(),
-            )
-            if not all(integrity_results):
+        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="qwen3-distribution") as executor:
+            if not all(
+                executor.map(_runtime_file_integrity_matches, distribution_file_integrity.items())
+            ):
                 raise RuntimeError("registered Qwen3 embedding distribution file is invalid")
     except OSError as exc:
         raise RuntimeError("registered Qwen3 embedding distribution is unavailable") from exc
     return observed_records, len(inventory_rows), inventory_sha256
-
-
-def _distribution_file_integrity_matches(
-    item: tuple[Path, tuple[int, str]],
-) -> bool:
-    path, (expected_size, expected_hash) = item
-    if path.stat().st_size != expected_size:
-        return False
-    actual = (
-        base64.urlsafe_b64encode(bytes.fromhex(_sha256_file(path))).rstrip(b"=").decode("ascii")
-    )
-    return actual == expected_hash
 
 
 def _activate_verified_site_packages(site_packages: Path) -> None:
@@ -494,6 +698,7 @@ def _run_model(
     *,
     distribution_record_sha256s: Mapping[str, str],
     distribution_count: int,
+    distribution_inventory: Sequence[tuple[str, str, str]],
     distribution_inventory_sha256: str,
 ) -> dict[str, object]:
     try:
@@ -552,7 +757,13 @@ def _run_model(
             "torch_record_sha256": distribution_record_sha256s["torch"],
             "base_runtime_manifest_sha256": _APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
             "base_runtime_integrity_verified": True,
+            "venv_runtime_manifest_sha256": _APPROVED_VENV_RUNTIME_MANIFEST_SHA256,
+            "venv_runtime_integrity_verified": True,
             "distribution_count": distribution_count,
+            "distribution_inventory": [
+                {"name": name, "version": version, "record_sha256": record_sha256}
+                for name, version, record_sha256 in distribution_inventory
+            ],
             "distribution_inventory_sha256": distribution_inventory_sha256,
             "distribution_integrity_verified": True,
             "network_guard_installed_before_site": True,
@@ -768,6 +979,7 @@ def _main() -> int:
     _assert_pre_site_isolation()
     request = _load_request(args.request_json, args.output_json)
     venv_root, site_packages = _validate_runtime_python_identity(request)
+    venv_integrity = _validate_venv_runtime_integrity(request, venv_root=venv_root)
     (
         distribution_record_sha256s,
         distribution_count,
@@ -776,6 +988,7 @@ def _main() -> int:
         request,
         venv_root=venv_root,
         site_packages=site_packages,
+        venv_integrity=venv_integrity,
     )
     _activate_verified_site_packages(site_packages)
     model_root = _validate_model_root(args.model_root, request)
@@ -784,6 +997,7 @@ def _main() -> int:
         request,
         distribution_record_sha256s=distribution_record_sha256s,
         distribution_count=distribution_count,
+        distribution_inventory=_APPROVED_DISTRIBUTION_INVENTORY,
         distribution_inventory_sha256=distribution_inventory_sha256,
     )
     _write_output(args.output_json, result)

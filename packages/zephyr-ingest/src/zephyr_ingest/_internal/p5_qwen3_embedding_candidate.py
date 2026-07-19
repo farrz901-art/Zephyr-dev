@@ -14,6 +14,7 @@ from uns_stream.embedding.deterministic import build_embedded_chunk_id_v1
 from uns_stream.qwen3_embedding_candidate import (
     QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
     QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY,
     QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
     QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
     QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
@@ -26,6 +27,7 @@ from uns_stream.qwen3_embedding_candidate import (
     QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
     QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
     QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION,
+    QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256,
     QWEN3_EMBEDDING_DIMENSIONS,
     QWEN3_EMBEDDING_EXTERNAL_RUNTIME_ROOT_ENV,
     QWEN3_EMBEDDING_MODEL_ID,
@@ -38,6 +40,7 @@ from uns_stream.qwen3_embedding_candidate import (
     Qwen3EmbeddingCandidateExecutionError,
     Qwen3EmbeddingCandidateTimeoutError,
     Qwen3EmbeddingCandidateValidationError,
+    Qwen3EmbeddingDistributionIdentity,
     Qwen3EmbeddingInput,
     Qwen3EmbeddingInvocationRequest,
     Qwen3EmbeddingInvocationResult,
@@ -183,7 +186,10 @@ _RUNTIME_PROFILE_FIELDS: Final[frozenset[str]] = frozenset(
         "torch_record_sha256",
         "base_runtime_manifest_sha256",
         "base_runtime_integrity_verified",
+        "venv_runtime_manifest_sha256",
+        "venv_runtime_integrity_verified",
         "distribution_count",
+        "distribution_inventory",
         "distribution_inventory_sha256",
         "distribution_integrity_verified",
         "network_guard_installed_before_site",
@@ -225,6 +231,9 @@ class P5Qwen3EmbeddingGateConfig:
     expected_pyvenv_config_sha256: str = QWEN3_EMBEDDING_APPROVED_PYVENV_CONFIG_SHA256
     expected_base_runtime_manifest_sha256: str = (
         QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+    )
+    expected_venv_runtime_manifest_sha256: str = (
+        QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256
     )
     expected_distribution_count: int = QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT
     expected_distribution_inventory_sha256: str = (
@@ -295,6 +304,9 @@ def enabled_p5_qwen3_embedding_gate_config_v1(
     expected_base_runtime_manifest_sha256: str = (
         QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
     ),
+    expected_venv_runtime_manifest_sha256: str = (
+        QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256
+    ),
     expected_distribution_count: int = QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
     expected_distribution_inventory_sha256: str = (
         QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
@@ -319,6 +331,7 @@ def enabled_p5_qwen3_embedding_gate_config_v1(
         expected_runtime_python_sha256=expected_runtime_python_sha256,
         expected_pyvenv_config_sha256=expected_pyvenv_config_sha256,
         expected_base_runtime_manifest_sha256=expected_base_runtime_manifest_sha256,
+        expected_venv_runtime_manifest_sha256=expected_venv_runtime_manifest_sha256,
         expected_distribution_count=expected_distribution_count,
         expected_distribution_inventory_sha256=expected_distribution_inventory_sha256,
         expected_sentence_transformers_version=expected_sentence_transformers_version,
@@ -390,6 +403,11 @@ def validate_p5_qwen3_embedding_gate_config_v1(
                 "base runtime manifest",
                 config.expected_base_runtime_manifest_sha256,
                 QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
+            ),
+            (
+                "virtual environment manifest",
+                config.expected_venv_runtime_manifest_sha256,
+                QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256,
             ),
             (
                 "distribution count",
@@ -611,7 +629,12 @@ def validate_p5_qwen3_embedding_result_binding_v1(
         or runtime_profile.get("base_runtime_manifest_sha256")
         != QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
         or runtime_profile.get("base_runtime_integrity_verified") is not True
+        or runtime_profile.get("venv_runtime_manifest_sha256")
+        != QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256
+        or runtime_profile.get("venv_runtime_integrity_verified") is not True
         or runtime_profile.get("distribution_count") != QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT
+        or runtime_profile.get("distribution_inventory")
+        != _distribution_inventory_payload(QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY)
         or runtime_profile.get("distribution_inventory_sha256")
         != QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
         or runtime_profile.get("distribution_integrity_verified") is not True
@@ -905,6 +928,7 @@ def _local_provider_from_config(
         expected_runtime_python_sha256=config.expected_runtime_python_sha256,
         expected_pyvenv_config_sha256=config.expected_pyvenv_config_sha256,
         expected_base_runtime_manifest_sha256=config.expected_base_runtime_manifest_sha256,
+        expected_venv_runtime_manifest_sha256=config.expected_venv_runtime_manifest_sha256,
         expected_distribution_count=config.expected_distribution_count,
         expected_distribution_inventory_sha256=config.expected_distribution_inventory_sha256,
         expected_sentence_transformers_version=config.expected_sentence_transformers_version,
@@ -932,6 +956,7 @@ def _build_result(
         "runtime_python_sha256": config.expected_runtime_python_sha256,
         "pyvenv_config_sha256": config.expected_pyvenv_config_sha256,
         "base_runtime_manifest_sha256": config.expected_base_runtime_manifest_sha256,
+        "venv_runtime_manifest_sha256": config.expected_venv_runtime_manifest_sha256,
         "distribution_count": config.expected_distribution_count,
         "distribution_inventory_sha256": config.expected_distribution_inventory_sha256,
         "dimensions": QWEN3_EMBEDDING_DIMENSIONS,
@@ -1111,7 +1136,10 @@ def _validate_runtime_against_config(
         or runtime.torch_record_sha256 != QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256
         or runtime.base_runtime_manifest_sha256 != config.expected_base_runtime_manifest_sha256
         or runtime.base_runtime_integrity_verified is not True
+        or runtime.venv_runtime_manifest_sha256 != config.expected_venv_runtime_manifest_sha256
+        or runtime.venv_runtime_integrity_verified is not True
         or runtime.distribution_count != config.expected_distribution_count
+        or runtime.distribution_inventory != QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY
         or runtime.distribution_inventory_sha256 != config.expected_distribution_inventory_sha256
         or runtime.distribution_integrity_verified is not True
         or runtime.network_guard_installed_before_site is not True
@@ -1146,7 +1174,10 @@ def _runtime_profile_payload(profile: Qwen3EmbeddingRuntimeProfile) -> dict[str,
         "torch_record_sha256": profile.torch_record_sha256,
         "base_runtime_manifest_sha256": profile.base_runtime_manifest_sha256,
         "base_runtime_integrity_verified": profile.base_runtime_integrity_verified,
+        "venv_runtime_manifest_sha256": profile.venv_runtime_manifest_sha256,
+        "venv_runtime_integrity_verified": profile.venv_runtime_integrity_verified,
         "distribution_count": profile.distribution_count,
+        "distribution_inventory": _distribution_inventory_payload(profile.distribution_inventory),
         "distribution_inventory_sha256": profile.distribution_inventory_sha256,
         "distribution_integrity_verified": profile.distribution_integrity_verified,
         "network_guard_installed_before_site": profile.network_guard_installed_before_site,
@@ -1165,6 +1196,19 @@ def _runtime_profile_payload(profile: Qwen3EmbeddingRuntimeProfile) -> dict[str,
         "model_revision": profile.model_revision,
         "model_tree_sha256": profile.model_tree_sha256,
     }
+
+
+def _distribution_inventory_payload(
+    inventory: Sequence[Qwen3EmbeddingDistributionIdentity],
+) -> list[dict[str, object]]:
+    return [
+        {
+            "name": identity.name,
+            "version": identity.version,
+            "record_sha256": identity.record_sha256,
+        }
+        for identity in inventory
+    ]
 
 
 def _validate_safe_ref(name: str, value: str, *, required_prefix: str | None = None) -> None:

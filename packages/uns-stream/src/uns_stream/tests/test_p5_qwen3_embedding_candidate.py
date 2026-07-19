@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import inspect
 import json
@@ -17,12 +18,15 @@ from uns_stream._internal import qwen3_embedding_candidate_worker as worker_mod
 from uns_stream.qwen3_embedding_candidate import (
     QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
     QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+    QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY,
     QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
     QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
     QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
     QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256,
     QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
     QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
+    QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256,
+    QWEN3_EMBEDDING_VENV_RUNTIME_MANIFEST_FILENAME,
     DeterministicQwen3EmbeddingProvider,
     LocalQwen3EmbeddingProvider,
     Qwen3EmbeddingCandidateValidationError,
@@ -47,6 +51,7 @@ class _WorkerRunModel(Protocol):
         *,
         distribution_record_sha256s: Mapping[str, str],
         distribution_count: int,
+        distribution_inventory: tuple[tuple[str, str, str], ...],
         distribution_inventory_sha256: str,
     ) -> dict[str, object]: ...
 
@@ -89,6 +94,47 @@ def _write_demo_distribution(site_packages: Path) -> tuple[str, str]:
     return record_sha256, inventory_sha256
 
 
+def _worker_inventory() -> tuple[tuple[str, str, str], ...]:
+    return tuple(
+        (identity.name, identity.version, identity.record_sha256)
+        for identity in QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY
+    )
+
+
+def _file_integrity(root: Path) -> dict[Path, tuple[int, str]]:
+    return {
+        path.resolve(): (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def _write_venv_runtime_manifest(venv_root: Path) -> tuple[Path, str]:
+    manifest_path = venv_root / QWEN3_EMBEDDING_VENV_RUNTIME_MANIFEST_FILENAME
+    files = [
+        path
+        for path in sorted(venv_root.rglob("*"), key=lambda item: item.as_posix())
+        if path.is_file() and path != manifest_path
+    ]
+    payload = {
+        "schema_version": 1,
+        "python_version": candidate_mod.QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+        "files": [
+            {
+                "path": path.relative_to(venv_root).as_posix(),
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "size_bytes": path.stat().st_size,
+            }
+            for path in files
+        ],
+    }
+    manifest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    return manifest_path, hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+
+
 def _request(*, text: str = "Zephyr embedding candidate") -> Qwen3EmbeddingInvocationRequest:
     return Qwen3EmbeddingInvocationRequest(
         items=(
@@ -101,6 +147,47 @@ def _request(*, text: str = "Zephyr embedding candidate") -> Qwen3EmbeddingInvoc
                 source_element_ids=("element_v1_demo",),
             ),
         )
+    )
+
+
+def _approved_runtime_profile() -> candidate_mod.Qwen3EmbeddingRuntimeProfile:
+    return candidate_mod.Qwen3EmbeddingRuntimeProfile(
+        provider_version="1",
+        python_version=candidate_mod.QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+        runtime_python_sha256=candidate_mod.QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256,
+        sentence_transformers_version=(
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION
+        ),
+        sentence_transformers_record_sha256=(
+            QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256
+        ),
+        transformers_version=candidate_mod.QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION,
+        transformers_record_sha256=QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
+        torch_version=candidate_mod.QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
+        torch_record_sha256=QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+        base_runtime_manifest_sha256=QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256,
+        base_runtime_integrity_verified=True,
+        venv_runtime_manifest_sha256=QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256,
+        venv_runtime_integrity_verified=True,
+        distribution_count=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+        distribution_inventory=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY,
+        distribution_inventory_sha256=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256,
+        distribution_integrity_verified=True,
+        network_guard_installed_before_site=True,
+        python_network_guard_operational=True,
+        site_activation_disabled=True,
+        pth_files_absent=True,
+        third_party_bytecode_absent=True,
+        bytecode_writes_disabled=True,
+        execution_device="cpu",
+        observed_model_device="cpu",
+        observed_parameter_devices=("cpu",),
+        gpu_visibility_blocked=True,
+        gpu_used=False,
+        cuda_available=False,
+        model_id=candidate_mod.QWEN3_EMBEDDING_MODEL_ID,
+        model_revision=QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+        model_tree_sha256=QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
     )
 
 
@@ -258,6 +345,9 @@ def test_worker_validates_full_closure_before_explicit_package_activation() -> N
     assert main_source.index("_validate_distribution_integrity") < main_source.index(
         "_activate_verified_site_packages"
     )
+    assert main_source.index("_validate_venv_runtime_integrity") < main_source.index(
+        "_validate_distribution_integrity"
+    )
     assert main_source.index("_activate_verified_site_packages") < main_source.index("_run_model")
     assert "site.main()" not in source
     assert "local_files_only=True" in source
@@ -266,6 +356,110 @@ def test_worker_validates_full_closure_before_explicit_package_activation() -> N
     assert "_validate_runtime_python_identity" in main_source
     assert "_validate_distribution_integrity" in main_source
     assert '"-B"' in inspect.getsource(candidate_mod.LocalQwen3EmbeddingProvider.invoke)
+
+
+def test_parent_revalidates_complete_venv_after_worker_execution() -> None:
+    source = inspect.getsource(candidate_mod.LocalQwen3EmbeddingProvider.invoke)
+    first_validation = source.index("_validate_venv_runtime_trust_chain")
+    worker_launch = source.index("_launch_worker")
+    result_decode = source.index("_invocation_result_from_worker")
+    second_validation = source.index(
+        "_validate_venv_runtime_trust_chain",
+        first_validation + 1,
+    )
+
+    assert first_validation < worker_launch < result_decode < second_validation
+    assert source.count("_validate_venv_runtime_trust_chain") == 2
+
+
+def test_parent_rejects_persistent_venv_drift_after_worker_execution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    external_root = tmp_path / "external"
+    runtime_python = external_root / "venv" / "Scripts" / "python.exe"
+    model_root = external_root / "model"
+    temp_root = external_root / "temp"
+    base_root = external_root / "base"
+    runtime_python.parent.mkdir(parents=True)
+    runtime_python.write_bytes(b"launcher")
+    model_root.mkdir(parents=True)
+    temp_root.mkdir()
+    base_root.mkdir()
+    fixture = DeterministicQwen3EmbeddingProvider().invoke(_request())
+    approved_result = Qwen3EmbeddingInvocationResult(
+        vectors=fixture.vectors,
+        input_sha256=fixture.input_sha256,
+        runtime_profile=_approved_runtime_profile(),
+    )
+
+    def _sha256_file(path: Path) -> str:
+        if path.resolve() == runtime_python.resolve():
+            return candidate_mod.QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def _validate_model_root(*_args: object, **_kwargs: object) -> Path:
+        return model_root
+
+    def _model_tree_hash(*_args: object, **_kwargs: object) -> str:
+        return QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256
+
+    def _validate_base_runtime(**_kwargs: object) -> Path:
+        return base_root
+
+    def _read_json(*_args: object, **_kwargs: object) -> object:
+        return {}
+
+    def _decode_result(_value: object) -> Qwen3EmbeddingInvocationResult:
+        return approved_result
+
+    class _Process:
+        returncode = 0
+
+        def communicate(self, *, timeout: float) -> tuple[bytes, bytes]:
+            del timeout
+            return b"", b""
+
+    def _launch_worker(*, command: tuple[str, ...], env: Mapping[str, str], cwd: Path) -> _Process:
+        del command, env
+        (cwd / "output.json").write_text("{}", encoding="utf-8")
+        return _Process()
+
+    venv_validations = 0
+
+    def _validate_venv(**_kwargs: object) -> Path:
+        nonlocal venv_validations
+        venv_validations += 1
+        if venv_validations == 2:
+            raise Qwen3EmbeddingCandidateValidationError("persistent package drift")
+        return runtime_python.parent.parent
+
+    monkeypatch.setattr(candidate_mod, "_sha256_file", _sha256_file)
+    monkeypatch.setattr(candidate_mod, "_validate_model_root", _validate_model_root)
+    monkeypatch.setattr(
+        candidate_mod,
+        "sha256_qwen3_embedding_model_tree_v1",
+        _model_tree_hash,
+    )
+    monkeypatch.setattr(candidate_mod, "_validate_base_runtime_trust_chain", _validate_base_runtime)
+    monkeypatch.setattr(candidate_mod, "_validate_venv_runtime_trust_chain", _validate_venv)
+    monkeypatch.setattr(candidate_mod, "_launch_worker", _launch_worker)
+    monkeypatch.setattr(candidate_mod, "_read_bounded_json", _read_json)
+    monkeypatch.setattr(candidate_mod, "_invocation_result_from_worker", _decode_result)
+    provider = LocalQwen3EmbeddingProvider(
+        external_runtime_root=external_root,
+        runtime_python=runtime_python,
+        model_root=model_root,
+        temp_root=temp_root,
+    )
+
+    with pytest.raises(
+        candidate_mod.Qwen3EmbeddingCandidateExecutionError,
+        match="virtual environment changed",
+    ):
+        provider.invoke(_request())
+
+    assert venv_validations == 2
 
 
 def test_worker_reports_observed_cpu_device_without_claiming_gpu_use(
@@ -326,6 +520,7 @@ def test_worker_reports_observed_cpu_device_without_claiming_gpu_use(
             "torch": QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
         },
         distribution_count=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+        distribution_inventory=_worker_inventory(),
         distribution_inventory_sha256=(QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256),
     )
     profile = result["runtime_profile"]
@@ -403,6 +598,7 @@ def test_worker_rejects_model_that_ignores_cpu_device_authority(
                 "torch": QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
             },
             distribution_count=QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT,
+            distribution_inventory=_worker_inventory(),
             distribution_inventory_sha256=(QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256),
         )
 
@@ -414,6 +610,8 @@ def test_worker_validates_transitive_distribution_and_exact_file_closure(
     venv_root = tmp_path / "venv"
     site_packages = venv_root / "Lib" / "site-packages"
     record_sha256, inventory_sha256 = _write_demo_distribution(site_packages)
+    approved_inventory = (("demo", "1.0", record_sha256),)
+    monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTION_INVENTORY", approved_inventory)
     monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTIONS", {"demo": ("1.0", record_sha256)})
     monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTION_COUNT", 1)
     monkeypatch.setattr(
@@ -427,15 +625,18 @@ def test_worker_validates_transitive_distribution_and_exact_file_closure(
     )
     request: dict[str, object] = {
         "distribution_count": 1,
+        "distribution_inventory": [
+            {"name": "demo", "version": "1.0", "record_sha256": record_sha256}
+        ],
         "distribution_inventory_sha256": inventory_sha256,
-        "demo_version": "1.0",
-        "demo_record_sha256": record_sha256,
     }
+    venv_integrity = _file_integrity(venv_root)
 
     records, count, observed_inventory = validate(
         request,
         venv_root=venv_root,
         site_packages=site_packages,
+        venv_integrity=venv_integrity,
     )
 
     assert records == {"demo": record_sha256}
@@ -443,7 +644,12 @@ def test_worker_validates_transitive_distribution_and_exact_file_closure(
     assert observed_inventory == inventory_sha256
     (site_packages / "demo" / "__init__.py").write_text("VALUE = 2\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="distribution file is invalid"):
-        validate(request, venv_root=venv_root, site_packages=site_packages)
+        validate(
+            request,
+            venv_root=venv_root,
+            site_packages=site_packages,
+            venv_integrity=venv_integrity,
+        )
 
 
 @pytest.mark.parametrize("unregistered_name", ["unregistered.py", "activate.pth", "cached.pyc"])
@@ -456,6 +662,8 @@ def test_worker_rejects_unregistered_or_preimport_executable_files(
     site_packages = venv_root / "Lib" / "site-packages"
     record_sha256, inventory_sha256 = _write_demo_distribution(site_packages)
     (site_packages / unregistered_name).write_bytes(b"untrusted")
+    approved_inventory = (("demo", "1.0", record_sha256),)
+    monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTION_INVENTORY", approved_inventory)
     monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTIONS", {"demo": ("1.0", record_sha256)})
     monkeypatch.setattr(worker_mod, "_APPROVED_DISTRIBUTION_COUNT", 1)
     monkeypatch.setattr(
@@ -472,12 +680,14 @@ def test_worker_rejects_unregistered_or_preimport_executable_files(
         validate(
             {
                 "distribution_count": 1,
+                "distribution_inventory": [
+                    {"name": "demo", "version": "1.0", "record_sha256": record_sha256}
+                ],
                 "distribution_inventory_sha256": inventory_sha256,
-                "demo_version": "1.0",
-                "demo_record_sha256": record_sha256,
             },
             venv_root=venv_root,
             site_packages=site_packages,
+            venv_integrity=_file_integrity(venv_root),
         )
 
 
@@ -536,18 +746,153 @@ def test_parent_validates_base_runtime_manifest_before_worker_launch(tmp_path: P
         )
 
 
-def test_hf02_approved_runtime_closure_identities_are_fixed() -> None:
+@pytest.mark.parametrize("injected_path", ["Scripts/rogue.dll", "rogue.exe"])
+def test_parent_rejects_unregistered_files_anywhere_in_venv(
+    tmp_path: Path,
+    injected_path: str,
+) -> None:
+    external_root = tmp_path / "external"
+    venv_root = external_root / "venv"
+    runtime_python = venv_root / "Scripts" / "python.exe"
+    runtime_python.parent.mkdir(parents=True)
+    runtime_python.write_bytes(b"approved launcher")
+    (venv_root / "pyvenv.cfg").write_text("home = approved-base\n", encoding="utf-8")
+    _manifest_path, manifest_sha256 = _write_venv_runtime_manifest(venv_root)
+    validate = cast(
+        "Callable[..., Path]",
+        getattr(candidate_mod, "_validate_venv_runtime_trust_chain"),
+    )
+
+    assert (
+        validate(
+            runtime_python=runtime_python,
+            external_runtime_root=external_root,
+            expected_manifest_sha256=manifest_sha256,
+            limits=default_qwen3_embedding_limits_v1(),
+            deadline_monotonic=time.monotonic() + 10,
+        )
+        == venv_root
+    )
+    injected = venv_root / injected_path
+    injected.parent.mkdir(parents=True, exist_ok=True)
+    injected.write_bytes(b"unregistered executable content")
+    with pytest.raises(Qwen3EmbeddingCandidateValidationError, match="file inventory"):
+        validate(
+            runtime_python=runtime_python,
+            external_runtime_root=external_root,
+            expected_manifest_sha256=manifest_sha256,
+            limits=default_qwen3_embedding_limits_v1(),
+            deadline_monotonic=time.monotonic() + 10,
+        )
+
+
+def test_worker_venv_manifest_binds_all_executable_paths(tmp_path: Path) -> None:
+    venv_root = tmp_path / "venv"
+    runtime_python = venv_root / "Scripts" / "python.exe"
+    runtime_python.parent.mkdir(parents=True)
+    runtime_python.write_bytes(b"launcher")
+    _manifest_path, _manifest_sha256 = _write_venv_runtime_manifest(venv_root)
+    validate = cast(
+        "Callable[..., dict[Path, tuple[int, str]]]",
+        getattr(worker_mod, "_validate_venv_runtime_integrity"),
+    )
+    request: dict[str, object] = {
+        "max_venv_tree_entries": 50,
+        "max_venv_tree_bytes": 1024 * 1024,
+    }
+
+    verified = validate(request, venv_root=venv_root)
+
+    assert runtime_python.resolve() in verified
+    (venv_root / "Scripts" / "rogue.dll").write_bytes(b"rogue")
+    with pytest.raises(RuntimeError, match="file inventory"):
+        validate(request, venv_root=venv_root)
+
+
+def test_worker_path_excludes_venv_scripts_and_uses_verified_base_runtime(
+    tmp_path: Path,
+) -> None:
+    base_runtime_root = tmp_path / "base"
+    base_runtime_root.mkdir()
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    environment = cast(
+        "Callable[..., dict[str, str]]",
+        getattr(candidate_mod, "_worker_environment"),
+    )(work_dir, base_runtime_root=base_runtime_root)
+
+    assert environment["PATH"] in {
+        str(base_runtime_root),
+        str(base_runtime_root / "bin"),
+    }
+    assert "Scripts" not in environment["PATH"]
+
+
+def test_hf03_approved_runtime_closure_identities_are_fixed_and_auditable() -> None:
     assert QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256 == (
         "b7f5fe124a0fd2e5968bb7a7e30acbd8060ae452055a5338cd88f6a0999f57bd"
     )
     assert QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT == 30
+    assert len(QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY) == 30
+    assert tuple(identity.name for identity in QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY) == (
+        "certifi",
+        "charset-normalizer",
+        "colorama",
+        "filelock",
+        "fsspec",
+        "huggingface-hub",
+        "idna",
+        "jinja2",
+        "joblib",
+        "markupsafe",
+        "mpmath",
+        "narwhals",
+        "networkx",
+        "numpy",
+        "packaging",
+        "pyyaml",
+        "regex",
+        "requests",
+        "safetensors",
+        "scikit-learn",
+        "scipy",
+        "sentence-transformers",
+        "sympy",
+        "threadpoolctl",
+        "tokenizers",
+        "torch",
+        "tqdm",
+        "transformers",
+        "typing-extensions",
+        "urllib3",
+    )
     assert QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256 == (
         "f35db23e0324d4f02ce335ccdedbee7fa47c29caee1f04c16755e24bcf266be1"
+    )
+    inventory_text = "\n".join(
+        "\0".join((identity.name, identity.version, identity.record_sha256))
+        for identity in QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY
+    )
+    assert _sha256_text(inventory_text) == (QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256)
+    assert QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256 == (
+        "423bc65ca29f289f9e4a17682669567980d5a627f2a244144a2c9e3e1190f645"
     )
 
 
 def test_candidate_source_has_no_network_or_vector_runtime_dependencies() -> None:
     source = inspect.getsource(candidate_mod)
+    parsed = ast.parse(source)
+    imported_roots = {
+        alias.name.split(".", 1)[0]
+        for node in ast.walk(parsed)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    imported_roots.update(
+        node.module.split(".", 1)[0]
+        for node in ast.walk(parsed)
+        if isinstance(node, ast.ImportFrom) and node.module is not None
+    )
     for forbidden in (
         "urllib",
         "requests",
@@ -558,4 +903,4 @@ def test_candidate_source_has_no_network_or_vector_runtime_dependencies() -> Non
         "pinecone",
         "chromadb",
     ):
-        assert forbidden not in source
+        assert forbidden not in imported_roots
