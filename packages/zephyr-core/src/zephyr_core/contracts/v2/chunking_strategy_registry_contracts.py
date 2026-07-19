@@ -106,6 +106,11 @@ _SUPPORTED_INPUT_ARTIFACT_KINDS = {
 }
 _REQUIRED_RUNTIME_READY_IDS = {"by_title", "by_character", "by_page", "layout_aware"}
 _REQUIRED_DEFERRED_IDS = _STRATEGY_IDS - _REQUIRED_RUNTIME_READY_IDS
+_PRE_G08_STRATEGY_IDS = _STRATEGY_IDS - {"layout_aware"}
+_COMPATIBLE_STRATEGY_INVENTORIES = {
+    frozenset(_PRE_G08_STRATEGY_IDS),
+    frozenset(_STRATEGY_IDS),
+}
 
 
 class ChunkingStrategyCapabilityV1(TypedDict):
@@ -509,9 +514,9 @@ def validate_chunking_strategy_registry_v1(
     ]
     entry_ids = [entry["strategy_id"] for entry in entries]
     _validate_unique_ids(entry_ids, field_name="entries")
-    if set(entry_ids) != _STRATEGY_IDS:
+    if frozenset(entry_ids) not in _COMPATIBLE_STRATEGY_INVENTORIES:
         raise ValueError(
-            "Chunking strategy registry must include each supported strategy exactly once"
+            "Chunking strategy registry must include one compatible strategy inventory exactly once"
         )
     runtime_ready_strategy_ids = [
         _validate_strategy_id(item, field_name="runtime_ready_strategy_ids")

@@ -336,10 +336,22 @@ def validate_p5_table_layout_result_binding_v1(
     *,
     request: P5TableLayoutRequest,
     result: P5ProviderGateResult,
-) -> None:
-    """Validate all G04 planes and their binding to accepted G03 lineage."""
+) -> P5ProviderGateResult:
+    """Return a JSON-snapshotted G04 result after validating all plane bindings."""
 
     _validate_result_binding(request=request, result=result)
+    encoded_candidate = _encode_json(result.candidate_payload, plane_name="candidate")
+    encoded_evidence = _encode_json(result.evidence_payload, plane_name="evidence")
+    encoded_public = _encode_json(result.public_projection, plane_name="public projection")
+    encoded_receipt = _encode_json(result.receipt_payload, plane_name="receipt")
+    snapshot = P5ProviderGateResult(
+        candidate_payload=_decode_json_object(encoded_candidate, plane_name="candidate"),
+        evidence_payload=_decode_json_object(encoded_evidence, plane_name="evidence"),
+        public_projection=_decode_json_object(encoded_public, plane_name="public projection"),
+        receipt_payload=_decode_json_object(encoded_receipt, plane_name="receipt"),
+    )
+    _validate_result_binding(request=request, result=snapshot)
+    return snapshot
 
 
 def write_p5_table_layout_artifacts_v1(
@@ -354,18 +366,16 @@ def write_p5_table_layout_artifacts_v1(
 
     _validate_manifest_identity("run_id", run_id)
     _validate_manifest_identity("task_id", task_id)
-    _validate_result_binding(request=request, result=result)
-    encoded_candidate = _encode_json(result.candidate_payload, plane_name="candidate")
-    encoded_evidence = _encode_json(result.evidence_payload, plane_name="evidence")
-    encoded_public = _encode_json(result.public_projection, plane_name="public projection")
-    encoded_receipt = _encode_json(result.receipt_payload, plane_name="receipt")
-    encoded_snapshot = P5ProviderGateResult(
-        candidate_payload=_decode_json_object(encoded_candidate, plane_name="candidate"),
-        evidence_payload=_decode_json_object(encoded_evidence, plane_name="evidence"),
-        public_projection=_decode_json_object(encoded_public, plane_name="public projection"),
-        receipt_payload=_decode_json_object(encoded_receipt, plane_name="receipt"),
+    encoded_snapshot = validate_p5_table_layout_result_binding_v1(
+        request=request,
+        result=result,
     )
-    _validate_result_binding(request=request, result=encoded_snapshot)
+    encoded_candidate = _encode_json(encoded_snapshot.candidate_payload, plane_name="candidate")
+    encoded_evidence = _encode_json(encoded_snapshot.evidence_payload, plane_name="evidence")
+    encoded_public = _encode_json(
+        encoded_snapshot.public_projection, plane_name="public projection"
+    )
+    encoded_receipt = _encode_json(encoded_snapshot.receipt_payload, plane_name="receipt")
     if out_dir.exists() and any(out_dir.iterdir()):
         raise P5ProviderGateExecutionError("table/layout output directory is not empty")
     out_dir.mkdir(parents=True, exist_ok=True)

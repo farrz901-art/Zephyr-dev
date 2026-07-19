@@ -452,6 +452,29 @@ def test_chunking_strategy_registry_contracts_accept_default_registry() -> None:
     assert len(validated["entries"]) == 11
 
 
+def test_chunking_strategy_registry_contracts_accept_pre_g08_v1_inventory() -> None:
+    registry = deepcopy(_core_test_chunking_strategy_registry_v1())
+    registry["entries"] = [
+        entry for entry in registry["entries"] if entry["strategy_id"] != "layout_aware"
+    ]
+    registry["runtime_ready_strategy_ids"] = [
+        strategy_id
+        for strategy_id in registry["runtime_ready_strategy_ids"]
+        if strategy_id != "layout_aware"
+    ]
+    registry["registry_sha256"] = "0" * 64
+    registry["registry_sha256"] = build_chunking_strategy_registry_sha256_v1(registry=registry)
+
+    validated = validate_chunking_strategy_registry_v1(registry)
+
+    assert len(validated["entries"]) == 10
+    assert validated["runtime_ready_strategy_ids"] == [
+        "by_title",
+        "by_character",
+        "by_page",
+    ]
+
+
 def test_chunking_strategy_registry_contracts_reject_duplicate_ids() -> None:
     registry = deepcopy(_core_test_chunking_strategy_registry_v1())
     duplicate_entry = deepcopy(registry["entries"][0])

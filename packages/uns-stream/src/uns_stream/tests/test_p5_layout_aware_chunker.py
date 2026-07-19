@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import subprocess
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import cast
@@ -180,6 +182,24 @@ def test_layout_chunker_has_no_model_provider_or_network_imports() -> None:
         "httpx",
     ):
         assert forbidden not in source
+
+
+def test_layout_chunker_import_does_not_load_provider_runtime_module() -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; import uns_stream.chunking.layout_aware; "
+                "raise SystemExit(int('uns_stream.mineru_candidate' in sys.modules))"
+            ),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_large_layout_candidate_has_bounded_deterministic_chunk_count() -> None:

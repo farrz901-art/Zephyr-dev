@@ -9,9 +9,10 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal, TypeGuard, cast
+from typing import TYPE_CHECKING, Final, Literal, TypeGuard, cast
 
-from uns_stream.mineru_candidate import MineruInvocationResult
+if TYPE_CHECKING:
+    from uns_stream.mineru_candidate import MineruInvocationResult
 
 TABLE_LAYOUT_CANDIDATE_SCHEMA_VERSION: Final[int] = 1
 TABLE_LAYOUT_CANDIDATE_PHASE: Final[str] = "Kernel-P-Phase5-P5-G04"

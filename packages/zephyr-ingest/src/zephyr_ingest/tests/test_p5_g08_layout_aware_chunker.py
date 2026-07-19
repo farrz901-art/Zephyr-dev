@@ -8,12 +8,14 @@ from typing import cast
 
 import pytest
 
+import zephyr_ingest._internal.p5_layout_aware_chunker as layout_chunk_gate
 import zephyr_ingest._internal.p5_table_layout_candidate as table_layout_gate
 from uns_stream.table_layout_candidate import (
     MINERU_TABLE_LAYOUT_PROVIDER_ID,
     ProviderLayoutBlockV1,
     build_table_layout_candidate_v1,
 )
+from zephyr_core.contracts.v2.chunk_contracts import ChunkingResultV1
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
 from zephyr_ingest._internal.p5_layout_aware_chunker import (
     P5LayoutAwareChunkArtifactWriteResult,
@@ -223,3 +225,88 @@ def test_g08_rejects_cross_run_manifest_binding_before_output(tmp_path: Path) ->
         )
 
     assert not output_dir.exists()
+
+
+def test_g08_uses_immutable_g04_snapshot_across_chunk_and_evidence_planes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, table_layout_result = _g04_pair()
+    original_candidate_id = table_layout_result.candidate_payload["candidate_id"]
+    original_runner = cast(
+        "Callable[..., ChunkingResultV1]",
+        layout_chunk_gate.run_layout_aware_chunker_v1,
+    )
+
+    def mutating_runner(**kwargs: object) -> ChunkingResultV1:
+        chunking_result = original_runner(**kwargs)
+        execution_candidate = cast("dict[str, object]", kwargs["candidate_payload"])
+        execution_candidate["candidate_id"] = "candidate-mutated-after-execution"
+        return chunking_result
+
+    monkeypatch.setattr(layout_chunk_gate, "run_layout_aware_chunker_v1", mutating_runner)
+    written = write_p5_layout_aware_chunk_artifacts_v1(
+        out_dir=tmp_path / "snapshot",
+        run_id="run-p5-g08",
+        task_id="task-p5-g08",
+        context=_context(),
+        table_layout_request=request,
+        table_layout_result=table_layout_result,
+        config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+    )
+    evidence = json.loads(written.evidence_path.read_text(encoding="utf-8"))
+    receipt = json.loads(written.receipt_path.read_text(encoding="utf-8"))
+
+    assert written.chunking_result["manifest"]["source_artifact_id"] == original_candidate_id
+    assert evidence["candidate_id"] == original_candidate_id
+    assert receipt["candidate_id"] == original_candidate_id
+    assert table_layout_result.candidate_payload["candidate_id"] == original_candidate_id
+
+
+def test_g08_manifest_failure_cleans_partial_output_and_allows_retry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, table_layout_result = _g04_pair()
+    output_dir = tmp_path / "retry"
+    original_writer = cast(
+        "Callable[..., Path]",
+        layout_chunk_gate.write_minimal_artifact_manifest_for_local_run_v1,
+    )
+    attempts = 0
+
+    def fail_once(**kwargs: object) -> Path:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OSError("simulated manifest write failure")
+        return original_writer(**kwargs)
+
+    monkeypatch.setattr(
+        layout_chunk_gate,
+        "write_minimal_artifact_manifest_for_local_run_v1",
+        fail_once,
+    )
+    with pytest.raises(P5LayoutAwareChunkerExecutionError, match="artifact closure failed"):
+        write_p5_layout_aware_chunk_artifacts_v1(
+            out_dir=output_dir,
+            run_id="run-p5-g08",
+            task_id="task-p5-g08",
+            context=_context(),
+            table_layout_request=request,
+            table_layout_result=table_layout_result,
+            config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+        )
+
+    assert not output_dir.exists() or not any(output_dir.iterdir())
+
+    written = write_p5_layout_aware_chunk_artifacts_v1(
+        out_dir=output_dir,
+        run_id="run-p5-g08",
+        task_id="task-p5-g08",
+        context=_context(),
+        table_layout_request=request,
+        table_layout_result=table_layout_result,
+        config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+    )
+    assert written.unregistered_output_paths == ()
