@@ -25,6 +25,7 @@ from zephyr_core.contracts.v2.embedding_contracts import (
 
 QWEN3_EMBEDDING_PROVIDER_ID: Final[str] = "qwen3_embedding_local"
 QWEN3_EMBEDDING_PROVIDER_PROFILE: Final[str] = "qwen3-embedding-0.6b-local-cpu-v1"
+_QWEN3_EMBEDDING_PROVIDER_VERSION: Final[str] = "1"
 QWEN3_EMBEDDING_MODEL_ID: Final[str] = "Qwen/Qwen3-Embedding-0.6B"
 QWEN3_EMBEDDING_DIMENSIONS: Final[int] = 1024
 QWEN3_EMBEDDING_APPROVED_MODEL_REVISION: Final[str] = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
@@ -517,7 +518,7 @@ class LocalQwen3EmbeddingProvider:
         validate_qwen3_embedding_invocation_result_v1(request=request, result=result)
         runtime = result.runtime_profile
         if (
-            runtime.provider_version != "1"
+            runtime.provider_version != _QWEN3_EMBEDDING_PROVIDER_VERSION
             or runtime.python_version != self.expected_python_version
             or runtime.runtime_python_sha256 != self.expected_runtime_python_sha256
             or runtime.sentence_transformers_version != self.expected_sentence_transformers_version

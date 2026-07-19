@@ -879,9 +879,11 @@ def test_hf03_approved_runtime_closure_identities_are_fixed_and_auditable() -> N
     )
 
 
-def test_hf04_parent_and_worker_trust_anchors_remain_identical() -> None:
+def _assert_parent_worker_trust_anchors_remain_identical() -> None:
+    candidate_globals: Mapping[str, object] = vars(candidate_mod)
     worker_globals: Mapping[str, object] = vars(worker_mod)
     shared_anchors = {
+        "_PROVIDER_VERSION": candidate_globals["_QWEN3_EMBEDDING_PROVIDER_VERSION"],
         "_PROVIDER_PROFILE": candidate_mod.QWEN3_EMBEDDING_PROVIDER_PROFILE,
         "_MODEL_ID": candidate_mod.QWEN3_EMBEDDING_MODEL_ID,
         "_DIMENSIONS": candidate_mod.QWEN3_EMBEDDING_DIMENSIONS,
@@ -917,6 +919,53 @@ def test_hf04_parent_and_worker_trust_anchors_remain_identical() -> None:
     assert worker_globals["_APPROVED_DISTRIBUTIONS"] == {
         name: (version, record_sha256) for name, version, record_sha256 in _worker_inventory()
     }
+    worker_distributions = cast(
+        "Mapping[str, tuple[str, str]]", worker_globals["_APPROVED_DISTRIBUTIONS"]
+    )
+    critical_parent_distributions = {
+        "sentence-transformers": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_VERSION,
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_SENTENCE_TRANSFORMERS_RECORD_SHA256,
+        ),
+        "transformers": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION,
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_RECORD_SHA256,
+        ),
+        "torch": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_TORCH_VERSION,
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_TORCH_RECORD_SHA256,
+        ),
+    }
+    assert {
+        name: worker_distributions[name] for name in critical_parent_distributions
+    } == critical_parent_distributions
+
+
+def test_hf05_parent_and_worker_trust_anchors_remain_identical() -> None:
+    _assert_parent_worker_trust_anchors_remain_identical()
+
+
+@pytest.mark.parametrize(
+    ("module", "attribute", "drifted_value"),
+    [
+        (worker_mod, "_PROVIDER_VERSION", "drifted-worker-version"),
+        (
+            candidate_mod,
+            "QWEN3_EMBEDDING_APPROVED_TRANSFORMERS_VERSION",
+            "drifted-parent-version",
+        ),
+    ],
+)
+def test_hf05_one_sided_trust_anchor_drift_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    module: object,
+    attribute: str,
+    drifted_value: str,
+) -> None:
+    monkeypatch.setattr(module, attribute, drifted_value)
+
+    with pytest.raises(AssertionError):
+        _assert_parent_worker_trust_anchors_remain_identical()
 
 
 def test_candidate_source_has_no_network_or_vector_runtime_dependencies() -> None:
