@@ -879,6 +879,46 @@ def test_hf03_approved_runtime_closure_identities_are_fixed_and_auditable() -> N
     )
 
 
+def test_hf04_parent_and_worker_trust_anchors_remain_identical() -> None:
+    worker_globals: Mapping[str, object] = vars(worker_mod)
+    shared_anchors = {
+        "_PROVIDER_PROFILE": candidate_mod.QWEN3_EMBEDDING_PROVIDER_PROFILE,
+        "_MODEL_ID": candidate_mod.QWEN3_EMBEDDING_MODEL_ID,
+        "_DIMENSIONS": candidate_mod.QWEN3_EMBEDDING_DIMENSIONS,
+        "_APPROVED_MODEL_REVISION": candidate_mod.QWEN3_EMBEDDING_APPROVED_MODEL_REVISION,
+        "_APPROVED_MODEL_TREE_SHA256": candidate_mod.QWEN3_EMBEDDING_APPROVED_MODEL_TREE_SHA256,
+        "_APPROVED_PYTHON_VERSION": candidate_mod.QWEN3_EMBEDDING_APPROVED_PYTHON_VERSION,
+        "_APPROVED_RUNTIME_PYTHON_SHA256": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_RUNTIME_PYTHON_SHA256
+        ),
+        "_APPROVED_PYVENV_CONFIG_SHA256": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_PYVENV_CONFIG_SHA256
+        ),
+        "_BASE_RUNTIME_MANIFEST_FILENAME": (
+            candidate_mod.QWEN3_EMBEDDING_BASE_RUNTIME_MANIFEST_FILENAME
+        ),
+        "_APPROVED_BASE_RUNTIME_MANIFEST_SHA256": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_BASE_RUNTIME_MANIFEST_SHA256
+        ),
+        "_VENV_RUNTIME_MANIFEST_FILENAME": (
+            candidate_mod.QWEN3_EMBEDDING_VENV_RUNTIME_MANIFEST_FILENAME
+        ),
+        "_APPROVED_VENV_RUNTIME_MANIFEST_SHA256": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_VENV_RUNTIME_MANIFEST_SHA256
+        ),
+        "_APPROVED_DISTRIBUTION_COUNT": (candidate_mod.QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_COUNT),
+        "_APPROVED_DISTRIBUTION_INVENTORY_SHA256": (
+            candidate_mod.QWEN3_EMBEDDING_APPROVED_DISTRIBUTION_INVENTORY_SHA256
+        ),
+    }
+
+    assert {name: worker_globals[name] for name in shared_anchors} == shared_anchors
+    assert worker_globals["_APPROVED_DISTRIBUTION_INVENTORY"] == _worker_inventory()
+    assert worker_globals["_APPROVED_DISTRIBUTIONS"] == {
+        name: (version, record_sha256) for name, version, record_sha256 in _worker_inventory()
+    }
+
+
 def test_candidate_source_has_no_network_or_vector_runtime_dependencies() -> None:
     source = inspect.getsource(candidate_mod)
     parsed = ast.parse(source)
