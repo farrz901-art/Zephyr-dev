@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, cast
 
+from uns_stream.chunking import read_chunks_jsonl_v1
 from uns_stream.chunking.layout_aware import (
     LayoutAwareChunkerLimits,
     default_layout_aware_chunker_limits_v1,
@@ -30,7 +31,6 @@ from zephyr_core.contracts.v2.chunk_contracts import (
     validate_chunking_result_v1,
 )
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
-from zephyr_core.contracts.v2.rule_based_chunker import read_chunks_jsonl_v1
 from zephyr_ingest._internal.artifact_manifest import (
     MinimalArtifactManifestBuildSpecV1,
     find_unregistered_output_paths_v1,

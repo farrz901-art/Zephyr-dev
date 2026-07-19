@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable
 from copy import deepcopy
@@ -32,6 +33,15 @@ from zephyr_ingest._internal.p5_table_layout_candidate import (
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.uns]
+
+
+def test_g08_persisted_chunk_reader_uses_uns_owned_runtime_surface() -> None:
+    source = inspect.getsource(layout_chunk_gate)
+    owning_module = ".".join(("uns_stream", "chunking", "rule_based"))
+    legacy_wrapper = ".".join(("zephyr_core", "contracts", "v2", "rule_based_chunker"))
+
+    assert legacy_wrapper not in source
+    assert layout_chunk_gate.read_chunks_jsonl_v1.__module__ == owning_module
 
 
 def _context() -> ModuleRunContextV1:
