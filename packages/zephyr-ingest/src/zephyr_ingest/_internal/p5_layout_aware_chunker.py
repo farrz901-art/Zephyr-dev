@@ -24,10 +24,13 @@ from zephyr_core.contracts.v2.artifact_manifest import (
 from zephyr_core.contracts.v2.chunk_contracts import (
     ChunkingConfigV1,
     ChunkingResultV1,
+    ChunkManifestV1,
+    validate_chunk_manifest_v1,
     validate_chunking_config_v1,
     validate_chunking_result_v1,
 )
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
+from zephyr_core.contracts.v2.rule_based_chunker import read_chunks_jsonl_v1
 from zephyr_ingest._internal.artifact_manifest import (
     MinimalArtifactManifestBuildSpecV1,
     find_unregistered_output_paths_v1,
@@ -120,6 +123,14 @@ def _canonical_json(payload: object, *, pretty: bool = False) -> str:
 
 def _sha256_json(payload: object) -> str:
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def _sha256_path(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _snapshot_json_object(payload: Mapping[str, object], *, plane_name: str) -> dict[str, object]:
@@ -232,6 +243,99 @@ def _validate_chunking_candidate_binding(
         raise P5LayoutAwareChunkerExecutionError(
             "G08 module receipt does not match the validated G04 snapshot"
         )
+
+
+def _read_persisted_chunking_result(
+    *,
+    chunks_path: Path,
+    chunk_manifest_path: Path,
+    expected_result: ChunkingResultV1,
+) -> ChunkingResultV1:
+    try:
+        persisted_manifest_payload = _read_json_object(
+            chunk_manifest_path,
+            plane_name="persisted chunk manifest",
+        )
+        persisted_manifest: ChunkManifestV1 = validate_chunk_manifest_v1(persisted_manifest_payload)
+        if Path(persisted_manifest["chunks_path"]).resolve() != chunks_path.resolve():
+            raise P5LayoutAwareChunkerExecutionError(
+                "G08 persisted chunk manifest references an unexpected chunks path"
+            )
+        persisted_chunks = read_chunks_jsonl_v1(chunks_path, manifest=persisted_manifest)
+        persisted_result = validate_chunking_result_v1(
+            {
+                "schema_version": expected_result["schema_version"],
+                "chunks": persisted_chunks,
+                "manifest": persisted_manifest,
+                "receipt": expected_result["receipt"],
+            }
+        )
+        if _canonical_json(persisted_result["chunks"]) != _canonical_json(
+            expected_result["chunks"]
+        ) or _canonical_json(persisted_result["manifest"]) != _canonical_json(
+            expected_result["manifest"]
+        ):
+            raise P5LayoutAwareChunkerExecutionError(
+                "G08 persisted chunk artifacts do not match the validated runtime result"
+            )
+        return persisted_result
+    except P5LayoutAwareChunkerExecutionError:
+        raise
+    except (OSError, TypeError, ValueError) as exc:
+        raise P5LayoutAwareChunkerExecutionError(
+            "G08 persisted chunk artifacts are invalid"
+        ) from exc
+
+
+def _read_json_object(path: Path, *, plane_name: str) -> dict[str, object]:
+    try:
+        decoded: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise P5LayoutAwareChunkerExecutionError(f"G08 {plane_name} is invalid") from exc
+    if type(decoded) is not dict:
+        raise P5LayoutAwareChunkerExecutionError(f"G08 {plane_name} must be a JSON object")
+    return cast("dict[str, object]", decoded)
+
+
+def _validate_persisted_payload(
+    *,
+    path: Path,
+    expected: Mapping[str, object],
+    plane_name: str,
+) -> None:
+    persisted = _read_json_object(path, plane_name=plane_name)
+    if _canonical_json(persisted) != _canonical_json(expected):
+        raise P5LayoutAwareChunkerExecutionError(
+            f"G08 persisted {plane_name} does not match the validated payload"
+        )
+
+
+def _validate_manifest_artifacts_against_disk(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    expected_paths: Mapping[str, Path],
+) -> None:
+    descriptors = {descriptor["artifact_kind"]: descriptor for descriptor in manifest["artifacts"]}
+    if len(descriptors) != len(manifest["artifacts"]) or frozenset(descriptors) != frozenset(
+        expected_paths
+    ):
+        raise P5LayoutAwareChunkerExecutionError(
+            "G08 artifact manifest does not contain the expected artifact inventory"
+        )
+    for artifact_kind, expected_path in expected_paths.items():
+        descriptor = descriptors[artifact_kind]
+        resolved_path = expected_path.resolve()
+        if (
+            descriptor["hash_status"] != "hashed"
+            or descriptor["created"] is not True
+            or descriptor["sha256"] != _sha256_path(resolved_path)
+            or descriptor["size_bytes"] != resolved_path.stat().st_size
+            or descriptor["relative_path"] != resolved_path.name
+            or Path(descriptor["path"]).resolve() != resolved_path
+        ):
+            raise P5LayoutAwareChunkerExecutionError(
+                f"G08 artifact manifest descriptor is stale for {artifact_kind}"
+            )
 
 
 def _build_evidence(
@@ -347,14 +451,19 @@ def write_p5_layout_aware_chunk_artifacts_v1(
         )
         chunks_path = output_root / "chunks.jsonl"
         chunk_manifest_path = output_root / "chunk_manifest.json"
+        persisted_result = _read_persisted_chunking_result(
+            chunks_path=chunks_path,
+            chunk_manifest_path=chunk_manifest_path,
+            expected_result=validated_result,
+        )
         evidence = _build_evidence(
             request=table_layout_request,
             candidate_payload=table_layout_snapshot.candidate_payload,
-            chunking_result=validated_result,
+            chunking_result=persisted_result,
         )
         receipt = _build_receipt(
             candidate_id=table_layout_snapshot.candidate_payload["candidate_id"],
-            chunking_result=validated_result,
+            chunking_result=persisted_result,
         )
         evidence_path = _write_json(output_root / P5_LAYOUT_CHUNK_EVIDENCE_FILENAME, evidence)
         receipt_path = _write_json(output_root / P5_LAYOUT_CHUNK_RECEIPT_FILENAME, receipt)
@@ -417,6 +526,30 @@ def write_p5_layout_aware_chunk_artifacts_v1(
         if not isinstance(decoded, dict):
             raise P5LayoutAwareChunkerExecutionError("G08 artifact manifest is invalid")
         manifest = validate_minimal_artifact_manifest_v1(cast("Mapping[str, object]", decoded))
+        persisted_result = _read_persisted_chunking_result(
+            chunks_path=chunks_path,
+            chunk_manifest_path=chunk_manifest_path,
+            expected_result=persisted_result,
+        )
+        _validate_persisted_payload(
+            path=evidence_path,
+            expected=evidence,
+            plane_name="chunk evidence",
+        )
+        _validate_persisted_payload(
+            path=receipt_path,
+            expected=receipt,
+            plane_name="chunk receipt",
+        )
+        _validate_manifest_artifacts_against_disk(
+            manifest=manifest,
+            expected_paths={
+                "p5_layout_aware_chunks": chunks_path,
+                "p5_layout_aware_chunk_manifest": chunk_manifest_path,
+                "p5_layout_aware_chunk_evidence": evidence_path,
+                "p5_layout_aware_chunk_receipt": receipt_path,
+            },
+        )
         unregistered = find_unregistered_output_paths_v1(out_dir=output_root, manifest=manifest)
         if unregistered:
             raise P5LayoutAwareChunkerExecutionError("G08 output contains unregistered artifacts")
@@ -427,7 +560,7 @@ def write_p5_layout_aware_chunk_artifacts_v1(
             evidence_path=evidence_path,
             receipt_path=receipt_path,
             manifest_path=manifest_path,
-            chunking_result=validated_result,
+            chunking_result=persisted_result,
             manifest=manifest,
             unregistered_output_paths=unregistered,
         )

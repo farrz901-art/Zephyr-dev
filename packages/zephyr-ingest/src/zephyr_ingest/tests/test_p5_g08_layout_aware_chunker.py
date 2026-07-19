@@ -310,3 +310,108 @@ def test_g08_manifest_failure_cleans_partial_output_and_allows_retry(
         config=enabled_p5_layout_aware_chunker_gate_config_v1(),
     )
     assert written.unregistered_output_paths == ()
+
+
+@pytest.mark.parametrize(
+    ("filename", "replacement"),
+    [
+        ("chunks.jsonl", '{"tampered":true}\n'),
+        ("chunk_manifest.json", '{"tampered":true}\n'),
+    ],
+)
+def test_g08_rejects_tampered_persisted_chunk_planes_and_allows_retry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    filename: str,
+    replacement: str,
+) -> None:
+    request, table_layout_result = _g04_pair()
+    output_dir = tmp_path / filename.replace(".", "-")
+    original_runner = cast(
+        "Callable[..., ChunkingResultV1]",
+        layout_chunk_gate.run_layout_aware_chunker_v1,
+    )
+    attempts = 0
+
+    def tamper_once(**kwargs: object) -> ChunkingResultV1:
+        nonlocal attempts
+        attempts += 1
+        chunking_result = original_runner(**kwargs)
+        if attempts == 1:
+            output_root = Path(cast("str | Path", kwargs["output_dir"]))
+            (output_root / filename).write_text(replacement, encoding="utf-8")
+        return chunking_result
+
+    monkeypatch.setattr(layout_chunk_gate, "run_layout_aware_chunker_v1", tamper_once)
+    with pytest.raises(P5LayoutAwareChunkerExecutionError, match="persisted"):
+        write_p5_layout_aware_chunk_artifacts_v1(
+            out_dir=output_dir,
+            run_id="run-p5-g08",
+            task_id="task-p5-g08",
+            context=_context(),
+            table_layout_request=request,
+            table_layout_result=table_layout_result,
+            config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+        )
+
+    assert not output_dir.exists() or not any(output_dir.iterdir())
+    written = write_p5_layout_aware_chunk_artifacts_v1(
+        out_dir=output_dir,
+        run_id="run-p5-g08",
+        task_id="task-p5-g08",
+        context=_context(),
+        table_layout_request=request,
+        table_layout_result=table_layout_result,
+        config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+    )
+    assert written.unregistered_output_paths == ()
+
+
+def test_g08_revalidates_persisted_chunks_after_manifest_registration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, table_layout_result = _g04_pair()
+    output_dir = tmp_path / "registration-tamper"
+    original_writer = cast(
+        "Callable[..., Path]",
+        layout_chunk_gate.write_minimal_artifact_manifest_for_local_run_v1,
+    )
+    attempts = 0
+
+    def tamper_once_after_registration(**kwargs: object) -> Path:
+        nonlocal attempts
+        attempts += 1
+        manifest_path = original_writer(**kwargs)
+        if attempts == 1:
+            output_root = cast("Path", kwargs["out_dir"])
+            (output_root / "chunks.jsonl").write_text('{"tampered":true}\n', encoding="utf-8")
+        return manifest_path
+
+    monkeypatch.setattr(
+        layout_chunk_gate,
+        "write_minimal_artifact_manifest_for_local_run_v1",
+        tamper_once_after_registration,
+    )
+    with pytest.raises(P5LayoutAwareChunkerExecutionError, match="persisted"):
+        write_p5_layout_aware_chunk_artifacts_v1(
+            out_dir=output_dir,
+            run_id="run-p5-g08",
+            task_id="task-p5-g08",
+            context=_context(),
+            table_layout_request=request,
+            table_layout_result=table_layout_result,
+            config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+        )
+
+    assert not output_dir.exists() or not any(output_dir.iterdir())
+    written = write_p5_layout_aware_chunk_artifacts_v1(
+        out_dir=output_dir,
+        run_id="run-p5-g08",
+        task_id="task-p5-g08",
+        context=_context(),
+        table_layout_request=request,
+        table_layout_result=table_layout_result,
+        config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+    )
+    assert written.unregistered_output_paths == ()
