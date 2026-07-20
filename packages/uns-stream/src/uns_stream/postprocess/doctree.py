@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from uns_stream.chunking.rule_based_strategies import build_chunk_id_v1
 from uns_stream.gliner2_ner_candidate import validate_gliner2_ner_candidate_v1
 from uns_stream.mineru_candidate import MineruCandidateBlock
 from uns_stream.paddleocr_candidate import PaddleOcrV5Block
@@ -74,6 +75,7 @@ class _LayoutReconciliationIndex:
     region_to_candidate_id: Mapping[str, str]
     region_to_element_refs: Mapping[str, tuple[str, ...]]
     region_to_page_ref: Mapping[str, str]
+    region_to_text: Mapping[str, str]
     candidate_sha256_by_id: Mapping[str, str]
     candidate_artifact_ref_by_id: Mapping[str, str]
 
@@ -147,7 +149,9 @@ def reconcile_doc_tree_v1(
     table_layout_candidates: Sequence[Mapping[str, object]] = (),
     qwen_vl_candidates: Sequence[Mapping[str, object]] = (),
     gliner2_candidates: Sequence[Mapping[str, object]] = (),
+    gliner2_candidates_artifact_ref: str | None = None,
     chunks: Sequence[Mapping[str, object]] = (),
+    chunks_artifact_ref: str | None = None,
     limits: DocTreeReconciliationLimitsV1 | None = None,
 ) -> DocTreeBuildResultV1:
     effective_limits = limits or DocTreeReconciliationLimitsV1()
@@ -227,6 +231,7 @@ def reconcile_doc_tree_v1(
     _reconcile_gliner_candidates(
         source_ref=source_ref,
         candidates=gliner2_candidates,
+        candidates_artifact_ref=gliner2_candidates_artifact_ref,
         root_node_id=root_node_id,
         node_by_id=node_by_id,
         element_to_node=element_to_node,
@@ -235,6 +240,7 @@ def reconcile_doc_tree_v1(
     )
     _reconcile_chunks(
         chunks=chunks,
+        chunks_artifact_ref=chunks_artifact_ref,
         root_node_id=root_node_id,
         node_by_id=node_by_id,
         element_to_node=element_to_node,
@@ -450,6 +456,7 @@ def _reconcile_table_layout_candidates(
     region_to_candidate_id: dict[str, str] = {}
     region_to_element_refs: dict[str, tuple[str, ...]] = {}
     region_to_page_ref: dict[str, str] = {}
+    region_to_text: dict[str, str] = {}
     candidate_sha256_by_id: dict[str, str] = {}
     candidate_artifact_ref_by_id: dict[str, str] = {}
     table_cell_count = 0
@@ -474,6 +481,11 @@ def _reconcile_table_layout_candidates(
                 element_to_node=element_to_node,
                 page_text_to_nodes=page_text_to_nodes,
             )
+            matched_node_ids = [
+                node_id
+                for node_id in matched_node_ids
+                if page_ref in node_by_id[node_id]["source_page_refs"]
+            ]
             target_node_id = matched_node_ids[0] if len(matched_node_ids) == 1 else root_node_id
             decision: DocTreeEvidenceDecisionV1 = (
                 "supporting" if len(matched_node_ids) == 1 else "unresolved"
@@ -506,6 +518,7 @@ def _reconcile_table_layout_candidates(
                 region_to_candidate_id[region_id] = candidate_id
                 region_to_element_refs[region_id] = tuple(_str_list(region, "element_refs"))
                 region_to_page_ref[region_id] = page_ref
+                region_to_text[region_id] = text
                 per_candidate_regions[region_id] = target_node_id
             else:
                 conflicts.append(
@@ -582,6 +595,7 @@ def _reconcile_table_layout_candidates(
         region_to_candidate_id=region_to_candidate_id,
         region_to_element_refs=region_to_element_refs,
         region_to_page_ref=region_to_page_ref,
+        region_to_text=region_to_text,
         candidate_sha256_by_id=candidate_sha256_by_id,
         candidate_artifact_ref_by_id=candidate_artifact_ref_by_id,
     )
@@ -619,7 +633,8 @@ def _reconcile_qwen_candidates(
         compatible = (
             candidate_kind == "image_description" and target_node["node_type"] == "image"
         ) or (candidate_kind == "table_description" and target_node["node_type"] == "table")
-        accepted = not risky and compatible
+        page_ref = _str(candidate, "page_ref")
+        accepted = not risky and compatible and page_ref in target_node["source_page_refs"]
         evidence = _new_evidence(
             evidence_kind="vlm_enrichment_candidate",
             source_ref=source_ref,
@@ -627,7 +642,7 @@ def _reconcile_qwen_candidates(
             candidate_id=candidate_id,
             candidate_sha256=_sha256_json(candidate),
             target_ref=target_node_id,
-            page_ref=_str(candidate, "page_ref"),
+            page_ref=page_ref,
             decision="enrichment" if accepted else "rejected",
             reason_code=(
                 "unverified_description_attached"
@@ -676,12 +691,15 @@ def _reconcile_gliner_candidates(
     *,
     source_ref: str,
     candidates: Sequence[Mapping[str, object]],
+    candidates_artifact_ref: str | None,
     root_node_id: str,
     node_by_id: Mapping[str, DocTreeNodeV1],
     element_to_node: Mapping[str, str],
     evidence_refs: list[DocTreeEvidenceRefV1],
     conflicts: list[DocTreeConflictV1],
 ) -> None:
+    if candidates and not candidates_artifact_ref:
+        raise ValueError("DocTree GLiNER2 candidates require their artifact ref")
     validated = [validate_gliner2_ner_candidate_v1(item) for item in candidates]
     validated.sort(key=lambda item: _str(item, "candidate_id"))
     for candidate in validated:
@@ -698,7 +716,7 @@ def _reconcile_gliner_candidates(
             evidence = _new_evidence(
                 evidence_kind="entity_candidate",
                 source_ref=source_ref,
-                artifact_ref=None,
+                artifact_ref=candidates_artifact_ref,
                 candidate_id=entity_id,
                 candidate_sha256=candidate_sha256,
                 target_ref=target_node_id,
@@ -757,6 +775,7 @@ def _reconcile_gliner_candidates(
 def _reconcile_chunks(
     *,
     chunks: Sequence[Mapping[str, object]],
+    chunks_artifact_ref: str | None,
     root_node_id: str,
     node_by_id: Mapping[str, DocTreeNodeV1],
     element_to_node: Mapping[str, str],
@@ -765,6 +784,8 @@ def _reconcile_chunks(
     evidence_refs: list[DocTreeEvidenceRefV1],
     conflicts: list[DocTreeConflictV1],
 ) -> None:
+    if chunks and not chunks_artifact_ref:
+        raise ValueError("DocTree chunks require their G08 chunks artifact ref")
     validated: list[ChunkV1] = [validate_chunk_v1(chunk) for chunk in chunks]
     validated.sort(key=lambda chunk: (chunk["chunk_index"], chunk["chunk_id"]))
     for chunk in validated:
@@ -795,6 +816,31 @@ def _reconcile_chunks(
             if candidate_id is not None
             else None
         )
+        region_text = (
+            layout_index.region_to_text.get(region_ref) if region_ref is not None else None
+        )
+        char_start = chunk["char_start"]
+        char_end = chunk["char_end"]
+        config_sha256 = chunk.get("metadata", {}).get("config_sha256")
+        expected_chunk_id = None
+        if (
+            region_text is not None
+            and char_start is not None
+            and char_end is not None
+            and 0 <= char_start <= char_end <= len(region_text)
+            and _is_sha256(config_sha256)
+        ):
+            expected_chunk_id = build_chunk_id_v1(
+                strategy="layout_aware",
+                chunk_index=chunk["chunk_index"],
+                text_sha256=chunk["text_sha256"],
+                source_artifact_kind="table_layout_candidate",
+                source_artifact_id=candidate_id,
+                source_element_ids=element_refs,
+                source_node_ids=[region_ref] if region_ref is not None else [],
+                source_page_refs=[expected_page_ref] if expected_page_ref is not None else [],
+                config_sha256=cast("str", config_sha256),
+            )
         accepted = (
             chunk["strategy"] == "layout_aware"
             and region_ref is not None
@@ -810,13 +856,18 @@ def _reconcile_chunks(
             and source_metadata.get("source_ref") == source_ref
             and source_metadata.get("artifact_ref") == expected_artifact_ref
             and source_metadata.get("truth_status") == "candidate_not_truth"
+            and region_text is not None
+            and char_start is not None
+            and char_end is not None
+            and chunk["text"] == region_text[char_start:char_end]
+            and chunk["chunk_id"] == expected_chunk_id
         )
         if not accepted:
             target_node_id = root_node_id
         evidence = _new_evidence(
             evidence_kind="layout_chunk",
             source_ref=source_ref,
-            artifact_ref=expected_artifact_ref if accepted else None,
+            artifact_ref=chunks_artifact_ref if accepted else None,
             candidate_id=chunk["chunk_id"],
             candidate_sha256=_sha256_json(chunk),
             target_ref=target_node_id,
@@ -975,9 +1026,11 @@ def _new_evidence(
         "schema_version": 1,
         "evidence_ref_id": compute_doc_tree_evidence_ref_id_v1(
             evidence_kind=evidence_kind,
+            artifact_ref=artifact_ref,
             candidate_id=candidate_id,
             candidate_sha256=candidate_sha256,
             target_ref=target_ref,
+            page_ref=page_ref,
         ),
         "evidence_kind": evidence_kind,
         "source_ref": source_ref,
@@ -1218,6 +1271,14 @@ def _sha256_text(value: str) -> str:
 def _sha256_json(value: object) -> str:
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return _sha256_text(encoded)
+
+
+def _is_sha256(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
 
 
 __all__ = [

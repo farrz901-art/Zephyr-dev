@@ -153,6 +153,11 @@ def test_g08_source_node_page_and_candidate_binding_are_preserved(tmp_path: Path
     assert all(chunk["source"].get("source_node_ids") for chunk in chunks)
     assert all(chunk["source"].get("source_page_refs") for chunk in chunks)
     assert all(chunk["source"]["source_element_ids"] == [] for chunk in chunks)
+    assert all(
+        chunk.get("metadata", {}).get("config_sha256")
+        == write_result.chunking_result["manifest"]["config_sha256"]
+        for chunk in chunks
+    )
 
     evidence = json.loads(write_result.evidence_path.read_text(encoding="utf-8"))
     assert evidence["source_element_ref_status"] == "not_available"

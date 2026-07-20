@@ -39,9 +39,11 @@ def _valid_tree() -> DocTreeV1:
     text_sha256 = _sha256_text(text)
     evidence_id = compute_doc_tree_evidence_ref_id_v1(
         evidence_kind="public_element",
+        artifact_ref="elements-jsonl",
         candidate_id="element-1",
         candidate_sha256=text_sha256,
         target_ref="element-1",
+        page_ref="page-1",
     )
     evidence: DocTreeEvidenceRefV1 = {
         "schema_version": 1,
@@ -230,6 +232,43 @@ def test_doctree_contract_rejects_evidence_decision_laundering() -> None:
     tree["evidence_refs"][0]["decision"] = "supporting"
 
     with pytest.raises(ValueError, match="public element evidence binding"):
+        validate_doc_tree_v1(tree)
+
+
+def test_doctree_contract_rejects_page_provenance_tampering() -> None:
+    tree = copy.deepcopy(_valid_tree())
+    tree["nodes"][2]["source_page_refs"] = ["page-999"]
+
+    with pytest.raises(ValueError, match="source page refs"):
+        validate_doc_tree_v1(tree)
+
+
+def test_doctree_contract_rejects_artifact_provenance_tampering() -> None:
+    tree = copy.deepcopy(_valid_tree())
+    tree["evidence_refs"][0]["artifact_ref"] = "other-elements-jsonl"
+
+    with pytest.raises(ValueError, match="not deterministic"):
+        validate_doc_tree_v1(tree)
+
+    tree = copy.deepcopy(_valid_tree())
+    tree["evidence_refs"][0]["page_ref"] = "page-999"
+    tree["nodes"][2]["source_page_refs"] = ["page-999"]
+
+    with pytest.raises(ValueError, match="not deterministic"):
+        validate_doc_tree_v1(tree)
+
+
+def test_doctree_contract_rejects_unproven_node_confidence_and_resolution() -> None:
+    tree = copy.deepcopy(_valid_tree())
+    tree["nodes"][2]["confidence"] = 0.99
+
+    with pytest.raises(ValueError, match="confidence must remain unset"):
+        validate_doc_tree_v1(tree)
+
+    tree = copy.deepcopy(_valid_tree())
+    tree["nodes"][2]["resolution_status"] = "enriched"
+
+    with pytest.raises(ValueError, match="resolution_status is not evidence-derived"):
         validate_doc_tree_v1(tree)
 
 

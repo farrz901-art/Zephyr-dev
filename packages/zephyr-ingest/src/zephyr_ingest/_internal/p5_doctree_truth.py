@@ -112,7 +112,9 @@ def write_p5_doctree_truth_artifacts_v1(
     table_layout_candidates: Sequence[Mapping[str, object]] = (),
     qwen_vl_candidates: Sequence[Mapping[str, object]] = (),
     gliner2_candidates: Sequence[Mapping[str, object]] = (),
+    gliner2_candidates_artifact_ref: str | None = None,
     chunks: Sequence[Mapping[str, object]] = (),
+    chunks_artifact_ref: str | None = None,
 ) -> P5DocTreeArtifactWriteResult:
     if not config.enabled:
         raise P5DocTreeTruthBlockedError("DocTree truth gate is disabled by default")
@@ -130,7 +132,9 @@ def write_p5_doctree_truth_artifacts_v1(
             table_layout_candidates=table_layout_candidates,
             qwen_vl_candidates=qwen_vl_candidates,
             gliner2_candidates=gliner2_candidates,
+            gliner2_candidates_artifact_ref=gliner2_candidates_artifact_ref,
             chunks=chunks,
+            chunks_artifact_ref=chunks_artifact_ref,
             limits=config.limits,
         )
         output_root.mkdir(parents=True, exist_ok=True)

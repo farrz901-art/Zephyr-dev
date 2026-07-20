@@ -208,6 +208,7 @@ def build_layout_aware_chunks_v1(
                     },
                 }
                 metadata: dict[str, Any] = {
+                    "config_sha256": config_sha256,
                     "boundary_policy": {
                         "page_boundary": "preserved",
                         "region_boundary": "preserved",

@@ -11,6 +11,7 @@ from uns_stream.chunking.layout_aware import (
     build_layout_aware_chunks_v1,
     default_layout_aware_chunking_config_v1,
 )
+from uns_stream.chunking.rule_based_strategies import build_chunk_id_v1
 from uns_stream.gliner2_ner_candidate import (
     DeterministicGliner2NerProvider,
     Gliner2EntitySpan,
@@ -49,6 +50,8 @@ pytestmark = [pytest.mark.contract, pytest.mark.uns]
 
 _SOURCE_REF = "source:selected-document"
 _ARTIFACT_REF = "artifact:selected-document"
+_GLINER_ARTIFACT_REF = "artifact:p5-g06-candidates"
+_CHUNKS_ARTIFACT_REF = "artifact:p5-g08-chunks"
 
 
 def _sha256_text(value: str) -> str:
@@ -245,7 +248,9 @@ def _reconciled_fixture() -> DocTreeBuildResultV1:
         table_layout_candidates=[layout],
         qwen_vl_candidates=[_qwen_candidate(layout_candidate=layout, text="Revenue table.")],
         gliner2_candidates=[_gliner_candidate()],
+        gliner2_candidates_artifact_ref=_GLINER_ARTIFACT_REF,
         chunks=chunks,
+        chunks_artifact_ref=_CHUNKS_ARTIFACT_REF,
     )
 
 
@@ -283,6 +288,16 @@ def test_doctree_reconciles_accepted_candidate_shapes_deterministically() -> Non
     assert "overlapping_entity_candidates" in {
         conflict["conflict_kind"] for conflict in tree["conflicts"]
     }
+    assert {
+        evidence["artifact_ref"]
+        for evidence in tree["evidence_refs"]
+        if evidence["evidence_kind"] == "entity_candidate"
+    } == {_GLINER_ARTIFACT_REF}
+    assert {
+        evidence["artifact_ref"]
+        for evidence in tree["evidence_refs"]
+        if evidence["evidence_kind"] == "layout_chunk" and evidence["decision"] == "supporting"
+    } == {_CHUNKS_ARTIFACT_REF}
 
 
 def test_prompt_injected_vlm_and_unanchored_text_do_not_change_baseline_truth() -> None:
@@ -394,6 +409,7 @@ def test_doctree_rejects_partial_or_foreign_chunk_provenance() -> None:
             public_elements_artifact_ref="artifact:elements-jsonl",
             table_layout_candidates=[layout],
             chunks=[invalid_chunk],
+            chunks_artifact_ref=_CHUNKS_ARTIFACT_REF,
         )
 
         assert all(
@@ -402,3 +418,56 @@ def test_doctree_rejects_partial_or_foreign_chunk_provenance() -> None:
         assert "dangling_chunk_source_refs" in {
             conflict["conflict_kind"] for conflict in result.tree["conflicts"]
         }
+
+
+def test_doctree_rejects_chunk_content_identity_and_missing_artifact_refs() -> None:
+    layout = _layout_candidate()
+    chunks = build_layout_aware_chunks_v1(
+        candidate_payload=layout,
+        config=default_layout_aware_chunking_config_v1(max_chars=100),
+    )
+    tampered = copy.deepcopy(chunks[0])
+    tampered["text"] = "injected chunk text"
+    tampered["text_sha256"] = _sha256_text(tampered["text"])
+    source = tampered["source"]
+    metadata = tampered.get("metadata", {})
+    tampered["chunk_id"] = build_chunk_id_v1(
+        strategy="layout_aware",
+        chunk_index=tampered["chunk_index"],
+        text_sha256=tampered["text_sha256"],
+        source_artifact_kind=source["source_artifact_kind"],
+        source_artifact_id=source["source_artifact_id"],
+        source_element_ids=source["source_element_ids"],
+        source_node_ids=source.get("source_node_ids"),
+        source_page_refs=source.get("source_page_refs"),
+        config_sha256=cast("str", metadata["config_sha256"]),
+    )
+    result = reconcile_doc_tree_v1(
+        source_ref=_SOURCE_REF,
+        source_sha256="d" * 64,
+        public_elements=_elements(),
+        public_elements_artifact_ref="artifact:elements-jsonl",
+        table_layout_candidates=[layout],
+        chunks=[tampered],
+        chunks_artifact_ref=_CHUNKS_ARTIFACT_REF,
+    )
+    assert all(tampered["chunk_id"] not in node["chunk_refs"] for node in result.tree["nodes"])
+
+    with pytest.raises(ValueError, match="G08 chunks artifact ref"):
+        reconcile_doc_tree_v1(
+            source_ref=_SOURCE_REF,
+            source_sha256="d" * 64,
+            public_elements=_elements(),
+            public_elements_artifact_ref="artifact:elements-jsonl",
+            table_layout_candidates=[layout],
+            chunks=chunks,
+        )
+
+    with pytest.raises(ValueError, match="GLiNER2 candidates"):
+        reconcile_doc_tree_v1(
+            source_ref=_SOURCE_REF,
+            source_sha256="d" * 64,
+            public_elements=_elements(),
+            public_elements_artifact_ref="artifact:elements-jsonl",
+            gliner2_candidates=[_gliner_candidate()],
+        )

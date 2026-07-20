@@ -267,14 +267,18 @@ def compute_doc_tree_edge_id_v1(
 def compute_doc_tree_evidence_ref_id_v1(
     *,
     evidence_kind: DocTreeEvidenceKindV1,
+    artifact_ref: str | None,
     candidate_id: str | None,
     candidate_sha256: str,
     target_ref: str,
+    page_ref: str | None,
 ) -> str:
     if evidence_kind not in _EVIDENCE_KINDS:
         raise ValueError("DocTree evidence_kind is unsupported")
     _validate_sha256(candidate_sha256, field="candidate_sha256")
-    digest = _sha256_json([evidence_kind, candidate_id, candidate_sha256, target_ref])
+    digest = _sha256_json(
+        [evidence_kind, artifact_ref, candidate_id, candidate_sha256, target_ref, page_ref]
+    )
     return f"doctree-evidence-{digest[:32]}"
 
 
@@ -456,9 +460,11 @@ def _validate_evidence_ref(
     _validate_sha256(candidate_sha256, field="candidate_sha256")
     expected_id = compute_doc_tree_evidence_ref_id_v1(
         evidence_kind=cast("DocTreeEvidenceKindV1", evidence_kind),
+        artifact_ref=artifact_ref,
         candidate_id=candidate_id,
         candidate_sha256=candidate_sha256,
         target_ref=target_ref,
+        page_ref=page_ref,
     )
     if evidence_ref_id != expected_id:
         raise ValueError("DocTree evidence_ref_id is not deterministic")
@@ -568,6 +574,8 @@ def _validate_node(
     if node_type not in {"table", "image"} and enrichments:
         raise ValueError("Only table or image nodes may contain enrichments")
     confidence = _require_optional_confidence(payload, "confidence")
+    if confidence is not None:
+        raise ValueError("DocTree node confidence must remain unset without proven quality")
     return {
         "schema_version": 1,
         "node_id": node_id,
@@ -1046,7 +1054,12 @@ def _validate_evidence_bindings(
             continue
         expected_decision = accepted_decision_by_kind.get(kind)
         target_node = nodes_by_id.get(evidence["target_ref"])
-        if decision != expected_decision or target_node is None or attached_nodes != [target_node]:
+        if (
+            decision != expected_decision
+            or target_node is None
+            or attached_nodes != [target_node]
+            or evidence["artifact_ref"] is None
+        ):
             raise ValueError("DocTree candidate evidence binding is invalid")
 
     for node in nodes:
@@ -1058,6 +1071,20 @@ def _validate_evidence_bindings(
         }
         if public_element_refs != set(node["source_element_refs"]):
             raise ValueError("DocTree source element refs do not match public element evidence")
+        public_page_refs = [
+            evidence["page_ref"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "public_element" and evidence["page_ref"] is not None
+        ]
+        if public_page_refs != node["source_page_refs"]:
+            raise ValueError("DocTree source page refs do not match public element evidence")
+        if any(
+            evidence["evidence_kind"] != "public_element"
+            and evidence["page_ref"] is not None
+            and evidence["page_ref"] not in node["source_page_refs"]
+            for evidence in attached
+        ):
+            raise ValueError("DocTree candidate page ref does not match baseline page evidence")
         region_refs = {
             evidence["candidate_id"]
             for evidence in attached
@@ -1096,6 +1123,23 @@ def _validate_evidence_bindings(
         }
         if entity_evidence_refs != {entity["evidence_ref_id"] for entity in node["entities"]}:
             raise ValueError("DocTree entity evidence does not match entities")
+        if node["enrichments"] or node["entities"]:
+            expected_resolution_status = "enriched"
+        elif any(
+            evidence["evidence_kind"]
+            in {
+                "ocr_text_candidate",
+                "parser_text_candidate",
+                "table_layout_region",
+                "table_layout_table",
+            }
+            for evidence in attached
+        ):
+            expected_resolution_status = "reconciled"
+        else:
+            expected_resolution_status = "baseline"
+        if node["resolution_status"] != expected_resolution_status:
+            raise ValueError("DocTree node resolution_status is not evidence-derived")
 
 
 def _validate_follows_edges(

@@ -84,6 +84,10 @@ def test_layout_aware_chunks_are_deterministic_and_preserve_layout_refs(tmp_path
     assert all(chunk["source"].get("source_page_refs") for chunk in first["chunks"])
     assert all(chunk["source"]["source_element_ids"] == [] for chunk in first["chunks"])
     assert {chunk["source"]["page_number"] for chunk in first["chunks"]} == {1, 2}
+    assert all(
+        chunk.get("metadata", {}).get("config_sha256") == first["manifest"]["config_sha256"]
+        for chunk in first["chunks"]
+    )
 
 
 def test_long_empty_and_duplicate_regions_have_explicit_behavior() -> None:
