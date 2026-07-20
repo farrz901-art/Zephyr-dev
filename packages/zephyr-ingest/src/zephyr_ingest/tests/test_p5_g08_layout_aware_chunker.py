@@ -11,6 +11,7 @@ import pytest
 
 import zephyr_ingest._internal.p5_layout_aware_chunker as layout_chunk_gate
 import zephyr_ingest._internal.p5_table_layout_candidate as table_layout_gate
+from uns_stream.chunking.layout_aware import default_layout_aware_chunking_config_v1
 from uns_stream.table_layout_candidate import (
     MINERU_TABLE_LAYOUT_PROVIDER_ID,
     ProviderLayoutBlockV1,
@@ -226,6 +227,31 @@ def test_g08_disabled_contaminated_and_tampered_inputs_fail_closed(tmp_path: Pat
             table_layout_result=tampered,
             config=enabled_p5_layout_aware_chunker_gate_config_v1(),
         )
+
+
+def test_g08_rejects_secret_and_path_config_metadata_before_output(tmp_path: Path) -> None:
+    request, result = _g04_pair()
+    config = default_layout_aware_chunking_config_v1()
+    config["metadata"] = {
+        "api_key": "sk-review-secret",
+        "runtime_path": "C:/internal/models/private",
+    }
+    output_dir = tmp_path / "unsafe-config"
+
+    with pytest.raises(ValueError, match="does not persist arbitrary config metadata"):
+        write_p5_layout_aware_chunk_artifacts_v1(
+            out_dir=output_dir,
+            run_id="run-p5-g08",
+            task_id="task-p5-g08",
+            context=_context(),
+            table_layout_request=request,
+            table_layout_result=result,
+            config=enabled_p5_layout_aware_chunker_gate_config_v1(
+                chunking_config=config,
+            ),
+        )
+
+    assert not output_dir.exists()
 
 
 def test_g08_rejects_cross_run_manifest_binding_before_output(tmp_path: Path) -> None:

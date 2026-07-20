@@ -371,6 +371,16 @@ def _resolve_layout_chunk_artifact(
     config_sha256 = hashlib.sha256(_canonical_json(chunking_config).encode("utf-8")).hexdigest()
     if config_sha256 != chunk_manifest["config_sha256"]:
         raise P5DocTreeTruthExecutionError("G08 chunk config does not match its manifest hash")
+    raw_limits = metadata.get("layout_aware_limits")
+    raw_limits_sha256 = metadata.get("layout_aware_limits_sha256")
+    if not isinstance(raw_limits, Mapping) or not isinstance(raw_limits_sha256, str):
+        raise P5DocTreeTruthExecutionError("G08 chunk manifest lacks its validated limits")
+    chunking_limits = _validate_layout_aware_limits_snapshot(
+        cast("Mapping[str, object]", raw_limits)
+    )
+    limits_sha256 = hashlib.sha256(_canonical_json(chunking_limits).encode("utf-8")).hexdigest()
+    if limits_sha256 != raw_limits_sha256:
+        raise P5DocTreeTruthExecutionError("G08 chunk limits do not match their manifest hash")
     expected_result = validate_chunking_result_v1(result.chunking_result)
     if _canonical_json(chunks) != _canonical_json(expected_result["chunks"]) or _canonical_json(
         chunk_manifest
@@ -383,8 +393,21 @@ def _resolve_layout_chunk_artifact(
         artifact_ref=chunks_descriptor["artifact_id"],
         source_candidate_id=source_candidate_id,
         chunking_config=chunking_config,
+        chunking_limits=chunking_limits,
         chunks=chunks,
     )
+
+
+def _validate_layout_aware_limits_snapshot(
+    payload: Mapping[str, object],
+) -> dict[str, object]:
+    keys = frozenset({"max_pages", "max_regions", "max_chunks", "max_total_text_chars"})
+    if frozenset(payload) != keys:
+        raise P5DocTreeTruthExecutionError("G08 chunk limit fields are invalid")
+    snapshot = {key: payload[key] for key in sorted(keys)}
+    if any(type(value) is not int or value <= 0 for value in snapshot.values()):
+        raise P5DocTreeTruthExecutionError("G08 chunk limits must be positive integers")
+    return snapshot
 
 
 def _validate_upstream_manifest(

@@ -38,6 +38,9 @@ from zephyr_core.contracts.v2.module_runtime_contracts import (
 
 P5_LAYOUT_AWARE_CHUNKER_PHASE: Final[str] = "Kernel-P-Phase5-P5-G08"
 _PRODUCER: Final[str] = "uns_stream.chunking.layout_aware.run_layout_aware_chunker_v1"
+_LIMIT_KEYS: Final[frozenset[str]] = frozenset(
+    {"max_pages", "max_regions", "max_chunks", "max_total_text_chars"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +90,9 @@ def _sha256_path(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _validate_limits(limits: LayoutAwareChunkerLimits) -> LayoutAwareChunkerLimits:
+def validate_layout_aware_chunker_limits_v1(
+    limits: LayoutAwareChunkerLimits,
+) -> LayoutAwareChunkerLimits:
     values = (
         limits.max_pages,
         limits.max_regions,
@@ -97,6 +102,55 @@ def _validate_limits(limits: LayoutAwareChunkerLimits) -> LayoutAwareChunkerLimi
     if any(type(value) is not int or value <= 0 for value in values):
         raise ValueError("Layout-aware chunker limits must be positive integers")
     return limits
+
+
+def layout_aware_chunker_limits_snapshot_v1(
+    limits: LayoutAwareChunkerLimits,
+) -> dict[str, int]:
+    validated = validate_layout_aware_chunker_limits_v1(limits)
+    return {
+        "max_pages": validated.max_pages,
+        "max_regions": validated.max_regions,
+        "max_chunks": validated.max_chunks,
+        "max_total_text_chars": validated.max_total_text_chars,
+    }
+
+
+def layout_aware_chunker_limits_from_snapshot_v1(
+    payload: Mapping[str, object],
+) -> LayoutAwareChunkerLimits:
+    if frozenset(payload) != _LIMIT_KEYS:
+        raise ValueError("Layout-aware chunker limit snapshot fields are invalid")
+    values = {key: payload[key] for key in _LIMIT_KEYS}
+    if any(type(value) is not int for value in values.values()):
+        raise ValueError("Layout-aware chunker limit snapshot values must be integers")
+    return validate_layout_aware_chunker_limits_v1(
+        LayoutAwareChunkerLimits(
+            max_pages=cast("int", values["max_pages"]),
+            max_regions=cast("int", values["max_regions"]),
+            max_chunks=cast("int", values["max_chunks"]),
+            max_total_text_chars=cast("int", values["max_total_text_chars"]),
+        )
+    )
+
+
+def validate_layout_aware_chunking_config_v1(
+    config: Mapping[str, object],
+) -> ChunkingConfigV1:
+    validated = validate_chunking_config_v1(config)
+    if validated["strategy"] != "layout_aware":
+        raise ValueError("Layout-aware chunker requires strategy=layout_aware")
+    if validated["overlap_chars"] != 0:
+        raise ValueError("Layout-aware chunker does not support overlap_chars")
+    if validated["title_element_types"]:
+        raise ValueError("Layout-aware chunker does not support title_element_types")
+    if validated.get("metadata"):
+        raise ValueError("Layout-aware chunker does not persist arbitrary config metadata")
+    if "metadata" not in validated:
+        return validated
+    safe_config = dict(validated)
+    del safe_config["metadata"]
+    return validate_chunking_config_v1(safe_config)
 
 
 def _artifact_ref(
@@ -137,12 +191,10 @@ def build_layout_aware_chunks_v1(
     """Build explainable chunks without promoting provider layout to truth."""
 
     candidate = validate_table_layout_candidate_v1(candidate_payload)
-    validated_config = validate_chunking_config_v1(config)
-    validated_limits = _validate_limits(limits or default_layout_aware_chunker_limits_v1())
-    if validated_config["strategy"] != "layout_aware":
-        raise ValueError("Layout-aware chunker requires strategy=layout_aware")
-    if validated_config["overlap_chars"] != 0:
-        raise ValueError("Layout-aware chunker does not support overlap_chars")
+    validated_config = validate_layout_aware_chunking_config_v1(config)
+    validated_limits = validate_layout_aware_chunker_limits_v1(
+        limits or default_layout_aware_chunker_limits_v1()
+    )
 
     pages = cast("list[int]", candidate["page_indices"])
     regions = cast("list[Mapping[str, object]]", candidate["layout_regions"])
@@ -256,7 +308,10 @@ def run_layout_aware_chunker_v1(
     if validated_context["module_id"] != "chunker":
         raise ValueError("ModuleRunContextV1.module_id must be chunker")
     candidate = validate_table_layout_candidate_v1(candidate_payload)
-    validated_config = validate_chunking_config_v1(config)
+    validated_config = validate_layout_aware_chunking_config_v1(config)
+    validated_limits = validate_layout_aware_chunker_limits_v1(
+        limits or default_layout_aware_chunker_limits_v1()
+    )
     resolution = resolve_runtime_chunking_strategy_v1(
         requested_strategy_id="layout_aware",
         input_artifact_kind="table_layout_candidate",
@@ -269,7 +324,7 @@ def run_layout_aware_chunker_v1(
     chunks = build_layout_aware_chunks_v1(
         candidate_payload=candidate,
         config=validated_config,
-        limits=limits,
+        limits=validated_limits,
     )
     output_root = Path(output_dir).resolve()
     if output_root.exists() and any(output_root.iterdir()):
@@ -280,6 +335,8 @@ def run_layout_aware_chunker_v1(
     chunks_sha256 = write_chunks_jsonl_v1(chunks_path, chunks)
     candidate_sha256 = _sha256_text(_canonical_json(candidate))
     config_sha256 = _sha256_text(_canonical_json(validated_config))
+    limits_snapshot = layout_aware_chunker_limits_snapshot_v1(validated_limits)
+    limits_sha256 = _sha256_text(_canonical_json(limits_snapshot))
     manifest: ChunkManifestV1 = validate_chunk_manifest_v1(
         {
             "schema_version": CHUNK_CONTRACT_SCHEMA_VERSION,
@@ -298,6 +355,8 @@ def run_layout_aware_chunker_v1(
                 "candidate_sha256": candidate_sha256,
                 "candidate_truth_status": "candidate_not_truth",
                 "chunking_config": dict(validated_config),
+                "layout_aware_limits": limits_snapshot,
+                "layout_aware_limits_sha256": limits_sha256,
                 "layout_reading_order_truth_claimed": False,
                 "source_ref": candidate["source_ref"],
             },
@@ -334,7 +393,11 @@ def run_layout_aware_chunker_v1(
             "input_artifact_kind": "table_layout_candidate",
             "input_ref": input_ref,
             "context": validated_context,
-            "parameters": dict(validated_config),
+            "parameters": {
+                **dict(validated_config),
+                "layout_aware_limits": limits_snapshot,
+                "layout_aware_limits_sha256": limits_sha256,
+            },
         }
     )
     module_output = validate_module_run_output_v1(
@@ -380,5 +443,9 @@ __all__ = [
     "build_layout_aware_chunks_v1",
     "default_layout_aware_chunker_limits_v1",
     "default_layout_aware_chunking_config_v1",
+    "layout_aware_chunker_limits_from_snapshot_v1",
+    "layout_aware_chunker_limits_snapshot_v1",
     "run_layout_aware_chunker_v1",
+    "validate_layout_aware_chunker_limits_v1",
+    "validate_layout_aware_chunking_config_v1",
 ]

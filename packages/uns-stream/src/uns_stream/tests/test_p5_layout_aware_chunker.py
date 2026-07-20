@@ -16,6 +16,8 @@ from uns_stream.chunking.layout_aware import (
     LayoutAwareChunkerLimits,
     build_layout_aware_chunks_v1,
     default_layout_aware_chunking_config_v1,
+    layout_aware_chunker_limits_from_snapshot_v1,
+    layout_aware_chunker_limits_snapshot_v1,
     run_layout_aware_chunker_v1,
 )
 from uns_stream.chunking.rule_based_strategies import build_chunk_id_v1
@@ -88,7 +90,60 @@ def test_layout_aware_chunks_are_deterministic_and_preserve_layout_refs(tmp_path
         chunk.get("metadata", {}).get("config_sha256") == first["manifest"]["config_sha256"]
         for chunk in first["chunks"]
     )
-    assert first["manifest"].get("metadata", {}).get("chunking_config") == config
+    manifest_metadata = first["manifest"].get("metadata", {})
+    expected_limits = layout_aware_chunker_limits_snapshot_v1(LayoutAwareChunkerLimits())
+    assert manifest_metadata.get("chunking_config") == config
+    assert manifest_metadata.get("layout_aware_limits") == expected_limits
+    assert (
+        manifest_metadata.get("layout_aware_limits_sha256")
+        == hashlib.sha256(
+            json.dumps(expected_limits, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+    )
+    assert first["receipt"]["input"].get("parameters") == {
+        **config,
+        "layout_aware_limits": expected_limits,
+        "layout_aware_limits_sha256": manifest_metadata["layout_aware_limits_sha256"],
+    }
+
+
+def test_layout_chunker_rejects_unsafe_config_metadata_before_persistence(
+    tmp_path: Path,
+) -> None:
+    config = default_layout_aware_chunking_config_v1()
+    config["metadata"] = {
+        "api_key": "sk-review-secret",
+        "runtime_path": "C:/internal/models/private",
+    }
+    output_dir = tmp_path / "unsafe"
+
+    with pytest.raises(ValueError, match="does not persist arbitrary config metadata"):
+        run_layout_aware_chunker_v1(
+            candidate_payload=_candidate(),
+            context=_context(),
+            config=config,
+            output_dir=output_dir,
+        )
+
+    assert not output_dir.exists()
+
+
+def test_layout_chunker_limit_snapshot_is_strict_and_round_trips() -> None:
+    limits = LayoutAwareChunkerLimits(
+        max_pages=8,
+        max_regions=20_000,
+        max_chunks=40_000,
+        max_total_text_chars=4_000_000,
+    )
+    snapshot = layout_aware_chunker_limits_snapshot_v1(limits)
+
+    assert layout_aware_chunker_limits_from_snapshot_v1(snapshot) == limits
+    with pytest.raises(ValueError, match="fields are invalid"):
+        layout_aware_chunker_limits_from_snapshot_v1({**snapshot, "unexpected": 1})
+    with pytest.raises(ValueError, match="values must be integers"):
+        layout_aware_chunker_limits_from_snapshot_v1({**snapshot, "max_pages": True})
+    with pytest.raises(ValueError, match="positive integers"):
+        layout_aware_chunker_limits_from_snapshot_v1({**snapshot, "max_chunks": 0})
 
 
 def test_long_empty_and_duplicate_regions_have_explicit_behavior() -> None:

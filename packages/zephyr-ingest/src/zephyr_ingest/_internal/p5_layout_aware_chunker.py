@@ -17,6 +17,8 @@ from uns_stream.chunking.layout_aware import (
     default_layout_aware_chunker_limits_v1,
     default_layout_aware_chunking_config_v1,
     run_layout_aware_chunker_v1,
+    validate_layout_aware_chunker_limits_v1,
+    validate_layout_aware_chunking_config_v1,
 )
 from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactManifestV1,
@@ -27,7 +29,6 @@ from zephyr_core.contracts.v2.chunk_contracts import (
     ChunkingResultV1,
     ChunkManifestV1,
     validate_chunk_manifest_v1,
-    validate_chunking_config_v1,
     validate_chunking_result_v1,
 )
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
@@ -165,13 +166,12 @@ def _validate_config(
 ) -> P5LayoutAwareChunkerGateConfig:
     if type(config.enabled) is not bool:
         raise P5LayoutAwareChunkerError("G08 enabled flag is invalid")
-    validated = validate_chunking_config_v1(config.chunking_config)
-    if validated["strategy"] != "layout_aware":
-        raise P5LayoutAwareChunkerError("G08 requires layout_aware chunking config")
+    validated = validate_layout_aware_chunking_config_v1(config.chunking_config)
+    validated_limits = validate_layout_aware_chunker_limits_v1(config.limits)
     return P5LayoutAwareChunkerGateConfig(
         enabled=config.enabled,
         chunking_config=validated,
-        limits=config.limits,
+        limits=validated_limits,
     )
 
 

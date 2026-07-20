@@ -8,9 +8,13 @@ from typing import cast
 
 import pytest
 
+import uns_stream.chunking.layout_aware as layout_chunker
 from uns_stream.chunking.layout_aware import (
+    LayoutAwareChunkerLimits,
     build_layout_aware_chunks_v1,
+    default_layout_aware_chunker_limits_v1,
     default_layout_aware_chunking_config_v1,
+    layout_aware_chunker_limits_snapshot_v1,
 )
 from uns_stream.chunking.rule_based_strategies import build_chunk_id_v1
 from uns_stream.gliner2_ner_candidate import (
@@ -223,17 +227,24 @@ def _chunk_artifacts(
     layout: Mapping[str, object],
     chunks: Sequence[Mapping[str, object]] | None = None,
     artifact_ref: str = _CHUNKS_ARTIFACT_REF,
+    limits: LayoutAwareChunkerLimits | None = None,
 ) -> list[DocTreeLayoutChunkArtifactV1]:
     config = default_layout_aware_chunking_config_v1(max_chars=100)
+    effective_limits = limits or default_layout_aware_chunker_limits_v1()
     return [
         DocTreeLayoutChunkArtifactV1(
             artifact_ref=artifact_ref,
             source_candidate_id=cast("str", layout["candidate_id"]),
             chunking_config=config,
+            chunking_limits=layout_aware_chunker_limits_snapshot_v1(effective_limits),
             chunks=(
                 chunks
                 if chunks is not None
-                else build_layout_aware_chunks_v1(candidate_payload=layout, config=config)
+                else build_layout_aware_chunks_v1(
+                    candidate_payload=layout,
+                    config=config,
+                    limits=effective_limits,
+                )
             ),
         )
     ]
@@ -329,6 +340,39 @@ def test_doctree_reconciles_accepted_candidate_shapes_deterministically() -> Non
         for evidence in tree["evidence_refs"]
         if evidence["evidence_kind"] == "layout_chunk" and evidence["decision"] == "supporting"
     } == {_CHUNKS_ARTIFACT_REF}
+
+
+def test_doctree_exact_rebuild_uses_artifact_bound_nondefault_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    layout = _layout_candidate()
+    config = default_layout_aware_chunking_config_v1(max_chars=100)
+    artifact_limits = LayoutAwareChunkerLimits(max_regions=100)
+    chunks = build_layout_aware_chunks_v1(
+        candidate_payload=layout,
+        config=config,
+        limits=artifact_limits,
+    )
+    monkeypatch.setattr(
+        layout_chunker,
+        "default_layout_aware_chunker_limits_v1",
+        lambda: LayoutAwareChunkerLimits(max_regions=1),
+    )
+
+    result = reconcile_doc_tree_v1(
+        source_ref=_SOURCE_REF,
+        source_sha256="d" * 64,
+        public_elements=_elements(),
+        public_elements_artifact_ref="artifact:elements-jsonl",
+        table_layout_candidates=[layout],
+        layout_chunk_artifacts=_chunk_artifacts(
+            layout=layout,
+            chunks=chunks,
+            limits=artifact_limits,
+        ),
+    )
+
+    assert any(node["chunk_refs"] for node in result.tree["nodes"])
 
 
 def test_prompt_injected_vlm_and_unanchored_text_do_not_change_baseline_truth() -> None:

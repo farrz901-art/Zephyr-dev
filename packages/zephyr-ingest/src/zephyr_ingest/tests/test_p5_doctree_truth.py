@@ -11,6 +11,7 @@ import pytest
 import zephyr_ingest._internal.p5_doctree_truth as doctree_writer
 import zephyr_ingest._internal.p5_gliner2_ner_candidate as gliner_gate
 import zephyr_ingest._internal.p5_table_layout_candidate as table_layout_gate
+from uns_stream.chunking.layout_aware import LayoutAwareChunkerLimits
 from uns_stream.gliner2_ner_candidate import (
     GLINER2_NER_MODEL_ID,
     DeterministicGliner2NerProvider,
@@ -190,7 +191,11 @@ def _g04_pair() -> tuple[P5TableLayoutRequest, P5ProviderGateResult]:
     return request, result
 
 
-def _write_g08(out_dir: Path) -> tuple[P5LayoutAwareChunkArtifactWriteResult, Mapping[str, object]]:
+def _write_g08(
+    out_dir: Path,
+    *,
+    limits: LayoutAwareChunkerLimits | None = None,
+) -> tuple[P5LayoutAwareChunkArtifactWriteResult, Mapping[str, object]]:
     request, result = _g04_pair()
     context: ModuleRunContextV1 = {
         "schema_version": 1,
@@ -210,7 +215,7 @@ def _write_g08(out_dir: Path) -> tuple[P5LayoutAwareChunkArtifactWriteResult, Ma
         context=context,
         table_layout_request=request,
         table_layout_result=result,
-        config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+        config=enabled_p5_layout_aware_chunker_gate_config_v1(limits=limits),
     )
     return written, result.candidate_payload
 
@@ -368,6 +373,31 @@ def test_doctree_writer_binds_real_g06_and_g08_persisted_artifacts(
     paragraph = next(node for node in result.tree["nodes"] if node["node_type"] == "paragraph")
     assert paragraph["entities"]
     assert paragraph["chunk_refs"]
+
+
+def test_doctree_writer_preserves_g08_nondefault_limit_binding(tmp_path: Path) -> None:
+    limits = LayoutAwareChunkerLimits(
+        max_pages=8,
+        max_regions=20_000,
+        max_chunks=40_000,
+        max_total_text_chars=4_000_000,
+    )
+    g08, layout_candidate = _write_g08(tmp_path / "g08", limits=limits)
+
+    result = write_p5_doctree_truth_artifacts_v1(
+        out_dir=tmp_path / "g09",
+        run_id="run-p5-g09",
+        task_id="task-p5-g09",
+        source_ref="source:doctree-fixture",
+        source_sha256="a" * 64,
+        public_elements=_elements(),
+        public_elements_artifact_ref="artifact:elements-jsonl",
+        table_layout_candidates=[layout_candidate],
+        layout_chunk_artifacts=[g08],
+        config=enabled_p5_doctree_truth_gate_config_v1(),
+    )
+
+    assert any(node["chunk_refs"] for node in result.tree["nodes"])
 
 
 def test_doctree_writer_rejects_tampered_or_unbound_upstream_artifacts(

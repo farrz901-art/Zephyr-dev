@@ -7,7 +7,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from uns_stream.chunking.layout_aware import build_layout_aware_chunks_v1
+from uns_stream.chunking.layout_aware import (
+    build_layout_aware_chunks_v1,
+    layout_aware_chunker_limits_from_snapshot_v1,
+    validate_layout_aware_chunking_config_v1,
+)
 from uns_stream.chunking.rule_based_strategies import build_chunk_id_v1
 from uns_stream.gliner2_ner_candidate import validate_gliner2_ner_candidate_v1
 from uns_stream.mineru_candidate import MineruCandidateBlock
@@ -17,7 +21,6 @@ from uns_stream.table_layout_candidate import validate_table_layout_candidate_v1
 from zephyr_core.contracts.v2.chunk_contracts import (
     ChunkV1,
     validate_chunk_v1,
-    validate_chunking_config_v1,
 )
 from zephyr_core.contracts.v2.doctree_contracts import (
     DocTreeConflictV1,
@@ -70,6 +73,7 @@ class DocTreeLayoutChunkArtifactV1:
     artifact_ref: str
     source_candidate_id: str
     chunking_config: Mapping[str, object]
+    chunking_limits: Mapping[str, object]
     chunks: Sequence[Mapping[str, object]]
 
 
@@ -830,11 +834,13 @@ def _reconcile_chunks(
         candidate = layout_index.candidate_payload_by_id.get(source_candidate_id)
         if candidate is None:
             raise ValueError("DocTree G08 artifact does not reference a supplied G04 candidate")
-        config = validate_chunking_config_v1(artifact.chunking_config)
+        config = validate_layout_aware_chunking_config_v1(artifact.chunking_config)
+        chunking_limits = layout_aware_chunker_limits_from_snapshot_v1(artifact.chunking_limits)
         validated = [validate_chunk_v1(chunk) for chunk in artifact.chunks]
         expected = build_layout_aware_chunks_v1(
             candidate_payload=candidate,
             config=config,
+            limits=chunking_limits,
         )
         if validated != expected:
             raise ValueError("DocTree G08 artifact is not the exact output for its G04 candidate")
