@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -8,15 +10,21 @@ from typing import cast
 
 import pytest
 
+import zephyr_ingest._internal.p5_doctree_derived_export as derived_export_module
 from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactManifestV1,
+    MinimalArtifactProfileV1,
     MinimalArtifactVisibilityV1,
     canonical_minimal_artifact_manifest_json_v1,
     compute_minimal_artifact_manifest_sha256_v1,
 )
 from zephyr_core.contracts.v2.doctree_contracts import compute_doc_tree_sha256_v1
 from zephyr_core.contracts.v2.public_element_contracts import PublicElementV1
-from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
+from zephyr_ingest._internal.artifact_manifest import (
+    MinimalArtifactManifestBuildSpecV1,
+    build_minimal_artifact_descriptor_v1,
+    find_unregistered_output_paths_v1,
+)
 from zephyr_ingest._internal.p5_doctree_derived_export import (
     P5DocTreeDerivedExportBlockedError,
     P5DocTreeDerivedExportExecutionError,
@@ -101,6 +109,35 @@ def _replace_g09_manifest(
         newline="",
     )
     return replace(upstream, artifact_manifest=manifest)
+
+
+def _reseal_g09_manifest(
+    upstream: P5DocTreeArtifactWriteResult,
+    manifest: MinimalArtifactManifestV1,
+) -> P5DocTreeArtifactWriteResult:
+    manifest["manifest_sha256"] = None
+    manifest["manifest_sha256"] = compute_minimal_artifact_manifest_sha256_v1(manifest)
+    return _replace_g09_manifest(upstream, manifest)
+
+
+def _replace_registered_g09_payload(
+    upstream: P5DocTreeArtifactWriteResult,
+    *,
+    artifact_kind: str,
+    path: Path,
+    payload: dict[str, object],
+) -> P5DocTreeArtifactWriteResult:
+    encoded = (json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode(
+        "utf-8"
+    )
+    path.write_bytes(encoded)
+    manifest = deepcopy(upstream.artifact_manifest)
+    descriptor = next(
+        item for item in manifest["artifacts"] if item["artifact_kind"] == artifact_kind
+    )
+    descriptor["sha256"] = hashlib.sha256(encoded).hexdigest()
+    descriptor["size_bytes"] = len(encoded)
+    return _reseal_g09_manifest(upstream, manifest)
 
 
 def test_g10_writer_is_disabled_by_default(tmp_path: Path) -> None:
@@ -411,6 +448,170 @@ def test_g10_rejects_g09_descriptor_ownership_or_visibility_drift(
 
     with pytest.raises(P5DocTreeDerivedExportExecutionError, match="descriptor"):
         _write_g10(tmp_path / "g10", forged)
+
+    assert not (tmp_path / "g10").exists()
+
+
+def test_g10_rejects_noncanonical_g09_path_from_matching_result(tmp_path: Path) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    alternate = upstream.out_dir / "renamed_g09_evidence.json"
+    alternate.write_bytes(upstream.evidence_path.read_bytes())
+    upstream.evidence_path.unlink()
+    manifest = deepcopy(upstream.artifact_manifest)
+    descriptor = next(
+        item for item in manifest["artifacts"] if item["artifact_kind"] == "p5_doc_tree_evidence"
+    )
+    descriptor["path"] = str(alternate.resolve())
+    descriptor["relative_path"] = alternate.name
+    forged = replace(
+        _reseal_g09_manifest(upstream, manifest),
+        evidence_path=alternate,
+    )
+
+    with pytest.raises(P5DocTreeDerivedExportExecutionError, match="canonical artifact paths"):
+        _write_g10(tmp_path / "g10", forged)
+
+    assert not (tmp_path / "g10").exists()
+
+
+def test_g10_rejects_forged_g09_deterministic_artifact_id(tmp_path: Path) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    manifest = deepcopy(upstream.artifact_manifest)
+    descriptor = next(
+        item for item in manifest["artifacts"] if item["artifact_kind"] == "p5_document_tree"
+    )
+    descriptor["artifact_id"] = "forged-tree-artifact-id"
+    forged = _reseal_g09_manifest(upstream, manifest)
+
+    with pytest.raises(P5DocTreeDerivedExportExecutionError, match="descriptor"):
+        _write_g10(tmp_path / "g10", forged)
+
+    assert not (tmp_path / "g10").exists()
+
+
+def test_g10_rejects_contradictory_g09_manifest_truth_metadata(tmp_path: Path) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    manifest = deepcopy(upstream.artifact_manifest)
+    metadata = manifest.get("metadata")
+    assert isinstance(metadata, dict)
+    metadata["derived_export_written"] = True
+    metadata["public_output_written"] = True
+    metadata["provider_execution_in_this_gate"] = True
+    forged = _reseal_g09_manifest(upstream, manifest)
+
+    with pytest.raises(P5DocTreeDerivedExportExecutionError, match="truth envelope"):
+        _write_g10(tmp_path / "g10", forged)
+
+    assert not (tmp_path / "g10").exists()
+
+
+@pytest.mark.parametrize(
+    ("payload_kind", "artifact_kind"),
+    [
+        ("reconciliation", "p5_doc_tree_reconciliation_report"),
+        ("evidence", "p5_doc_tree_evidence"),
+        ("receipt", "p5_doc_tree_receipt"),
+    ],
+)
+def test_g10_rejects_contradictory_g09_evidence_payloads(
+    tmp_path: Path,
+    payload_kind: str,
+    artifact_kind: str,
+) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    if payload_kind == "reconciliation":
+        path = upstream.reconciliation_report_path
+        payload = _read_json(path)
+        payload["derived_export_written"] = True
+    elif payload_kind == "evidence":
+        path = upstream.evidence_path
+        payload = _read_json(path)
+        payload["provider_execution_performed"] = True
+        payload["public_output_written"] = True
+    else:
+        path = upstream.receipt_path
+        payload = _read_json(path)
+        payload["status"] = "failed"
+    forged = _replace_registered_g09_payload(
+        upstream,
+        artifact_kind=artifact_kind,
+        path=path,
+        payload=payload,
+    )
+
+    with pytest.raises(P5DocTreeDerivedExportExecutionError, match="G09"):
+        _write_g10(tmp_path / "g10", forged)
+
+    assert not (tmp_path / "g10").exists()
+
+
+def test_g10_rejects_duplicate_kind_in_its_own_manifest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    original_writer = derived_export_module.write_minimal_artifact_manifest_for_local_run_v1
+
+    def _write_manifest_with_duplicate_kind(
+        *,
+        out_dir: Path,
+        run_id: str,
+        task_id: str,
+        profile: MinimalArtifactProfileV1,
+        source_ref: Mapping[str, object],
+        artifacts: Sequence[MinimalArtifactManifestBuildSpecV1],
+        flow_kind: str | None = None,
+        created_at_utc: str = "unknown",
+        metadata: dict[str, object] | None = None,
+    ) -> Path:
+        path = original_writer(
+            out_dir=out_dir,
+            run_id=run_id,
+            task_id=task_id,
+            profile=profile,
+            source_ref=source_ref,
+            artifacts=artifacts,
+            flow_kind=flow_kind,
+            created_at_utc=created_at_utc,
+            metadata=metadata,
+        )
+        manifest = cast("MinimalArtifactManifestV1", _read_json(path))
+        original_index = next(
+            index
+            for index, item in enumerate(manifest["artifacts"])
+            if item["artifact_kind"] == "p5_doctree_derived_export_evidence"
+        )
+        duplicate = build_minimal_artifact_descriptor_v1(
+            out_dir=out_dir,
+            run_id=run_id,
+            task_id=task_id,
+            spec=MinimalArtifactManifestBuildSpecV1(
+                path=out_dir / "duplicate_g10_evidence.json",
+                artifact_kind="p5_doctree_derived_export_evidence",
+                visibility="evidence",
+                producer="zephyr-ingest",
+                required=False,
+                media_type="application/json",
+            ),
+        )
+        manifest["artifacts"].insert(original_index, duplicate)
+        manifest["manifest_sha256"] = None
+        manifest["manifest_sha256"] = compute_minimal_artifact_manifest_sha256_v1(manifest)
+        path.write_text(
+            canonical_minimal_artifact_manifest_json_v1(manifest, pretty=True),
+            encoding="utf-8",
+        )
+        assert find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest) == ()
+        return path
+
+    monkeypatch.setattr(
+        derived_export_module,
+        "write_minimal_artifact_manifest_for_local_run_v1",
+        _write_manifest_with_duplicate_kind,
+    )
+
+    with pytest.raises(P5DocTreeDerivedExportExecutionError, match="duplicated"):
+        _write_g10(tmp_path / "g10", upstream)
 
     assert not (tmp_path / "g10").exists()
 
