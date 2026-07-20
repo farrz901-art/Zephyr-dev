@@ -88,6 +88,7 @@ def test_layout_aware_chunks_are_deterministic_and_preserve_layout_refs(tmp_path
         chunk.get("metadata", {}).get("config_sha256") == first["manifest"]["config_sha256"]
         for chunk in first["chunks"]
     )
+    assert first["manifest"].get("metadata", {}).get("chunking_config") == config
 
 
 def test_long_empty_and_duplicate_regions_have_explicit_behavior() -> None:

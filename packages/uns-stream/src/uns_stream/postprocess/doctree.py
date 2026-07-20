@@ -7,13 +7,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from uns_stream.chunking.layout_aware import build_layout_aware_chunks_v1
 from uns_stream.chunking.rule_based_strategies import build_chunk_id_v1
 from uns_stream.gliner2_ner_candidate import validate_gliner2_ner_candidate_v1
 from uns_stream.mineru_candidate import MineruCandidateBlock
 from uns_stream.paddleocr_candidate import PaddleOcrV5Block
 from uns_stream.qwen_vl_candidate import validate_qwen_vl_candidate_v1
 from uns_stream.table_layout_candidate import validate_table_layout_candidate_v1
-from zephyr_core.contracts.v2.chunk_contracts import ChunkV1, validate_chunk_v1
+from zephyr_core.contracts.v2.chunk_contracts import (
+    ChunkV1,
+    validate_chunk_v1,
+    validate_chunking_config_v1,
+)
 from zephyr_core.contracts.v2.doctree_contracts import (
     DocTreeConflictV1,
     DocTreeEdgeV1,
@@ -55,6 +60,20 @@ class DocTreeTextCandidateV1:
 
 
 @dataclass(frozen=True, slots=True)
+class DocTreeGliner2CandidateArtifactV1:
+    artifact_ref: str
+    candidate: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class DocTreeLayoutChunkArtifactV1:
+    artifact_ref: str
+    source_candidate_id: str
+    chunking_config: Mapping[str, object]
+    chunks: Sequence[Mapping[str, object]]
+
+
+@dataclass(frozen=True, slots=True)
 class DocTreeReconciliationLimitsV1:
     max_elements: int = 10_000
     max_total_text_chars: int = 10_000_000
@@ -78,6 +97,7 @@ class _LayoutReconciliationIndex:
     region_to_text: Mapping[str, str]
     candidate_sha256_by_id: Mapping[str, str]
     candidate_artifact_ref_by_id: Mapping[str, str]
+    candidate_payload_by_id: Mapping[str, Mapping[str, object]]
 
 
 def build_doctree_text_candidate_from_paddleocr_v1(
@@ -148,10 +168,8 @@ def reconcile_doc_tree_v1(
     text_candidates: Sequence[DocTreeTextCandidateV1] = (),
     table_layout_candidates: Sequence[Mapping[str, object]] = (),
     qwen_vl_candidates: Sequence[Mapping[str, object]] = (),
-    gliner2_candidates: Sequence[Mapping[str, object]] = (),
-    gliner2_candidates_artifact_ref: str | None = None,
-    chunks: Sequence[Mapping[str, object]] = (),
-    chunks_artifact_ref: str | None = None,
+    gliner2_candidate_artifacts: Sequence[DocTreeGliner2CandidateArtifactV1] = (),
+    layout_chunk_artifacts: Sequence[DocTreeLayoutChunkArtifactV1] = (),
     limits: DocTreeReconciliationLimitsV1 | None = None,
 ) -> DocTreeBuildResultV1:
     effective_limits = limits or DocTreeReconciliationLimitsV1()
@@ -172,12 +190,14 @@ def reconcile_doc_tree_v1(
         len(text_candidates)
         + len(table_layout_candidates)
         + len(qwen_vl_candidates)
-        + len(gliner2_candidates)
-        + len(chunks)
+        + len(gliner2_candidate_artifacts)
+        + sum(len(artifact.chunks) for artifact in layout_chunk_artifacts)
     )
     if candidate_count > effective_limits.max_candidates:
         raise ValueError("DocTree candidate count exceeds the configured cap")
-    if len(chunks) > effective_limits.max_chunks:
+    if sum(len(artifact.chunks) for artifact in layout_chunk_artifacts) > (
+        effective_limits.max_chunks
+    ):
         raise ValueError("DocTree chunk count exceeds the configured cap")
 
     document_id = compute_doc_tree_document_id_v1(
@@ -230,8 +250,7 @@ def reconcile_doc_tree_v1(
     )
     _reconcile_gliner_candidates(
         source_ref=source_ref,
-        candidates=gliner2_candidates,
-        candidates_artifact_ref=gliner2_candidates_artifact_ref,
+        artifacts=gliner2_candidate_artifacts,
         root_node_id=root_node_id,
         node_by_id=node_by_id,
         element_to_node=element_to_node,
@@ -239,8 +258,7 @@ def reconcile_doc_tree_v1(
         conflicts=conflicts,
     )
     _reconcile_chunks(
-        chunks=chunks,
-        chunks_artifact_ref=chunks_artifact_ref,
+        artifacts=layout_chunk_artifacts,
         root_node_id=root_node_id,
         node_by_id=node_by_id,
         element_to_node=element_to_node,
@@ -459,6 +477,7 @@ def _reconcile_table_layout_candidates(
     region_to_text: dict[str, str] = {}
     candidate_sha256_by_id: dict[str, str] = {}
     candidate_artifact_ref_by_id: dict[str, str] = {}
+    candidate_payload_by_id: dict[str, Mapping[str, object]] = {}
     table_cell_count = 0
     for candidate in validated:
         _require_source_ref(candidate, source_ref=source_ref)
@@ -469,6 +488,7 @@ def _reconcile_table_layout_candidates(
             raise ValueError("DocTree table/layout candidate ids must be unique")
         candidate_sha256_by_id[candidate_id] = candidate_sha256
         candidate_artifact_ref_by_id[candidate_id] = artifact_ref
+        candidate_payload_by_id[candidate_id] = candidate
         per_candidate_regions: dict[str, str] = {}
         for region in _mapping_list(candidate, "layout_regions"):
             region_id = _str(region, "region_id")
@@ -598,6 +618,7 @@ def _reconcile_table_layout_candidates(
         region_to_text=region_to_text,
         candidate_sha256_by_id=candidate_sha256_by_id,
         candidate_artifact_ref_by_id=candidate_artifact_ref_by_id,
+        candidate_payload_by_id=candidate_payload_by_id,
     )
 
 
@@ -690,19 +711,31 @@ def _reconcile_qwen_candidates(
 def _reconcile_gliner_candidates(
     *,
     source_ref: str,
-    candidates: Sequence[Mapping[str, object]],
-    candidates_artifact_ref: str | None,
+    artifacts: Sequence[DocTreeGliner2CandidateArtifactV1],
     root_node_id: str,
     node_by_id: Mapping[str, DocTreeNodeV1],
     element_to_node: Mapping[str, str],
     evidence_refs: list[DocTreeEvidenceRefV1],
     conflicts: list[DocTreeConflictV1],
 ) -> None:
-    if candidates and not candidates_artifact_ref:
-        raise ValueError("DocTree GLiNER2 candidates require their artifact ref")
-    validated = [validate_gliner2_ner_candidate_v1(item) for item in candidates]
-    validated.sort(key=lambda item: _str(item, "candidate_id"))
-    for candidate in validated:
+    validated: list[tuple[str, Mapping[str, object]]] = []
+    artifact_refs: set[str] = set()
+    candidate_ids: set[str] = set()
+    for artifact in artifacts:
+        artifact_ref = artifact.artifact_ref.strip()
+        if not artifact_ref:
+            raise ValueError("DocTree GLiNER2 candidate artifact ref must not be empty")
+        if artifact_ref in artifact_refs:
+            raise ValueError("DocTree GLiNER2 artifact refs must be unique")
+        candidate = validate_gliner2_ner_candidate_v1(artifact.candidate)
+        candidate_id = _str(candidate, "candidate_id")
+        if candidate_id in candidate_ids:
+            raise ValueError("DocTree GLiNER2 candidate ids must be unique")
+        artifact_refs.add(artifact_ref)
+        candidate_ids.add(candidate_id)
+        validated.append((artifact_ref, candidate))
+    validated.sort(key=lambda item: (_str(item[1], "candidate_id"), item[0]))
+    for artifact_ref, candidate in validated:
         _require_source_ref(candidate, source_ref=source_ref)
         element_ref = _str(candidate, "source_element_ref")
         target_node_id = element_to_node.get(element_ref, root_node_id)
@@ -716,7 +749,7 @@ def _reconcile_gliner_candidates(
             evidence = _new_evidence(
                 evidence_kind="entity_candidate",
                 source_ref=source_ref,
-                artifact_ref=candidates_artifact_ref,
+                artifact_ref=artifact_ref,
                 candidate_id=entity_id,
                 candidate_sha256=candidate_sha256,
                 target_ref=target_node_id,
@@ -774,8 +807,7 @@ def _reconcile_gliner_candidates(
 
 def _reconcile_chunks(
     *,
-    chunks: Sequence[Mapping[str, object]],
-    chunks_artifact_ref: str | None,
+    artifacts: Sequence[DocTreeLayoutChunkArtifactV1],
     root_node_id: str,
     node_by_id: Mapping[str, DocTreeNodeV1],
     element_to_node: Mapping[str, str],
@@ -784,8 +816,55 @@ def _reconcile_chunks(
     evidence_refs: list[DocTreeEvidenceRefV1],
     conflicts: list[DocTreeConflictV1],
 ) -> None:
-    if chunks and not chunks_artifact_ref:
-        raise ValueError("DocTree chunks require their G08 chunks artifact ref")
+    artifact_refs: set[str] = set()
+    source_candidate_ids: set[str] = set()
+    for artifact in artifacts:
+        artifact_ref = artifact.artifact_ref.strip()
+        source_candidate_id = artifact.source_candidate_id.strip()
+        if not artifact_ref or not source_candidate_id:
+            raise ValueError("DocTree G08 artifact bindings must not be empty")
+        if artifact_ref in artifact_refs:
+            raise ValueError("DocTree G08 artifact refs must be unique")
+        if source_candidate_id in source_candidate_ids:
+            raise ValueError("DocTree G08 source candidate ids must be unique")
+        candidate = layout_index.candidate_payload_by_id.get(source_candidate_id)
+        if candidate is None:
+            raise ValueError("DocTree G08 artifact does not reference a supplied G04 candidate")
+        config = validate_chunking_config_v1(artifact.chunking_config)
+        validated = [validate_chunk_v1(chunk) for chunk in artifact.chunks]
+        expected = build_layout_aware_chunks_v1(
+            candidate_payload=candidate,
+            config=config,
+        )
+        if validated != expected:
+            raise ValueError("DocTree G08 artifact is not the exact output for its G04 candidate")
+        artifact_refs.add(artifact_ref)
+        source_candidate_ids.add(source_candidate_id)
+        _reconcile_validated_chunks(
+            chunks=validated,
+            chunks_artifact_ref=artifact_ref,
+            root_node_id=root_node_id,
+            node_by_id=node_by_id,
+            element_to_node=element_to_node,
+            layout_index=layout_index,
+            source_ref=source_ref,
+            evidence_refs=evidence_refs,
+            conflicts=conflicts,
+        )
+
+
+def _reconcile_validated_chunks(
+    *,
+    chunks: Sequence[ChunkV1],
+    chunks_artifact_ref: str,
+    root_node_id: str,
+    node_by_id: Mapping[str, DocTreeNodeV1],
+    element_to_node: Mapping[str, str],
+    layout_index: _LayoutReconciliationIndex,
+    source_ref: str,
+    evidence_refs: list[DocTreeEvidenceRefV1],
+    conflicts: list[DocTreeConflictV1],
+) -> None:
     validated: list[ChunkV1] = [validate_chunk_v1(chunk) for chunk in chunks]
     validated.sort(key=lambda chunk: (chunk["chunk_index"], chunk["chunk_id"]))
     for chunk in validated:
@@ -1283,6 +1362,8 @@ def _is_sha256(value: object) -> bool:
 
 __all__ = [
     "DocTreeBuildResultV1",
+    "DocTreeGliner2CandidateArtifactV1",
+    "DocTreeLayoutChunkArtifactV1",
     "DocTreeReconciliationLimitsV1",
     "DocTreeTextCandidateKindV1",
     "DocTreeTextCandidateV1",

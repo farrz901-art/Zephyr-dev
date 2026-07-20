@@ -158,6 +158,10 @@ def test_g08_source_node_page_and_candidate_binding_are_preserved(tmp_path: Path
         == write_result.chunking_result["manifest"]["config_sha256"]
         for chunk in chunks
     )
+    assert (
+        write_result.chunking_result["manifest"].get("metadata", {}).get("chunking_config")
+        == enabled_p5_layout_aware_chunker_gate_config_v1().chunking_config
+    )
 
     evidence = json.loads(write_result.evidence_path.read_text(encoding="utf-8"))
     assert evidence["source_element_ref_status"] == "not_available"

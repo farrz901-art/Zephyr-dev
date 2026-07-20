@@ -1,22 +1,39 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 
 import zephyr_ingest._internal.p5_doctree_truth as doctree_writer
+import zephyr_ingest._internal.p5_gliner2_ner_candidate as gliner_gate
+import zephyr_ingest._internal.p5_table_layout_candidate as table_layout_gate
+from uns_stream.gliner2_ner_candidate import (
+    GLINER2_NER_MODEL_ID,
+    DeterministicGliner2NerProvider,
+    Gliner2EntitySpan,
+    Gliner2NerInvocationRequest,
+    Gliner2NerInvocationResult,
+    Gliner2NerRuntimeProfile,
+)
 from uns_stream.paddleocr_candidate import PaddleOcrV5Block
 from uns_stream.postprocess.doctree import (
     build_doctree_text_candidate_from_paddleocr_v1,
+)
+from uns_stream.table_layout_candidate import (
+    MINERU_TABLE_LAYOUT_PROVIDER_ID,
+    ProviderLayoutBlockV1,
+    build_table_layout_candidate_v1,
 )
 from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactManifestV1,
     validate_minimal_artifact_manifest_v1,
 )
 from zephyr_core.contracts.v2.doctree_contracts import validate_doc_tree_v1
+from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
 from zephyr_core.contracts.v2.public_element_contracts import PublicElementV1
 from zephyr_ingest._internal.artifact_manifest import (
     find_unregistered_output_paths_v1,
@@ -28,8 +45,32 @@ from zephyr_ingest._internal.p5_doctree_truth import (
     enabled_p5_doctree_truth_gate_config_v1,
     write_p5_doctree_truth_artifacts_v1,
 )
+from zephyr_ingest._internal.p5_gliner2_ner_candidate import (
+    P5Gliner2NerArtifactWriteResult,
+    P5Gliner2NerGateConfig,
+    P5Gliner2NerRequest,
+    enabled_p5_gliner2_ner_gate_config_v1,
+    run_p5_gliner2_ner_candidate_v1,
+    write_p5_gliner2_ner_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_layout_aware_chunker import (
+    P5LayoutAwareChunkArtifactWriteResult,
+    enabled_p5_layout_aware_chunker_gate_config_v1,
+    write_p5_layout_aware_chunk_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_provider_gate import P5ProviderGateResult
+from zephyr_ingest._internal.p5_table_layout_candidate import (
+    P5TableLayoutRequest,
+    enabled_p5_table_layout_gate_config_v1,
+)
 
 pytestmark = [pytest.mark.contract, pytest.mark.uns]
+
+_MODEL_REVISION = "cc151f5b0ce4f7010c3ae8884527dd43dddf9d21"
+_MODEL_TREE_SHA256 = "1" * 64
+_GLINER2_VERSION = "1.3.1"
+_TRANSFORMERS_VERSION = "4.57.6"
+_TORCH_VERSION = "2.8.0"
 
 
 def _elements() -> list[PublicElementV1]:
@@ -45,10 +86,133 @@ def _elements() -> list[PublicElementV1]:
             "schema_version": 1,
             "type": "NarrativeText",
             "element_id": "element-body",
-            "text": "Bounded truth-layer content.",
+            "text": "Alice Jones works.",
             "metadata": {"page_number": 1},
         },
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class _ApprovedGlinerFixtureProvider:
+    def invoke(self, request: Gliner2NerInvocationRequest) -> Gliner2NerInvocationResult:
+        text = request.text
+        value = "Alice Jones"
+        result = DeterministicGliner2NerProvider(
+            (
+                Gliner2EntitySpan(
+                    "person",
+                    value,
+                    text.index(value),
+                    text.index(value) + len(value),
+                    0.99,
+                ),
+            ),
+            model_revision=_MODEL_REVISION,
+            model_tree_sha256=_MODEL_TREE_SHA256,
+        ).invoke(request)
+        return replace(
+            result,
+            runtime_profile=Gliner2NerRuntimeProfile(
+                provider_version="1",
+                gliner2_version=_GLINER2_VERSION,
+                transformers_version=_TRANSFORMERS_VERSION,
+                torch_version=_TORCH_VERSION,
+                network_guard_installed_before_site=True,
+                python_network_guard_operational=True,
+                cuda_runtime_operational=False,
+                model_id=GLINER2_NER_MODEL_ID,
+                model_revision=_MODEL_REVISION,
+                model_tree_sha256=_MODEL_TREE_SHA256,
+            ),
+        )
+
+
+def _write_g06(
+    out_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> P5Gliner2NerArtifactWriteResult:
+    request = P5Gliner2NerRequest(
+        source_ref="source:doctree-fixture",
+        public_element=_elements()[1],
+        entity_types=("person",),
+    )
+    config = enabled_p5_gliner2_ner_gate_config_v1(
+        model_revision=_MODEL_REVISION,
+        expected_model_tree_sha256=_MODEL_TREE_SHA256,
+        expected_gliner2_version=_GLINER2_VERSION,
+        expected_transformers_version=_TRANSFORMERS_VERSION,
+        expected_torch_version=_TORCH_VERSION,
+    )
+
+    def provider_factory(_config: P5Gliner2NerGateConfig) -> _ApprovedGlinerFixtureProvider:
+        return _ApprovedGlinerFixtureProvider()
+
+    monkeypatch.setattr(gliner_gate, "_local_provider_from_config", provider_factory)
+    result = run_p5_gliner2_ner_candidate_v1(config=config, request=request)
+    return write_p5_gliner2_ner_artifacts_v1(
+        out_dir=out_dir,
+        run_id="run-p5-g09-g06",
+        task_id="task-p5-g09-g06",
+        request=request,
+        result=result,
+    )
+
+
+def _g04_pair() -> tuple[P5TableLayoutRequest, P5ProviderGateResult]:
+    request = P5TableLayoutRequest(
+        source_ref="source:doctree-fixture",
+        artifact_ref="artifact:selected-document",
+        input_sha256="a" * 64,
+        provider_candidate_ref="p5g03-candidate-doctree-g09",
+        task_ref="task:p5-g09",
+    )
+    candidate = build_table_layout_candidate_v1(
+        provider_id=MINERU_TABLE_LAYOUT_PROVIDER_ID,
+        provider_candidate_ref=request.provider_candidate_ref,
+        provider_evidence_sha256="b" * 64,
+        source_ref=request.source_ref,
+        artifact_ref=request.artifact_ref,
+        blocks=(
+            ProviderLayoutBlockV1(0, 0, "title", "DocTree title", (0, 0, 100, 10)),
+            ProviderLayoutBlockV1(1, 0, "paragraph", "Alice Jones works.", (0, 20, 100, 40)),
+        ),
+    )
+    build_result = cast(
+        "Callable[..., P5ProviderGateResult]",
+        getattr(table_layout_gate, "_build_gate_result"),
+    )
+    result = build_result(
+        config=enabled_p5_table_layout_gate_config_v1(),
+        request=request,
+        candidate=candidate,
+        provider_evidence_sha256="b" * 64,
+    )
+    return request, result
+
+
+def _write_g08(out_dir: Path) -> tuple[P5LayoutAwareChunkArtifactWriteResult, Mapping[str, object]]:
+    request, result = _g04_pair()
+    context: ModuleRunContextV1 = {
+        "schema_version": 1,
+        "run_id": "run-p5-g09-g08",
+        "workflow_id": "wf-p5-g09-g08",
+        "workflow_plan_id": "wfplan_v1_p5g09abcdef1234567890",
+        "compile_id": "wfcompile_v1_p5g09abcdef123456",
+        "lane_id": "lane-uns",
+        "node_id": "layout-chunker",
+        "module_id": "chunker",
+        "pipeline_version": "p5-g09",
+    }
+    written = write_p5_layout_aware_chunk_artifacts_v1(
+        out_dir=out_dir,
+        run_id="run-p5-g09-g08",
+        task_id="task-p5-g09-g08",
+        context=context,
+        table_layout_request=request,
+        table_layout_result=result,
+        config=enabled_p5_layout_aware_chunker_gate_config_v1(),
+    )
+    return written, result.candidate_payload
 
 
 def _write(out_dir: Path):
@@ -158,6 +322,93 @@ def test_doctree_writer_is_deterministic_outside_absolute_manifest_paths(
         for descriptor in second.artifact_manifest["artifacts"]
     }
     assert first_descriptors == second_descriptors
+
+
+def test_doctree_writer_binds_real_g06_and_g08_persisted_artifacts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    g06 = _write_g06(tmp_path / "g06", monkeypatch)
+    g08, layout_candidate = _write_g08(tmp_path / "g08")
+    result = write_p5_doctree_truth_artifacts_v1(
+        out_dir=tmp_path / "g09",
+        run_id="run-p5-g09",
+        task_id="task-p5-g09",
+        source_ref="source:doctree-fixture",
+        source_sha256="a" * 64,
+        public_elements=_elements(),
+        public_elements_artifact_ref="artifact:elements-jsonl",
+        table_layout_candidates=[layout_candidate],
+        gliner2_artifacts=[g06],
+        layout_chunk_artifacts=[g08],
+        config=enabled_p5_doctree_truth_gate_config_v1(),
+    )
+
+    g06_ref = next(
+        descriptor["artifact_id"]
+        for descriptor in g06.manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_gliner2_ner_candidate"
+    )
+    g08_ref = next(
+        descriptor["artifact_id"]
+        for descriptor in g08.manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_layout_aware_chunks"
+    )
+    evidence_refs = result.tree["evidence_refs"]
+    assert any(
+        evidence["evidence_kind"] == "entity_candidate" and evidence["artifact_ref"] == g06_ref
+        for evidence in evidence_refs
+    )
+    assert any(
+        evidence["evidence_kind"] == "layout_chunk"
+        and evidence["artifact_ref"] == g08_ref
+        and evidence["decision"] == "supporting"
+        for evidence in evidence_refs
+    )
+    paragraph = next(node for node in result.tree["nodes"] if node["node_type"] == "paragraph")
+    assert paragraph["entities"]
+    assert paragraph["chunk_refs"]
+
+
+def test_doctree_writer_rejects_tampered_or_unbound_upstream_artifacts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    g06 = _write_g06(tmp_path / "g06", monkeypatch)
+    g08, layout_candidate = _write_g08(tmp_path / "g08")
+    original_chunks = g08.chunks_path.read_text(encoding="utf-8")
+    g08.chunks_path.write_text(original_chunks + "\n", encoding="utf-8")
+
+    with pytest.raises(P5DocTreeTruthExecutionError):
+        write_p5_doctree_truth_artifacts_v1(
+            out_dir=tmp_path / "tampered-g09",
+            run_id="run-p5-g09",
+            task_id="task-p5-g09",
+            source_ref="source:doctree-fixture",
+            source_sha256="a" * 64,
+            public_elements=_elements(),
+            public_elements_artifact_ref="artifact:elements-jsonl",
+            table_layout_candidates=[layout_candidate],
+            gliner2_artifacts=[g06],
+            layout_chunk_artifacts=[g08],
+            config=enabled_p5_doctree_truth_gate_config_v1(),
+        )
+    assert not (tmp_path / "tampered-g09").exists()
+
+    forged = replace(g06, candidate_path=tmp_path / "artifact-does-not-exist.json")
+    with pytest.raises(P5DocTreeTruthExecutionError):
+        write_p5_doctree_truth_artifacts_v1(
+            out_dir=tmp_path / "forged-g09",
+            run_id="run-p5-g09",
+            task_id="task-p5-g09",
+            source_ref="source:doctree-fixture",
+            source_sha256="a" * 64,
+            public_elements=_elements(),
+            public_elements_artifact_ref="artifact:elements-jsonl",
+            gliner2_artifacts=[forged],
+            config=enabled_p5_doctree_truth_gate_config_v1(),
+        )
+    assert not (tmp_path / "forged-g09").exists()
 
 
 def test_doctree_writer_is_explicit_and_rejects_contaminated_output(

@@ -297,6 +297,7 @@ def run_layout_aware_chunker_v1(
             "metadata": {
                 "candidate_sha256": candidate_sha256,
                 "candidate_truth_status": "candidate_not_truth",
+                "chunking_config": dict(validated_config),
                 "layout_reading_order_truth_claimed": False,
                 "source_ref": candidate["source_ref"],
             },

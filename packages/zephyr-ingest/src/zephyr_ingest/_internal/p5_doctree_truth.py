@@ -9,15 +9,27 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, cast
 
+from uns_stream.gliner2_ner_candidate import validate_gliner2_ner_candidate_v1
 from uns_stream.postprocess.doctree import (
+    DocTreeGliner2CandidateArtifactV1,
+    DocTreeLayoutChunkArtifactV1,
     DocTreeReconciliationLimitsV1,
     DocTreeTextCandidateV1,
     reconcile_doc_tree_v1,
 )
 from zephyr_core.contracts.v2.artifact_manifest import (
+    MinimalArtifactDescriptorV1,
     MinimalArtifactManifestV1,
     MinimalArtifactVisibilityV1,
     validate_minimal_artifact_manifest_v1,
+)
+from zephyr_core.contracts.v2.chunk_contracts import (
+    ChunkManifestV1,
+    ChunkV1,
+    validate_chunk_manifest_v1,
+    validate_chunk_v1,
+    validate_chunking_config_v1,
+    validate_chunking_result_v1,
 )
 from zephyr_core.contracts.v2.doctree_contracts import (
     DocTreeV1,
@@ -28,6 +40,12 @@ from zephyr_ingest._internal.artifact_manifest import (
     MinimalArtifactManifestBuildSpecV1,
     find_unregistered_output_paths_v1,
     write_minimal_artifact_manifest_for_local_run_v1,
+)
+from zephyr_ingest._internal.p5_gliner2_ner_candidate import (
+    P5Gliner2NerArtifactWriteResult,
+)
+from zephyr_ingest._internal.p5_layout_aware_chunker import (
+    P5LayoutAwareChunkArtifactWriteResult,
 )
 
 P5_DOCTREE_PHASE: Final[str] = "Kernel-P-Phase5-P5-G09"
@@ -111,10 +129,8 @@ def write_p5_doctree_truth_artifacts_v1(
     text_candidates: Sequence[DocTreeTextCandidateV1] = (),
     table_layout_candidates: Sequence[Mapping[str, object]] = (),
     qwen_vl_candidates: Sequence[Mapping[str, object]] = (),
-    gliner2_candidates: Sequence[Mapping[str, object]] = (),
-    gliner2_candidates_artifact_ref: str | None = None,
-    chunks: Sequence[Mapping[str, object]] = (),
-    chunks_artifact_ref: str | None = None,
+    gliner2_artifacts: Sequence[P5Gliner2NerArtifactWriteResult] = (),
+    layout_chunk_artifacts: Sequence[P5LayoutAwareChunkArtifactWriteResult] = (),
 ) -> P5DocTreeArtifactWriteResult:
     if not config.enabled:
         raise P5DocTreeTruthBlockedError("DocTree truth gate is disabled by default")
@@ -123,6 +139,12 @@ def write_p5_doctree_truth_artifacts_v1(
     if output_directory_existed and any(output_root.iterdir()):
         raise P5DocTreeTruthExecutionError("G09 output directory is not empty")
     try:
+        resolved_gliner2_artifacts = tuple(
+            _resolve_gliner2_artifact(result) for result in gliner2_artifacts
+        )
+        resolved_layout_chunk_artifacts = tuple(
+            _resolve_layout_chunk_artifact(result) for result in layout_chunk_artifacts
+        )
         result = reconcile_doc_tree_v1(
             source_ref=source_ref,
             source_sha256=source_sha256,
@@ -131,10 +153,8 @@ def write_p5_doctree_truth_artifacts_v1(
             text_candidates=text_candidates,
             table_layout_candidates=table_layout_candidates,
             qwen_vl_candidates=qwen_vl_candidates,
-            gliner2_candidates=gliner2_candidates,
-            gliner2_candidates_artifact_ref=gliner2_candidates_artifact_ref,
-            chunks=chunks,
-            chunks_artifact_ref=chunks_artifact_ref,
+            gliner2_candidate_artifacts=resolved_gliner2_artifacts,
+            layout_chunk_artifacts=resolved_layout_chunk_artifacts,
             limits=config.limits,
         )
         output_root.mkdir(parents=True, exist_ok=True)
@@ -287,6 +307,189 @@ def write_p5_doctree_truth_artifacts_v1(
         if leftovers:
             message += " and partial output cleanup was incomplete"
         raise P5DocTreeTruthExecutionError(message) from exc
+
+
+def _resolve_gliner2_artifact(
+    result: P5Gliner2NerArtifactWriteResult,
+) -> DocTreeGliner2CandidateArtifactV1:
+    manifest = _validate_upstream_manifest(
+        out_dir=result.out_dir,
+        manifest_path=result.manifest_path,
+        expected_manifest=result.manifest,
+        expected_unregistered=result.unregistered_output_paths,
+    )
+    descriptor = _require_upstream_descriptor(
+        manifest=manifest,
+        out_dir=result.out_dir,
+        artifact_kind="p5_gliner2_ner_candidate",
+        expected_path=result.candidate_path,
+        expected_visibility="internal",
+        expected_producer="zephyr-ingest",
+    )
+    candidate = validate_gliner2_ner_candidate_v1(_read_json_object(result.candidate_path))
+    return DocTreeGliner2CandidateArtifactV1(
+        artifact_ref=descriptor["artifact_id"],
+        candidate=candidate,
+    )
+
+
+def _resolve_layout_chunk_artifact(
+    result: P5LayoutAwareChunkArtifactWriteResult,
+) -> DocTreeLayoutChunkArtifactV1:
+    manifest = _validate_upstream_manifest(
+        out_dir=result.out_dir,
+        manifest_path=result.manifest_path,
+        expected_manifest=result.manifest,
+        expected_unregistered=result.unregistered_output_paths,
+    )
+    chunks_descriptor = _require_upstream_descriptor(
+        manifest=manifest,
+        out_dir=result.out_dir,
+        artifact_kind="p5_layout_aware_chunks",
+        expected_path=result.chunks_path,
+        expected_visibility="operator",
+        expected_producer="uns-stream",
+    )
+    _require_upstream_descriptor(
+        manifest=manifest,
+        out_dir=result.out_dir,
+        artifact_kind="p5_layout_aware_chunk_manifest",
+        expected_path=result.chunk_manifest_path,
+        expected_visibility="operator",
+        expected_producer="uns-stream",
+    )
+    chunk_manifest = _read_upstream_chunk_manifest(
+        result.chunk_manifest_path,
+        expected_chunks_path=result.chunks_path,
+    )
+    chunks = _read_upstream_chunks(result.chunks_path, manifest=chunk_manifest)
+    metadata = chunk_manifest.get("metadata", {})
+    raw_config = metadata.get("chunking_config")
+    if not isinstance(raw_config, Mapping):
+        raise P5DocTreeTruthExecutionError("G08 chunk manifest lacks its validated config")
+    chunking_config = validate_chunking_config_v1(cast("Mapping[str, object]", raw_config))
+    config_sha256 = hashlib.sha256(_canonical_json(chunking_config).encode("utf-8")).hexdigest()
+    if config_sha256 != chunk_manifest["config_sha256"]:
+        raise P5DocTreeTruthExecutionError("G08 chunk config does not match its manifest hash")
+    expected_result = validate_chunking_result_v1(result.chunking_result)
+    if _canonical_json(chunks) != _canonical_json(expected_result["chunks"]) or _canonical_json(
+        chunk_manifest
+    ) != _canonical_json(expected_result["manifest"]):
+        raise P5DocTreeTruthExecutionError("G08 persisted result changed after its gate return")
+    source_candidate_id = chunk_manifest["source_artifact_id"]
+    if source_candidate_id is None:
+        raise P5DocTreeTruthExecutionError("G08 chunk manifest lacks its G04 candidate id")
+    return DocTreeLayoutChunkArtifactV1(
+        artifact_ref=chunks_descriptor["artifact_id"],
+        source_candidate_id=source_candidate_id,
+        chunking_config=chunking_config,
+        chunks=chunks,
+    )
+
+
+def _validate_upstream_manifest(
+    *,
+    out_dir: Path,
+    manifest_path: Path,
+    expected_manifest: MinimalArtifactManifestV1,
+    expected_unregistered: tuple[Path, ...],
+) -> MinimalArtifactManifestV1:
+    output_root = out_dir.resolve()
+    resolved_manifest_path = manifest_path.resolve()
+    if resolved_manifest_path != output_root / "artifact_manifest.json":
+        raise P5DocTreeTruthExecutionError("Upstream artifact manifest path is invalid")
+    manifest = _read_artifact_manifest(resolved_manifest_path)
+    expected = validate_minimal_artifact_manifest_v1(expected_manifest)
+    if _canonical_json(manifest) != _canonical_json(expected):
+        raise P5DocTreeTruthExecutionError("Upstream artifact manifest changed after gate return")
+    if expected_unregistered:
+        raise P5DocTreeTruthExecutionError("Upstream gate reported unregistered artifacts")
+    if find_unregistered_output_paths_v1(out_dir=output_root, manifest=manifest):
+        raise P5DocTreeTruthExecutionError("Upstream output contains unregistered artifacts")
+    return manifest
+
+
+def _require_upstream_descriptor(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    out_dir: Path,
+    artifact_kind: str,
+    expected_path: Path,
+    expected_visibility: MinimalArtifactVisibilityV1,
+    expected_producer: str,
+) -> MinimalArtifactDescriptorV1:
+    matches = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == artifact_kind
+    ]
+    if len(matches) != 1:
+        raise P5DocTreeTruthExecutionError("Upstream artifact descriptor is missing or duplicated")
+    descriptor = matches[0]
+    output_root = out_dir.resolve()
+    resolved_path = expected_path.resolve()
+    try:
+        relative_path = resolved_path.relative_to(output_root).as_posix()
+    except ValueError as exc:
+        raise P5DocTreeTruthExecutionError(
+            "Upstream artifact path escapes its output root"
+        ) from exc
+    if (
+        Path(descriptor["path"]).resolve() != resolved_path
+        or descriptor["relative_path"] != relative_path
+        or descriptor["sha256"] != _sha256_path(resolved_path)
+        or descriptor["size_bytes"] != resolved_path.stat().st_size
+        or descriptor["hash_status"] != "hashed"
+        or descriptor["created"] is not True
+        or descriptor["required"] is not True
+        or descriptor["visibility"] != expected_visibility
+        or descriptor["producer"] != expected_producer
+    ):
+        raise P5DocTreeTruthExecutionError("Upstream artifact descriptor does not match disk")
+    return descriptor
+
+
+def _read_json_object(path: Path) -> Mapping[str, object]:
+    decoded: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(decoded, Mapping):
+        raise P5DocTreeTruthExecutionError("Upstream artifact payload is not an object")
+    return cast("Mapping[str, object]", decoded)
+
+
+def _read_upstream_chunk_manifest(
+    path: Path,
+    *,
+    expected_chunks_path: Path,
+) -> ChunkManifestV1:
+    manifest = validate_chunk_manifest_v1(_read_json_object(path))
+    if Path(manifest["chunks_path"]).resolve() != expected_chunks_path.resolve():
+        raise P5DocTreeTruthExecutionError("G08 chunk manifest references an unexpected path")
+    if manifest["chunks_sha256"] != _sha256_path(expected_chunks_path):
+        raise P5DocTreeTruthExecutionError("G08 chunk manifest hash does not match disk")
+    return manifest
+
+
+def _read_upstream_chunks(
+    path: Path,
+    *,
+    manifest: ChunkManifestV1,
+) -> list[ChunkV1]:
+    raw_text = path.read_text(encoding="utf-8")
+    chunks: list[ChunkV1] = []
+    for line_number, line in enumerate(raw_text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        decoded: object = json.loads(line)
+        if not isinstance(decoded, Mapping):
+            raise P5DocTreeTruthExecutionError(f"G08 chunks line {line_number} is not an object")
+        chunks.append(validate_chunk_v1(cast("Mapping[str, object]", decoded)))
+    if any(chunk["chunk_index"] != index for index, chunk in enumerate(chunks)):
+        raise P5DocTreeTruthExecutionError("G08 chunk indexes are not contiguous")
+    if len(chunks) != manifest["chunk_count"]:
+        raise P5DocTreeTruthExecutionError("G08 chunk count does not match its manifest")
+    if hashlib.sha256(raw_text.encode("utf-8")).hexdigest() != manifest["chunks_sha256"]:
+        raise P5DocTreeTruthExecutionError("G08 chunks content does not match its manifest hash")
+    return chunks
 
 
 def _build_doc_tree_manifest(
