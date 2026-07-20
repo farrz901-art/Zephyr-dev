@@ -102,7 +102,7 @@ def _valid_tree() -> DocTreeV1:
     return {
         "schema_version": 1,
         "document_id": document_id,
-        "visibility": "operator",
+        "visibility": "internal",
         "source_ref": source_ref,
         "source_sha256": source_sha256,
         "root_node_id": root_id,
@@ -196,6 +196,10 @@ def _tamper_reading_order(tree: DocTreeV1) -> None:
     tree["reading_order"].append("missing")
 
 
+def _omit_content_from_reading_order(tree: DocTreeV1) -> None:
+    tree["reading_order"].clear()
+
+
 def _tamper_quality_count(tree: DocTreeV1) -> None:
     tree["quality_summary"]["node_count"] = 99
 
@@ -208,6 +212,7 @@ _TAMPER_CASES: list[tuple[Callable[[DocTreeV1], None], str]] = [
     (_tamper_parent, "parent"),
     (_tamper_edges, "contains edges"),
     (_tamper_reading_order, "missing node"),
+    (_omit_content_from_reading_order, "every content node"),
     (_tamper_quality_count, "node_count"),
     (_tamper_nonclaims, "nonclaims"),
 ]
@@ -218,6 +223,14 @@ def test_doctree_contract_is_deterministic_and_valid() -> None:
 
     assert validate_doc_tree_v1(tree) == tree
     assert compute_doc_tree_sha256_v1(tree) == compute_doc_tree_sha256_v1(_valid_tree())
+
+
+def test_doctree_contract_rejects_evidence_decision_laundering() -> None:
+    tree = copy.deepcopy(_valid_tree())
+    tree["evidence_refs"][0]["decision"] = "supporting"
+
+    with pytest.raises(ValueError, match="public element evidence binding"):
+        validate_doc_tree_v1(tree)
 
 
 @pytest.mark.parametrize(

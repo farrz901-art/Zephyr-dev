@@ -114,7 +114,10 @@ def test_doctree_writer_persists_valid_manifest_accounted_truth_layer(
         "p5_doc_tree_receipt",
     }
     assert all(descriptor["visibility"] != "public" for descriptor in descriptors.values())
-    assert descriptors["p5_document_tree"]["visibility"] == "operator"
+    assert descriptors["p5_document_tree"]["visibility"] == "internal"
+    doc_tree_manifest = _read_json(result.doc_tree_manifest_path)
+    assert doc_tree_manifest["visibility"] == "operator"
+    assert doc_tree_manifest["document_tree_visibility"] == "internal"
     assert descriptors["p5_doc_tree_reconciliation_report"]["visibility"] == "internal"
     assert descriptors["p5_doc_tree_receipt"]["visibility"] == "evidence"
     assert not (result.out_dir / "markdown.md").exists()

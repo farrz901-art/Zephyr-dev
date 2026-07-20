@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from typing import cast
@@ -40,6 +41,7 @@ from uns_stream.table_layout_candidate import (
     ProviderTableCellV1,
     build_table_layout_candidate_v1,
 )
+from zephyr_core.contracts.v2.chunk_contracts import ChunkV1
 from zephyr_core.contracts.v2.doctree_contracts import validate_doc_tree_v1
 from zephyr_core.contracts.v2.public_element_contracts import PublicElementV1
 
@@ -253,6 +255,7 @@ def test_doctree_reconciles_accepted_candidate_shapes_deterministically() -> Non
 
     assert first == second
     tree = validate_doc_tree_v1(first.tree)
+    assert tree["visibility"] == "internal"
     table_node = next(node for node in tree["nodes"] if node["node_type"] == "table")
     paragraph = next(node for node in tree["nodes"] if node["node_type"] == "paragraph")
     assert len(table_node["table_cells"]) == 4
@@ -350,3 +353,52 @@ def test_doctree_rejects_risky_structured_table_cells() -> None:
     assert "table_structure_not_selected" in {
         conflict["conflict_kind"] for conflict in result.tree["conflicts"]
     }
+
+
+def test_doctree_contract_rejects_table_cell_evidence_kind_laundering() -> None:
+    tree = copy.deepcopy(_reconciled_fixture().tree)
+    table_node = next(node for node in tree["nodes"] if node["node_type"] == "table")
+    public_evidence = next(
+        evidence
+        for evidence in tree["evidence_refs"]
+        if evidence["evidence_kind"] == "public_element"
+        and evidence["candidate_id"] == "element-table"
+    )
+    table_node["table_cells"][0]["evidence_ref_id"] = public_evidence["evidence_ref_id"]
+
+    with pytest.raises(ValueError, match="table cell evidence binding"):
+        validate_doc_tree_v1(tree)
+
+
+def test_doctree_rejects_partial_or_foreign_chunk_provenance() -> None:
+    layout = _layout_candidate()
+    original_chunks = build_layout_aware_chunks_v1(
+        candidate_payload=layout,
+        config=default_layout_aware_chunking_config_v1(max_chars=100),
+    )
+    invalid_chunks: list[ChunkV1] = []
+    dangling = copy.deepcopy(original_chunks[0])
+    source_node_ids = dangling["source"].get("source_node_ids")
+    assert source_node_ids is not None
+    source_node_ids.append("p5g04-region-deadbeefdeadbeefdeadbeef")
+    invalid_chunks.append(dangling)
+    foreign = copy.deepcopy(original_chunks[0])
+    foreign["source"]["source_artifact_id"] = "p5g04-candidate-foreign"
+    invalid_chunks.append(foreign)
+
+    for invalid_chunk in invalid_chunks:
+        result = reconcile_doc_tree_v1(
+            source_ref=_SOURCE_REF,
+            source_sha256="d" * 64,
+            public_elements=_elements(),
+            public_elements_artifact_ref="artifact:elements-jsonl",
+            table_layout_candidates=[layout],
+            chunks=[invalid_chunk],
+        )
+
+        assert all(
+            invalid_chunk["chunk_id"] not in node["chunk_refs"] for node in result.tree["nodes"]
+        )
+        assert "dangling_chunk_source_refs" in {
+            conflict["conflict_kind"] for conflict in result.tree["conflicts"]
+        }

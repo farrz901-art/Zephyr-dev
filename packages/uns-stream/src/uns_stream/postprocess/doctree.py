@@ -68,6 +68,16 @@ class DocTreeBuildResultV1:
     reconciliation_report: Mapping[str, object]
 
 
+@dataclass(frozen=True, slots=True)
+class _LayoutReconciliationIndex:
+    region_to_node: Mapping[str, str]
+    region_to_candidate_id: Mapping[str, str]
+    region_to_element_refs: Mapping[str, tuple[str, ...]]
+    region_to_page_ref: Mapping[str, str]
+    candidate_sha256_by_id: Mapping[str, str]
+    candidate_artifact_ref_by_id: Mapping[str, str]
+
+
 def build_doctree_text_candidate_from_paddleocr_v1(
     *,
     block: PaddleOcrV5Block,
@@ -192,7 +202,7 @@ def reconcile_doc_tree_v1(
         evidence_refs=evidence_refs,
         conflicts=conflicts,
     )
-    region_to_node = _reconcile_table_layout_candidates(
+    layout_index = _reconcile_table_layout_candidates(
         source_ref=source_ref,
         candidates=table_layout_candidates,
         root_node_id=root_node_id,
@@ -210,7 +220,7 @@ def reconcile_doc_tree_v1(
         root_node_id=root_node_id,
         node_by_id=node_by_id,
         element_to_node=element_to_node,
-        region_to_node=region_to_node,
+        region_to_node=layout_index.region_to_node,
         evidence_refs=evidence_refs,
         conflicts=conflicts,
     )
@@ -228,7 +238,7 @@ def reconcile_doc_tree_v1(
         root_node_id=root_node_id,
         node_by_id=node_by_id,
         element_to_node=element_to_node,
-        region_to_node=region_to_node,
+        layout_index=layout_index,
         source_ref=source_ref,
         evidence_refs=evidence_refs,
         conflicts=conflicts,
@@ -239,7 +249,7 @@ def reconcile_doc_tree_v1(
     tree: DocTreeV1 = {
         "schema_version": 1,
         "document_id": document_id,
-        "visibility": "operator",
+        "visibility": "internal",
         "source_ref": source_ref,
         "source_sha256": source_sha256,
         "root_node_id": root_node_id,
@@ -433,16 +443,25 @@ def _reconcile_table_layout_candidates(
     evidence_refs: list[DocTreeEvidenceRefV1],
     conflicts: list[DocTreeConflictV1],
     max_table_cells: int,
-) -> dict[str, str]:
+) -> _LayoutReconciliationIndex:
     validated = [validate_table_layout_candidate_v1(item) for item in candidates]
     validated.sort(key=lambda item: _str(item, "candidate_id"))
     region_to_node: dict[str, str] = {}
+    region_to_candidate_id: dict[str, str] = {}
+    region_to_element_refs: dict[str, tuple[str, ...]] = {}
+    region_to_page_ref: dict[str, str] = {}
+    candidate_sha256_by_id: dict[str, str] = {}
+    candidate_artifact_ref_by_id: dict[str, str] = {}
     table_cell_count = 0
     for candidate in validated:
         _require_source_ref(candidate, source_ref=source_ref)
         candidate_id = _str(candidate, "candidate_id")
         artifact_ref = _str(candidate, "artifact_ref")
         candidate_sha256 = _sha256_json(candidate)
+        if candidate_id in candidate_sha256_by_id:
+            raise ValueError("DocTree table/layout candidate ids must be unique")
+        candidate_sha256_by_id[candidate_id] = candidate_sha256
+        candidate_artifact_ref_by_id[candidate_id] = artifact_ref
         per_candidate_regions: dict[str, str] = {}
         for region in _mapping_list(candidate, "layout_regions"):
             region_id = _str(region, "region_id")
@@ -477,11 +496,16 @@ def _reconcile_table_layout_candidates(
             )
             evidence_refs.append(evidence)
             if len(matched_node_ids) == 1:
+                if region_id in region_to_candidate_id:
+                    raise ValueError("DocTree layout region ids must be globally unique")
                 node = node_by_id[target_node_id]
                 node["source_region_refs"].append(region_id)
                 node["evidence_ref_ids"].append(evidence["evidence_ref_id"])
                 node["resolution_status"] = "reconciled"
                 region_to_node[region_id] = target_node_id
+                region_to_candidate_id[region_id] = candidate_id
+                region_to_element_refs[region_id] = tuple(_str_list(region, "element_refs"))
+                region_to_page_ref[region_id] = page_ref
                 per_candidate_regions[region_id] = target_node_id
             else:
                 conflicts.append(
@@ -513,6 +537,7 @@ def _reconcile_table_layout_candidates(
             can_attach = (
                 target_node["node_type"] == "table"
                 and bool(cells)
+                and not target_node["table_cells"]
                 and not _table_candidate_has_text_risk(table)
             )
             evidence = _new_evidence(
@@ -552,7 +577,14 @@ def _reconcile_table_layout_candidates(
                 )
         if not candidate_id:
             raise AssertionError("validated table candidate id cannot be empty")
-    return region_to_node
+    return _LayoutReconciliationIndex(
+        region_to_node=region_to_node,
+        region_to_candidate_id=region_to_candidate_id,
+        region_to_element_refs=region_to_element_refs,
+        region_to_page_ref=region_to_page_ref,
+        candidate_sha256_by_id=candidate_sha256_by_id,
+        candidate_artifact_ref_by_id=candidate_artifact_ref_by_id,
+    )
 
 
 def _reconcile_qwen_candidates(
@@ -728,7 +760,7 @@ def _reconcile_chunks(
     root_node_id: str,
     node_by_id: Mapping[str, DocTreeNodeV1],
     element_to_node: Mapping[str, str],
-    region_to_node: Mapping[str, str],
+    layout_index: _LayoutReconciliationIndex,
     source_ref: str,
     evidence_refs: list[DocTreeEvidenceRefV1],
     conflicts: list[DocTreeConflictV1],
@@ -736,22 +768,55 @@ def _reconcile_chunks(
     validated: list[ChunkV1] = [validate_chunk_v1(chunk) for chunk in chunks]
     validated.sort(key=lambda chunk: (chunk["chunk_index"], chunk["chunk_id"]))
     for chunk in validated:
-        target_ids = {
-            element_to_node[element_id]
-            for element_id in chunk["source"]["source_element_ids"]
-            if element_id in element_to_node
-        }
-        target_ids.update(
-            region_to_node[region_id]
-            for region_id in chunk["source"].get("source_node_ids", [])
-            if region_id in region_to_node
+        chunk_source = chunk["source"]
+        region_refs = chunk_source.get("source_node_ids", [])
+        element_refs = chunk_source["source_element_ids"]
+        source_artifact_id = chunk_source["source_artifact_id"]
+        source_metadata = chunk_source.get("metadata", {})
+        region_ref = region_refs[0] if len(region_refs) == 1 else None
+        candidate_id = (
+            layout_index.region_to_candidate_id.get(region_ref) if region_ref is not None else None
         )
-        target_node_id = min(target_ids) if target_ids else root_node_id
-        accepted = bool(target_ids)
+        target_node_id = (
+            layout_index.region_to_node.get(region_ref, root_node_id)
+            if region_ref is not None
+            else root_node_id
+        )
+        expected_element_refs = (
+            list(layout_index.region_to_element_refs.get(region_ref, ()))
+            if region_ref is not None
+            else []
+        )
+        expected_page_ref = (
+            layout_index.region_to_page_ref.get(region_ref) if region_ref is not None else None
+        )
+        expected_artifact_ref = (
+            layout_index.candidate_artifact_ref_by_id.get(candidate_id)
+            if candidate_id is not None
+            else None
+        )
+        accepted = (
+            chunk["strategy"] == "layout_aware"
+            and region_ref is not None
+            and candidate_id is not None
+            and target_node_id != root_node_id
+            and chunk_source["source_artifact_kind"] == "table_layout_candidate"
+            and source_artifact_id == candidate_id
+            and chunk_source["source_sha256"]
+            == layout_index.candidate_sha256_by_id.get(candidate_id)
+            and element_refs == expected_element_refs
+            and all(element_ref in element_to_node for element_ref in element_refs)
+            and chunk_source.get("source_page_refs") == [expected_page_ref]
+            and source_metadata.get("source_ref") == source_ref
+            and source_metadata.get("artifact_ref") == expected_artifact_ref
+            and source_metadata.get("truth_status") == "candidate_not_truth"
+        )
+        if not accepted:
+            target_node_id = root_node_id
         evidence = _new_evidence(
             evidence_kind="layout_chunk",
             source_ref=source_ref,
-            artifact_ref=None,
+            artifact_ref=expected_artifact_ref if accepted else None,
             candidate_id=chunk["chunk_id"],
             candidate_sha256=_sha256_json(chunk),
             target_ref=target_node_id,
@@ -761,15 +826,16 @@ def _reconcile_chunks(
                 else None
             ),
             decision="supporting" if accepted else "rejected",
-            reason_code="chunk_refs_attached" if accepted else "chunk_refs_dangling",
+            reason_code=(
+                "chunk_provenance_bound" if accepted else "chunk_refs_or_provenance_invalid"
+            ),
             confidence=None,
         )
         evidence_refs.append(evidence)
         if accepted:
-            for node_id in sorted(target_ids):
-                node = node_by_id[node_id]
-                node["chunk_refs"].append(chunk["chunk_id"])
-                node["evidence_ref_ids"].append(evidence["evidence_ref_id"])
+            node = node_by_id[target_node_id]
+            node["chunk_refs"].append(chunk["chunk_id"])
+            node["evidence_ref_ids"].append(evidence["evidence_ref_id"])
         else:
             conflicts.append(
                 _new_conflict(

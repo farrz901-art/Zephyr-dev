@@ -198,7 +198,7 @@ class DocTreeQualitySummaryV1(TypedDict):
 class DocTreeV1(TypedDict):
     schema_version: Literal[1]
     document_id: str
-    visibility: Literal["operator"]
+    visibility: Literal["internal"]
     source_ref: str
     source_sha256: str
     root_node_id: str
@@ -310,8 +310,8 @@ def validate_doc_tree_v1(payload: Mapping[str, object]) -> DocTreeV1:
     )
     if payload.get("schema_version") != DOC_TREE_SCHEMA_VERSION:
         raise ValueError("DocTree schema_version must be 1")
-    if payload.get("visibility") != "operator":
-        raise ValueError("DocTree visibility must remain operator")
+    if payload.get("visibility") != "internal":
+        raise ValueError("DocTree visibility must remain internal")
     document_id = _require_str(payload, "document_id")
     source_ref = _require_str(payload, "source_ref")
     source_sha256 = _require_str(payload, "source_sha256")
@@ -362,7 +362,13 @@ def validate_doc_tree_v1(payload: Mapping[str, object]) -> DocTreeV1:
             raise ValueError("DocTree reading_order references a missing node")
         if node["node_type"] in {"document", "section"}:
             raise ValueError("DocTree reading_order must contain content nodes only")
+    _validate_reading_order(nodes=nodes, reading_order=reading_order)
     _validate_follows_edges(reading_order=reading_order, edges=edges)
+    _validate_evidence_bindings(
+        nodes=nodes,
+        evidence_refs=evidence_refs,
+        source_ref=source_ref,
+    )
 
     conflicts = [
         _validate_conflict(item, node_by_id=node_by_id, evidence_by_id=evidence_by_id)
@@ -383,7 +389,7 @@ def validate_doc_tree_v1(payload: Mapping[str, object]) -> DocTreeV1:
     return {
         "schema_version": DOC_TREE_SCHEMA_VERSION,
         "document_id": document_id,
-        "visibility": "operator",
+        "visibility": "internal",
         "source_ref": source_ref,
         "source_sha256": source_sha256,
         "root_node_id": root_node_id,
@@ -534,15 +540,27 @@ def _validate_node(
     if node_id != expected_node_id:
         raise ValueError("DocTree node_id is not deterministic")
     table_cells = [
-        _validate_table_cell(item, evidence_by_id=evidence_by_id)
+        _validate_table_cell(
+            item,
+            evidence_by_id=evidence_by_id,
+            node_id=node_id,
+        )
         for item in _require_mapping_list(payload, "table_cells")
     ]
     enrichments = [
-        _validate_enrichment(item, evidence_by_id=evidence_by_id)
+        _validate_enrichment(
+            item,
+            evidence_by_id=evidence_by_id,
+            node_id=node_id,
+        )
         for item in _require_mapping_list(payload, "enrichments")
     ]
     entities = [
-        _validate_entity(item, evidence_by_id=evidence_by_id)
+        _validate_entity(
+            item,
+            evidence_by_id=evidence_by_id,
+            node_id=node_id,
+        )
         for item in _require_mapping_list(payload, "entities")
     ]
     if node_type != "table" and table_cells:
@@ -572,7 +590,10 @@ def _validate_node(
 
 
 def _validate_table_cell(
-    payload: Mapping[str, object], *, evidence_by_id: Mapping[str, DocTreeEvidenceRefV1]
+    payload: Mapping[str, object],
+    *,
+    evidence_by_id: Mapping[str, DocTreeEvidenceRefV1],
+    node_id: str,
 ) -> DocTreeTableCellV1:
     _require_exact_fields(
         payload,
@@ -598,8 +619,15 @@ def _validate_table_cell(
     text = _require_str_allow_empty(payload, "text")
     text_sha256 = _require_str(payload, "text_sha256")
     evidence_ref_id = _require_str(payload, "evidence_ref_id")
-    if evidence_ref_id not in evidence_by_id or text_sha256 != _sha256_text(text):
+    evidence = evidence_by_id.get(evidence_ref_id)
+    if evidence is None or text_sha256 != _sha256_text(text):
         raise ValueError("DocTree table cell evidence or text hash is invalid")
+    if (
+        evidence["evidence_kind"] != "table_layout_table"
+        or evidence["decision"] != "supporting"
+        or evidence["target_ref"] != node_id
+    ):
+        raise ValueError("DocTree table cell evidence binding is invalid")
     row_index = _require_nonnegative_int(payload, "row_index")
     column_index = _require_nonnegative_int(payload, "column_index")
     row_span = _require_positive_int(payload, "row_span")
@@ -632,7 +660,10 @@ def _validate_table_cell(
 
 
 def _validate_enrichment(
-    payload: Mapping[str, object], *, evidence_by_id: Mapping[str, DocTreeEvidenceRefV1]
+    payload: Mapping[str, object],
+    *,
+    evidence_by_id: Mapping[str, DocTreeEvidenceRefV1],
+    node_id: str,
 ) -> DocTreeEnrichmentV1:
     _require_exact_fields(
         payload,
@@ -658,8 +689,15 @@ def _validate_enrichment(
     text = _require_str(payload, "text")
     text_sha256 = _require_str(payload, "text_sha256")
     evidence_ref_id = _require_str(payload, "evidence_ref_id")
-    if evidence_ref_id not in evidence_by_id or text_sha256 != _sha256_text(text):
+    evidence = evidence_by_id.get(evidence_ref_id)
+    if evidence is None or text_sha256 != _sha256_text(text):
         raise ValueError("DocTree enrichment evidence or hash is invalid")
+    if (
+        evidence["evidence_kind"] != "vlm_enrichment_candidate"
+        or evidence["decision"] != "enrichment"
+        or evidence["target_ref"] != node_id
+    ):
+        raise ValueError("DocTree enrichment evidence binding is invalid")
     enrichment_id = _require_str(payload, "enrichment_id")
     expected_id = f"doctree-enrichment-{_sha256_json([kind, text_sha256, evidence_ref_id])[:32]}"
     if enrichment_id != expected_id:
@@ -676,7 +714,10 @@ def _validate_enrichment(
 
 
 def _validate_entity(
-    payload: Mapping[str, object], *, evidence_by_id: Mapping[str, DocTreeEvidenceRefV1]
+    payload: Mapping[str, object],
+    *,
+    evidence_by_id: Mapping[str, DocTreeEvidenceRefV1],
+    node_id: str,
 ) -> DocTreeEntityMentionV1:
     _require_exact_fields(
         payload,
@@ -705,8 +746,15 @@ def _validate_entity(
     end = _require_positive_int(payload, "end")
     confidence = _require_confidence(payload, "confidence")
     evidence_ref_id = _require_str(payload, "evidence_ref_id")
-    if end <= start or evidence_ref_id not in evidence_by_id or text_sha256 != _sha256_text(text):
+    evidence = evidence_by_id.get(evidence_ref_id)
+    if end <= start or evidence is None or text_sha256 != _sha256_text(text):
         raise ValueError("DocTree entity span, evidence, or hash is invalid")
+    if (
+        evidence["evidence_kind"] != "entity_candidate"
+        or evidence["decision"] != "enrichment"
+        or evidence["target_ref"] != node_id
+    ):
+        raise ValueError("DocTree entity evidence binding is invalid")
     entity_id = _require_str(payload, "entity_id")
     digest = _sha256_json([entity_type, text_sha256, start, end, evidence_ref_id])
     expected_id = f"doctree-entity-{digest[:32]}"
@@ -927,6 +975,127 @@ def _validate_contains_edges(
     }
     if actual != expected:
         raise ValueError("DocTree contains edges do not match node parents")
+
+
+def _validate_reading_order(
+    *,
+    nodes: Sequence[DocTreeNodeV1],
+    reading_order: Sequence[str],
+) -> None:
+    content_nodes = [node for node in nodes if node["node_type"] not in {"document", "section"}]
+    content_orders = [node["order"] for node in content_nodes]
+    if sorted(content_orders) != list(range(len(content_nodes))):
+        raise ValueError("DocTree content node orders must be contiguous and unique")
+    expected = [
+        node["node_id"]
+        for node in sorted(content_nodes, key=lambda node: (node["order"], node["node_id"]))
+    ]
+    if list(reading_order) != expected:
+        raise ValueError("DocTree reading_order must contain every content node in node order")
+
+
+def _validate_evidence_bindings(
+    *,
+    nodes: Sequence[DocTreeNodeV1],
+    evidence_refs: Sequence[DocTreeEvidenceRefV1],
+    source_ref: str,
+) -> None:
+    nodes_by_id = {node["node_id"]: node for node in nodes}
+    evidence_by_id = {evidence["evidence_ref_id"]: evidence for evidence in evidence_refs}
+    attached_nodes_by_evidence: dict[str, list[DocTreeNodeV1]] = {
+        evidence["evidence_ref_id"]: [] for evidence in evidence_refs
+    }
+    for node in nodes:
+        for evidence_ref_id in node["evidence_ref_ids"]:
+            attached_nodes_by_evidence[evidence_ref_id].append(node)
+
+    accepted_decision_by_kind: dict[str, str] = {
+        "ocr_text_candidate": "supporting",
+        "parser_text_candidate": "supporting",
+        "table_layout_region": "supporting",
+        "table_layout_table": "supporting",
+        "vlm_enrichment_candidate": "enrichment",
+        "entity_candidate": "enrichment",
+        "layout_chunk": "supporting",
+    }
+    for evidence in evidence_refs:
+        evidence_id = evidence["evidence_ref_id"]
+        kind = evidence["evidence_kind"]
+        decision = evidence["decision"]
+        attached_nodes = attached_nodes_by_evidence[evidence_id]
+        if kind == "source_artifact":
+            if (
+                evidence["target_ref"] != source_ref
+                or decision not in {"selected", "supporting"}
+                or attached_nodes
+            ):
+                raise ValueError("DocTree source artifact evidence binding is invalid")
+            continue
+        if kind == "public_element":
+            if (
+                decision != "selected"
+                or evidence["candidate_id"] != evidence["target_ref"]
+                or len(attached_nodes) != 1
+                or evidence["target_ref"] not in attached_nodes[0]["source_element_refs"]
+            ):
+                raise ValueError("DocTree public element evidence binding is invalid")
+            continue
+        if decision in {"rejected", "unresolved"}:
+            if attached_nodes:
+                raise ValueError("Rejected DocTree evidence must not be attached to a node")
+            continue
+        expected_decision = accepted_decision_by_kind.get(kind)
+        target_node = nodes_by_id.get(evidence["target_ref"])
+        if decision != expected_decision or target_node is None or attached_nodes != [target_node]:
+            raise ValueError("DocTree candidate evidence binding is invalid")
+
+    for node in nodes:
+        attached = [evidence_by_id[evidence_ref_id] for evidence_ref_id in node["evidence_ref_ids"]]
+        public_element_refs = {
+            evidence["target_ref"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "public_element"
+        }
+        if public_element_refs != set(node["source_element_refs"]):
+            raise ValueError("DocTree source element refs do not match public element evidence")
+        region_refs = {
+            evidence["candidate_id"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "table_layout_region"
+            and evidence["candidate_id"] is not None
+        }
+        if region_refs != set(node["source_region_refs"]):
+            raise ValueError("DocTree source region refs do not match layout evidence")
+        chunk_refs = {
+            evidence["candidate_id"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "layout_chunk" and evidence["candidate_id"] is not None
+        }
+        if chunk_refs != set(node["chunk_refs"]):
+            raise ValueError("DocTree chunk refs do not match layout chunk evidence")
+        table_evidence_refs = {
+            evidence["evidence_ref_id"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "table_layout_table"
+        }
+        if table_evidence_refs != {cell["evidence_ref_id"] for cell in node["table_cells"]}:
+            raise ValueError("DocTree table evidence does not match table cells")
+        enrichment_evidence_refs = {
+            evidence["evidence_ref_id"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "vlm_enrichment_candidate"
+        }
+        if enrichment_evidence_refs != {
+            enrichment["evidence_ref_id"] for enrichment in node["enrichments"]
+        }:
+            raise ValueError("DocTree VLM evidence does not match enrichments")
+        entity_evidence_refs = {
+            evidence["evidence_ref_id"]
+            for evidence in attached
+            if evidence["evidence_kind"] == "entity_candidate"
+        }
+        if entity_evidence_refs != {entity["evidence_ref_id"] for entity in node["entities"]}:
+            raise ValueError("DocTree entity evidence does not match entities")
 
 
 def _validate_follows_edges(

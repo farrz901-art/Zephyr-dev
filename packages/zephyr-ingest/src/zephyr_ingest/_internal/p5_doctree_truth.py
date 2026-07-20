@@ -194,7 +194,7 @@ def write_p5_doctree_truth_artifacts_v1(
                 _artifact_spec(
                     document_tree_path,
                     "p5_document_tree",
-                    "operator",
+                    "internal",
                     "uns-stream",
                 ),
                 _artifact_spec(
@@ -304,6 +304,7 @@ def _build_doc_tree_manifest(
         "conflict_count": len(tree["conflicts"]),
         "quality_state": tree["quality_summary"]["quality_state"],
         "visibility": "operator",
+        "document_tree_visibility": tree["visibility"],
         "derived_export_path": None,
         "nonclaims": list(_NONCLAIMS),
     }
