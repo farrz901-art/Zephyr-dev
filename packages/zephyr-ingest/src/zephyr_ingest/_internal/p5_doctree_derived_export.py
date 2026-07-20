@@ -74,6 +74,7 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
     "public_export_API_not_claimed",
     "raw_OCR_VLM_candidate_export_forbidden",
     "parser_candidate_quality_not_claimed",
+    "G09_candidate_input_count_authority_not_claimed",
     "provider_model_runtime_not_executed_by_G10",
     "production_readiness_not_claimed",
     "Kernel_P_Phase5_completion_not_claimed",
@@ -86,6 +87,9 @@ _G09_NONCLAIMS: Final[tuple[str, ...]] = (
     "OCR_VLM_provider_runtime_not_executed_by_G09",
     "embedding_vector_influence_forbidden",
     "production_readiness_not_claimed",
+)
+_G09_UPSTREAM_REPORTED_FIELDS: Final[tuple[str, ...]] = (
+    "reconciliation_report.candidate_input_count",
 )
 _CONTENT_PROJECTION_FIELDS: Final[tuple[str, ...]] = (
     "reading_order",
@@ -162,6 +166,12 @@ class P5DocTreeDerivedExportWriteResult:
     artifact_manifest: MinimalArtifactManifestV1
     document_tree_sha256: str
     unregistered_output_paths: tuple[Path, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ValidatedG09Artifact:
+    descriptor: MinimalArtifactDescriptorV1
+    payload: Mapping[str, object]
 
 
 def enabled_p5_doctree_derived_export_gate_config_v1(
@@ -394,7 +404,7 @@ def _load_validated_g09_tree(
     manifest = _read_artifact_manifest(manifest_path)
     if _canonical_json(manifest) != _canonical_json(result.artifact_manifest):
         raise P5DocTreeDerivedExportExecutionError("G09 manifest snapshot does not match disk")
-    descriptors = _validate_complete_g09_artifact_set(
+    artifacts = _validate_complete_g09_artifact_set(
         manifest=manifest,
         out_dir=output_root,
         expected={
@@ -426,13 +436,14 @@ def _load_validated_g09_tree(
         manifest=manifest,
     ):
         raise P5DocTreeDerivedExportExecutionError("G09 output contains unregistered artifacts")
-    tree_descriptor = descriptors["p5_document_tree"]
-    tree = validate_doc_tree_v1(_read_json_object(expected_paths["p5_document_tree"]))
+    tree_artifact = artifacts["p5_document_tree"]
+    tree_descriptor = tree_artifact.descriptor
+    tree = validate_doc_tree_v1(tree_artifact.payload)
     if _canonical_json(tree) != _canonical_json(result.tree):
         raise P5DocTreeDerivedExportExecutionError("G09 DocTree snapshot does not match disk")
     tree_sha256 = compute_doc_tree_sha256_v1(tree)
     _validate_g09_manifest_envelope(manifest=manifest, tree=tree)
-    doc_tree_manifest = _read_json_object(expected_paths["p5_doc_tree_manifest"])
+    doc_tree_manifest = artifacts["p5_doc_tree_manifest"].payload
     _require_exact_payload(
         doc_tree_manifest,
         expected={
@@ -459,9 +470,9 @@ def _load_validated_g09_tree(
         manifest=manifest,
         tree=tree,
         tree_sha256=tree_sha256,
-        reconciliation_report_path=expected_paths["p5_doc_tree_reconciliation_report"],
-        evidence_path=expected_paths["p5_doc_tree_evidence"],
-        receipt_path=expected_paths["p5_doc_tree_receipt"],
+        reconciliation_report=artifacts["p5_doc_tree_reconciliation_report"].payload,
+        evidence=artifacts["p5_doc_tree_evidence"].payload,
+        receipt=artifacts["p5_doc_tree_receipt"].payload,
     )
     return tree, tree_descriptor, tree_sha256
 
@@ -506,13 +517,13 @@ def _validate_g09_evidence_payloads(
     manifest: MinimalArtifactManifestV1,
     tree: DocTreeV1,
     tree_sha256: str,
-    reconciliation_report_path: Path,
-    evidence_path: Path,
-    receipt_path: Path,
+    reconciliation_report: Mapping[str, object],
+    evidence: Mapping[str, object],
+    receipt: Mapping[str, object],
 ) -> None:
-    reconciliation_report = _read_json_object(reconciliation_report_path)
-    candidate_input_count = reconciliation_report.get("candidate_input_count")
-    if type(candidate_input_count) is not int or candidate_input_count < 0:
+    # Raw G09 candidates are intentionally absent here, so this count is shape-checked only.
+    reported_candidate_input_count = reconciliation_report.get("candidate_input_count")
+    if type(reported_candidate_input_count) is not int or reported_candidate_input_count < 0:
         raise P5DocTreeDerivedExportExecutionError("G09 reconciliation candidate count is invalid")
     _require_exact_payload(
         reconciliation_report,
@@ -521,7 +532,7 @@ def _validate_g09_evidence_payloads(
             "document_id": tree["document_id"],
             "source_ref": tree["source_ref"],
             "baseline_element_count": len(tree["reading_order"]),
-            "candidate_input_count": candidate_input_count,
+            "candidate_input_count": reported_candidate_input_count,
             "evidence_ref_count": len(tree["evidence_refs"]),
             "conflict_count": len(tree["conflicts"]),
             "unresolved_conflict_count": tree["quality_summary"]["unresolved_conflict_count"],
@@ -536,7 +547,7 @@ def _validate_g09_evidence_payloads(
         label="G09 reconciliation report",
     )
     _require_exact_payload(
-        _read_json_object(evidence_path),
+        evidence,
         expected={
             "schema_version": 1,
             "phase": P5_DOCTREE_PHASE,
@@ -558,7 +569,7 @@ def _validate_g09_evidence_payloads(
         label="G09 evidence",
     )
     _require_exact_payload(
-        _read_json_object(receipt_path),
+        receipt,
         expected={
             "schema_version": 1,
             "phase": P5_DOCTREE_PHASE,
@@ -598,7 +609,7 @@ def _validate_complete_g09_artifact_set(
     manifest: MinimalArtifactManifestV1,
     out_dir: Path,
     expected: Mapping[str, tuple[Path, MinimalArtifactVisibilityV1, str]],
-) -> dict[str, MinimalArtifactDescriptorV1]:
+) -> dict[str, _ValidatedG09Artifact]:
     artifacts = manifest["artifacts"]
     artifact_kinds = [item["artifact_kind"] for item in artifacts]
     if len(artifacts) != len(expected) or set(artifact_kinds) != set(expected):
@@ -621,7 +632,7 @@ def _validate_complete_g09_artifact_set(
         ) in expected.items()
     }
     ordered = sorted(
-        validated.values(),
+        (artifact.descriptor for artifact in validated.values()),
         key=lambda descriptor: (
             descriptor["visibility"],
             descriptor["artifact_kind"],
@@ -642,7 +653,7 @@ def _require_upstream_descriptor(
     expected_path: Path,
     expected_visibility: MinimalArtifactVisibilityV1,
     expected_producer: str,
-) -> MinimalArtifactDescriptorV1:
+) -> _ValidatedG09Artifact:
     matches = [item for item in manifest["artifacts"] if item["artifact_kind"] == artifact_kind]
     if len(matches) != 1:
         raise P5DocTreeDerivedExportExecutionError(
@@ -668,7 +679,18 @@ def _require_upstream_descriptor(
         ) from exc
     if descriptor != expected_descriptor:
         raise P5DocTreeDerivedExportExecutionError("G09 artifact descriptor does not match disk")
-    return descriptor
+    payload_bytes = _read_bytes(expected_path)
+    if (
+        descriptor["size_bytes"] != len(payload_bytes)
+        or descriptor["sha256"] != hashlib.sha256(payload_bytes).hexdigest()
+    ):
+        raise P5DocTreeDerivedExportExecutionError(
+            "G09 artifact changed during descriptor validation"
+        )
+    return _ValidatedG09Artifact(
+        descriptor=descriptor,
+        payload=_decode_json_object(payload_bytes),
+    )
 
 
 def _build_export_manifest(
@@ -693,6 +715,7 @@ def _build_export_manifest(
         "content_projection_fields": list(_CONTENT_PROJECTION_FIELDS),
         "doctree_binding_fields": list(_DOCTREE_BINDING_FIELDS),
         "omitted_doc_tree_fields": list(_OMITTED_DOCTREE_FIELDS),
+        "upstream_reported_fields": list(_G09_UPSTREAM_REPORTED_FIELDS),
         "public_output_written": False,
         "visibility": "operator",
         "nonclaims": list(_NONCLAIMS),
@@ -722,6 +745,7 @@ def _build_evidence(
         "validated_doctree_only": True,
         "raw_candidate_input_consumed": False,
         "raw_candidate_material_exported": False,
+        "upstream_reported_fields": list(_G09_UPSTREAM_REPORTED_FIELDS),
         "provider_execution_performed": False,
         "network_access_performed": False,
         "public_output_written": False,
@@ -924,9 +948,20 @@ def _read_artifact_manifest(path: Path) -> MinimalArtifactManifestV1:
 
 
 def _read_json_object(path: Path) -> Mapping[str, object]:
+    return _decode_json_object(_read_bytes(path))
+
+
+def _read_bytes(path: Path) -> bytes:
     try:
-        decoded: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        return path.read_bytes()
+    except OSError as exc:
+        raise P5DocTreeDerivedExportExecutionError("artifact bytes cannot be read") from exc
+
+
+def _decode_json_object(payload: bytes) -> Mapping[str, object]:
+    try:
+        decoded: object = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise P5DocTreeDerivedExportExecutionError("artifact JSON is invalid") from exc
     if not isinstance(decoded, Mapping):
         raise P5DocTreeDerivedExportExecutionError("artifact JSON must be an object")

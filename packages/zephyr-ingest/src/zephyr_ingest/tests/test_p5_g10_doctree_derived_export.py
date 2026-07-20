@@ -12,6 +12,7 @@ import pytest
 
 import zephyr_ingest._internal.p5_doctree_derived_export as derived_export_module
 from zephyr_core.contracts.v2.artifact_manifest import (
+    MinimalArtifactDescriptorV1,
     MinimalArtifactManifestV1,
     MinimalArtifactProfileV1,
     MinimalArtifactVisibilityV1,
@@ -232,6 +233,9 @@ def test_g10_persists_doctree_bound_derived_artifact_closure(tmp_path: Path) -> 
         "source_ref",
         "source_sha256",
     ]
+    assert export_manifest["upstream_reported_fields"] == [
+        "reconciliation_report.candidate_input_count"
+    ]
     omitted_fields = export_manifest["omitted_doc_tree_fields"]
     assert omitted_fields == [
         "schema_version",
@@ -262,6 +266,7 @@ def test_g10_persists_doctree_bound_derived_artifact_closure(tmp_path: Path) -> 
     assert evidence["validated_doctree_only"] is True
     assert evidence["raw_candidate_input_consumed"] is False
     assert evidence["raw_candidate_material_exported"] is False
+    assert evidence["upstream_reported_fields"] == ["reconciliation_report.candidate_input_count"]
     assert evidence["provider_execution_performed"] is False
     assert evidence["network_access_performed"] is False
     receipt = _read_json(result.receipt_path)
@@ -269,6 +274,10 @@ def test_g10_persists_doctree_bound_derived_artifact_closure(tmp_path: Path) -> 
     assert receipt["derived_export_written"] is True
     assert receipt["canonical_output"] is False
     assert receipt["public_output_written"] is False
+    for payload in (export_manifest, evidence, receipt):
+        nonclaims = payload["nonclaims"]
+        assert isinstance(nonclaims, list)
+        assert "G09_candidate_input_count_authority_not_claimed" in nonclaims
 
     html_text = next(
         item.path.read_text(encoding="utf-8")
@@ -543,6 +552,77 @@ def test_g10_rejects_contradictory_g09_evidence_payloads(
         _write_g10(tmp_path / "g10", forged)
 
     assert not (tmp_path / "g10").exists()
+
+
+def test_g10_rejects_g09_bytes_changed_during_descriptor_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    original_builder = derived_export_module.build_minimal_artifact_descriptor_v1
+    changed = False
+
+    def _build_then_reencode(
+        *,
+        out_dir: Path,
+        run_id: str,
+        task_id: str,
+        spec: MinimalArtifactManifestBuildSpecV1,
+    ) -> MinimalArtifactDescriptorV1:
+        nonlocal changed
+        descriptor = original_builder(
+            out_dir=out_dir,
+            run_id=run_id,
+            task_id=task_id,
+            spec=spec,
+        )
+        if spec.artifact_kind == "p5_doc_tree_reconciliation_report" and not changed:
+            payload = _read_json(spec.path)
+            spec.path.write_text(
+                json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                encoding="utf-8",
+            )
+            changed = True
+        return descriptor
+
+    monkeypatch.setattr(
+        derived_export_module,
+        "build_minimal_artifact_descriptor_v1",
+        _build_then_reencode,
+    )
+
+    with pytest.raises(P5DocTreeDerivedExportExecutionError, match="changed during"):
+        _write_g10(tmp_path / "g10", upstream)
+
+    assert changed is True
+    assert not (tmp_path / "g10").exists()
+
+
+def test_g10_classifies_candidate_input_count_as_upstream_reported(tmp_path: Path) -> None:
+    upstream = _write_g09(tmp_path / "g09")
+    report = _read_json(upstream.reconciliation_report_path)
+    report["candidate_input_count"] = 999_999
+    forged = _replace_registered_g09_payload(
+        upstream,
+        artifact_kind="p5_doc_tree_reconciliation_report",
+        path=upstream.reconciliation_report_path,
+        payload=report,
+    )
+
+    result = _write_g10(tmp_path / "g10", forged)
+    export_manifest = _read_json(result.export_manifest_path)
+    evidence = _read_json(result.evidence_path)
+    receipt = _read_json(result.receipt_path)
+
+    for payload in (export_manifest, evidence):
+        assert payload["upstream_reported_fields"] == [
+            "reconciliation_report.candidate_input_count"
+        ]
+    for payload in (export_manifest, evidence, receipt):
+        assert "candidate_input_count" not in payload
+        nonclaims = payload["nonclaims"]
+        assert isinstance(nonclaims, list)
+        assert "G09_candidate_input_count_authority_not_claimed" in nonclaims
 
 
 def test_g10_rejects_duplicate_kind_in_its_own_manifest(
