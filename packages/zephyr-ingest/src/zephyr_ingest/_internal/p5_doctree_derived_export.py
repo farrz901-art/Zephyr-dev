@@ -21,6 +21,7 @@ from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactDescriptorV1,
     MinimalArtifactManifestV1,
     MinimalArtifactVisibilityV1,
+    compute_minimal_artifact_manifest_sha256_v1,
     validate_minimal_artifact_manifest_v1,
 )
 from zephyr_core.contracts.v2.doctree_contracts import (
@@ -68,14 +69,40 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
     "production_readiness_not_claimed",
     "Kernel_P_Phase5_completion_not_claimed",
 )
-_G09_ARTIFACT_KINDS: Final[frozenset[str]] = frozenset(
-    {
-        "p5_document_tree",
-        "p5_doc_tree_manifest",
-        "p5_doc_tree_reconciliation_report",
-        "p5_doc_tree_evidence",
-        "p5_doc_tree_receipt",
-    }
+_CONTENT_PROJECTION_FIELDS: Final[tuple[str, ...]] = (
+    "reading_order",
+    "nodes.node_type",
+    "nodes.text",
+)
+_DOCTREE_BINDING_FIELDS: Final[tuple[str, ...]] = (
+    "document_id",
+    "source_ref",
+    "source_sha256",
+)
+_OMITTED_DOCTREE_FIELDS: Final[tuple[str, ...]] = (
+    "schema_version",
+    "visibility",
+    "root_node_id",
+    "edges",
+    "evidence_refs",
+    "conflicts",
+    "quality_summary",
+    "nonclaims",
+    "nodes.schema_version",
+    "nodes.node_id",
+    "nodes.parent_node_id",
+    "nodes.order",
+    "nodes.text_sha256",
+    "nodes.source_element_refs",
+    "nodes.source_page_refs",
+    "nodes.source_region_refs",
+    "nodes.evidence_ref_ids",
+    "nodes.chunk_refs",
+    "nodes.table_cells",
+    "nodes.enrichments",
+    "nodes.entities",
+    "nodes.confidence",
+    "nodes.resolution_status",
 )
 
 
@@ -329,34 +356,38 @@ def _load_validated_g09_tree(
     manifest = _read_artifact_manifest(manifest_path)
     if _canonical_json(manifest) != _canonical_json(result.artifact_manifest):
         raise P5DocTreeDerivedExportExecutionError("G09 manifest snapshot does not match disk")
-    _validate_complete_g09_artifact_set(manifest=manifest, out_dir=output_root)
+    descriptors = _validate_complete_g09_artifact_set(
+        manifest=manifest,
+        out_dir=output_root,
+        expected={
+            "p5_document_tree": (result.document_tree_path, "internal", "uns-stream"),
+            "p5_doc_tree_manifest": (
+                result.doc_tree_manifest_path,
+                "operator",
+                "zephyr-ingest",
+            ),
+            "p5_doc_tree_reconciliation_report": (
+                result.reconciliation_report_path,
+                "internal",
+                "uns-stream",
+            ),
+            "p5_doc_tree_evidence": (result.evidence_path, "evidence", "zephyr-ingest"),
+            "p5_doc_tree_receipt": (result.receipt_path, "evidence", "zephyr-ingest"),
+        },
+    )
     if result.unregistered_output_paths or find_unregistered_output_paths_v1(
         out_dir=output_root,
         manifest=manifest,
     ):
         raise P5DocTreeDerivedExportExecutionError("G09 output contains unregistered artifacts")
-    tree_descriptor = _require_upstream_descriptor(
-        manifest=manifest,
-        out_dir=output_root,
-        artifact_kind="p5_document_tree",
-        expected_path=result.document_tree_path,
-        expected_visibility="internal",
-        expected_producer="uns-stream",
-    )
+    tree_descriptor = descriptors["p5_document_tree"]
     tree = validate_doc_tree_v1(_read_json_object(result.document_tree_path))
     if _canonical_json(tree) != _canonical_json(result.tree):
         raise P5DocTreeDerivedExportExecutionError("G09 DocTree snapshot does not match disk")
     tree_sha256 = compute_doc_tree_sha256_v1(tree)
     if tree_descriptor["sha256"] != _sha256_path(result.document_tree_path):
         raise P5DocTreeDerivedExportExecutionError("G09 DocTree descriptor hash is invalid")
-    doc_tree_manifest_descriptor = _require_upstream_descriptor(
-        manifest=manifest,
-        out_dir=output_root,
-        artifact_kind="p5_doc_tree_manifest",
-        expected_path=result.doc_tree_manifest_path,
-        expected_visibility="operator",
-        expected_producer="zephyr-ingest",
-    )
+    doc_tree_manifest_descriptor = descriptors["p5_doc_tree_manifest"]
     doc_tree_manifest = _read_json_object(result.doc_tree_manifest_path)
     if (
         doc_tree_manifest.get("document_id") != tree["document_id"]
@@ -385,31 +416,29 @@ def _validate_complete_g09_artifact_set(
     *,
     manifest: MinimalArtifactManifestV1,
     out_dir: Path,
-) -> None:
-    if frozenset(item["artifact_kind"] for item in manifest["artifacts"]) != _G09_ARTIFACT_KINDS:
-        raise P5DocTreeDerivedExportExecutionError("G09 artifact set is incomplete")
-    for descriptor in manifest["artifacts"]:
-        path = (out_dir / descriptor["relative_path"]).resolve()
-        try:
-            relative_path = path.relative_to(out_dir).as_posix()
-        except ValueError as exc:
-            raise P5DocTreeDerivedExportExecutionError(
-                "G09 registered artifact escapes its output root"
-            ) from exc
-        if (
-            descriptor["visibility"] == "public"
-            or Path(descriptor["path"]).resolve() != path
-            or descriptor["relative_path"] != relative_path
-            or not path.is_file()
-            or descriptor["sha256"] != _sha256_path(path)
-            or descriptor["size_bytes"] != path.stat().st_size
-            or descriptor["hash_status"] != "hashed"
-            or descriptor["created"] is not True
-            or descriptor["required"] is not True
-        ):
-            raise P5DocTreeDerivedExportExecutionError(
-                "G09 registered artifact does not match disk"
-            )
+    expected: Mapping[str, tuple[Path, MinimalArtifactVisibilityV1, str]],
+) -> dict[str, MinimalArtifactDescriptorV1]:
+    artifacts = manifest["artifacts"]
+    artifact_kinds = [item["artifact_kind"] for item in artifacts]
+    if len(artifacts) != len(expected) or set(artifact_kinds) != set(expected):
+        raise P5DocTreeDerivedExportExecutionError(
+            "G09 artifact set is incomplete, duplicated, or unexpected"
+        )
+    return {
+        artifact_kind: _require_upstream_descriptor(
+            manifest=manifest,
+            out_dir=out_dir,
+            artifact_kind=artifact_kind,
+            expected_path=expected_path,
+            expected_visibility=expected_visibility,
+            expected_producer=expected_producer,
+        )
+        for artifact_kind, (
+            expected_path,
+            expected_visibility,
+            expected_producer,
+        ) in expected.items()
+    }
 
 
 def _require_upstream_descriptor(
@@ -467,16 +496,9 @@ def _build_export_manifest(
         "document_tree_artifact_id": tree_descriptor["artifact_id"],
         "document_tree_sha256": tree_sha256,
         "exports": [_export_ref(item) for item in exports],
-        "omitted_doc_tree_fields": [
-            "conflicts",
-            "edges",
-            "entities",
-            "enrichments",
-            "evidence_refs",
-            "source_page_refs",
-            "source_region_refs",
-            "table_cells",
-        ],
+        "content_projection_fields": list(_CONTENT_PROJECTION_FIELDS),
+        "doctree_binding_fields": list(_DOCTREE_BINDING_FIELDS),
+        "omitted_doc_tree_fields": list(_OMITTED_DOCTREE_FIELDS),
         "public_output_written": False,
         "visibility": "operator",
         "nonclaims": list(_NONCLAIMS),
@@ -670,7 +692,10 @@ def _validate_persisted_outputs(
 
 
 def _read_artifact_manifest(path: Path) -> MinimalArtifactManifestV1:
-    return validate_minimal_artifact_manifest_v1(_read_json_object(path))
+    manifest = validate_minimal_artifact_manifest_v1(_read_json_object(path))
+    if manifest["manifest_sha256"] != compute_minimal_artifact_manifest_sha256_v1(manifest):
+        raise P5DocTreeDerivedExportExecutionError("artifact manifest self-hash is invalid")
+    return manifest
 
 
 def _read_json_object(path: Path) -> Mapping[str, object]:
