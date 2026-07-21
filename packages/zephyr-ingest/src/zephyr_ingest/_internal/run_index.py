@@ -67,13 +67,9 @@ def _read_text_with_transient_access_retry(path: Path) -> str:
             attempt += 1
 
 
-def _load_json_dict(path: Path, *, retry_transient_access: bool = False) -> dict[str, Any] | None:
+def _load_json_dict(path: Path) -> dict[str, Any] | None:
     try:
-        text = (
-            _read_text_with_transient_access_retry(path)
-            if retry_transient_access
-            else path.read_text(encoding="utf-8")
-        )
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
     raw_obj = json.loads(text)
@@ -83,20 +79,29 @@ def _load_json_dict(path: Path, *, retry_transient_access: bool = False) -> dict
 
 
 def _load_manifest_if_available(path: Path) -> PackageManifestV1 | None:
-    manifest_obj = _load_json_dict(path, retry_transient_access=True)
-    if manifest_obj is None:
+    try:
+        text = _read_text_with_transient_access_retry(path)
+    except FileNotFoundError:
         return None
+    raw_obj = json.loads(text)
+    if not isinstance(raw_obj, dict):
+        raise _invalid_package_manifest_error(path)
+    manifest_obj = cast("dict[str, Any]", raw_obj)
     return validate_package_manifest_v1(cast("Mapping[str, object]", manifest_obj))
+
+
+def _invalid_package_manifest_error(path: Path) -> ZephyrError:
+    return ZephyrError(
+        ErrorCode.DELIVERY_INVALID_PAYLOAD,
+        "Package manifest missing or invalid while building run index",
+        details={"manifest_path": str(path)},
+    )
 
 
 def _load_manifest(path: Path) -> PackageManifestV1:
     manifest = _load_manifest_if_available(path)
     if manifest is None:
-        raise ZephyrError(
-            ErrorCode.DELIVERY_INVALID_PAYLOAD,
-            "Package manifest missing or invalid while building run index",
-            details={"manifest_path": str(path)},
-        )
+        raise _invalid_package_manifest_error(path)
     return manifest
 
 

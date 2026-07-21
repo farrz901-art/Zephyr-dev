@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+from zephyr_core import ErrorCode, ZephyrError
 from zephyr_ingest._internal import run_index
 
 
@@ -28,6 +30,14 @@ def _load_manifest_if_available() -> Callable[[Path], object | None]:
         "Callable[[Path], object | None]",
         getattr(run_index, "_load_manifest_if_available"),
     )
+
+
+def _write_discovered_manifest(tmp_path: Path, content: str) -> Path:
+    out_root = tmp_path / "out"
+    package_dir = out_root / "package"
+    package_dir.mkdir(parents=True)
+    (package_dir / "package_manifest.json").write_text(content, encoding="utf-8")
+    return out_root
 
 
 def test_manifest_read_retries_transient_access_denials(
@@ -146,3 +156,33 @@ def test_manifest_discovery_treats_disappearing_path_as_unavailable(
 
     assert _load_manifest_if_available()(manifest_path) is None
     assert sleep_calls == []
+
+
+@pytest.mark.parametrize("content", ["[]\n", "null\n", '"manifest"\n'])
+def test_run_index_rejects_existing_non_object_package_manifest(
+    tmp_path: Path,
+    content: str,
+) -> None:
+    out_root = _write_discovered_manifest(tmp_path, content)
+
+    with pytest.raises(ZephyrError) as captured:
+        run_index.refresh_run_index_for_run(out_root=out_root, run_id="run-hf02")
+
+    assert captured.value.code == ErrorCode.DELIVERY_INVALID_PAYLOAD
+    assert captured.value.details == {
+        "manifest_path": str(out_root / "package" / "package_manifest.json")
+    }
+
+
+def test_run_index_rejects_existing_malformed_package_manifest(tmp_path: Path) -> None:
+    out_root = _write_discovered_manifest(tmp_path, "{\n")
+
+    with pytest.raises(json.JSONDecodeError):
+        run_index.refresh_run_index_for_run(out_root=out_root, run_id="run-hf02")
+
+
+def test_run_index_rejects_existing_contract_invalid_package_manifest(tmp_path: Path) -> None:
+    out_root = _write_discovered_manifest(tmp_path, "{}\n")
+
+    with pytest.raises(ValueError, match="schema_version must be 1"):
+        run_index.refresh_run_index_for_run(out_root=out_root, run_id="run-hf02")
