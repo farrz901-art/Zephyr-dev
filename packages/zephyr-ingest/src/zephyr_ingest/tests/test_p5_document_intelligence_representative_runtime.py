@@ -53,6 +53,8 @@ from zephyr_ingest._internal.p5_mineru_candidate import (
     enabled_p5_mineru_gate_config_v1,
 )
 from zephyr_ingest._internal.p5_paddleocr_candidate import (
+    P5PaddleOcrArtifactWriteResult,
+    P5PaddleOcrRequest,
     enabled_p5_paddleocr_gate_config_v1,
 )
 from zephyr_ingest._internal.p5_provider_gate import P5ProviderGateResult
@@ -334,6 +336,15 @@ def _install_phase2_manifest_tamper(
     )
 
 
+def _assert_manifest_accounted_failed_closure(out_dir: Path) -> None:
+    evidence = _read_json(out_dir / runtime.P5_R01_FAILURE_EVIDENCE_FILENAME)
+    workflow = validate_minimal_workflow_run_v1(_read_json(out_dir / "workflow_run.min.json"))
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(out_dir / "artifact_manifest.json"))
+    assert evidence["status"] == "failed"
+    assert workflow["status"] == "failed"
+    assert find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest) == ()
+
+
 def test_gate_is_disabled_by_default_without_writing_output(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
 
@@ -563,6 +574,96 @@ def test_child_manifest_persisted_snapshot_mismatch_is_rejected(
         )
 
     assert "returned child snapshot" in str(exc_info.value.__cause__)
+
+
+def test_source_identity_mutation_after_route_is_rejected_by_final_closure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_writer = runtime.write_p5_paddleocr_artifacts_v1
+
+    def _tampering_writer(
+        *,
+        out_dir: Path,
+        run_id: str,
+        task_id: str,
+        request: P5PaddleOcrRequest,
+        result: P5ProviderGateResult,
+    ) -> P5PaddleOcrArtifactWriteResult:
+        source_identity_path = out_dir.parent / "source" / runtime.P5_R01_SOURCE_IDENTITY_FILENAME
+        source_identity = _read_json(source_identity_path)
+        source_identity["tampered_after_route"] = True
+        source_identity_path.write_text(
+            json.dumps(source_identity, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return original_writer(
+            out_dir=out_dir,
+            run_id=run_id,
+            task_id=task_id,
+            request=request,
+            result=result,
+        )
+
+    monkeypatch.setattr(runtime, "write_p5_paddleocr_artifacts_v1", _tampering_writer)
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    out_dir = tmp_path / "out"
+    with pytest.raises(P5RepresentativeRuntimeExecutionError) as exc_info:
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=out_dir,
+            run_id="run-source-identity-toctou",
+            task_id="task-source-identity-toctou",
+            config=_enabled_config(tmp_path, monkeypatch),
+        )
+
+    assert "source identity" in str(exc_info.value.__cause__)
+    _assert_manifest_accounted_failed_closure(out_dir)
+
+
+def test_child_artifact_mutation_after_validation_is_rejected_by_final_closure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_writer = cast(
+        "Callable[..., Path]",
+        runtime.write_minimal_workflow_run_for_local_spine_v1,
+    )
+    mutated = False
+
+    def _tampering_writer(*args: object, **kwargs: object) -> Path:
+        nonlocal mutated
+        out_dir_value = kwargs.get("out_dir")
+        assert isinstance(out_dir_value, Path)
+        if not mutated:
+            elements_path = out_dir_value / "p2_uns" / "elements.jsonl"
+            persisted = elements_path.read_bytes()
+            elements_path.write_bytes(b"[" + persisted[1:])
+            mutated = True
+        return original_writer(*args, **kwargs)
+
+    monkeypatch.setattr(
+        runtime,
+        "write_minimal_workflow_run_for_local_spine_v1",
+        _tampering_writer,
+    )
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    out_dir = tmp_path / "out"
+    with pytest.raises(P5RepresentativeRuntimeExecutionError) as exc_info:
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=out_dir,
+            run_id="run-child-artifact-toctou",
+            task_id="task-child-artifact-toctou",
+            config=_enabled_config(tmp_path, monkeypatch),
+        )
+
+    assert "child artifact hash" in str(exc_info.value.__cause__)
+    _assert_manifest_accounted_failed_closure(out_dir)
 
 
 def test_stage_failure_writes_sanitized_failed_closure(

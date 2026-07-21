@@ -30,9 +30,14 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import (
     validate_minimal_workflow_run_v1,
 )
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
+from zephyr_core.contracts.v2.route_decision import (
+    compute_minimal_route_decision_sha256_v1,
+    validate_minimal_route_decision_v1,
+)
 from zephyr_ingest._internal.artifact_manifest import (
     MINIMAL_ARTIFACT_MANIFEST_FILENAME,
     MinimalArtifactManifestBuildSpecV1,
+    build_minimal_artifact_descriptor_v1,
     find_unregistered_output_paths_v1,
     write_minimal_artifact_manifest_for_local_run_v1,
 )
@@ -689,6 +694,113 @@ def _write_parent_manifest(
     return _read_persisted_manifest(path, plane_name="persisted parent manifest")
 
 
+def _validate_final_parent_descriptor_reality(
+    *,
+    out_dir: Path,
+    run_id: str,
+    task_id: str,
+    specs: Sequence[MinimalArtifactManifestBuildSpecV1],
+    manifest: MinimalArtifactManifestV1,
+) -> None:
+    expected = sorted(
+        (
+            build_minimal_artifact_descriptor_v1(
+                out_dir=out_dir,
+                run_id=run_id,
+                task_id=task_id,
+                spec=spec,
+            )
+            for spec in specs
+        ),
+        key=lambda descriptor: (
+            descriptor["visibility"],
+            descriptor["artifact_kind"],
+            descriptor["relative_path"],
+            descriptor["producer"],
+        ),
+    )
+    if _canonical_json(expected) != _canonical_json(manifest["artifacts"]):
+        raise P5RepresentativeRuntimeError(
+            "final parent artifact descriptors do not match persisted artifact reality"
+        )
+
+
+def _one_parent_artifact(
+    manifest: MinimalArtifactManifestV1,
+    *,
+    artifact_kind: str,
+) -> Mapping[str, object]:
+    matches = [
+        artifact for artifact in manifest["artifacts"] if artifact["artifact_kind"] == artifact_kind
+    ]
+    if len(matches) != 1:
+        raise P5RepresentativeRuntimeError(
+            f"final parent manifest requires exactly one {artifact_kind} artifact"
+        )
+    return cast("Mapping[str, object]", matches[0])
+
+
+def _validate_final_success_bindings(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    source_ref: MinimalArtifactSourceRefV1,
+    expected_source_identity: Mapping[str, object],
+    source_identity_path: Path,
+    selected_page_path: Path,
+    route_path: Path,
+    children: Sequence[_ChildClosure],
+) -> None:
+    persisted_source_identity = _read_json(source_identity_path)
+    if _canonical_json(persisted_source_identity) != _canonical_json(expected_source_identity):
+        raise P5RepresentativeRuntimeError(
+            "persisted source identity does not match the runtime source snapshot"
+        )
+    source_identity_sha256 = _sha256_path(source_identity_path)
+    page_sha256 = _sha256_path(selected_page_path)
+    if (
+        source_ref["source_sha256"] != source_identity_sha256
+        or manifest["source_ref"] != source_ref
+        or persisted_source_identity.get("page_image_sha256") != page_sha256
+    ):
+        raise P5RepresentativeRuntimeError("final source identity binding is inconsistent")
+
+    raw_route = _read_json(route_path)
+    route = validate_minimal_route_decision_v1(raw_route)
+    if _canonical_json(raw_route) != _canonical_json(route):
+        raise P5RepresentativeRuntimeError("persisted route contains unsupported fields")
+    if route["route_decision_sha256"] != compute_minimal_route_decision_sha256_v1(route):
+        raise P5RepresentativeRuntimeError("persisted route self-hash is invalid")
+    if (
+        route["source_ref"] != source_ref["source_id"]
+        or route["source_identity_sha256"] != source_identity_sha256
+    ):
+        raise P5RepresentativeRuntimeError("final route source identity binding is inconsistent")
+
+    source_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_source_identity",
+    )
+    page_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_selected_page_image",
+    )
+    route_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_route_decision",
+    )
+    if (
+        source_descriptor.get("sha256") != source_identity_sha256
+        or page_descriptor.get("sha256") != page_sha256
+        or route_descriptor.get("sha256") != _sha256_path(route_path)
+    ):
+        raise P5RepresentativeRuntimeError(
+            "final source evidence does not match its parent artifact descriptors"
+        )
+
+    for child in children:
+        _validate_child_closure(child)
+
+
 def _finalize_parent_closure(
     *,
     out_dir: Path,
@@ -699,6 +811,7 @@ def _finalize_parent_closure(
     steps_builder: Callable[
         [MinimalArtifactManifestV1], tuple[MinimalWorkflowStepResultBuildSpecV1, ...]
     ],
+    final_binding_validator: Callable[[MinimalArtifactManifestV1], None],
     created_at_utc: str,
 ) -> tuple[MinimalArtifactManifestV1, MinimalWorkflowRunV1, Path, Path, tuple[Path, ...]]:
     manifest = _write_parent_manifest(
@@ -790,6 +903,14 @@ def _finalize_parent_closure(
     if final_unregistered:
         raise P5RepresentativeRuntimeError("P5-R01 parent manifest has unregistered outputs")
     workflow = validate_minimal_workflow_run_v1(_read_json(workflow_path))
+    _validate_final_parent_descriptor_reality(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        specs=specs,
+        manifest=manifest,
+    )
+    final_binding_validator(manifest)
     return manifest, workflow, workflow_path, detector_path, final_unregistered
 
 
@@ -1374,6 +1495,15 @@ def write_p5_document_intelligence_representative_runtime_v1(
                 manifest=manifest,
                 source_ref=source_id,
                 vlm_selected=vlm_selected,
+            ),
+            final_binding_validator=lambda manifest: _validate_final_success_bindings(
+                manifest=manifest,
+                source_ref=source_ref,
+                expected_source_identity=source_identity,
+                source_identity_path=source_identity_path,
+                selected_page_path=selected_page_path,
+                route_path=route_path,
+                children=children,
             ),
             created_at_utc=created_at_utc,
         )
