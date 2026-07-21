@@ -1,0 +1,503 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+import zephyr_ingest._internal.p5_document_intelligence_representative_runtime as runtime
+import zephyr_ingest._internal.p5_paddleocr_candidate as paddleocr_gate
+from uns_stream.mineru_candidate import (
+    MINERU_APPROVED_MODEL_TREE_SHA256,
+    MineruCandidateBlock,
+    MineruInvocationResult,
+    MineruRuntimeProfile,
+)
+from uns_stream.paddleocr_candidate import (
+    PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+    PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
+    PaddleOcrV5Block,
+    PaddleOcrV5InvocationResult,
+    PaddleOcrV5ModelAssets,
+)
+from uns_stream.qwen_vl_candidate import (
+    QwenVlInvocationRequest,
+    QwenVlInvocationResult,
+    QwenVlRuntimeProfile,
+)
+from zephyr_core.contracts.v2.artifact_manifest import validate_minimal_artifact_manifest_v1
+from zephyr_core.contracts.v2.minimal_workflow_runtime import validate_minimal_workflow_run_v1
+from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
+from zephyr_ingest._internal.p5_document_intelligence_representative_runtime import (
+    P5RepresentativeRuntimeBlockedError,
+    P5RepresentativeRuntimeExecutionError,
+    P5RepresentativeRuntimeGateConfig,
+    P5RepresentativeRuntimeResultV1,
+    P5RepresentativeVlmPipelineConfig,
+    enabled_p5_representative_runtime_gate_config_v1,
+    stable_p5_representative_artifact_fingerprint_v1,
+    write_p5_document_intelligence_representative_runtime_v1,
+)
+from zephyr_ingest._internal.p5_mineru_candidate import (
+    P5MineruRequest,
+    enabled_p5_mineru_gate_config_v1,
+)
+from zephyr_ingest._internal.p5_paddleocr_candidate import (
+    enabled_p5_paddleocr_gate_config_v1,
+)
+from zephyr_ingest._internal.p5_provider_gate import P5ProviderGateResult
+from zephyr_ingest._internal.p5_qwen_vl_candidate import (
+    P5QwenVlGateConfig,
+    enabled_p5_qwen_vl_gate_config_v1,
+)
+
+pytestmark = [pytest.mark.contract, pytest.mark.uns]
+
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+def _read_json(path: Path) -> dict[str, object]:
+    payload: object = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(payload, dict)
+    return cast("dict[str, object]", payload)
+
+
+def _write_selected_input(root: Path, *, image_bytes: bytes = _PNG) -> Path:
+    (root / "docs" / "nested").mkdir(parents=True)
+    (root / "docs" / "a.txt").write_text("Quarterly results\n", encoding="utf-8")
+    (root / "docs" / "b.md").write_text("# Revenue\n\nStable growth.\n", encoding="utf-8")
+    (root / "docs" / "nested" / "c.markdown").write_text(
+        "## Notes\n\nBounded input.\n", encoding="utf-8"
+    )
+    page = root / "docs" / "page.png"
+    page.write_bytes(image_bytes)
+    return page
+
+
+@dataclass(frozen=True, slots=True)
+class _FakeAdapter:
+    assets: PaddleOcrV5ModelAssets
+    temp_root: Path
+
+    def invoke(
+        self,
+        image_bytes: bytes,
+        *,
+        timeout_ms: int,
+        max_input_bytes: int,
+        max_blocks: int,
+        max_text_chars: int,
+        max_output_bytes: int,
+    ) -> PaddleOcrV5InvocationResult:
+        assert image_bytes == _PNG
+        assert timeout_ms > 0
+        assert max_input_bytes >= len(image_bytes)
+        assert max_blocks >= 1
+        assert max_text_chars >= len("Quarterly results")
+        assert max_output_bytes >= 1024
+        return PaddleOcrV5InvocationResult(
+            blocks=(
+                PaddleOcrV5Block(
+                    block_index=0,
+                    text="Quarterly results",
+                    confidence=0.99,
+                    polygon=((0, 0), (1, 0), (1, 1), (0, 1)),
+                ),
+            ),
+            raw_output_sha256="a" * 64,
+        )
+
+
+def _install_fake_ocr_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    model_root = tmp_path / "external-runtime" / "models" / "paddleocr" / "ppocrv5"
+    detection = model_root / "server-det"
+    recognition = model_root / "server-rec"
+    detection.mkdir(parents=True)
+    recognition.mkdir(parents=True)
+    assets = PaddleOcrV5ModelAssets(
+        model_root=model_root,
+        detection_model_dir=detection,
+        recognition_model_dir=recognition,
+        manifest_sha256="b" * 64,
+        detection_tree_sha256=PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+        recognition_tree_sha256=PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
+    )
+    monkeypatch.setattr(paddleocr_gate, "probe_paddleocr_v5_dependency_v1", lambda: "3.5.0")
+
+    def _resolve_model_root(configured: Path | None) -> Path:
+        return configured or model_root
+
+    def _validate_assets(_root: Path) -> PaddleOcrV5ModelAssets:
+        return assets
+
+    def _resolve_temp_root(configured: Path | None, *, model_root: Path) -> Path:
+        return configured or model_root.parent / "runtime-tmp"
+
+    monkeypatch.setattr(paddleocr_gate, "resolve_paddleocr_v5_model_root_v1", _resolve_model_root)
+    monkeypatch.setattr(paddleocr_gate, "validate_paddleocr_v5_model_assets_v1", _validate_assets)
+    monkeypatch.setattr(paddleocr_gate, "resolve_paddleocr_v5_temp_root_v1", _resolve_temp_root)
+    monkeypatch.setattr(paddleocr_gate, "PaddleOcrV5Adapter", _FakeAdapter)
+    return model_root
+
+
+def _enabled_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> P5RepresentativeRuntimeGateConfig:
+    model_root = _install_fake_ocr_runtime(tmp_path, monkeypatch)
+    return enabled_p5_representative_runtime_gate_config_v1(
+        paddleocr=enabled_p5_paddleocr_gate_config_v1(model_root=model_root)
+    )
+
+
+def _mineru_runtime_profile() -> MineruRuntimeProfile:
+    return MineruRuntimeProfile(
+        provider_version="3.4.0",
+        inference_engine="lmdeploy",
+        inference_engine_version="0.11.1",
+        torch_version="2.8.0+cu128",
+        torchvision_version="0.23.0+cu128",
+        torch_cuda_build_version="12.8",
+        cuda_toolkit_version="11.8.0",
+        cuda_runtime_operational=True,
+        cuda_device_count=1,
+        cuda_device_index=0,
+        cuda_device_name="selected-device",
+        cuda_device_capability=(8, 9),
+    )
+
+
+def _fake_mineru_result(
+    *,
+    config: object,
+    request: P5MineruRequest,
+) -> P5ProviderGateResult:
+    invocation = MineruInvocationResult(
+        blocks=(
+            MineruCandidateBlock(0, 0, "title", "Quarterly results", (0, 0, 1, 1)),
+            MineruCandidateBlock(1, 0, "table", "Item | Amount", (0, 0, 1, 1)),
+        ),
+        page_count=1,
+        raw_output_sha256="b" * 64,
+        provider_version="3.4.0",
+        runtime_profile=_mineru_runtime_profile(),
+    )
+    builder = cast(
+        "Callable[..., P5ProviderGateResult]",
+        getattr(runtime.mineru_gate, "_build_result"),
+    )
+    return builder(
+        config=config,
+        request=request,
+        invocation=invocation,
+        config_sha256="c" * 64,
+        model_tree_sha256=MINERU_APPROVED_MODEL_TREE_SHA256,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _FakeQwenProvider:
+    def invoke(self, request: QwenVlInvocationRequest) -> QwenVlInvocationResult:
+        generated_text = "The selected region contains a two-column table."
+        raw_output = {
+            "generated_text": generated_text,
+            "finish_reason": "stop",
+            "input_token_count": 16,
+            "output_token_count": 10,
+        }
+        raw_output_sha256 = hashlib.sha256(
+            json.dumps(
+                raw_output,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        return QwenVlInvocationResult(
+            generated_text=generated_text,
+            raw_output_sha256=raw_output_sha256,
+            input_sha256=request.image_sha256,
+            prompt_template_sha256=request.prompt_template_sha256,
+            finish_reason="stop",
+            input_token_count=16,
+            output_token_count=10,
+            runtime_profile=QwenVlRuntimeProfile(
+                provider_version="2",
+                transformers_version="4.57.0",
+                torch_version="2.8.0",
+                network_guard_installed_before_site=True,
+                python_network_guard_operational=True,
+                cuda_runtime_operational=False,
+                cuda_device_name=None,
+                model_id="Qwen/Qwen2.5-VL-7B-Instruct",
+                model_revision="revision-1",
+                model_tree_sha256="d" * 64,
+            ),
+        )
+
+
+def _enabled_vlm_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> P5RepresentativeRuntimeGateConfig:
+    model_root = _install_fake_ocr_runtime(tmp_path, monkeypatch)
+    monkeypatch.setattr(runtime.mineru_gate, "run_p5_mineru_candidate_v1", _fake_mineru_result)
+
+    def _provider_from_config(_config: P5QwenVlGateConfig) -> _FakeQwenProvider:
+        return _FakeQwenProvider()
+
+    monkeypatch.setattr(
+        runtime.qwen_vl_gate,
+        "_local_provider_from_config",
+        _provider_from_config,
+    )
+    qwen_config = enabled_p5_qwen_vl_gate_config_v1(
+        provider_profile="qwen2.5-vl-local",
+        model_revision="revision-1",
+        expected_model_tree_sha256="d" * 64,
+        expected_transformers_version="4.57.0",
+        expected_torch_version="2.8.0",
+    )
+    return enabled_p5_representative_runtime_gate_config_v1(
+        paddleocr=enabled_p5_paddleocr_gate_config_v1(model_root=model_root),
+        vlm_pipeline=P5RepresentativeVlmPipelineConfig(
+            mineru=enabled_p5_mineru_gate_config_v1(),
+            qwen_vl=qwen_config,
+        ),
+    )
+
+
+def _run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, name: str
+) -> P5RepresentativeRuntimeResultV1:
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    return write_p5_document_intelligence_representative_runtime_v1(
+        input_root=input_root,
+        page_image_path=page,
+        out_dir=tmp_path / name,
+        run_id="run-p5-r01",
+        task_id="task-p5-r01",
+        config=_enabled_config(tmp_path, monkeypatch),
+    )
+
+
+def test_gate_is_disabled_by_default_without_writing_output(tmp_path: Path) -> None:
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(P5RepresentativeRuntimeBlockedError, match="disabled"):
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=tmp_path / "missing",
+            page_image_path=tmp_path / "missing.png",
+            out_dir=out_dir,
+            run_id="run-disabled",
+            task_id="task-disabled",
+            config=P5RepresentativeRuntimeGateConfig(),
+        )
+
+    assert not out_dir.exists()
+
+
+def test_selected_runtime_writes_manifested_doctree_derived_closure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="out")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    kinds = {item["artifact_kind"] for item in manifest["artifacts"]}
+
+    assert result.phase2.public_elements
+    assert result.mineru is None
+    assert result.qwen_vl is None
+    assert result.unregistered_output_paths == ()
+    assert find_unregistered_output_paths_v1(out_dir=result.out_dir, manifest=manifest) == ()
+    assert {
+        "p5_r01_p2_uns_uns_elements_jsonl",
+        "p5_r01_g02_p5_ocr_candidate",
+        "p5_r01_g09_p5_document_tree",
+        "p5_r01_g10_p5_doctree_derived_export_manifest",
+        "p5_r01_workflow_run",
+        "p5_r01_evidence_summary",
+    } <= kinds
+    assert [step["step_id"] for step in workflow["steps"]] == [
+        "source",
+        "route",
+        "uns_public_baseline",
+        "ocr_candidate",
+        "vlm_candidate",
+        "doctree_reconcile",
+        "derived_export",
+        "deliver",
+    ]
+    assert workflow["steps"][4]["status"] == "skipped"
+    evidence = _read_json(result.evidence_summary_path)
+    assert evidence["truth_layer"] == "DocTreeV1_reconciled"
+    assert evidence["candidate_outputs_are_public_truth"] is False
+    assert "production_readiness_not_claimed" in cast("list[str]", evidence["nonclaims"])
+    serialized = result.artifact_manifest_path.read_text(encoding="utf-8")
+    assert str(tmp_path.resolve()) not in serialized
+
+
+def test_repeated_selected_runtime_has_stable_artifact_fingerprint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    config = _enabled_config(tmp_path, monkeypatch)
+    first = write_p5_document_intelligence_representative_runtime_v1(
+        input_root=input_root,
+        page_image_path=page,
+        out_dir=tmp_path / "out-first",
+        run_id="run-p5-r01",
+        task_id="task-p5-r01",
+        config=config,
+    )
+    second = write_p5_document_intelligence_representative_runtime_v1(
+        input_root=input_root,
+        page_image_path=page,
+        out_dir=tmp_path / "out-second",
+        run_id="run-p5-r01",
+        task_id="task-p5-r01",
+        config=config,
+    )
+
+    assert stable_p5_representative_artifact_fingerprint_v1(
+        first
+    ) == stable_p5_representative_artifact_fingerprint_v1(second)
+
+
+def test_selected_vlm_pipeline_composes_candidate_layout_and_chunk_gates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    result = write_p5_document_intelligence_representative_runtime_v1(
+        input_root=input_root,
+        page_image_path=page,
+        out_dir=tmp_path / "out",
+        run_id="run-p5-r01-vlm",
+        task_id="task-p5-r01-vlm",
+        config=_enabled_vlm_config(tmp_path, monkeypatch),
+    )
+    kinds = {item["artifact_kind"] for item in result.artifact_manifest["artifacts"]}
+    step_ids = [step["step_id"] for step in result.workflow_run["steps"]]
+
+    assert result.mineru is not None
+    assert result.table_layout is not None
+    assert result.qwen_vl is not None
+    assert result.layout_chunks is not None
+    assert {
+        "p5_r01_g03_p5_mineru_candidate",
+        "p5_r01_g04_p5_table_layout_candidate",
+        "p5_r01_g05_p5_qwen_vl_candidate",
+        "p5_r01_g08_p5_layout_aware_chunks",
+        "p5_r01_g08_p5_layout_aware_chunk_manifest",
+    } <= kinds
+    assert step_ids == [
+        "source",
+        "route",
+        "uns_public_baseline",
+        "ocr_candidate",
+        "document_parser_candidate",
+        "layout_candidate",
+        "vlm_candidate",
+        "layout_chunk",
+        "doctree_reconcile",
+        "derived_export",
+        "deliver",
+    ]
+    assert result.unregistered_output_paths == ()
+
+
+def test_stage_failure_writes_sanitized_failed_closure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    config = _enabled_config(tmp_path, monkeypatch)
+
+    def _fail(**_kwargs: object):
+        raise RuntimeError("api_key=super-secret C:\\private\\model")
+
+    monkeypatch.setattr(runtime.paddleocr_gate, "run_p5_paddleocr_candidate_v1", _fail)
+    out_dir = tmp_path / "out"
+    with pytest.raises(P5RepresentativeRuntimeExecutionError, match="g02_ocr_candidate"):
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=out_dir,
+            run_id="run-failed",
+            task_id="task-failed",
+            config=config,
+        )
+
+    evidence = _read_json(out_dir / runtime.P5_R01_FAILURE_EVIDENCE_FILENAME)
+    workflow = validate_minimal_workflow_run_v1(_read_json(out_dir / "workflow_run.min.json"))
+    serialized = json.dumps(evidence, sort_keys=True)
+    assert evidence["status"] == "failed"
+    assert evidence["error_code"] == "p5_r01_stage_failed"
+    assert "super-secret" not in serialized
+    assert "private" not in serialized
+    assert workflow["status"] == "failed"
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(out_dir / "artifact_manifest.json"))
+    assert find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest) == ()
+
+
+@pytest.mark.integration
+def test_real_ppocrv5_flows_through_doctree_when_external_runtime_is_enabled(
+    tmp_path: Path,
+) -> None:
+    if os.environ.get("ZEPHYR_P5_OCR_REAL") != "1":
+        pytest.skip("real P5-R01 OCR proof requires explicit runtime opt-in")
+    model_root_value = os.environ.get("ZEPHYR_PADDLEOCR_MODEL_ROOT")
+    if not model_root_value:
+        pytest.fail("ZEPHYR_PADDLEOCR_MODEL_ROOT is required for real P5-R01 OCR proof")
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (640, 160), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text(
+        (24, 40),
+        "Zephyr OCR 2026",
+        fill="black",
+        font=ImageFont.load_default(size=48),
+    )
+    encoded = io.BytesIO()
+    image.save(encoded, format="PNG")
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root, image_bytes=encoded.getvalue())
+    result = write_p5_document_intelligence_representative_runtime_v1(
+        input_root=input_root,
+        page_image_path=page,
+        out_dir=tmp_path / "out",
+        run_id="run-p5-r01-real",
+        task_id="task-p5-r01-real",
+        config=enabled_p5_representative_runtime_gate_config_v1(
+            paddleocr=enabled_p5_paddleocr_gate_config_v1(
+                model_root=Path(model_root_value),
+                temp_root=tmp_path / "runtime-tmp",
+                timeout_ms=120_000,
+            )
+        ),
+    )
+
+    candidate = _read_json(result.paddleocr.candidate_path)
+    blocks = cast("list[dict[str, object]]", candidate["blocks"])
+    assert blocks
+    assert any(str(block["text"]).strip() for block in blocks)
+    assert result.doctree.document_tree_path.is_file()
+    assert result.derived_export.exports
+    assert result.unregistered_output_paths == ()

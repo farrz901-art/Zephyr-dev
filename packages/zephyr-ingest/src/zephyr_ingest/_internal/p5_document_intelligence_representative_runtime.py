@@ -1,0 +1,1362 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Final, cast
+
+import zephyr_ingest._internal.p5_mineru_candidate as mineru_gate
+import zephyr_ingest._internal.p5_paddleocr_candidate as paddleocr_gate
+import zephyr_ingest._internal.p5_qwen_vl_candidate as qwen_vl_gate
+from uns_stream.mineru_candidate import MineruCandidateBlock
+from uns_stream.paddleocr_candidate import PaddleOcrV5Block
+from uns_stream.postprocess.doctree import (
+    DocTreeTextCandidateV1,
+    build_doctree_text_candidate_from_mineru_v1,
+    build_doctree_text_candidate_from_paddleocr_v1,
+)
+from zephyr_core.contracts.v2.artifact_manifest import (
+    MinimalArtifactManifestV1,
+    MinimalArtifactSourceRefV1,
+    validate_minimal_artifact_manifest_v1,
+    validate_minimal_artifact_source_ref_v1,
+)
+from zephyr_core.contracts.v2.minimal_workflow_runtime import (
+    MinimalWorkflowRunV1,
+    validate_minimal_workflow_run_v1,
+)
+from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
+from zephyr_ingest._internal.artifact_manifest import (
+    MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+    MinimalArtifactManifestBuildSpecV1,
+    find_unregistered_output_paths_v1,
+    write_minimal_artifact_manifest_for_local_run_v1,
+)
+from zephyr_ingest._internal.minimal_workflow_runtime import (
+    MinimalWorkflowStepResultBuildSpecV1,
+    write_minimal_workflow_run_for_local_spine_v1,
+)
+from zephyr_ingest._internal.p5_doctree_derived_export import (
+    P5DocTreeDerivedExportGateConfig,
+    P5DocTreeDerivedExportWriteResult,
+    enabled_p5_doctree_derived_export_gate_config_v1,
+    write_p5_doctree_derived_export_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_doctree_truth import (
+    P5DocTreeArtifactWriteResult,
+    enabled_p5_doctree_truth_gate_config_v1,
+    write_p5_doctree_truth_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_layout_aware_chunker import (
+    P5LayoutAwareChunkArtifactWriteResult,
+    P5LayoutAwareChunkerGateConfig,
+    enabled_p5_layout_aware_chunker_gate_config_v1,
+    write_p5_layout_aware_chunk_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_mineru_candidate import (
+    P5MineruArtifactWriteResult,
+    P5MineruGateConfig,
+    P5MineruRequest,
+    write_p5_mineru_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_paddleocr_candidate import (
+    P5PaddleOcrArtifactWriteResult,
+    P5PaddleOcrGateConfig,
+    P5PaddleOcrRequest,
+    default_p5_paddleocr_gate_config_v1,
+    validate_p5_paddleocr_result_binding_v1,
+    write_p5_paddleocr_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_provider_gate import (
+    P5ProviderGateResult,
+    to_json_safe_p5_provider_payload_v1,
+)
+from zephyr_ingest._internal.p5_qwen_vl_candidate import (
+    P5QwenVlArtifactWriteResult,
+    P5QwenVlGateConfig,
+    P5QwenVlTargetRequest,
+    write_p5_qwen_vl_artifacts_v1,
+)
+from zephyr_ingest._internal.p5_table_layout_candidate import (
+    P5TableLayoutArtifactWriteResult,
+    enabled_p5_table_layout_gate_config_v1,
+    run_p5_table_layout_from_mineru_result_v1,
+    table_layout_request_from_p5_mineru_result_v1,
+    write_p5_table_layout_artifacts_v1,
+)
+from zephyr_ingest._internal.phase2_uns_representative_runtime import (
+    Phase2UnsRepresentativeRuntimeResultV1,
+    write_phase2_uns_representative_runtime_flow_v1,
+)
+from zephyr_ingest._internal.route_decision import (
+    MinimalRouteDecisionBuildSpecV1,
+    write_minimal_route_decision_for_local_spine_v1,
+)
+
+P5_R01_EVIDENCE_FILENAME: Final = "p5_r01_evidence_summary.json"
+P5_R01_FAILURE_EVIDENCE_FILENAME: Final = "p5_r01_failure_evidence.json"
+P5_R01_SOURCE_IDENTITY_FILENAME: Final = "source_identity.json"
+P5_R01_DETECTOR_FILENAME: Final = "unregistered_output_detector.json"
+P5_R01_QUALITY_BOUNDARY_FILENAME: Final = "p5_q01_quality_boundary.json"
+P5_R01_GATE_ID: Final = "Kernel-P-Phase5-P5-R01"
+P5_Q01_GATE_ID: Final = "Kernel-P-Phase5-P5-Q01"
+P5_Q01_BENCHMARK_ID: Final = "p5-q01-ocr-min-v1"
+
+_PRODUCER: Final = "zephyr_ingest.p5_document_intelligence_representative_runtime"
+_NONCLAIMS: Final = (
+    "process_task_auto_P5_artifact_emission_not_claimed",
+    "runner_integrated_P5_callsite_not_claimed",
+    "OCR_VLM_candidate_as_public_truth_not_claimed",
+    "parser_or_model_quality_authority_not_claimed",
+    "default_provider_selection_not_claimed",
+    "embedding_vector_runtime_not_claimed",
+    "public_API_not_claimed",
+    "production_readiness_not_claimed",
+    "Kernel_P_Phase5_complete_not_claimed",
+)
+
+
+class P5RepresentativeRuntimeError(ValueError):
+    """Base error for the bounded P5-R01 runtime closure."""
+
+
+class P5RepresentativeRuntimeBlockedError(P5RepresentativeRuntimeError):
+    """Raised when the representative runtime was not explicitly enabled."""
+
+
+class P5RepresentativeRuntimeExecutionError(P5RepresentativeRuntimeError):
+    """Raised after a sanitized failed closure has been written."""
+
+    def __init__(self, *, stage: str, out_dir: Path) -> None:
+        super().__init__(f"P5-R01 failed during {stage}; inspect the failed closure")
+        self.stage = stage
+        self.out_dir = out_dir
+
+
+@dataclass(frozen=True, slots=True)
+class P5RepresentativeVlmPipelineConfig:
+    mineru: P5MineruGateConfig
+    qwen_vl: P5QwenVlGateConfig
+    layout_chunker: P5LayoutAwareChunkerGateConfig = field(
+        default_factory=enabled_p5_layout_aware_chunker_gate_config_v1
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class P5RepresentativeRuntimeGateConfig:
+    enabled: bool = False
+    paddleocr: P5PaddleOcrGateConfig = field(default_factory=default_p5_paddleocr_gate_config_v1)
+    derived_export: P5DocTreeDerivedExportGateConfig = field(
+        default_factory=enabled_p5_doctree_derived_export_gate_config_v1
+    )
+    vlm_pipeline: P5RepresentativeVlmPipelineConfig | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class P5RepresentativeRuntimeResultV1:
+    out_dir: Path
+    artifact_manifest_path: Path
+    workflow_run_path: Path
+    evidence_summary_path: Path
+    detector_path: Path
+    artifact_manifest: MinimalArtifactManifestV1
+    workflow_run: MinimalWorkflowRunV1
+    phase2: Phase2UnsRepresentativeRuntimeResultV1
+    paddleocr: P5PaddleOcrArtifactWriteResult
+    doctree: P5DocTreeArtifactWriteResult
+    derived_export: P5DocTreeDerivedExportWriteResult
+    mineru: P5MineruArtifactWriteResult | None
+    table_layout: P5TableLayoutArtifactWriteResult | None
+    qwen_vl: P5QwenVlArtifactWriteResult | None
+    layout_chunks: P5LayoutAwareChunkArtifactWriteResult | None
+    unregistered_output_paths: tuple[Path, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ChildClosure:
+    stage: str
+    out_dir: Path
+    manifest_path: Path
+    manifest: MinimalArtifactManifestV1
+
+
+def enabled_p5_representative_runtime_gate_config_v1(
+    *,
+    paddleocr: P5PaddleOcrGateConfig,
+    derived_export: P5DocTreeDerivedExportGateConfig | None = None,
+    vlm_pipeline: P5RepresentativeVlmPipelineConfig | None = None,
+) -> P5RepresentativeRuntimeGateConfig:
+    return P5RepresentativeRuntimeGateConfig(
+        enabled=True,
+        paddleocr=paddleocr,
+        derived_export=(
+            derived_export
+            if derived_export is not None
+            else enabled_p5_doctree_derived_export_gate_config_v1()
+        ),
+        vlm_pipeline=vlm_pipeline,
+    )
+
+
+def _canonical_json(payload: object, *, pretty: bool = False) -> str:
+    if pretty:
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _write_json(path: Path, payload: Mapping[str, object]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(_canonical_json(payload, pretty=True), encoding="utf-8")
+    temporary.replace(path)
+    return path
+
+
+def _read_json(path: Path) -> dict[str, object]:
+    value: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise P5RepresentativeRuntimeError(f"expected a JSON object at {path.name}")
+    return cast("dict[str, object]", value)
+
+
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _sha256_path(path: Path) -> str:
+    return _sha256_bytes(path.read_bytes())
+
+
+def _stable_token(*parts: object, length: int = 24) -> str:
+    return hashlib.sha256(_canonical_json(list(parts)).encode("utf-8")).hexdigest()[:length]
+
+
+def _validate_input_paths(*, input_root: Path, page_image_path: Path, out_dir: Path) -> None:
+    root = input_root.resolve()
+    image = page_image_path.resolve()
+    output = out_dir.resolve()
+    if not root.is_dir():
+        raise P5RepresentativeRuntimeError("P5-R01 input_root must be a directory")
+    if page_image_path.is_symlink() or not image.is_file():
+        raise P5RepresentativeRuntimeError("P5-R01 page image must be a regular file")
+    try:
+        image.relative_to(root)
+    except ValueError as exc:
+        raise P5RepresentativeRuntimeError("P5-R01 page image must be under input_root") from exc
+    if image.suffix.lower() != ".png":
+        raise P5RepresentativeRuntimeError("P5-R01 selected page image must be PNG")
+    try:
+        output.relative_to(root)
+    except ValueError:
+        pass
+    else:
+        raise P5RepresentativeRuntimeError("P5-R01 out_dir must not be under input_root")
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise P5RepresentativeRuntimeError("P5-R01 output directory is not empty")
+
+
+def _source_facts(
+    *,
+    phase2: Phase2UnsRepresentativeRuntimeResultV1,
+    page_image_bytes: bytes,
+) -> tuple[MinimalArtifactSourceRefV1, dict[str, object], str, str]:
+    p2_source = phase2.artifact_manifest["source_ref"]
+    p2_source_sha = p2_source["source_sha256"]
+    if not isinstance(p2_source_sha, str):
+        raise P5RepresentativeRuntimeError("P2 representative source hash is unavailable")
+    page_sha = _sha256_bytes(page_image_bytes)
+    token = _stable_token(p2_source_sha, page_sha)
+    source_ref = f"source:p5r01-{token}"
+    page_artifact_ref = f"artifact:p5r01-page-{page_sha[:24]}"
+    source_identity: dict[str, object] = {
+        "schema_version": 1,
+        "identity_kind": "p5_r01_selected_local_document_with_page_image",
+        "source_ref": source_ref,
+        "source_identity_sha256": p2_source_sha,
+        "page_artifact_ref": page_artifact_ref,
+        "page_image_sha256": page_sha,
+        "path_material_included": False,
+        "source_runtime": "phase2_uns_representative_runtime",
+    }
+    source = validate_minimal_artifact_source_ref_v1(
+        {
+            "schema_version": 1,
+            "source_uri": f"p5-r01://{token}",
+            "source_sha256": p2_source_sha,
+            "source_id": source_ref,
+            "source_kind": "local_document_with_page_image",
+            "metadata": {
+                "page_artifact_ref": page_artifact_ref,
+                "page_image_sha256": page_sha,
+                "path_material_included": False,
+            },
+        }
+    )
+    return source, source_identity, source_ref, page_artifact_ref
+
+
+def _artifact_path_for_kind(
+    *,
+    out_dir: Path,
+    manifest: MinimalArtifactManifestV1,
+    artifact_kind: str,
+) -> Path:
+    matches = [item for item in manifest["artifacts"] if item["artifact_kind"] == artifact_kind]
+    if len(matches) != 1:
+        raise P5RepresentativeRuntimeError(
+            f"expected exactly one {artifact_kind!r} artifact in child manifest"
+        )
+    return out_dir / matches[0]["relative_path"]
+
+
+def _paddle_text_candidates(
+    *,
+    request: P5PaddleOcrRequest,
+    result: P5ProviderGateResult,
+) -> tuple[DocTreeTextCandidateV1, ...]:
+    validate_p5_paddleocr_result_binding_v1(request=request, result=result)
+    candidate = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
+    raw_blocks = cast("list[object]", candidate["blocks"])
+    converted: list[DocTreeTextCandidateV1] = []
+    for raw in raw_blocks:
+        block = cast("Mapping[str, object]", raw)
+        polygon_values = cast("list[object]", block["polygon"])
+        polygon = tuple(
+            (
+                cast("int", cast("list[object]", point)[0]),
+                cast("int", cast("list[object]", point)[1]),
+            )
+            for point in polygon_values
+        )
+        converted.append(
+            build_doctree_text_candidate_from_paddleocr_v1(
+                block=PaddleOcrV5Block(
+                    block_index=cast("int", block["block_index"]),
+                    text=cast("str", block["text"]),
+                    confidence=float(cast("int | float", block["confidence"])),
+                    polygon=polygon,
+                ),
+                source_ref=request.source_ref,
+                artifact_ref=request.artifact_ref,
+                page_ref=f"page:{request.page_index}",
+            )
+        )
+    return tuple(converted)
+
+
+def _mineru_text_candidates(
+    *,
+    request: P5MineruRequest,
+    result: P5ProviderGateResult,
+) -> tuple[DocTreeTextCandidateV1, ...]:
+    candidate = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
+    raw_blocks = cast("list[object]", candidate["blocks"])
+    converted: list[DocTreeTextCandidateV1] = []
+    for raw in raw_blocks:
+        block = cast("Mapping[str, object]", raw)
+        bbox_value = block["bbox"]
+        bbox = None
+        if bbox_value is not None:
+            values = cast("list[object]", bbox_value)
+            bbox = (
+                float(cast("int | float", values[0])),
+                float(cast("int | float", values[1])),
+                float(cast("int | float", values[2])),
+                float(cast("int | float", values[3])),
+            )
+        converted.append(
+            build_doctree_text_candidate_from_mineru_v1(
+                block=MineruCandidateBlock(
+                    block_index=cast("int", block["block_index"]),
+                    page_index=cast("int", block["page_index"]),
+                    block_kind=cast("str", block["block_kind"]),
+                    text=cast("str", block["text"]),
+                    bbox=bbox,
+                    exact_content_status=cast("str", block["exact_content_status"]),
+                ),
+                source_ref=request.source_ref,
+                artifact_ref=request.artifact_ref,
+            )
+        )
+    return tuple(converted)
+
+
+def _first_table_target(table_result: P5ProviderGateResult) -> P5QwenVlTargetRequest:
+    payload = to_json_safe_p5_provider_payload_v1(table_result.candidate_payload)
+    tables = cast("list[object]", payload["table_candidates"])
+    if not tables:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 selected VLM scenario requires a table candidate"
+        )
+    first = cast("Mapping[str, object]", tables[0])
+    return P5QwenVlTargetRequest(
+        candidate_kind="table_description",
+        target_kind="table",
+        target_ref=cast("str", first["table_id"]),
+    )
+
+
+def _module_context(*, run_id: str) -> ModuleRunContextV1:
+    token = _stable_token(run_id, "p5-r01-module", length=24)
+    return {
+        "schema_version": 1,
+        "run_id": run_id,
+        "workflow_id": "p5-r01-document-intelligence",
+        "workflow_plan_id": f"wfplan_v1_{token}",
+        "compile_id": f"wfcompile_v1_{token}",
+        "lane_id": "lane-uns",
+        "node_id": "layout-chunker",
+        "module_id": "chunker",
+        "pipeline_version": "p5-r01",
+    }
+
+
+def _validate_child_closure(child: _ChildClosure) -> tuple[MinimalArtifactManifestBuildSpecV1, ...]:
+    manifest = validate_minimal_artifact_manifest_v1(cast("Mapping[str, object]", child.manifest))
+    specs: list[MinimalArtifactManifestBuildSpecV1] = []
+    for descriptor in manifest["artifacts"]:
+        path = (child.out_dir / descriptor["relative_path"]).resolve()
+        try:
+            path.relative_to(child.out_dir.resolve())
+        except ValueError as exc:
+            raise P5RepresentativeRuntimeError(
+                "child artifact escapes its stage directory"
+            ) from exc
+        if descriptor["required"] and not path.is_file():
+            raise P5RepresentativeRuntimeError("required child artifact is missing")
+        if descriptor["hash_status"] == "hashed" and descriptor["sha256"] != _sha256_path(path):
+            raise P5RepresentativeRuntimeError("child artifact hash does not match its manifest")
+        specs.append(
+            MinimalArtifactManifestBuildSpecV1(
+                path=path,
+                artifact_kind=f"p5_r01_{child.stage}_{descriptor['artifact_kind']}",
+                visibility=descriptor["visibility"],
+                producer=_PRODUCER,
+                required=descriptor["required"],
+                media_type=descriptor["media_type"],
+                hash_status=descriptor["hash_status"],
+                metadata={
+                    "child_artifact_id": descriptor["artifact_id"],
+                    "child_artifact_kind": descriptor["artifact_kind"],
+                    "child_stage": child.stage,
+                },
+            )
+        )
+    specs.append(
+        MinimalArtifactManifestBuildSpecV1(
+            path=child.manifest_path,
+            artifact_kind=f"p5_r01_{child.stage}_artifact_manifest",
+            visibility="evidence",
+            producer=_PRODUCER,
+            media_type="application/json",
+            metadata={"child_stage": child.stage},
+        )
+    )
+    return tuple(specs)
+
+
+def _artifact_ids_by_kind(manifest: MinimalArtifactManifestV1) -> dict[str, tuple[str, ...]]:
+    result: dict[str, list[str]] = {}
+    for artifact in manifest["artifacts"]:
+        result.setdefault(artifact["artifact_kind"], []).append(artifact["artifact_id"])
+    return {key: tuple(value) for key, value in result.items()}
+
+
+def _one_artifact_id(by_kind: Mapping[str, Sequence[str]], kind: str) -> str:
+    values = by_kind.get(kind, ())
+    if len(values) != 1:
+        raise P5RepresentativeRuntimeError(f"P5-R01 manifest requires one {kind!r} artifact")
+    return values[0]
+
+
+def _workflow_steps(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    source_ref: str,
+    vlm_selected: bool,
+) -> tuple[MinimalWorkflowStepResultBuildSpecV1, ...]:
+    by_kind = _artifact_ids_by_kind(manifest)
+    doctree_dependencies: tuple[str, ...]
+    steps: list[MinimalWorkflowStepResultBuildSpecV1] = [
+        MinimalWorkflowStepResultBuildSpecV1(
+            step_id="source",
+            step_kind="source",
+            output_refs=(source_ref,),
+            artifact_refs=(
+                _one_artifact_id(by_kind, "p5_r01_source_identity"),
+                _one_artifact_id(by_kind, "p5_r01_selected_page_image"),
+            ),
+            output_policy="bounded_local_folder_plus_selected_page_image",
+        ),
+        MinimalWorkflowStepResultBuildSpecV1(
+            step_id="route",
+            step_kind="route",
+            depends_on=("source",),
+            output_refs=("selected_flow:uns",),
+            artifact_refs=(_one_artifact_id(by_kind, "p5_r01_route_decision"),),
+            output_policy="local_source_contract_v1",
+            metadata={
+                "route_runtime_available": True,
+                "route_engine_scope": "bounded_selected_p5_document_runtime",
+            },
+        ),
+        MinimalWorkflowStepResultBuildSpecV1(
+            step_id="uns_public_baseline",
+            step_kind="uns",
+            flow_kind="uns",
+            depends_on=("route",),
+            artifact_refs=(_one_artifact_id(by_kind, "p5_r01_p2_uns_uns_elements_jsonl"),),
+            output_policy="PublicElementV1_baseline_not_model_output",
+        ),
+        MinimalWorkflowStepResultBuildSpecV1(
+            step_id="ocr_candidate",
+            step_kind="uns",
+            flow_kind="uns",
+            depends_on=("uns_public_baseline",),
+            artifact_refs=(
+                _one_artifact_id(by_kind, "p5_r01_g02_p5_ocr_candidate"),
+                _one_artifact_id(by_kind, "p5_r01_g02_p5_ocr_provider_receipt"),
+            ),
+            evidence_refs=(_one_artifact_id(by_kind, "p5_r01_g02_p5_ocr_provider_evidence"),),
+            output_policy="candidate_not_truth",
+        ),
+    ]
+    if vlm_selected:
+        steps.extend(
+            (
+                MinimalWorkflowStepResultBuildSpecV1(
+                    step_id="document_parser_candidate",
+                    step_kind="uns",
+                    flow_kind="uns",
+                    depends_on=("ocr_candidate",),
+                    artifact_refs=(_one_artifact_id(by_kind, "p5_r01_g03_p5_mineru_candidate"),),
+                    evidence_refs=(
+                        _one_artifact_id(by_kind, "p5_r01_g03_p5_mineru_provider_evidence"),
+                    ),
+                    output_policy="candidate_not_truth",
+                ),
+                MinimalWorkflowStepResultBuildSpecV1(
+                    step_id="layout_candidate",
+                    step_kind="uns",
+                    flow_kind="uns",
+                    depends_on=("document_parser_candidate",),
+                    artifact_refs=(
+                        _one_artifact_id(by_kind, "p5_r01_g04_p5_table_layout_candidate"),
+                    ),
+                    output_policy="candidate_not_truth",
+                ),
+                MinimalWorkflowStepResultBuildSpecV1(
+                    step_id="vlm_candidate",
+                    step_kind="uns",
+                    flow_kind="uns",
+                    depends_on=("layout_candidate",),
+                    artifact_refs=(_one_artifact_id(by_kind, "p5_r01_g05_p5_qwen_vl_candidate"),),
+                    evidence_refs=(_one_artifact_id(by_kind, "p5_r01_g05_p5_qwen_vl_evidence"),),
+                    output_policy="candidate_enrichment_not_truth",
+                ),
+                MinimalWorkflowStepResultBuildSpecV1(
+                    step_id="layout_chunk",
+                    step_kind="uns",
+                    flow_kind="uns",
+                    depends_on=("layout_candidate",),
+                    artifact_refs=(
+                        _one_artifact_id(by_kind, "p5_r01_g08_p5_layout_aware_chunks"),
+                        _one_artifact_id(by_kind, "p5_r01_g08_p5_layout_aware_chunk_manifest"),
+                    ),
+                    output_policy="layout_aware_chunks_without_vector_runtime",
+                ),
+            )
+        )
+        doctree_dependencies = ("ocr_candidate", "vlm_candidate", "layout_chunk")
+    else:
+        steps.append(
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="vlm_candidate",
+                step_kind="uns",
+                flow_kind="uns",
+                status="skipped",
+                depends_on=("ocr_candidate",),
+                warnings=("selected_external_vlm_profile_not_configured",),
+                output_policy="explicit_optional_provider_boundary",
+            )
+        )
+        doctree_dependencies = ("ocr_candidate", "vlm_candidate")
+    steps.extend(
+        (
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="doctree_reconcile",
+                step_kind="uns",
+                flow_kind="uns",
+                depends_on=doctree_dependencies,
+                artifact_refs=(
+                    _one_artifact_id(by_kind, "p5_r01_g09_p5_document_tree"),
+                    _one_artifact_id(by_kind, "p5_r01_g09_p5_doc_tree_manifest"),
+                ),
+                evidence_refs=(_one_artifact_id(by_kind, "p5_r01_g09_p5_doc_tree_evidence"),),
+                output_policy="DocTree_reconciled_truth_layer",
+            ),
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="derived_export",
+                step_kind="uns",
+                flow_kind="uns",
+                depends_on=("doctree_reconcile",),
+                artifact_refs=(
+                    _one_artifact_id(by_kind, "p5_r01_g10_p5_doctree_derived_export_manifest"),
+                ),
+                evidence_refs=(
+                    _one_artifact_id(by_kind, "p5_r01_g10_p5_doctree_derived_export_evidence"),
+                ),
+                output_policy="derived_not_canonical_truth",
+            ),
+            MinimalWorkflowStepResultBuildSpecV1(
+                step_id="deliver",
+                step_kind="deliver",
+                depends_on=("derived_export",),
+                evidence_refs=(_one_artifact_id(by_kind, "p5_r01_evidence_summary"),),
+                output_policy="local_artifact_evidence_closure_only",
+                metadata={"destination_runtime": "not_claimed_by_p5_r01"},
+            ),
+        )
+    )
+    return tuple(steps)
+
+
+def _write_parent_manifest(
+    *,
+    out_dir: Path,
+    run_id: str,
+    task_id: str,
+    source_ref: MinimalArtifactSourceRefV1,
+    specs: Sequence[MinimalArtifactManifestBuildSpecV1],
+    created_at_utc: str,
+) -> MinimalArtifactManifestV1:
+    path = write_minimal_artifact_manifest_for_local_run_v1(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        profile="operator",
+        flow_kind="uns",
+        source_ref=source_ref,
+        artifacts=specs,
+        created_at_utc=created_at_utc,
+        metadata={
+            "gate_id": P5_R01_GATE_ID,
+            "candidate_outputs_are_truth": False,
+            "DocTree_is_reconciled_truth_layer": True,
+            "derived_exports_are_canonical": False,
+        },
+    )
+    return validate_minimal_artifact_manifest_v1(_read_json(path))
+
+
+def _finalize_parent_closure(
+    *,
+    out_dir: Path,
+    run_id: str,
+    task_id: str,
+    source_ref: MinimalArtifactSourceRefV1,
+    specs_without_workflow: Sequence[MinimalArtifactManifestBuildSpecV1],
+    steps_builder: Callable[
+        [MinimalArtifactManifestV1], tuple[MinimalWorkflowStepResultBuildSpecV1, ...]
+    ],
+    created_at_utc: str,
+) -> tuple[MinimalArtifactManifestV1, MinimalWorkflowRunV1, Path, Path, tuple[Path, ...]]:
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=specs_without_workflow,
+        created_at_utc=created_at_utc,
+    )
+    steps = steps_builder(manifest)
+    workflow_path = write_minimal_workflow_run_for_local_spine_v1(
+        out_dir=out_dir,
+        workflow_id="p5-r01-document-intelligence",
+        workflow_run_id=run_id,
+        task_id=task_id,
+        status="succeeded",
+        profile="operator",
+        artifact_manifest_path=out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+        artifact_manifest=manifest,
+        steps=steps,
+        created_at_utc=created_at_utc,
+        completed_at_utc=created_at_utc,
+        metadata={"gate_id": P5_R01_GATE_ID},
+    )
+    specs = tuple(specs_without_workflow) + (
+        MinimalArtifactManifestBuildSpecV1(
+            path=workflow_path,
+            artifact_kind="p5_r01_workflow_run",
+            visibility="evidence",
+            producer=_PRODUCER,
+            media_type="application/json",
+        ),
+    )
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=specs,
+        created_at_utc=created_at_utc,
+    )
+    steps = steps_builder(manifest)
+    write_minimal_workflow_run_for_local_spine_v1(
+        out_dir=out_dir,
+        workflow_id="p5-r01-document-intelligence",
+        workflow_run_id=run_id,
+        task_id=task_id,
+        status="succeeded",
+        profile="operator",
+        artifact_manifest_path=out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+        artifact_manifest=manifest,
+        steps=steps,
+        created_at_utc=created_at_utc,
+        completed_at_utc=created_at_utc,
+        metadata={"gate_id": P5_R01_GATE_ID},
+    )
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=specs,
+        created_at_utc=created_at_utc,
+    )
+    detector_path = out_dir / P5_R01_DETECTOR_FILENAME
+    unregistered = find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest)
+    _write_json(
+        detector_path,
+        {
+            "schema_version": 1,
+            "detector_kind": "p5_r01_unregistered_output_detector",
+            "status": "clean" if not unregistered else "failed",
+            "unregistered_output_paths": [
+                path.relative_to(out_dir.resolve()).as_posix() for path in unregistered
+            ],
+            "registered_artifact_count": len(manifest["artifacts"]),
+        },
+    )
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=specs,
+        created_at_utc=created_at_utc,
+    )
+    final_unregistered = find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest)
+    if final_unregistered:
+        raise P5RepresentativeRuntimeError("P5-R01 parent manifest has unregistered outputs")
+    workflow = validate_minimal_workflow_run_v1(_read_json(workflow_path))
+    return manifest, workflow, workflow_path, detector_path, final_unregistered
+
+
+def _write_failure_closure(
+    *,
+    out_dir: Path,
+    run_id: str,
+    task_id: str,
+    source_ref: MinimalArtifactSourceRefV1,
+    stage: str,
+    created_at_utc: str,
+) -> None:
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True)
+    failure_path = _write_json(
+        out_dir / P5_R01_FAILURE_EVIDENCE_FILENAME,
+        {
+            "schema_version": 1,
+            "evidence_kind": "p5_r01_sanitized_failure",
+            "stage": stage,
+            "status": "failed",
+            "error_code": "p5_r01_stage_failed",
+            "raw_exception_included": False,
+            "stack_trace_included": False,
+            "absolute_path_included": False,
+            "nonclaims": list(_NONCLAIMS),
+        },
+    )
+    detector_path = _write_json(
+        out_dir / P5_R01_DETECTOR_FILENAME,
+        {
+            "schema_version": 1,
+            "detector_kind": "p5_r01_unregistered_output_detector",
+            "status": "pending",
+            "unregistered_output_paths": [],
+            "registered_artifact_count": 0,
+        },
+    )
+    specs = (
+        MinimalArtifactManifestBuildSpecV1(
+            path=failure_path,
+            artifact_kind="p5_r01_failure_evidence",
+            visibility="evidence",
+            producer=_PRODUCER,
+            media_type="application/json",
+        ),
+        MinimalArtifactManifestBuildSpecV1(
+            path=detector_path,
+            artifact_kind="p5_r01_unregistered_output_detector",
+            visibility="evidence",
+            producer=_PRODUCER,
+            media_type="application/json",
+        ),
+    )
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=specs,
+        created_at_utc=created_at_utc,
+    )
+    failed_step = MinimalWorkflowStepResultBuildSpecV1(
+        step_id=stage,
+        step_kind="uns",
+        flow_kind="uns",
+        status="failed",
+        evidence_refs=(
+            _one_artifact_id(_artifact_ids_by_kind(manifest), "p5_r01_failure_evidence"),
+        ),
+        failure_policy="fail_closed_no_partial_success",
+        errors=("p5_r01_stage_failed",),
+    )
+    workflow_path = write_minimal_workflow_run_for_local_spine_v1(
+        out_dir=out_dir,
+        workflow_id="p5-r01-document-intelligence",
+        workflow_run_id=run_id,
+        task_id=task_id,
+        status="failed",
+        profile="operator",
+        artifact_manifest_path=out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+        artifact_manifest=manifest,
+        steps=(failed_step,),
+        created_at_utc=created_at_utc,
+        completed_at_utc=created_at_utc,
+        metadata={"gate_id": P5_R01_GATE_ID},
+    )
+    final_specs = specs + (
+        MinimalArtifactManifestBuildSpecV1(
+            path=workflow_path,
+            artifact_kind="p5_r01_workflow_run",
+            visibility="evidence",
+            producer=_PRODUCER,
+            media_type="application/json",
+        ),
+    )
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=final_specs,
+        created_at_utc=created_at_utc,
+    )
+    write_minimal_workflow_run_for_local_spine_v1(
+        out_dir=out_dir,
+        workflow_id="p5-r01-document-intelligence",
+        workflow_run_id=run_id,
+        task_id=task_id,
+        status="failed",
+        profile="operator",
+        artifact_manifest_path=out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+        artifact_manifest=manifest,
+        steps=(failed_step,),
+        created_at_utc=created_at_utc,
+        completed_at_utc=created_at_utc,
+        metadata={"gate_id": P5_R01_GATE_ID},
+    )
+    _write_json(
+        detector_path,
+        {
+            "schema_version": 1,
+            "detector_kind": "p5_r01_unregistered_output_detector",
+            "status": "clean",
+            "unregistered_output_paths": [],
+            "registered_artifact_count": len(manifest["artifacts"]),
+        },
+    )
+    manifest = _write_parent_manifest(
+        out_dir=out_dir,
+        run_id=run_id,
+        task_id=task_id,
+        source_ref=source_ref,
+        specs=final_specs,
+        created_at_utc=created_at_utc,
+    )
+    if find_unregistered_output_paths_v1(out_dir=out_dir, manifest=manifest):
+        raise P5RepresentativeRuntimeError("P5-R01 failed closure is not manifest-accounted")
+
+
+def stable_p5_representative_artifact_fingerprint_v1(
+    result: P5RepresentativeRuntimeResultV1,
+) -> tuple[tuple[str, str, str, str | None], ...]:
+    stable_kinds = {
+        "p5_r01_p2_uns_uns_elements_jsonl",
+        "p5_r01_g02_p5_ocr_candidate",
+        "p5_r01_g03_p5_mineru_candidate",
+        "p5_r01_g04_p5_table_layout_candidate",
+        "p5_r01_g05_p5_qwen_vl_candidate",
+        "p5_r01_g08_p5_layout_aware_chunks",
+        "p5_r01_g08_p5_layout_aware_chunk_manifest",
+        "p5_r01_g09_p5_document_tree",
+        "p5_r01_g10_p5_doctree_derived_html",
+        "p5_r01_g10_p5_doctree_derived_latex",
+        "p5_r01_g10_p5_doctree_derived_markdown",
+        "p5_r01_g10_p5_doctree_derived_text",
+    }
+    rows = [
+        (
+            artifact["artifact_kind"],
+            artifact["relative_path"],
+            artifact["visibility"],
+            artifact["sha256"],
+        )
+        for artifact in result.artifact_manifest["artifacts"]
+        if artifact["artifact_kind"] in stable_kinds
+    ]
+    return tuple(sorted(rows))
+
+
+def write_p5_document_intelligence_representative_runtime_v1(
+    *,
+    input_root: Path,
+    page_image_path: Path,
+    out_dir: Path,
+    run_id: str,
+    task_id: str,
+    config: P5RepresentativeRuntimeGateConfig,
+    created_at_utc: str = "2026-07-21T00:00:00Z",
+) -> P5RepresentativeRuntimeResultV1:
+    if not config.enabled:
+        raise P5RepresentativeRuntimeBlockedError("P5-R01 gate is disabled by default")
+    _validate_input_paths(input_root=input_root, page_image_path=page_image_path, out_dir=out_dir)
+    page_image_bytes = page_image_path.read_bytes()
+    provisional_token = _stable_token(
+        input_root.resolve().as_posix(), _sha256_bytes(page_image_bytes)
+    )
+    provisional_source = validate_minimal_artifact_source_ref_v1(
+        {
+            "schema_version": 1,
+            "source_uri": f"p5-r01://{provisional_token}",
+            "source_sha256": _sha256_bytes(page_image_bytes),
+            "source_id": f"source:p5r01-{provisional_token}",
+            "source_kind": "local_document_with_page_image",
+            "metadata": {"path_material_included": False},
+        }
+    )
+    manifest_source_ref = provisional_source
+    stage = "phase2_public_baseline"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        phase2 = write_phase2_uns_representative_runtime_flow_v1(
+            input_root=input_root,
+            out_dir=out_dir / "p2_uns",
+            run_id=f"{run_id}-p2",
+            task_id=f"{task_id}-p2",
+        )
+        source_ref, source_identity, source_id, page_artifact_ref = _source_facts(
+            phase2=phase2,
+            page_image_bytes=page_image_bytes,
+        )
+        manifest_source_ref = source_ref
+        source_dir = out_dir / "source"
+        source_identity_path = _write_json(
+            source_dir / P5_R01_SOURCE_IDENTITY_FILENAME,
+            source_identity,
+        )
+        selected_page_path = source_dir / "selected_page.png"
+        selected_page_path.write_bytes(page_image_bytes)
+        route_path = write_minimal_route_decision_for_local_spine_v1(
+            out_dir=out_dir / "route",
+            spec=MinimalRouteDecisionBuildSpecV1(
+                run_id=run_id,
+                task_id=task_id,
+                decision_status="selected",
+                selected_flow_kind="uns",
+                candidate_flow_kinds=("it", "uns"),
+                decision_reason="selected local document page requires bounded P5 UNS enrichment",
+                route_runtime_available=True,
+                created_at_utc=created_at_utc,
+                workflow_id="p5-r01-document-intelligence",
+                workflow_run_id=run_id,
+                source_ref=source_id,
+                source_identity_ref=f"source_identity:{source_id}",
+                source_identity_sha256=cast("str", source_ref["source_sha256"]),
+                artifact_manifest_ref=MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+                input_refs=(page_artifact_ref,),
+                metadata={
+                    "selected_step_kind": "p5_document_intelligence",
+                    "candidate_output_truth": False,
+                    "route_scope": "bounded_selected_local_document",
+                },
+            ),
+        )
+        elements_path = _artifact_path_for_kind(
+            out_dir=phase2.out_dir,
+            manifest=phase2.artifact_manifest,
+            artifact_kind="uns_elements_jsonl",
+        )
+        elements_sha = _sha256_path(elements_path)
+        public_elements_ref = f"artifact:elements-{elements_sha[:24]}"
+
+        stage = "g02_ocr_candidate"
+        task_ref = f"task:{_stable_token(task_id)}"
+        paddle_request = P5PaddleOcrRequest(
+            request_id=f"req-{_stable_token(run_id, task_id)}",
+            image_bytes=page_image_bytes,
+            source_ref=source_id,
+            artifact_ref=page_artifact_ref,
+            task_ref=task_ref,
+            page_index=0,
+        )
+        paddle_result = paddleocr_gate.run_p5_paddleocr_candidate_v1(
+            config=config.paddleocr,
+            request=paddle_request,
+        )
+        paddle_written = write_p5_paddleocr_artifacts_v1(
+            out_dir=out_dir / "g02_ocr",
+            run_id=run_id,
+            task_id=task_id,
+            request=paddle_request,
+            result=paddle_result,
+        )
+        text_candidates = list(
+            _paddle_text_candidates(request=paddle_request, result=paddle_result)
+        )
+
+        mineru_written: P5MineruArtifactWriteResult | None = None
+        table_written: P5TableLayoutArtifactWriteResult | None = None
+        qwen_written: P5QwenVlArtifactWriteResult | None = None
+        layout_written: P5LayoutAwareChunkArtifactWriteResult | None = None
+        table_candidates: tuple[Mapping[str, object], ...] = ()
+        qwen_candidates: tuple[Mapping[str, object], ...] = ()
+        if config.vlm_pipeline is not None:
+            stage = "g03_document_parser_candidate"
+            mineru_request = P5MineruRequest(
+                request_id=f"req-{_stable_token(run_id, 'mineru')}",
+                document_bytes=page_image_bytes,
+                media_type="image/png",
+                source_ref=source_id,
+                artifact_ref=page_artifact_ref,
+                task_ref=task_ref,
+                start_page=0,
+                end_page_exclusive=1,
+            )
+            mineru_result = mineru_gate.run_p5_mineru_candidate_v1(
+                config=config.vlm_pipeline.mineru,
+                request=mineru_request,
+            )
+            mineru_written = write_p5_mineru_artifacts_v1(
+                out_dir=out_dir / "g03_mineru",
+                run_id=run_id,
+                task_id=task_id,
+                request=mineru_request,
+                result=mineru_result,
+            )
+            text_candidates.extend(
+                _mineru_text_candidates(request=mineru_request, result=mineru_result)
+            )
+            stage = "g04_table_layout_candidate"
+            table_request = table_layout_request_from_p5_mineru_result_v1(
+                mineru_request=mineru_request,
+                mineru_result=mineru_result,
+            )
+            table_result = run_p5_table_layout_from_mineru_result_v1(
+                config=enabled_p5_table_layout_gate_config_v1(),
+                mineru_request=mineru_request,
+                mineru_result=mineru_result,
+            )
+            table_written = write_p5_table_layout_artifacts_v1(
+                out_dir=out_dir / "g04_table_layout",
+                run_id=run_id,
+                task_id=task_id,
+                request=table_request,
+                result=table_result,
+            )
+            table_candidates = (table_result.candidate_payload,)
+            stage = "g05_vlm_candidate"
+            target = _first_table_target(table_result)
+            qwen_result = qwen_vl_gate.run_p5_qwen_vl_candidate_v1(
+                config=config.vlm_pipeline.qwen_vl,
+                mineru_request=mineru_request,
+                mineru_result=mineru_result,
+                table_layout_result=table_result,
+                target=target,
+            )
+            qwen_written = write_p5_qwen_vl_artifacts_v1(
+                out_dir=out_dir / "g05_qwen_vl",
+                run_id=run_id,
+                task_id=task_id,
+                config=config.vlm_pipeline.qwen_vl,
+                mineru_request=mineru_request,
+                mineru_result=mineru_result,
+                table_layout_result=table_result,
+                target=target,
+                result=qwen_result,
+            )
+            qwen_candidates = (qwen_result.candidate_payload,)
+            stage = "g08_layout_chunk"
+            layout_written = write_p5_layout_aware_chunk_artifacts_v1(
+                out_dir=out_dir / "g08_layout_chunks",
+                run_id=run_id,
+                task_id=task_id,
+                context=_module_context(run_id=run_id),
+                table_layout_request=table_request,
+                table_layout_result=table_result,
+                config=config.vlm_pipeline.layout_chunker,
+            )
+
+        stage = "g09_doctree_reconcile"
+        doctree = write_p5_doctree_truth_artifacts_v1(
+            out_dir=out_dir / "g09_doctree",
+            run_id=run_id,
+            task_id=task_id,
+            source_ref=source_id,
+            source_sha256=cast("str", source_ref["source_sha256"]),
+            public_elements=phase2.public_elements,
+            public_elements_artifact_ref=public_elements_ref,
+            config=enabled_p5_doctree_truth_gate_config_v1(),
+            text_candidates=text_candidates,
+            table_layout_candidates=table_candidates,
+            qwen_vl_candidates=qwen_candidates,
+            layout_chunk_artifacts=((layout_written,) if layout_written is not None else ()),
+        )
+        stage = "g10_derived_export"
+        derived = write_p5_doctree_derived_export_artifacts_v1(
+            out_dir=out_dir / "g10_derived",
+            run_id=run_id,
+            task_id=task_id,
+            doctree_artifacts=doctree,
+            config=config.derived_export,
+        )
+
+        quality_path = _write_json(
+            out_dir / "quality" / P5_R01_QUALITY_BOUNDARY_FILENAME,
+            {
+                "schema_version": 1,
+                "quality_boundary_kind": "p5_r01_accepted_benchmark_reference",
+                "gate_id": P5_Q01_GATE_ID,
+                "benchmark_id": P5_Q01_BENCHMARK_ID,
+                "status": "accepted_minimal_benchmark_baseline",
+                "threshold_defined": False,
+                "provider_quality_authority": False,
+            },
+        )
+        selected_hashes: dict[str, object] = {
+            "page_image_sha256": _sha256_bytes(page_image_bytes),
+            "elements_jsonl_sha256": elements_sha,
+            "ocr_candidate_sha256": _sha256_path(paddle_written.candidate_path),
+            "document_tree_sha256": _sha256_path(doctree.document_tree_path),
+            "derived_export_hashes": {
+                item.export.export_format: _sha256_path(item.path) for item in derived.exports
+            },
+        }
+        evidence_path = _write_json(
+            out_dir / P5_R01_EVIDENCE_FILENAME,
+            {
+                "schema_version": 1,
+                "evidence_kind": "p5_document_intelligence_representative_runtime_v1",
+                "gate_id": P5_R01_GATE_ID,
+                "run_id": run_id,
+                "task_id": task_id,
+                "source_ref": source_id,
+                "selected_flow": "uns",
+                "public_baseline_source": "phase2_uns_representative_runtime",
+                "candidate_stages": {
+                    "paddleocr": "executed",
+                    "mineru": "executed" if mineru_written is not None else "not_selected",
+                    "table_layout": "executed" if table_written is not None else "not_selected",
+                    "qwen_vl": "executed" if qwen_written is not None else "not_selected",
+                    "layout_chunker": "executed" if layout_written is not None else "not_selected",
+                    "gliner2": "accepted_gate_not_selected_by_p5_r01",
+                    "qwen3_embedding": "accepted_gate_not_selected_by_p5_r01",
+                },
+                "truth_layer": "DocTreeV1_reconciled",
+                "candidate_outputs_are_public_truth": False,
+                "derived_export_canonical": False,
+                "quality_boundary": P5_Q01_BENCHMARK_ID,
+                "selected_hashes": selected_hashes,
+                "runtime_observation_claim": "not_inferred_from_portable_execution",
+                "nonclaims": list(_NONCLAIMS),
+            },
+        )
+        detector_path = _write_json(
+            out_dir / P5_R01_DETECTOR_FILENAME,
+            {
+                "schema_version": 1,
+                "detector_kind": "p5_r01_unregistered_output_detector",
+                "status": "pending",
+                "unregistered_output_paths": [],
+                "registered_artifact_count": 0,
+            },
+        )
+
+        children = [
+            _ChildClosure(
+                "p2_uns", phase2.out_dir, phase2.artifact_manifest_path, phase2.artifact_manifest
+            ),
+            _ChildClosure(
+                "g02", paddle_written.out_dir, paddle_written.manifest_path, paddle_written.manifest
+            ),
+            _ChildClosure(
+                "g09", doctree.out_dir, doctree.artifact_manifest_path, doctree.artifact_manifest
+            ),
+            _ChildClosure(
+                "g10", derived.out_dir, derived.artifact_manifest_path, derived.artifact_manifest
+            ),
+        ]
+        if mineru_written is not None:
+            children.append(
+                _ChildClosure(
+                    "g03",
+                    mineru_written.out_dir,
+                    mineru_written.manifest_path,
+                    mineru_written.manifest,
+                )
+            )
+        if table_written is not None:
+            children.append(
+                _ChildClosure(
+                    "g04",
+                    table_written.out_dir,
+                    table_written.manifest_path,
+                    table_written.manifest,
+                )
+            )
+        if qwen_written is not None:
+            children.append(
+                _ChildClosure(
+                    "g05", qwen_written.out_dir, qwen_written.manifest_path, qwen_written.manifest
+                )
+            )
+        if layout_written is not None:
+            children.append(
+                _ChildClosure(
+                    "g08",
+                    layout_written.out_dir,
+                    layout_written.manifest_path,
+                    layout_written.manifest,
+                )
+            )
+        child_specs = tuple(spec for child in children for spec in _validate_child_closure(child))
+        manual_specs = (
+            MinimalArtifactManifestBuildSpecV1(
+                path=source_identity_path,
+                artifact_kind="p5_r01_source_identity",
+                visibility="internal",
+                producer=_PRODUCER,
+                media_type="application/json",
+            ),
+            MinimalArtifactManifestBuildSpecV1(
+                path=selected_page_path,
+                artifact_kind="p5_r01_selected_page_image",
+                visibility="internal",
+                producer=_PRODUCER,
+                media_type="image/png",
+                metadata={"logical_artifact_ref": page_artifact_ref},
+            ),
+            MinimalArtifactManifestBuildSpecV1(
+                path=route_path,
+                artifact_kind="p5_r01_route_decision",
+                visibility="operator",
+                producer=_PRODUCER,
+                media_type="application/json",
+            ),
+            MinimalArtifactManifestBuildSpecV1(
+                path=quality_path,
+                artifact_kind="p5_r01_quality_boundary",
+                visibility="evidence",
+                producer=_PRODUCER,
+                media_type="application/json",
+            ),
+            MinimalArtifactManifestBuildSpecV1(
+                path=evidence_path,
+                artifact_kind="p5_r01_evidence_summary",
+                visibility="evidence",
+                producer=_PRODUCER,
+                media_type="application/json",
+            ),
+            MinimalArtifactManifestBuildSpecV1(
+                path=detector_path,
+                artifact_kind="p5_r01_unregistered_output_detector",
+                visibility="evidence",
+                producer=_PRODUCER,
+                media_type="application/json",
+            ),
+        )
+        stage = "parent_artifact_workflow_closure"
+        vlm_selected = config.vlm_pipeline is not None
+        manifest, workflow, workflow_path, detector_path, unregistered = _finalize_parent_closure(
+            out_dir=out_dir,
+            run_id=run_id,
+            task_id=task_id,
+            source_ref=source_ref,
+            specs_without_workflow=child_specs + manual_specs,
+            steps_builder=lambda manifest: _workflow_steps(
+                manifest=manifest,
+                source_ref=source_id,
+                vlm_selected=vlm_selected,
+            ),
+            created_at_utc=created_at_utc,
+        )
+        return P5RepresentativeRuntimeResultV1(
+            out_dir=out_dir,
+            artifact_manifest_path=out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME,
+            workflow_run_path=workflow_path,
+            evidence_summary_path=evidence_path,
+            detector_path=detector_path,
+            artifact_manifest=manifest,
+            workflow_run=workflow,
+            phase2=phase2,
+            paddleocr=paddle_written,
+            doctree=doctree,
+            derived_export=derived,
+            mineru=mineru_written,
+            table_layout=table_written,
+            qwen_vl=qwen_written,
+            layout_chunks=layout_written,
+            unregistered_output_paths=unregistered,
+        )
+    except P5RepresentativeRuntimeBlockedError:
+        raise
+    except Exception as exc:
+        try:
+            _write_failure_closure(
+                out_dir=out_dir,
+                run_id=run_id,
+                task_id=task_id,
+                source_ref=manifest_source_ref,
+                stage=stage,
+                created_at_utc=created_at_utc,
+            )
+        except Exception as closure_exc:
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 execution and sanitized failure closure both failed"
+            ) from closure_exc
+        raise P5RepresentativeRuntimeExecutionError(stage=stage, out_dir=out_dir) from exc
+
+
+__all__ = [
+    "P5_R01_DETECTOR_FILENAME",
+    "P5_R01_EVIDENCE_FILENAME",
+    "P5_R01_FAILURE_EVIDENCE_FILENAME",
+    "P5_R01_GATE_ID",
+    "P5_R01_QUALITY_BOUNDARY_FILENAME",
+    "P5_R01_SOURCE_IDENTITY_FILENAME",
+    "P5RepresentativeRuntimeBlockedError",
+    "P5RepresentativeRuntimeError",
+    "P5RepresentativeRuntimeExecutionError",
+    "P5RepresentativeRuntimeGateConfig",
+    "P5RepresentativeRuntimeResultV1",
+    "P5RepresentativeVlmPipelineConfig",
+    "enabled_p5_representative_runtime_gate_config_v1",
+    "stable_p5_representative_artifact_fingerprint_v1",
+    "write_p5_document_intelligence_representative_runtime_v1",
+]
