@@ -10,14 +10,17 @@ import unicodedata
 import zlib
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
 from uns_stream.paddleocr_candidate import PADDLEOCR_V5_PROFILE
 from zephyr_ingest._internal.p5_paddleocr_candidate import (
     P5_PADDLEOCR_PROVIDER_ID,
+    P5_PADDLEOCR_SCHEMA_VERSION,
+    P5PaddleOcrGateConfig,
     P5PaddleOcrRequest,
+    run_p5_paddleocr_candidate_v1,
     validate_p5_paddleocr_result_binding_v1,
 )
 from zephyr_ingest._internal.p5_provider_gate import (
@@ -30,6 +33,10 @@ P5_Q01_GATE_ID: Final[str] = "Kernel-P-Phase5-P5-Q01"
 P5_Q01_BENCHMARK_ID: Final[str] = "p5-q01-ocr-min-v1"
 P5_Q01_REPORT_SCHEMA_VERSION: Final[int] = 1
 P5_Q01_NORMALIZATION_POLICY: Final[str] = "unicode_nfkc_whitespace_collapse_case_sensitive_v1"
+P5_Q01_CORPUS_VERSION: Final[str] = "1.0.0"
+P5_Q01_CORPUS_SHA256: Final[str] = (
+    "a0537cb2027c8836e8e76e7cc7449fea78b89a48577193ce606d2d72adf67cae"
+)
 P5_Q01_DEFAULT_CORPUS_ROOT: Final[Path] = (
     Path(__file__).resolve().parents[5] / "benchmarks" / "ocr" / "p5-q01-v1"
 )
@@ -52,6 +59,8 @@ _NUMERIC_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
 _PNG_SIGNATURE: Final[bytes] = b"\x89PNG\r\n\x1a\n"
 _METRIC_FIXTURE_SOURCE_KIND: Final[str] = "metric_fixture"
 _G02_PREDICTION_SOURCE_KIND: Final[str] = "p5_g02_candidate"
+_G02_VALIDATED_OBSERVATION_SOURCE_KIND: Final[str] = "p5_g02_validated_observation"
+_Q01_RUNTIME_OWNERSHIP_TOKEN: Final[object] = object()
 _REPORT_NONCLAIMS: Final[tuple[str, ...]] = (
     "ocr_quality_authority_not_claimed",
     "production_ocr_not_claimed",
@@ -110,6 +119,13 @@ class P5OcrPredictionSet:
     provider_profile: str
     observed_runtime: bool
     predictions: tuple[P5OcrPrediction, ...]
+    prediction_set_sha256: str
+    runtime_ownership_evidence: object | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _Q01RuntimeOwnershipEvidence:
+    token: object
     prediction_set_sha256: str
 
 
@@ -664,6 +680,8 @@ def _validate_corpus(corpus: P5OcrBenchmarkCorpus) -> None:
         or _SECRET_LIKE_IDENTIFIER_RE.search(raw_corpus_version)
     ):
         raise P5OcrBenchmarkValidationError("corpus_version is not a safe identifier")
+    if raw_corpus_version != P5_Q01_CORPUS_VERSION:
+        raise P5OcrBenchmarkValidationError("corpus_version is not the pinned Q01 version")
     raw_cases = cast("object", validated_corpus.cases)
     if not isinstance(raw_cases, tuple):
         raise P5OcrBenchmarkValidationError("corpus cases are invalid")
@@ -767,6 +785,8 @@ def _validate_corpus(corpus: P5OcrBenchmarkCorpus) -> None:
     expected_sha256 = _sha256_bytes(_canonical_json_bytes(_corpus_identity(validated_corpus)))
     if raw_corpus_sha256 != expected_sha256:
         raise P5OcrBenchmarkValidationError("corpus_sha256 does not match corpus content")
+    if raw_corpus_sha256 != P5_Q01_CORPUS_SHA256:
+        raise P5OcrBenchmarkValidationError("corpus_sha256 is not the pinned Q01 corpus identity")
 
 
 def load_p5_ocr_benchmark_corpus_v1(root: Path) -> P5OcrBenchmarkCorpus:
@@ -937,6 +957,16 @@ def _validate_prediction_source_fields(
                 "G02 predictions require the accepted provider profile and observed runtime"
             )
         return
+    if prediction_source_kind == _G02_VALIDATED_OBSERVATION_SOURCE_KIND:
+        if (
+            observed_runtime
+            or provider_id != P5_PADDLEOCR_PROVIDER_ID
+            or provider_profile != PADDLEOCR_V5_PROFILE
+        ):
+            raise P5OcrBenchmarkValidationError(
+                "caller-supplied G02 observations must not claim observed runtime"
+            )
+        return
     raise P5OcrBenchmarkValidationError("prediction_source_kind is outside the closed Q01 set")
 
 
@@ -965,6 +995,23 @@ def _validate_prediction_set(
         provider_profile=prediction_set.provider_profile,
         observed_runtime=prediction_set.observed_runtime,
     )
+    if prediction_set.observed_runtime:
+        runtime_evidence = prediction_set.runtime_ownership_evidence
+        if (
+            not isinstance(runtime_evidence, _Q01RuntimeOwnershipEvidence)
+            or runtime_evidence.token is not _Q01_RUNTIME_OWNERSHIP_TOKEN
+            or runtime_evidence.prediction_set_sha256 != prediction_set.prediction_set_sha256
+        ):
+            raise P5OcrBenchmarkValidationError(
+                "observed runtime requires content-bound Q01-owned execution evidence"
+            )
+    if (
+        not prediction_set.observed_runtime
+        and prediction_set.runtime_ownership_evidence is not None
+    ):
+        raise P5OcrBenchmarkValidationError(
+            "non-runtime predictions must not carry runtime ownership evidence"
+        )
     expected_ids = tuple(case.case_id for case in corpus.cases)
     actual_ids = tuple(prediction.case_id for prediction in prediction_set.predictions)
     if actual_ids != expected_ids:
@@ -1004,6 +1051,7 @@ def _build_prediction_set(
     provider_profile: str,
     observed_runtime: bool,
     predictions: Sequence[P5OcrPrediction],
+    runtime_owned: bool = False,
 ) -> P5OcrPredictionSet:
     _validate_corpus(corpus)
     for label, value in (
@@ -1016,6 +1064,8 @@ def _build_prediction_set(
             raise P5OcrBenchmarkValidationError(f"{label} is not a safe identifier")
     if type(observed_runtime) is not bool:
         raise P5OcrBenchmarkValidationError("observed_runtime must be a boolean")
+    if type(runtime_owned) is not bool or runtime_owned != observed_runtime:
+        raise P5OcrBenchmarkValidationError("runtime ownership must exactly match observed_runtime")
     _validate_prediction_source_fields(
         prediction_source_kind=prediction_source_kind,
         provider_id=provider_id,
@@ -1049,6 +1099,15 @@ def _build_prediction_set(
         observed_runtime=observed_runtime,
         predictions=ordered,
     )
+    prediction_set_sha256 = _sha256_bytes(_canonical_json_bytes(identity))
+    runtime_evidence = (
+        _Q01RuntimeOwnershipEvidence(
+            token=_Q01_RUNTIME_OWNERSHIP_TOKEN,
+            prediction_set_sha256=prediction_set_sha256,
+        )
+        if runtime_owned
+        else None
+    )
     result = P5OcrPredictionSet(
         benchmark_id=corpus.benchmark_id,
         prediction_set_id=prediction_set_id,
@@ -1057,7 +1116,8 @@ def _build_prediction_set(
         provider_profile=provider_profile,
         observed_runtime=observed_runtime,
         predictions=ordered,
-        prediction_set_sha256=_sha256_bytes(_canonical_json_bytes(identity)),
+        prediction_set_sha256=prediction_set_sha256,
+        runtime_ownership_evidence=runtime_evidence,
     )
     _validate_prediction_set(corpus=corpus, prediction_set=result)
     return result
@@ -1137,7 +1197,58 @@ def build_p5_ocr_prediction_set_from_g02_observations_v1(
     observations: Mapping[str, P5OcrG02Observation],
     prediction_set_id: str,
 ) -> P5OcrPredictionSet:
-    """Convert fully validated G02 request/results into a corpus-bound prediction set."""
+    """Convert caller-supplied G02 observations without claiming runtime ownership."""
+    return _build_p5_ocr_prediction_set_from_g02_observations(
+        corpus=corpus,
+        observations=observations,
+        prediction_set_id=prediction_set_id,
+        prediction_source_kind=_G02_VALIDATED_OBSERVATION_SOURCE_KIND,
+        observed_runtime=False,
+    )
+
+
+def run_p5_ocr_prediction_set_with_g02_v1(
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+    config: P5PaddleOcrGateConfig,
+    prediction_set_id: str,
+) -> P5OcrPredictionSet:
+    """Execute G02 inside Q01 and return one runtime-owned prediction set."""
+    _validate_corpus(corpus)
+    if _IDENTIFIER_RE.fullmatch(prediction_set_id) is None:
+        raise P5OcrBenchmarkValidationError("prediction_set_id is not a safe identifier")
+    observations: dict[str, P5OcrG02Observation] = {}
+    for case in corpus.cases:
+        ref_suffix = case.case_id.replace("_", "-")
+        request = P5PaddleOcrRequest(
+            request_id=f"req-q01-{ref_suffix}",
+            image_bytes=case.asset_bytes,
+            source_ref=f"source:q01-{ref_suffix}",
+            artifact_ref=f"artifact:q01-{ref_suffix}",
+            task_ref=f"task:q01-{ref_suffix}",
+            page_index=0,
+        )
+        observations[case.case_id] = P5OcrG02Observation(
+            request=request,
+            result=run_p5_paddleocr_candidate_v1(config=config, request=request),
+        )
+    return _build_p5_ocr_prediction_set_from_g02_observations(
+        corpus=corpus,
+        observations=observations,
+        prediction_set_id=prediction_set_id,
+        prediction_source_kind=_G02_PREDICTION_SOURCE_KIND,
+        observed_runtime=True,
+    )
+
+
+def _build_p5_ocr_prediction_set_from_g02_observations(
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+    observations: Mapping[str, P5OcrG02Observation],
+    prediction_set_id: str,
+    prediction_source_kind: str,
+    observed_runtime: bool,
+) -> P5OcrPredictionSet:
     _validate_corpus(corpus)
     if _IDENTIFIER_RE.fullmatch(prediction_set_id) is None:
         raise P5OcrBenchmarkValidationError("prediction_set_id is not a safe identifier")
@@ -1161,6 +1272,10 @@ def build_p5_ocr_prediction_set_from_g02_observations_v1(
             raise P5OcrBenchmarkValidationError(
                 f"G02 observation {case.case_id} failed accepted result binding"
             ) from exc
+        if candidate.get("schema_version") != P5_PADDLEOCR_SCHEMA_VERSION:
+            raise P5OcrBenchmarkValidationError(
+                f"G02 observation {case.case_id} does not use content-bound schema v2"
+            )
         provider_profile = cast("str", candidate["provider_profile"])
         provider_profiles.add(provider_profile)
         raw_blocks = cast("list[object]", candidate["blocks"])
@@ -1183,11 +1298,12 @@ def build_p5_ocr_prediction_set_from_g02_observations_v1(
     return _build_prediction_set(
         corpus=corpus,
         prediction_set_id=prediction_set_id,
-        prediction_source_kind=_G02_PREDICTION_SOURCE_KIND,
+        prediction_source_kind=prediction_source_kind,
         provider_id=P5_PADDLEOCR_PROVIDER_ID,
         provider_profile=next(iter(provider_profiles)),
-        observed_runtime=True,
+        observed_runtime=observed_runtime,
         predictions=predictions,
+        runtime_owned=observed_runtime,
     )
 
 
@@ -1348,6 +1464,8 @@ __all__ = [
     "P5OcrPrediction",
     "P5OcrPredictionSet",
     "P5_Q01_BENCHMARK_ID",
+    "P5_Q01_CORPUS_SHA256",
+    "P5_Q01_CORPUS_VERSION",
     "P5_Q01_DEFAULT_CORPUS_ROOT",
     "P5_Q01_GATE_ID",
     "build_p5_ocr_benchmark_report_v1",
@@ -1358,5 +1476,6 @@ __all__ = [
     "load_p5_ocr_benchmark_corpus_v1",
     "load_p5_ocr_prediction_set_v1",
     "normalize_ocr_text_v1",
+    "run_p5_ocr_prediction_set_with_g02_v1",
     "write_p5_ocr_benchmark_report_v1",
 ]

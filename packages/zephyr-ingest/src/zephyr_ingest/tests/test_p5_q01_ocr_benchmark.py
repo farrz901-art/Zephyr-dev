@@ -17,19 +17,26 @@ import zephyr_ingest._internal.p5_paddleocr_candidate as g02_gate
 from uns_stream.paddleocr_candidate import (
     PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
     PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
+    PADDLEOCR_V5_PROFILE,
     PaddleOcrV5Block,
     PaddleOcrV5InvocationResult,
     PaddleOcrV5ModelAssets,
 )
 from zephyr_ingest._internal.p5_paddleocr_candidate import (
+    P5_PADDLEOCR_PROVIDER_ID,
     P5PaddleOcrRequest,
     enabled_p5_paddleocr_gate_config_v1,
     run_p5_paddleocr_candidate_v1,
 )
-from zephyr_ingest._internal.p5_provider_gate import P5ProviderGateResult
+from zephyr_ingest._internal.p5_provider_gate import (
+    P5ProviderGateResult,
+    to_json_safe_p5_provider_payload_v1,
+)
 from zephyr_ingest.testing.p5_ocr_benchmark import (
+    P5_Q01_CORPUS_SHA256,
     P5_Q01_DEFAULT_CORPUS_ROOT,
     P5_Q01_GATE_ID,
+    P5OcrBenchmarkCorpus,
     P5OcrBenchmarkValidationError,
     P5OcrG02Observation,
     build_p5_ocr_benchmark_report_v1,
@@ -39,6 +46,7 @@ from zephyr_ingest.testing.p5_ocr_benchmark import (
     load_p5_ocr_benchmark_corpus_v1,
     load_p5_ocr_prediction_set_v1,
     normalize_ocr_text_v1,
+    run_p5_ocr_prediction_set_with_g02_v1,
     write_p5_ocr_benchmark_report_v1,
 )
 
@@ -86,6 +94,42 @@ def _load_json(path: Path) -> dict[str, object]:
     value = cast("object", json.loads(path.read_text(encoding="utf-8")))
     assert isinstance(value, dict)
     return cast("dict[str, object]", value)
+
+
+def _sha256_json(value: object) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _semantic_corpus_sha256(corpus: P5OcrBenchmarkCorpus) -> str:
+    identity = {
+        "benchmark_id": corpus.benchmark_id,
+        "corpus_version": corpus.corpus_version,
+        "normalization_policy": "unicode_nfkc_whitespace_collapse_case_sensitive_v1",
+        "cases": [
+            {
+                "case_id": case.case_id,
+                "asset_path": case.asset_path,
+                "ground_truth_path": case.ground_truth_path,
+                "input_sha256": case.input_sha256,
+                "ground_truth_sha256": case.ground_truth.sha256,
+                "ground_truth_semantics": {
+                    "language": case.ground_truth.language,
+                    "document_family": case.ground_truth.document_family,
+                    "degradation_profile": case.ground_truth.degradation_profile,
+                    "text_sha256": hashlib.sha256(
+                        case.ground_truth.text.encode("utf-8")
+                    ).hexdigest(),
+                    "numeric_tokens": list(case.ground_truth.numeric_tokens),
+                },
+            }
+            for case in corpus.cases
+        ],
+    }
+    encoded = (json.dumps(identity, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode(
+        "utf-8"
+    )
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _write_json(path: Path, value: dict[str, object]) -> None:
@@ -165,6 +209,41 @@ def _g02_observations(
     return observations
 
 
+def _as_legacy_g02_observation(
+    observation: P5OcrG02Observation,
+) -> P5OcrG02Observation:
+    candidate = to_json_safe_p5_provider_payload_v1(observation.result.candidate_payload)
+    evidence = to_json_safe_p5_provider_payload_v1(observation.result.evidence_payload)
+    public = to_json_safe_p5_provider_payload_v1(observation.result.public_projection)
+    receipt = to_json_safe_p5_provider_payload_v1(observation.result.receipt_payload)
+    models = cast("dict[str, object]", evidence["models"])
+    identity = {
+        "request_id": observation.request.request_id,
+        "input_sha256": hashlib.sha256(observation.request.image_bytes).hexdigest(),
+        "source_ref": observation.request.source_ref,
+        "artifact_ref": observation.request.artifact_ref,
+        "page_index": observation.request.page_index,
+        "raw_output_sha256": evidence["raw_output_sha256"],
+        "model_manifest_sha256": models["model_manifest_sha256"],
+    }
+    candidate_id = f"p5g02-candidate-{_sha256_json(identity)[:32]}"
+    for plane in (candidate, evidence, public, receipt):
+        plane["schema_version"] = g02_gate.P5_PADDLEOCR_LEGACY_SCHEMA_VERSION
+        plane["candidate_id"] = candidate_id
+    evidence["evidence_id"] = (
+        f"p5g02-evidence-{_sha256_json([candidate_id, evidence['raw_output_sha256']])[:24]}"
+    )
+    return replace(
+        observation,
+        result=P5ProviderGateResult(
+            candidate_payload=candidate,
+            evidence_payload=evidence,
+            public_projection=public,
+            receipt_payload=receipt,
+        ),
+    )
+
+
 def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
     checksum = zlib.crc32(data, zlib.crc32(chunk_type)) & 0xFFFFFFFF
     return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", checksum)
@@ -197,6 +276,7 @@ def test_checked_in_corpus_and_golden_report_are_reproducible(tmp_path: Path) ->
     )
 
     assert len(corpus.cases) == 3
+    assert corpus.corpus_sha256 == P5_Q01_CORPUS_SHA256
     assert report == _load_json(_GOLDEN_REPORT_PATH)
     assert report["thresholds_defined"] is False
     assert report["quality_gate_status"] == "metrics_only_no_acceptance_threshold"
@@ -369,7 +449,7 @@ def test_prediction_set_requires_exact_case_and_input_binding(
 
 
 @pytest.mark.contract
-def test_g02_observations_are_fully_bound_and_report_safe(
+def test_caller_supplied_g02_observations_are_validated_without_runtime_claim(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -385,10 +465,10 @@ def test_g02_observations_are_fully_bound_and_report_safe(
     )
 
     assert report["prediction_source"] == {
-        "kind": "p5_g02_candidate",
+        "kind": "p5_g02_validated_observation",
         "provider_id": "paddleocr-ppocrv5-local",
         "provider_profile": "ppocrv5-server-cpu-offline",
-        "observed_runtime": True,
+        "observed_runtime": False,
     }
     aggregate = cast("dict[str, object]", report["aggregate"])
     assert aggregate["cer"] == 0.0
@@ -397,6 +477,96 @@ def test_g02_observations_are_fully_bound_and_report_safe(
     serialized = json.dumps(report, ensure_ascii=False)
     assert "server-det" not in serialized
     assert str(tmp_path) not in serialized
+
+
+@pytest.mark.contract
+def test_q01_owned_g02_execution_is_the_observed_runtime_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus = load_p5_ocr_benchmark_corpus_v1(P5_Q01_DEFAULT_CORPUS_ROOT)
+    _G02_TEXT_BY_INPUT_SHA.clear()
+    _G02_TEXT_BY_INPUT_SHA.update(
+        {case.input_sha256: case.ground_truth.text for case in corpus.cases}
+    )
+    model_root = _install_g02_fake_runtime(tmp_path, monkeypatch)
+    predictions = run_p5_ocr_prediction_set_with_g02_v1(
+        corpus=corpus,
+        config=enabled_p5_paddleocr_gate_config_v1(model_root=model_root),
+        prediction_set_id="q01-owned-g02-run-v1",
+    )
+    report = build_p5_ocr_benchmark_report_v1(
+        corpus=corpus,
+        prediction_set=predictions,
+    )
+
+    assert report["prediction_source"] == {
+        "kind": "p5_g02_candidate",
+        "provider_id": "paddleocr-ppocrv5-local",
+        "provider_profile": "ppocrv5-server-cpu-offline",
+        "observed_runtime": True,
+    }
+
+
+@pytest.mark.contract
+def test_serialized_prediction_fixture_cannot_claim_observed_runtime(tmp_path: Path) -> None:
+    corpus = load_p5_ocr_benchmark_corpus_v1(P5_Q01_DEFAULT_CORPUS_ROOT)
+    payload = _load_json(_PREDICTIONS_PATH)
+    payload["prediction_source_kind"] = "p5_g02_candidate"
+    payload["provider_id"] = P5_PADDLEOCR_PROVIDER_ID
+    payload["provider_profile"] = PADDLEOCR_V5_PROFILE
+    payload["observed_runtime"] = True
+    prediction_path = tmp_path / "forged-runtime-observation.json"
+    _write_json(prediction_path, payload)
+
+    with pytest.raises(P5OcrBenchmarkValidationError, match="runtime ownership"):
+        load_p5_ocr_prediction_set_v1(prediction_path, corpus=corpus)
+
+
+@pytest.mark.contract
+def test_runtime_ownership_cannot_be_reused_after_prediction_tamper(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus = load_p5_ocr_benchmark_corpus_v1(P5_Q01_DEFAULT_CORPUS_ROOT)
+    _G02_TEXT_BY_INPUT_SHA.clear()
+    _G02_TEXT_BY_INPUT_SHA.update(
+        {case.input_sha256: case.ground_truth.text for case in corpus.cases}
+    )
+    model_root = _install_g02_fake_runtime(tmp_path, monkeypatch)
+    predictions = run_p5_ocr_prediction_set_with_g02_v1(
+        corpus=corpus,
+        config=enabled_p5_paddleocr_gate_config_v1(model_root=model_root),
+        prediction_set_id="q01-runtime-tamper-v1",
+    )
+    forged_predictions = (
+        replace(predictions.predictions[0], text="forged runtime text"),
+        *predictions.predictions[1:],
+    )
+    forged_identity = {
+        "benchmark_id": predictions.benchmark_id,
+        "prediction_set_id": predictions.prediction_set_id,
+        "prediction_source_kind": predictions.prediction_source_kind,
+        "provider_id": predictions.provider_id,
+        "provider_profile": predictions.provider_profile,
+        "observed_runtime": predictions.observed_runtime,
+        "cases": [
+            {
+                "case_id": prediction.case_id,
+                "input_sha256": prediction.input_sha256,
+                "text_sha256": hashlib.sha256(prediction.text.encode("utf-8")).hexdigest(),
+            }
+            for prediction in forged_predictions
+        ],
+    }
+    forged = replace(
+        predictions,
+        predictions=forged_predictions,
+        prediction_set_sha256=_sha256_json(forged_identity),
+    )
+
+    with pytest.raises(P5OcrBenchmarkValidationError, match="content-bound"):
+        build_p5_ocr_benchmark_report_v1(corpus=corpus, prediction_set=forged)
 
 
 @pytest.mark.contract
@@ -461,6 +631,32 @@ def test_g02_observation_adapter_rejects_incomplete_or_forged_runtime_facts(
 
 
 @pytest.mark.contract
+def test_q01_rejects_legacy_g02_identity_while_g02_validator_remains_compatible(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus = load_p5_ocr_benchmark_corpus_v1(P5_Q01_DEFAULT_CORPUS_ROOT)
+    observations = _g02_observations(tmp_path, monkeypatch)
+    case_id = corpus.cases[0].case_id
+    legacy = _as_legacy_g02_observation(observations[case_id])
+    assert (
+        g02_gate.validate_p5_paddleocr_result_binding_v1(
+            request=legacy.request,
+            result=legacy.result,
+        )
+        is legacy.result
+    )
+    observations[case_id] = legacy
+
+    with pytest.raises(P5OcrBenchmarkValidationError, match="content-bound schema v2"):
+        build_p5_ocr_prediction_set_from_g02_observations_v1(
+            corpus=corpus,
+            observations=observations,
+            prediction_set_id="legacy-g02-observation-v1",
+        )
+
+
+@pytest.mark.contract
 def test_report_writer_rebuilds_closed_report_and_rejects_forged_prediction_set(
     tmp_path: Path,
 ) -> None:
@@ -492,7 +688,13 @@ def test_report_writer_rebuilds_closed_report_and_rejects_forged_prediction_set(
 @pytest.mark.contract
 @pytest.mark.parametrize(
     "tamper_kind",
-    ["corpus_version", "corpus_sha256", "ground_truth_classification", "asset_bytes"],
+    [
+        "corpus_version",
+        "corpus_sha256",
+        "ground_truth_classification",
+        "resealed_ground_truth_classification",
+        "asset_bytes",
+    ],
 )
 def test_report_boundary_revalidates_complete_corpus(
     tamper_kind: str,
@@ -508,6 +710,18 @@ def test_report_boundary_revalidates_complete_corpus(
         forged_truth = replace(first.ground_truth, document_family="private-key")
         forged = replace(
             corpus, cases=(replace(first, ground_truth=forged_truth), *corpus.cases[1:])
+        )
+    elif tamper_kind == "resealed_ground_truth_classification":
+        first = corpus.cases[0]
+        forged_truth = replace(first.ground_truth, document_family="review_resealed_class")
+        provisional = replace(
+            corpus,
+            cases=(replace(first, ground_truth=forged_truth), *corpus.cases[1:]),
+            corpus_sha256="0" * 64,
+        )
+        forged = replace(
+            provisional,
+            corpus_sha256=_semantic_corpus_sha256(provisional),
         )
     else:
         first = corpus.cases[0]

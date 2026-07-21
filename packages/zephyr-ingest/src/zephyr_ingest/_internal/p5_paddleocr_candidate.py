@@ -47,7 +47,8 @@ from zephyr_ingest._internal.p5_provider_gate import (
     to_json_safe_p5_provider_payload_v1,
 )
 
-P5_PADDLEOCR_SCHEMA_VERSION: Final[int] = 1
+P5_PADDLEOCR_LEGACY_SCHEMA_VERSION: Final[int] = 1
+P5_PADDLEOCR_SCHEMA_VERSION: Final[int] = 2
 P5_PADDLEOCR_PHASE: Final[str] = "Kernel-P-Phase5-P5-G02"
 P5_PADDLEOCR_PROVIDER_ID: Final[str] = "paddleocr-ppocrv5-local"
 P5_PADDLEOCR_LICENSE_ID: Final[str] = "Apache-2.0"
@@ -101,6 +102,9 @@ _PUBLIC_FIELDS: Final[frozenset[str]] = frozenset(
         "private_material_omitted",
         "public_output_available",
     }
+)
+_P5_PADDLEOCR_SUPPORTED_SCHEMA_VERSIONS: Final[frozenset[int]] = frozenset(
+    {P5_PADDLEOCR_LEGACY_SCHEMA_VERSION, P5_PADDLEOCR_SCHEMA_VERSION}
 )
 
 
@@ -262,8 +266,8 @@ def validate_p5_paddleocr_public_projection_v1(
         raise P5ProviderGateValidationError(
             "PP-OCRv5 public projection contains forbidden or missing fields"
         )
+    _require_paddleocr_schema_version("public projection", payload)
     expected: dict[str, object] = {
-        "schema_version": P5_PADDLEOCR_SCHEMA_VERSION,
         "phase": P5_PADDLEOCR_PHASE,
         "projection_kind": "ocr_candidate_public_safe_summary",
         "provider_class": "candidate_ocr_provider",
@@ -647,6 +651,14 @@ def _validate_result_binding(
         },
     )
 
+    schema_version = _require_paddleocr_schema_version("candidate", candidate)
+    for plane_name, plane in (
+        ("evidence", evidence),
+        ("public", public),
+        ("receipt", receipt),
+    ):
+        _require_equal(plane_name, plane, "schema_version", schema_version)
+
     input_sha256 = _sha256_bytes(request.image_bytes)
     raw_output_sha256 = evidence.get("raw_output_sha256")
     models = _require_mapping("evidence.models", evidence.get("models"))
@@ -661,7 +673,7 @@ def _validate_result_binding(
     if not isinstance(raw_blocks_value, list):
         raise P5ProviderGateValidationError("candidate blocks are invalid")
     raw_blocks_for_identity = cast("list[object]", raw_blocks_value)
-    identity = {
+    identity: dict[str, object] = {
         "request_id": request.request_id,
         "input_sha256": input_sha256,
         "source_ref": request.source_ref,
@@ -669,8 +681,9 @@ def _validate_result_binding(
         "page_index": request.page_index,
         "raw_output_sha256": raw_output_sha256,
         "model_manifest_sha256": model_manifest_sha256,
-        "candidate_blocks_sha256": _sha256_json(raw_blocks_for_identity),
     }
+    if schema_version == P5_PADDLEOCR_SCHEMA_VERSION:
+        identity["candidate_blocks_sha256"] = _sha256_json(raw_blocks_for_identity)
     expected_candidate_id = f"p5g02-candidate-{_sha256_json(identity)[:32]}"
 
     for plane_name, plane in (
@@ -687,7 +700,7 @@ def _validate_result_binding(
     _require_equal("candidate", candidate, "page_index", request.page_index)
     _require_equal("public", public, "input_sha256", input_sha256)
     for field, expected in (
-        ("schema_version", P5_PADDLEOCR_SCHEMA_VERSION),
+        ("schema_version", schema_version),
         ("phase", P5_PADDLEOCR_PHASE),
         ("candidate_kind", "ppocrv5_ocr_blocks"),
         ("provider_id", P5_PADDLEOCR_PROVIDER_ID),
@@ -705,7 +718,7 @@ def _validate_result_binding(
     ):
         _require_equal("candidate", candidate, field, expected)
     for field, expected in (
-        ("schema_version", P5_PADDLEOCR_SCHEMA_VERSION),
+        ("schema_version", schema_version),
         ("phase", P5_PADDLEOCR_PHASE),
         ("visibility", "internal"),
         ("provider_id", P5_PADDLEOCR_PROVIDER_ID),
@@ -826,7 +839,7 @@ def _validate_result_binding(
         _require_equal("evidence.risk_flags", risk_flags, field, expected)
 
     for field, expected in (
-        ("schema_version", P5_PADDLEOCR_SCHEMA_VERSION),
+        ("schema_version", schema_version),
         ("phase", P5_PADDLEOCR_PHASE),
         ("provider_id", P5_PADDLEOCR_PROVIDER_ID),
         ("ok", True),
@@ -850,6 +863,20 @@ def _require_exact_fields(
 ) -> None:
     if set(payload) != expected:
         raise P5ProviderGateValidationError(f"{name} contains forbidden or missing fields")
+
+
+def _require_paddleocr_schema_version(
+    name: str,
+    payload: Mapping[str, object],
+) -> int:
+    raw_value = payload.get("schema_version")
+    if (
+        isinstance(raw_value, bool)
+        or not isinstance(raw_value, int)
+        or raw_value not in _P5_PADDLEOCR_SUPPORTED_SCHEMA_VERSIONS
+    ):
+        raise P5ProviderGateValidationError(f"{name} schema_version is invalid")
+    return raw_value
 
 
 def _require_mapping(name: str, value: object) -> Mapping[str, object]:
@@ -971,6 +998,8 @@ __all__ = [
     "P5_PADDLEOCR_PROVIDER_ID",
     "P5_PADDLEOCR_PUBLIC_PROJECTION_FILENAME",
     "P5_PADDLEOCR_RECEIPT_FILENAME",
+    "P5_PADDLEOCR_LEGACY_SCHEMA_VERSION",
+    "P5_PADDLEOCR_SCHEMA_VERSION",
     "P5PaddleOcrArtifactWriteResult",
     "P5PaddleOcrGateConfig",
     "P5PaddleOcrRequest",
