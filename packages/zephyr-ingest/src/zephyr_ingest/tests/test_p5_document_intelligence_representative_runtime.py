@@ -906,6 +906,63 @@ def test_read_time_validator_rejects_resealed_workflow_identity_drift(
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
+def test_read_time_validator_rejects_resealed_workflow_evidence_graph_claim(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-evidence-graph")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    workflow["evidence_graph_ref"] = "minart_v1_" + "0" * 64
+    workflow["workflow_run_sha256"] = compute_minimal_workflow_run_sha256_v1(workflow)
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="must not claim an evidence graph"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_reduced_workflow_lineage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-reduced-lineage")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    workflow["steps"] = workflow["steps"][:1]
+    workflow["workflow_run_sha256"] = compute_minimal_workflow_run_sha256_v1(workflow)
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="workflow snapshot lineage"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_registered_but_wrong_workflow_ref(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-wrong-registered-ref")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    route_ref = workflow["steps"][1]["artifact_refs"][0]
+    workflow["steps"][0]["artifact_refs"] = [route_ref]
+    workflow["workflow_run_sha256"] = compute_minimal_workflow_run_sha256_v1(workflow)
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="workflow snapshot lineage"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_workflow_gate_metadata_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-metadata-drift")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    workflow["metadata"] = {"gate_id": "other-gate"}
+    workflow["workflow_run_sha256"] = compute_minimal_workflow_run_sha256_v1(workflow)
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="workflow snapshot binding"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
 def test_stage_failure_writes_sanitized_failed_closure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

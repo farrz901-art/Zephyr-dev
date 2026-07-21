@@ -47,6 +47,7 @@ from zephyr_ingest._internal.artifact_manifest import (
 )
 from zephyr_ingest._internal.minimal_workflow_runtime import (
     MinimalWorkflowStepResultBuildSpecV1,
+    build_minimal_workflow_step_result_v1,
     write_minimal_workflow_run_for_local_spine_v1,
 )
 from zephyr_ingest._internal.p5_doctree_derived_export import (
@@ -1043,9 +1044,16 @@ def _validate_workflow_snapshot_bindings(
         or workflow["status"] != "succeeded"
         or workflow["profile"] != manifest["profile"]
         or workflow["artifact_manifest_ref"] != MINIMAL_ARTIFACT_MANIFEST_FILENAME
+        or workflow["created_at_utc"] != manifest["created_at_utc"]
+        or workflow["completed_at_utc"] != manifest["created_at_utc"]
+        or workflow.get("metadata") != {"gate_id": P5_R01_GATE_ID}
     ):
         raise P5RepresentativeRuntimeError(
             "P5-R01 workflow snapshot binding is inconsistent with the parent manifest"
+        )
+    if workflow["evidence_graph_ref"] is not None:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 workflow snapshot must not claim an evidence graph"
         )
 
     registered_artifact_ids = {descriptor["artifact_id"] for descriptor in manifest["artifacts"]}
@@ -1058,6 +1066,39 @@ def _validate_workflow_snapshot_bindings(
             raise P5RepresentativeRuntimeError(
                 "P5-R01 workflow snapshot evidence_refs are not registered"
             )
+
+    artifact_kinds = {descriptor["artifact_kind"] for descriptor in manifest["artifacts"]}
+    vlm_workflow_kinds = {
+        "p5_r01_g03_p5_mineru_candidate",
+        "p5_r01_g03_p5_mineru_provider_evidence",
+        "p5_r01_g04_p5_table_layout_candidate",
+        "p5_r01_g05_p5_qwen_vl_candidate",
+        "p5_r01_g05_p5_qwen_vl_evidence",
+        "p5_r01_g08_p5_layout_aware_chunks",
+        "p5_r01_g08_p5_layout_aware_chunk_manifest",
+    }
+    present_vlm_kinds = artifact_kinds.intersection(vlm_workflow_kinds)
+    if present_vlm_kinds and present_vlm_kinds != vlm_workflow_kinds:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 workflow snapshot has an incomplete VLM artifact lineage"
+        )
+    source_id = manifest["source_ref"]["source_id"]
+    if source_id is None:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 workflow snapshot requires a stable parent source identity"
+        )
+    expected_steps = [
+        build_minimal_workflow_step_result_v1(spec)
+        for spec in _workflow_steps(
+            manifest=manifest,
+            source_ref=source_id,
+            vlm_selected=present_vlm_kinds == vlm_workflow_kinds,
+        )
+    ]
+    if workflow["steps"] != expected_steps:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 workflow snapshot lineage does not match the registered closure"
+        )
 
 
 def _validate_success_closure_snapshot(
