@@ -1,0 +1,929 @@
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import hashlib
+import json
+import re
+import unicodedata
+import zlib
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Final, cast
+
+P5_Q01_GATE_ID: Final[str] = "Kernel-P-Phase5-P5-Q01"
+P5_Q01_BENCHMARK_ID: Final[str] = "p5-q01-ocr-min-v1"
+P5_Q01_REPORT_SCHEMA_VERSION: Final[int] = 1
+P5_Q01_NORMALIZATION_POLICY: Final[str] = "unicode_nfkc_whitespace_collapse_case_sensitive_v1"
+P5_Q01_DEFAULT_CORPUS_ROOT: Final[Path] = (
+    Path(__file__).resolve().parents[5] / "benchmarks" / "ocr" / "p5-q01-v1"
+)
+
+_CORPUS_FILE_NAME: Final[str] = "corpus.json"
+_MAX_JSON_BYTES: Final[int] = 1_000_000
+_MAX_ASSET_BYTES: Final[int] = 2_000_000
+_MAX_TEXT_CHARS: Final[int] = 100_000
+_MAX_IMAGE_DIMENSION: Final[int] = 4096
+_SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
+_IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+_NUMERIC_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?<![A-Za-z0-9])(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|[-+]?\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9])"
+)
+_PNG_SIGNATURE: Final[bytes] = b"\x89PNG\r\n\x1a\n"
+_G02_PHASE: Final[str] = "Kernel-P-Phase5-P5-G02"
+_G02_CANDIDATE_KIND: Final[str] = "ppocrv5_ocr_blocks"
+_G02_PROVIDER_ID: Final[str] = "paddleocr-ppocrv5-local"
+_G02_TRUTH_STATUS: Final[str] = "candidate_not_truth"
+_REPORT_NONCLAIMS: Final[tuple[str, ...]] = (
+    "ocr_quality_authority_not_claimed",
+    "production_ocr_not_claimed",
+    "default_ocr_provider_not_claimed",
+    "all_document_types_quality_not_claimed",
+    "threshold_gate_not_defined",
+)
+
+
+class P5OcrBenchmarkValidationError(ValueError):
+    """Raised when a P5-Q01 corpus, prediction set, or report input is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class P5OcrGroundTruth:
+    case_id: str
+    language: str
+    document_family: str
+    degradation_profile: str
+    text: str
+    numeric_tokens: tuple[str, ...]
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class P5OcrBenchmarkCase:
+    case_id: str
+    asset_path: str
+    ground_truth_path: str
+    input_sha256: str
+    asset_bytes: bytes
+    ground_truth: P5OcrGroundTruth
+
+
+@dataclass(frozen=True, slots=True)
+class P5OcrBenchmarkCorpus:
+    benchmark_id: str
+    corpus_version: str
+    cases: tuple[P5OcrBenchmarkCase, ...]
+    corpus_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class P5OcrPrediction:
+    case_id: str
+    input_sha256: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class P5OcrPredictionSet:
+    benchmark_id: str
+    prediction_set_id: str
+    prediction_source_kind: str
+    provider_id: str
+    provider_profile: str
+    observed_runtime: bool
+    predictions: tuple[P5OcrPrediction, ...]
+    prediction_set_sha256: str
+
+
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise P5OcrBenchmarkValidationError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _load_json_object(path: Path, *, label: str) -> tuple[dict[str, object], bytes]:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise P5OcrBenchmarkValidationError(f"{label} cannot be read: {path.name}") from exc
+    if len(raw) > _MAX_JSON_BYTES:
+        raise P5OcrBenchmarkValidationError(f"{label} exceeds the JSON size limit")
+    try:
+        decoded = raw.decode("utf-8")
+        value = cast(
+            "object",
+            json.loads(decoded, object_pairs_hook=_reject_duplicate_keys),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise P5OcrBenchmarkValidationError(f"{label} is not strict UTF-8 JSON") from exc
+    if not isinstance(value, dict):
+        raise P5OcrBenchmarkValidationError(f"{label} must be a JSON object")
+    return cast("dict[str, object]", value), raw
+
+
+def _require_exact_keys(
+    value: Mapping[str, object],
+    *,
+    expected: frozenset[str],
+    label: str,
+) -> None:
+    actual = frozenset(value)
+    if actual != expected:
+        missing = sorted(expected - actual)
+        extra = sorted(actual - expected)
+        raise P5OcrBenchmarkValidationError(
+            f"{label} keys are invalid; missing={missing}, extra={extra}"
+        )
+
+
+def _require_string(
+    value: Mapping[str, object],
+    key: str,
+    *,
+    label: str,
+    max_chars: int = 256,
+) -> str:
+    raw = value.get(key)
+    if not isinstance(raw, str) or raw == "" or len(raw) > max_chars:
+        raise P5OcrBenchmarkValidationError(f"{label}.{key} must be a non-empty string")
+    return raw
+
+
+def _require_identifier(value: Mapping[str, object], key: str, *, label: str) -> str:
+    result = _require_string(value, key, label=label, max_chars=128)
+    if _IDENTIFIER_RE.fullmatch(result) is None:
+        raise P5OcrBenchmarkValidationError(f"{label}.{key} is not a safe identifier")
+    return result
+
+
+def _require_sha256(value: Mapping[str, object], key: str, *, label: str) -> str:
+    result = _require_string(value, key, label=label, max_chars=64)
+    if _SHA256_RE.fullmatch(result) is None:
+        raise P5OcrBenchmarkValidationError(f"{label}.{key} is not a lowercase SHA-256")
+    return result
+
+
+def _require_int(value: Mapping[str, object], key: str, *, label: str) -> int:
+    raw = value.get(key)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise P5OcrBenchmarkValidationError(f"{label}.{key} must be an integer")
+    return raw
+
+
+def _require_bool(value: Mapping[str, object], key: str, *, label: str) -> bool:
+    raw = value.get(key)
+    if not isinstance(raw, bool):
+        raise P5OcrBenchmarkValidationError(f"{label}.{key} must be a boolean")
+    return raw
+
+
+def _require_list(value: Mapping[str, object], key: str, *, label: str) -> list[object]:
+    raw = value.get(key)
+    if not isinstance(raw, list):
+        raise P5OcrBenchmarkValidationError(f"{label}.{key} must be a list")
+    return cast("list[object]", raw)
+
+
+def _safe_relative_path(root: Path, raw_path: str, *, label: str) -> Path:
+    pure = PurePosixPath(raw_path)
+    if pure.is_absolute() or ".." in pure.parts or "." in pure.parts or not pure.parts:
+        raise P5OcrBenchmarkValidationError(f"{label} must be a normalized relative path")
+    candidate = root.joinpath(*pure.parts)
+    try:
+        candidate.resolve(strict=False).relative_to(root.resolve(strict=True))
+    except (OSError, ValueError) as exc:
+        raise P5OcrBenchmarkValidationError(f"{label} escapes the corpus root") from exc
+    return candidate
+
+
+def normalize_ocr_text_v1(value: str) -> str:
+    """Apply the closed P5-Q01 text normalization policy."""
+    return " ".join(unicodedata.normalize("NFKC", value).split())
+
+
+def extract_numeric_tokens_v1(value: str) -> tuple[str, ...]:
+    """Extract ordered numeric tokens after P5-Q01 normalization."""
+    return tuple(_NUMERIC_TOKEN_RE.findall(normalize_ocr_text_v1(value)))
+
+
+def levenshtein_distance_v1(reference: Sequence[object], prediction: Sequence[object]) -> int:
+    """Return deterministic edit distance with O(min(n, m)) memory."""
+    if len(reference) < len(prediction):
+        shorter = reference
+        longer = prediction
+    else:
+        shorter = prediction
+        longer = reference
+    previous = list(range(len(shorter) + 1))
+    for longer_index, longer_item in enumerate(longer, start=1):
+        current = [longer_index]
+        for shorter_index, shorter_item in enumerate(shorter, start=1):
+            insertion = current[shorter_index - 1] + 1
+            deletion = previous[shorter_index] + 1
+            substitution = previous[shorter_index - 1] + (longer_item != shorter_item)
+            current.append(min(insertion, deletion, substitution))
+        previous = current
+    return previous[-1]
+
+
+def compute_ocr_text_metrics_v1(reference: str, prediction: str) -> dict[str, object]:
+    """Compute closed CER/WER and numeric exact-match metrics for one case."""
+    normalized_reference = normalize_ocr_text_v1(reference)
+    normalized_prediction = normalize_ocr_text_v1(prediction)
+    if normalized_reference == "":
+        raise P5OcrBenchmarkValidationError("normalized ground truth must not be empty")
+
+    reference_words = normalized_reference.split(" ")
+    prediction_words = normalized_prediction.split(" ") if normalized_prediction else []
+    character_errors = levenshtein_distance_v1(
+        tuple(normalized_reference), tuple(normalized_prediction)
+    )
+    word_errors = levenshtein_distance_v1(reference_words, prediction_words)
+    reference_numbers = extract_numeric_tokens_v1(normalized_reference)
+    prediction_numbers = extract_numeric_tokens_v1(normalized_prediction)
+    numeric_matches = sum((Counter(reference_numbers) & Counter(prediction_numbers)).values())
+    numeric_denominator = max(len(reference_numbers), len(prediction_numbers))
+    numeric_rate: float | None = None
+    if numeric_denominator > 0:
+        numeric_rate = round(numeric_matches / numeric_denominator, 12)
+
+    return {
+        "reference_character_count": len(normalized_reference),
+        "prediction_character_count": len(normalized_prediction),
+        "character_error_count": character_errors,
+        "cer": round(character_errors / len(normalized_reference), 12),
+        "reference_word_count": len(reference_words),
+        "prediction_word_count": len(prediction_words),
+        "word_error_count": word_errors,
+        "wer": round(word_errors / len(reference_words), 12),
+        "reference_numeric_token_count": len(reference_numbers),
+        "prediction_numeric_token_count": len(prediction_numbers),
+        "numeric_exact_token_match_count": numeric_matches,
+        "numeric_exact_token_rate": numeric_rate,
+        "numeric_sequence_exact_match": reference_numbers == prediction_numbers,
+    }
+
+
+def _load_asset(path: Path, *, expected_sha256: str, label: str) -> bytes:
+    try:
+        encoded = path.read_bytes()
+    except OSError as exc:
+        raise P5OcrBenchmarkValidationError(f"{label} cannot be read") from exc
+    if len(encoded) > _MAX_ASSET_BYTES * 2:
+        raise P5OcrBenchmarkValidationError(f"{label} encoded asset exceeds the size limit")
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise P5OcrBenchmarkValidationError(f"{label} is not strict base64") from exc
+    if not decoded or len(decoded) > _MAX_ASSET_BYTES:
+        raise P5OcrBenchmarkValidationError(f"{label} decoded asset size is invalid")
+    if _sha256_bytes(decoded) != expected_sha256:
+        raise P5OcrBenchmarkValidationError(f"{label} SHA-256 does not match corpus.json")
+    _validate_png_bytes(decoded, label=label)
+    return decoded
+
+
+def _validate_png_bytes(value: bytes, *, label: str) -> None:
+    if not value.startswith(_PNG_SIGNATURE):
+        raise P5OcrBenchmarkValidationError(f"{label} is not a PNG image")
+    offset = len(_PNG_SIGNATURE)
+    chunk_index = 0
+    saw_ihdr = False
+    saw_iend = False
+    idat_parts: list[bytes] = []
+    while offset < len(value):
+        if offset + 12 > len(value):
+            raise P5OcrBenchmarkValidationError(f"{label} has a truncated PNG chunk")
+        chunk_length = int.from_bytes(value[offset : offset + 4], byteorder="big")
+        chunk_type = value[offset + 4 : offset + 8]
+        chunk_end = offset + 12 + chunk_length
+        if chunk_length > _MAX_ASSET_BYTES or chunk_end > len(value):
+            raise P5OcrBenchmarkValidationError(f"{label} has an invalid PNG chunk length")
+        chunk_data = value[offset + 8 : offset + 8 + chunk_length]
+        expected_crc = int.from_bytes(value[offset + 8 + chunk_length : chunk_end], byteorder="big")
+        actual_crc = zlib.crc32(chunk_data, zlib.crc32(chunk_type)) & 0xFFFFFFFF
+        if actual_crc != expected_crc:
+            raise P5OcrBenchmarkValidationError(f"{label} has an invalid PNG chunk checksum")
+        if chunk_index == 0 and chunk_type != b"IHDR":
+            raise P5OcrBenchmarkValidationError(f"{label} PNG must start with IHDR")
+        if chunk_type == b"IHDR":
+            if saw_ihdr or chunk_length != 13:
+                raise P5OcrBenchmarkValidationError(f"{label} PNG IHDR is invalid")
+            saw_ihdr = True
+            width = int.from_bytes(chunk_data[0:4], byteorder="big")
+            height = int.from_bytes(chunk_data[4:8], byteorder="big")
+            if not (1 <= width <= _MAX_IMAGE_DIMENSION and 1 <= height <= _MAX_IMAGE_DIMENSION):
+                raise P5OcrBenchmarkValidationError(f"{label} PNG dimensions are outside limits")
+        elif chunk_type == b"IDAT":
+            idat_parts.append(chunk_data)
+        elif chunk_type == b"IEND":
+            if chunk_length != 0 or chunk_end != len(value):
+                raise P5OcrBenchmarkValidationError(f"{label} PNG IEND is invalid")
+            saw_iend = True
+            offset = chunk_end
+            break
+        offset = chunk_end
+        chunk_index += 1
+    if not saw_ihdr or not idat_parts or not saw_iend or offset != len(value):
+        raise P5OcrBenchmarkValidationError(f"{label} PNG structure is incomplete")
+    decompressor = zlib.decompressobj()
+    decompressed_limit = _MAX_ASSET_BYTES * 20
+    try:
+        decompressed = decompressor.decompress(b"".join(idat_parts), decompressed_limit + 1)
+    except zlib.error as exc:
+        raise P5OcrBenchmarkValidationError(f"{label} PNG image data is invalid") from exc
+    if (
+        len(decompressed) > decompressed_limit
+        or decompressor.unconsumed_tail
+        or not decompressor.eof
+        or decompressor.unused_data
+    ):
+        raise P5OcrBenchmarkValidationError(f"{label} PNG image data is incomplete")
+
+
+def _load_ground_truth(
+    path: Path,
+    *,
+    case_id: str,
+    expected_sha256: str,
+) -> P5OcrGroundTruth:
+    value, raw = _load_json_object(path, label=f"ground truth {case_id}")
+    _require_exact_keys(
+        value,
+        expected=frozenset(
+            {
+                "schema_version",
+                "case_id",
+                "language",
+                "document_family",
+                "degradation_profile",
+                "text",
+                "numeric_tokens",
+                "annotation_status",
+            }
+        ),
+        label=f"ground truth {case_id}",
+    )
+    if _require_int(value, "schema_version", label=f"ground truth {case_id}") != 1:
+        raise P5OcrBenchmarkValidationError("ground truth schema_version must be 1")
+    if _require_identifier(value, "case_id", label="ground truth") != case_id:
+        raise P5OcrBenchmarkValidationError(f"ground truth case_id mismatch for {case_id}")
+    annotation_status = _require_string(value, "annotation_status", label="ground truth")
+    if annotation_status != "project_generated_exact_text_v1":
+        raise P5OcrBenchmarkValidationError("ground truth annotation_status is invalid")
+    text = _require_string(
+        value,
+        "text",
+        label=f"ground truth {case_id}",
+        max_chars=_MAX_TEXT_CHARS,
+    )
+    if normalize_ocr_text_v1(text) == "":
+        raise P5OcrBenchmarkValidationError(f"ground truth {case_id} normalizes to empty text")
+    raw_numeric_tokens = _require_list(value, "numeric_tokens", label="ground truth")
+    numeric_tokens: list[str] = []
+    for item in raw_numeric_tokens:
+        if not isinstance(item, str) or item == "":
+            raise P5OcrBenchmarkValidationError("ground truth numeric_tokens are invalid")
+        numeric_tokens.append(item)
+    if tuple(numeric_tokens) != extract_numeric_tokens_v1(text):
+        raise P5OcrBenchmarkValidationError(
+            f"ground truth {case_id} numeric_tokens do not match the closed extractor"
+        )
+    actual_sha256 = _sha256_bytes(raw)
+    if actual_sha256 != expected_sha256:
+        raise P5OcrBenchmarkValidationError(
+            f"ground truth {case_id} SHA-256 does not match corpus.json"
+        )
+    return P5OcrGroundTruth(
+        case_id=case_id,
+        language=_require_identifier(value, "language", label="ground truth"),
+        document_family=_require_identifier(value, "document_family", label="ground truth"),
+        degradation_profile=_require_identifier(value, "degradation_profile", label="ground truth"),
+        text=text,
+        numeric_tokens=tuple(numeric_tokens),
+        sha256=actual_sha256,
+    )
+
+
+def load_p5_ocr_benchmark_corpus_v1(root: Path) -> P5OcrBenchmarkCorpus:
+    """Load and validate the complete versioned P5-Q01 corpus."""
+    corpus_root = root.resolve(strict=True)
+    value, _ = _load_json_object(corpus_root / _CORPUS_FILE_NAME, label="corpus manifest")
+    _require_exact_keys(
+        value,
+        expected=frozenset(
+            {
+                "schema_version",
+                "benchmark_id",
+                "corpus_version",
+                "scope",
+                "normalization_policy",
+                "asset_encoding",
+                "cases",
+                "nonclaims",
+            }
+        ),
+        label="corpus manifest",
+    )
+    if _require_int(value, "schema_version", label="corpus manifest") != 1:
+        raise P5OcrBenchmarkValidationError("corpus schema_version must be 1")
+    benchmark_id = _require_identifier(value, "benchmark_id", label="corpus manifest")
+    if benchmark_id != P5_Q01_BENCHMARK_ID:
+        raise P5OcrBenchmarkValidationError("corpus benchmark_id is invalid")
+    if _require_string(value, "normalization_policy", label="corpus manifest") != (
+        P5_Q01_NORMALIZATION_POLICY
+    ):
+        raise P5OcrBenchmarkValidationError("corpus normalization_policy is invalid")
+    if _require_string(value, "asset_encoding", label="corpus manifest") != "png_base64_v1":
+        raise P5OcrBenchmarkValidationError("corpus asset_encoding is invalid")
+    _require_string(value, "scope", label="corpus manifest", max_chars=512)
+    _require_list(value, "nonclaims", label="corpus manifest")
+    raw_cases = _require_list(value, "cases", label="corpus manifest")
+    if not 1 <= len(raw_cases) <= 100:
+        raise P5OcrBenchmarkValidationError("corpus must contain between 1 and 100 cases")
+
+    cases: list[P5OcrBenchmarkCase] = []
+    seen_case_ids: set[str] = set()
+    seen_paths: set[str] = set()
+    corpus_descriptors: list[dict[str, object]] = []
+    for index, raw_case in enumerate(raw_cases):
+        if not isinstance(raw_case, dict):
+            raise P5OcrBenchmarkValidationError(f"corpus case {index} must be an object")
+        case = cast("dict[str, object]", raw_case)
+        _require_exact_keys(
+            case,
+            expected=frozenset(
+                {
+                    "case_id",
+                    "asset_path",
+                    "ground_truth_path",
+                    "input_sha256",
+                    "ground_truth_sha256",
+                }
+            ),
+            label=f"corpus case {index}",
+        )
+        case_id = _require_identifier(case, "case_id", label=f"corpus case {index}")
+        if case_id in seen_case_ids:
+            raise P5OcrBenchmarkValidationError(f"duplicate corpus case_id: {case_id}")
+        seen_case_ids.add(case_id)
+        asset_relative = _require_string(case, "asset_path", label=f"corpus case {case_id}")
+        truth_relative = _require_string(case, "ground_truth_path", label=f"corpus case {case_id}")
+        if asset_relative in seen_paths or truth_relative in seen_paths:
+            raise P5OcrBenchmarkValidationError("corpus paths must be unique")
+        seen_paths.update((asset_relative, truth_relative))
+        input_sha256 = _require_sha256(case, "input_sha256", label=f"corpus case {case_id}")
+        truth_sha256 = _require_sha256(case, "ground_truth_sha256", label=f"corpus case {case_id}")
+        asset_path = _safe_relative_path(
+            corpus_root, asset_relative, label=f"corpus case {case_id}.asset_path"
+        )
+        truth_path = _safe_relative_path(
+            corpus_root, truth_relative, label=f"corpus case {case_id}.ground_truth_path"
+        )
+        asset_bytes = _load_asset(
+            asset_path, expected_sha256=input_sha256, label=f"corpus asset {case_id}"
+        )
+        ground_truth = _load_ground_truth(
+            truth_path,
+            case_id=case_id,
+            expected_sha256=truth_sha256,
+        )
+        cases.append(
+            P5OcrBenchmarkCase(
+                case_id=case_id,
+                asset_path=asset_relative,
+                ground_truth_path=truth_relative,
+                input_sha256=input_sha256,
+                asset_bytes=asset_bytes,
+                ground_truth=ground_truth,
+            )
+        )
+        corpus_descriptors.append(
+            {
+                "case_id": case_id,
+                "asset_path": asset_relative,
+                "ground_truth_path": truth_relative,
+                "input_sha256": input_sha256,
+                "ground_truth_sha256": truth_sha256,
+            }
+        )
+
+    ordered_cases = tuple(sorted(cases, key=lambda item: item.case_id))
+    if tuple(case.case_id for case in cases) != tuple(case.case_id for case in ordered_cases):
+        raise P5OcrBenchmarkValidationError("corpus cases must be sorted by case_id")
+    corpus_version = _require_string(value, "corpus_version", label="corpus manifest")
+    corpus_identity = {
+        "benchmark_id": benchmark_id,
+        "corpus_version": corpus_version,
+        "normalization_policy": P5_Q01_NORMALIZATION_POLICY,
+        "cases": corpus_descriptors,
+    }
+    return P5OcrBenchmarkCorpus(
+        benchmark_id=benchmark_id,
+        corpus_version=corpus_version,
+        cases=ordered_cases,
+        corpus_sha256=_sha256_bytes(_canonical_json_bytes(corpus_identity)),
+    )
+
+
+def _prediction_set_identity(
+    *,
+    benchmark_id: str,
+    prediction_set_id: str,
+    prediction_source_kind: str,
+    provider_id: str,
+    provider_profile: str,
+    observed_runtime: bool,
+    predictions: Sequence[P5OcrPrediction],
+) -> dict[str, object]:
+    return {
+        "benchmark_id": benchmark_id,
+        "prediction_set_id": prediction_set_id,
+        "prediction_source_kind": prediction_source_kind,
+        "provider_id": provider_id,
+        "provider_profile": provider_profile,
+        "observed_runtime": observed_runtime,
+        "cases": [
+            {
+                "case_id": prediction.case_id,
+                "input_sha256": prediction.input_sha256,
+                "text_sha256": _sha256_bytes(prediction.text.encode("utf-8")),
+            }
+            for prediction in predictions
+        ],
+    }
+
+
+def _build_prediction_set(
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+    prediction_set_id: str,
+    prediction_source_kind: str,
+    provider_id: str,
+    provider_profile: str,
+    observed_runtime: bool,
+    predictions: Sequence[P5OcrPrediction],
+) -> P5OcrPredictionSet:
+    ordered = tuple(sorted(predictions, key=lambda item: item.case_id))
+    expected_ids = tuple(case.case_id for case in corpus.cases)
+    actual_ids = tuple(prediction.case_id for prediction in ordered)
+    if actual_ids != expected_ids:
+        raise P5OcrBenchmarkValidationError(
+            "prediction cases must exactly match corpus cases; "
+            f"expected={expected_ids}, actual={actual_ids}"
+        )
+    corpus_by_id = {case.case_id: case for case in corpus.cases}
+    for prediction in ordered:
+        if len(prediction.text) > _MAX_TEXT_CHARS:
+            raise P5OcrBenchmarkValidationError(
+                f"prediction {prediction.case_id} exceeds the text limit"
+            )
+        if prediction.input_sha256 != corpus_by_id[prediction.case_id].input_sha256:
+            raise P5OcrBenchmarkValidationError(
+                f"prediction {prediction.case_id} input_sha256 does not match the corpus"
+            )
+    identity = _prediction_set_identity(
+        benchmark_id=corpus.benchmark_id,
+        prediction_set_id=prediction_set_id,
+        prediction_source_kind=prediction_source_kind,
+        provider_id=provider_id,
+        provider_profile=provider_profile,
+        observed_runtime=observed_runtime,
+        predictions=ordered,
+    )
+    return P5OcrPredictionSet(
+        benchmark_id=corpus.benchmark_id,
+        prediction_set_id=prediction_set_id,
+        prediction_source_kind=prediction_source_kind,
+        provider_id=provider_id,
+        provider_profile=provider_profile,
+        observed_runtime=observed_runtime,
+        predictions=ordered,
+        prediction_set_sha256=_sha256_bytes(_canonical_json_bytes(identity)),
+    )
+
+
+def load_p5_ocr_prediction_set_v1(
+    path: Path,
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+) -> P5OcrPredictionSet:
+    """Load a portable prediction fixture with exact corpus binding."""
+    value, _ = _load_json_object(path, label="prediction set")
+    _require_exact_keys(
+        value,
+        expected=frozenset(
+            {
+                "schema_version",
+                "benchmark_id",
+                "prediction_set_id",
+                "prediction_source_kind",
+                "provider_id",
+                "provider_profile",
+                "observed_runtime",
+                "cases",
+                "nonclaims",
+            }
+        ),
+        label="prediction set",
+    )
+    if _require_int(value, "schema_version", label="prediction set") != 1:
+        raise P5OcrBenchmarkValidationError("prediction schema_version must be 1")
+    benchmark_id = _require_identifier(value, "benchmark_id", label="prediction set")
+    if benchmark_id != corpus.benchmark_id:
+        raise P5OcrBenchmarkValidationError("prediction benchmark_id does not match corpus")
+    _require_list(value, "nonclaims", label="prediction set")
+    predictions: list[P5OcrPrediction] = []
+    seen: set[str] = set()
+    for index, raw_case in enumerate(_require_list(value, "cases", label="prediction set")):
+        if not isinstance(raw_case, dict):
+            raise P5OcrBenchmarkValidationError(f"prediction case {index} must be an object")
+        case = cast("dict[str, object]", raw_case)
+        _require_exact_keys(
+            case,
+            expected=frozenset({"case_id", "input_sha256", "text"}),
+            label=f"prediction case {index}",
+        )
+        case_id = _require_identifier(case, "case_id", label=f"prediction case {index}")
+        if case_id in seen:
+            raise P5OcrBenchmarkValidationError(f"duplicate prediction case_id: {case_id}")
+        seen.add(case_id)
+        raw_text = case.get("text")
+        if not isinstance(raw_text, str):
+            raise P5OcrBenchmarkValidationError(f"prediction {case_id}.text must be a string")
+        predictions.append(
+            P5OcrPrediction(
+                case_id=case_id,
+                input_sha256=_require_sha256(case, "input_sha256", label="prediction case"),
+                text=raw_text,
+            )
+        )
+    return _build_prediction_set(
+        corpus=corpus,
+        prediction_set_id=_require_identifier(value, "prediction_set_id", label="prediction set"),
+        prediction_source_kind=_require_identifier(
+            value, "prediction_source_kind", label="prediction set"
+        ),
+        provider_id=_require_identifier(value, "provider_id", label="prediction set"),
+        provider_profile=_require_identifier(value, "provider_profile", label="prediction set"),
+        observed_runtime=_require_bool(value, "observed_runtime", label="prediction set"),
+        predictions=predictions,
+    )
+
+
+def build_p5_ocr_prediction_set_from_g02_candidates_v1(
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+    candidates: Mapping[str, Mapping[str, object]],
+    prediction_set_id: str,
+) -> P5OcrPredictionSet:
+    """Convert validated G02 candidate facts into a corpus-bound prediction set."""
+    if _IDENTIFIER_RE.fullmatch(prediction_set_id) is None:
+        raise P5OcrBenchmarkValidationError("prediction_set_id is not a safe identifier")
+    predictions: list[P5OcrPrediction] = []
+    provider_profiles: set[str] = set()
+    for case in corpus.cases:
+        candidate = candidates.get(case.case_id)
+        if candidate is None:
+            raise P5OcrBenchmarkValidationError(f"missing G02 candidate for {case.case_id}")
+        required_values = (
+            ("phase", _G02_PHASE),
+            ("candidate_kind", _G02_CANDIDATE_KIND),
+            ("provider_id", _G02_PROVIDER_ID),
+            ("truth_status", _G02_TRUTH_STATUS),
+            ("input_sha256", case.input_sha256),
+        )
+        for key, expected in required_values:
+            if candidate.get(key) != expected:
+                raise P5OcrBenchmarkValidationError(
+                    f"G02 candidate {case.case_id}.{key} is not bound to accepted G02 facts"
+                )
+        provider_profile = candidate.get("provider_profile")
+        if (
+            not isinstance(provider_profile, str)
+            or _IDENTIFIER_RE.fullmatch(provider_profile) is None
+        ):
+            raise P5OcrBenchmarkValidationError(
+                f"G02 candidate {case.case_id}.provider_profile is invalid"
+            )
+        provider_profiles.add(provider_profile)
+        raw_blocks = candidate.get("blocks")
+        if not isinstance(raw_blocks, list):
+            raise P5OcrBenchmarkValidationError(
+                f"G02 candidate {case.case_id}.blocks must be a list"
+            )
+        block_texts: list[str] = []
+        for block_index, raw_block in enumerate(cast("list[object]", raw_blocks)):
+            if not isinstance(raw_block, dict):
+                raise P5OcrBenchmarkValidationError("G02 candidate block must be an object")
+            block = cast("dict[str, object]", raw_block)
+            if block.get("block_index") != block_index:
+                raise P5OcrBenchmarkValidationError(
+                    "G02 candidate block indexes must be contiguous"
+                )
+            block_text = block.get("text")
+            if not isinstance(block_text, str):
+                raise P5OcrBenchmarkValidationError("G02 candidate block text must be a string")
+            block_texts.append(block_text)
+        predictions.append(
+            P5OcrPrediction(
+                case_id=case.case_id,
+                input_sha256=case.input_sha256,
+                text="\n".join(block_texts),
+            )
+        )
+    extra_ids = sorted(set(candidates) - {case.case_id for case in corpus.cases})
+    if extra_ids:
+        raise P5OcrBenchmarkValidationError(f"unexpected G02 candidate cases: {extra_ids}")
+    if len(provider_profiles) != 1:
+        raise P5OcrBenchmarkValidationError("G02 candidates must use one provider_profile")
+    return _build_prediction_set(
+        corpus=corpus,
+        prediction_set_id=prediction_set_id,
+        prediction_source_kind="p5_g02_candidate",
+        provider_id=_G02_PROVIDER_ID,
+        provider_profile=next(iter(provider_profiles)),
+        observed_runtime=True,
+        predictions=predictions,
+    )
+
+
+def build_p5_ocr_benchmark_report_v1(
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+    prediction_set: P5OcrPredictionSet,
+) -> dict[str, object]:
+    """Build a text-free, path-free, deterministic OCR quality report."""
+    if prediction_set.benchmark_id != corpus.benchmark_id:
+        raise P5OcrBenchmarkValidationError("prediction set does not target this corpus")
+    prediction_by_id = {prediction.case_id: prediction for prediction in prediction_set.predictions}
+    case_reports: list[dict[str, object]] = []
+    total_character_errors = 0
+    total_reference_characters = 0
+    total_word_errors = 0
+    total_reference_words = 0
+    total_numeric_matches = 0
+    total_reference_numbers = 0
+    total_prediction_numbers = 0
+    numeric_applicable_cases = 0
+    numeric_exact_cases = 0
+    for case in corpus.cases:
+        prediction = prediction_by_id.get(case.case_id)
+        if prediction is None:
+            raise P5OcrBenchmarkValidationError(f"missing prediction for {case.case_id}")
+        metrics = compute_ocr_text_metrics_v1(case.ground_truth.text, prediction.text)
+        expected_numbers = case.ground_truth.numeric_tokens
+        if metrics["reference_numeric_token_count"] != len(expected_numbers):
+            raise P5OcrBenchmarkValidationError("ground-truth numeric annotation drift detected")
+        total_character_errors += cast("int", metrics["character_error_count"])
+        total_reference_characters += cast("int", metrics["reference_character_count"])
+        total_word_errors += cast("int", metrics["word_error_count"])
+        total_reference_words += cast("int", metrics["reference_word_count"])
+        numeric_matches = cast("int", metrics["numeric_exact_token_match_count"])
+        reference_numbers = cast("int", metrics["reference_numeric_token_count"])
+        prediction_numbers = cast("int", metrics["prediction_numeric_token_count"])
+        total_numeric_matches += numeric_matches
+        total_reference_numbers += reference_numbers
+        total_prediction_numbers += prediction_numbers
+        if reference_numbers > 0 or prediction_numbers > 0:
+            numeric_applicable_cases += 1
+            if cast("bool", metrics["numeric_sequence_exact_match"]):
+                numeric_exact_cases += 1
+        case_reports.append(
+            {
+                "case_id": case.case_id,
+                "language": case.ground_truth.language,
+                "document_family": case.ground_truth.document_family,
+                "degradation_profile": case.ground_truth.degradation_profile,
+                "input_sha256": case.input_sha256,
+                "ground_truth_sha256": case.ground_truth.sha256,
+                "prediction_text_sha256": _sha256_bytes(prediction.text.encode("utf-8")),
+                "metrics": metrics,
+            }
+        )
+    numeric_denominator = max(total_reference_numbers, total_prediction_numbers)
+    aggregate_numeric_rate: float | None = None
+    if numeric_denominator > 0:
+        aggregate_numeric_rate = round(total_numeric_matches / numeric_denominator, 12)
+    numeric_case_rate: float | None = None
+    if numeric_applicable_cases > 0:
+        numeric_case_rate = round(numeric_exact_cases / numeric_applicable_cases, 12)
+    return {
+        "schema_version": P5_Q01_REPORT_SCHEMA_VERSION,
+        "gate_id": P5_Q01_GATE_ID,
+        "benchmark_id": corpus.benchmark_id,
+        "corpus_version": corpus.corpus_version,
+        "corpus_sha256": corpus.corpus_sha256,
+        "prediction_set_id": prediction_set.prediction_set_id,
+        "prediction_set_sha256": prediction_set.prediction_set_sha256,
+        "prediction_source": {
+            "kind": prediction_set.prediction_source_kind,
+            "provider_id": prediction_set.provider_id,
+            "provider_profile": prediction_set.provider_profile,
+            "observed_runtime": prediction_set.observed_runtime,
+        },
+        "metric_contract": {
+            "normalization_policy": P5_Q01_NORMALIZATION_POLICY,
+            "cer": "levenshtein_char_errors_divided_by_reference_characters",
+            "wer": "levenshtein_word_errors_divided_by_reference_words",
+            "numeric_exact_token_rate": (
+                "multiset_exact_matches_divided_by_max_reference_or_prediction_numeric_tokens"
+            ),
+            "numeric_sequence_exact_case_rate": (
+                "exact_ordered_numeric_sequence_cases_divided_by_numeric_applicable_cases"
+            ),
+            "rate_rounding_decimal_places": 12,
+        },
+        "case_count": len(case_reports),
+        "cases": case_reports,
+        "aggregate": {
+            "reference_character_count": total_reference_characters,
+            "character_error_count": total_character_errors,
+            "cer": round(total_character_errors / total_reference_characters, 12),
+            "reference_word_count": total_reference_words,
+            "word_error_count": total_word_errors,
+            "wer": round(total_word_errors / total_reference_words, 12),
+            "reference_numeric_token_count": total_reference_numbers,
+            "prediction_numeric_token_count": total_prediction_numbers,
+            "numeric_exact_token_match_count": total_numeric_matches,
+            "numeric_exact_token_rate": aggregate_numeric_rate,
+            "numeric_applicable_case_count": numeric_applicable_cases,
+            "numeric_sequence_exact_case_count": numeric_exact_cases,
+            "numeric_sequence_exact_case_rate": numeric_case_rate,
+        },
+        "thresholds_defined": False,
+        "quality_gate_status": "metrics_only_no_acceptance_threshold",
+        "nonclaims": list(_REPORT_NONCLAIMS),
+    }
+
+
+def write_p5_ocr_benchmark_report_v1(
+    *,
+    output_path: Path,
+    report: Mapping[str, object],
+) -> Path:
+    """Persist one canonical UTF-8 report with a trailing newline."""
+    if report.get("gate_id") != P5_Q01_GATE_ID:
+        raise P5OcrBenchmarkValidationError("report gate_id is invalid")
+    if report.get("thresholds_defined") is not False:
+        raise P5OcrBenchmarkValidationError("P5-Q01 reports must not define quality thresholds")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(_canonical_json_bytes(report))
+    return output_path
+
+
+def _build_cli_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Build the deterministic P5-Q01 OCR report")
+    parser.add_argument("--corpus-root", type=Path, default=P5_Q01_DEFAULT_CORPUS_ROOT)
+    parser.add_argument("--predictions", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_cli_parser().parse_args(argv)
+    corpus = load_p5_ocr_benchmark_corpus_v1(cast("Path", args.corpus_root))
+    predictions = load_p5_ocr_prediction_set_v1(cast("Path", args.predictions), corpus=corpus)
+    report = build_p5_ocr_benchmark_report_v1(corpus=corpus, prediction_set=predictions)
+    write_p5_ocr_benchmark_report_v1(output_path=cast("Path", args.output), report=report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = [
+    "P5OcrBenchmarkCase",
+    "P5OcrBenchmarkCorpus",
+    "P5OcrBenchmarkValidationError",
+    "P5OcrGroundTruth",
+    "P5OcrPrediction",
+    "P5OcrPredictionSet",
+    "P5_Q01_BENCHMARK_ID",
+    "P5_Q01_DEFAULT_CORPUS_ROOT",
+    "P5_Q01_GATE_ID",
+    "build_p5_ocr_benchmark_report_v1",
+    "build_p5_ocr_prediction_set_from_g02_candidates_v1",
+    "compute_ocr_text_metrics_v1",
+    "extract_numeric_tokens_v1",
+    "levenshtein_distance_v1",
+    "load_p5_ocr_benchmark_corpus_v1",
+    "load_p5_ocr_prediction_set_v1",
+    "normalize_ocr_text_v1",
+    "write_p5_ocr_benchmark_report_v1",
+]

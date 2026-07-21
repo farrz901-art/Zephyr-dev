@@ -1,0 +1,10 @@
+{
+  "annotation_status": "project_generated_exact_text_v1",
+  "case_id": "clean_prose_en",
+  "degradation_profile": "clean",
+  "document_family": "prose",
+  "language": "en",
+  "numeric_tokens": [],
+  "schema_version": 1,
+  "text": "Zephyr OCR benchmark verifies deterministic text metrics."
+}
