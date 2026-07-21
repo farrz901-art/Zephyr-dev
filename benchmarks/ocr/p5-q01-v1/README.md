@@ -15,9 +15,15 @@ than establish provider quality authority.
 - SHA-256 binding from corpus manifest to decoded PNG bytes and ground-truth files.
 
 Image assets are checked in as strict base64-encoded PNG files so the corpus stays textual and
-portable. The benchmark loader decodes the bytes, validates PNG chunk CRCs, structure, dimensions,
-and bounded compressed image data, and verifies the decoded-byte hash before use. Those decoded bytes can be supplied unchanged to the
-accepted P5-G02 candidate gate in a separately authorized observed-runtime run.
+portable. The benchmark loader decodes the bytes, validates PNG chunk CRCs, closed color modes,
+non-interlaced scanline length/filter semantics, dimensions, bounded decoded image data, and the
+decoded-byte hash. The degraded fixture additionally proves an 8-bit grayscale, multi-level,
+bounded low-contrast pixel profile. Those decoded bytes can be supplied unchanged to the accepted
+P5-G02 candidate gate in a separately authorized observed-runtime run.
+
+An observed-runtime report requires a complete G02 request/result observation. Q01 reuses G02's
+four-plane binding validator; a detached or hand-built candidate mapping cannot establish observed
+runtime evidence.
 
 ## Reproduction
 

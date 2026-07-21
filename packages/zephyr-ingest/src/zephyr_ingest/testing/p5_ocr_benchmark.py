@@ -14,6 +14,18 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
+from uns_stream.paddleocr_candidate import PADDLEOCR_V5_PROFILE
+from zephyr_ingest._internal.p5_paddleocr_candidate import (
+    P5_PADDLEOCR_PROVIDER_ID,
+    P5PaddleOcrRequest,
+    validate_p5_paddleocr_result_binding_v1,
+)
+from zephyr_ingest._internal.p5_provider_gate import (
+    P5ProviderGateResult,
+    P5ProviderGateValidationError,
+    to_json_safe_p5_provider_payload_v1,
+)
+
 P5_Q01_GATE_ID: Final[str] = "Kernel-P-Phase5-P5-Q01"
 P5_Q01_BENCHMARK_ID: Final[str] = "p5-q01-ocr-min-v1"
 P5_Q01_REPORT_SCHEMA_VERSION: Final[int] = 1
@@ -27,16 +39,15 @@ _MAX_JSON_BYTES: Final[int] = 1_000_000
 _MAX_ASSET_BYTES: Final[int] = 2_000_000
 _MAX_TEXT_CHARS: Final[int] = 100_000
 _MAX_IMAGE_DIMENSION: Final[int] = 4096
+_MAX_DECOMPRESSED_IMAGE_BYTES: Final[int] = 64 * 1024 * 1024
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
 _NUMERIC_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
     r"(?<![A-Za-z0-9])(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|[-+]?\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9])"
 )
 _PNG_SIGNATURE: Final[bytes] = b"\x89PNG\r\n\x1a\n"
-_G02_PHASE: Final[str] = "Kernel-P-Phase5-P5-G02"
-_G02_CANDIDATE_KIND: Final[str] = "ppocrv5_ocr_blocks"
-_G02_PROVIDER_ID: Final[str] = "paddleocr-ppocrv5-local"
-_G02_TRUTH_STATUS: Final[str] = "candidate_not_truth"
+_METRIC_FIXTURE_SOURCE_KIND: Final[str] = "metric_fixture"
+_G02_PREDICTION_SOURCE_KIND: Final[str] = "p5_g02_candidate"
 _REPORT_NONCLAIMS: Final[tuple[str, ...]] = (
     "ocr_quality_authority_not_claimed",
     "production_ocr_not_claimed",
@@ -96,6 +107,23 @@ class P5OcrPredictionSet:
     observed_runtime: bool
     predictions: tuple[P5OcrPrediction, ...]
     prediction_set_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class P5OcrG02Observation:
+    """One complete G02 request/result pair bound to a benchmark case."""
+
+    request: P5PaddleOcrRequest
+    result: P5ProviderGateResult
+
+
+@dataclass(frozen=True, slots=True)
+class _PngFacts:
+    bit_depth: int
+    color_type: int
+    min_luma: int | None
+    max_luma: int | None
+    distinct_luma_count: int | None
 
 
 def _sha256_bytes(value: bytes) -> str:
@@ -278,7 +306,7 @@ def compute_ocr_text_metrics_v1(reference: str, prediction: str) -> dict[str, ob
     }
 
 
-def _load_asset(path: Path, *, expected_sha256: str, label: str) -> bytes:
+def _load_asset(path: Path, *, expected_sha256: str, label: str) -> tuple[bytes, _PngFacts]:
     try:
         encoded = path.read_bytes()
     except OSError as exc:
@@ -293,18 +321,73 @@ def _load_asset(path: Path, *, expected_sha256: str, label: str) -> bytes:
         raise P5OcrBenchmarkValidationError(f"{label} decoded asset size is invalid")
     if _sha256_bytes(decoded) != expected_sha256:
         raise P5OcrBenchmarkValidationError(f"{label} SHA-256 does not match corpus.json")
-    _validate_png_bytes(decoded, label=label)
-    return decoded
+    return decoded, _validate_png_bytes(decoded, label=label)
 
 
-def _validate_png_bytes(value: bytes, *, label: str) -> None:
+def _paeth_predictor(left: int, above: int, upper_left: int) -> int:
+    prediction = left + above - upper_left
+    left_distance = abs(prediction - left)
+    above_distance = abs(prediction - above)
+    upper_left_distance = abs(prediction - upper_left)
+    if left_distance <= above_distance and left_distance <= upper_left_distance:
+        return left
+    if above_distance <= upper_left_distance:
+        return above
+    return upper_left
+
+
+def _decode_png_scanlines(
+    value: bytes,
+    *,
+    height: int,
+    row_bytes: int,
+    bytes_per_pixel: int,
+    label: str,
+) -> tuple[bytes, ...]:
+    rows: list[bytes] = []
+    previous = bytes(row_bytes)
+    offset = 0
+    for _ in range(height):
+        filter_type = value[offset]
+        if filter_type > 4:
+            raise P5OcrBenchmarkValidationError(f"{label} PNG row filter is invalid")
+        encoded = value[offset + 1 : offset + 1 + row_bytes]
+        decoded = bytearray(row_bytes)
+        for index, raw_byte in enumerate(encoded):
+            left = decoded[index - bytes_per_pixel] if index >= bytes_per_pixel else 0
+            above = previous[index]
+            upper_left = previous[index - bytes_per_pixel] if index >= bytes_per_pixel else 0
+            if filter_type == 0:
+                predictor = 0
+            elif filter_type == 1:
+                predictor = left
+            elif filter_type == 2:
+                predictor = above
+            elif filter_type == 3:
+                predictor = (left + above) // 2
+            else:
+                predictor = _paeth_predictor(left, above, upper_left)
+            decoded[index] = (raw_byte + predictor) & 0xFF
+        row = bytes(decoded)
+        rows.append(row)
+        previous = row
+        offset += row_bytes + 1
+    return tuple(rows)
+
+
+def _validate_png_bytes(value: bytes, *, label: str) -> _PngFacts:
     if not value.startswith(_PNG_SIGNATURE):
         raise P5OcrBenchmarkValidationError(f"{label} is not a PNG image")
     offset = len(_PNG_SIGNATURE)
     chunk_index = 0
     saw_ihdr = False
     saw_iend = False
+    saw_non_idat_after_idat = False
     idat_parts: list[bytes] = []
+    width = 0
+    height = 0
+    bit_depth = 0
+    color_type = 0
     while offset < len(value):
         if offset + 12 > len(value):
             raise P5OcrBenchmarkValidationError(f"{label} has a truncated PNG chunk")
@@ -328,7 +411,26 @@ def _validate_png_bytes(value: bytes, *, label: str) -> None:
             height = int.from_bytes(chunk_data[4:8], byteorder="big")
             if not (1 <= width <= _MAX_IMAGE_DIMENSION and 1 <= height <= _MAX_IMAGE_DIMENSION):
                 raise P5OcrBenchmarkValidationError(f"{label} PNG dimensions are outside limits")
+            bit_depth = chunk_data[8]
+            color_type = chunk_data[9]
+            allowed_bit_depths = {
+                0: frozenset({1, 2, 4, 8, 16}),
+                2: frozenset({8, 16}),
+                4: frozenset({8, 16}),
+                6: frozenset({8, 16}),
+            }
+            if (
+                color_type not in allowed_bit_depths
+                or bit_depth not in allowed_bit_depths[color_type]
+            ):
+                raise P5OcrBenchmarkValidationError(f"{label} PNG color mode is unsupported")
+            if chunk_data[10] != 0 or chunk_data[11] != 0 or chunk_data[12] != 0:
+                raise P5OcrBenchmarkValidationError(
+                    f"{label} PNG compression, filter, or interlace mode is unsupported"
+                )
         elif chunk_type == b"IDAT":
+            if not saw_ihdr or saw_non_idat_after_idat:
+                raise P5OcrBenchmarkValidationError(f"{label} PNG IDAT ordering is invalid")
             idat_parts.append(chunk_data)
         elif chunk_type == b"IEND":
             if chunk_length != 0 or chunk_end != len(value):
@@ -336,23 +438,80 @@ def _validate_png_bytes(value: bytes, *, label: str) -> None:
             saw_iend = True
             offset = chunk_end
             break
+        elif idat_parts:
+            saw_non_idat_after_idat = True
         offset = chunk_end
         chunk_index += 1
     if not saw_ihdr or not idat_parts or not saw_iend or offset != len(value):
         raise P5OcrBenchmarkValidationError(f"{label} PNG structure is incomplete")
+    samples_per_pixel = {0: 1, 2: 3, 4: 2, 6: 4}[color_type]
+    bits_per_pixel = samples_per_pixel * bit_depth
+    row_bytes = (width * bits_per_pixel + 7) // 8
+    expected_decompressed_bytes = height * (row_bytes + 1)
+    if expected_decompressed_bytes > _MAX_DECOMPRESSED_IMAGE_BYTES:
+        raise P5OcrBenchmarkValidationError(f"{label} PNG decoded image exceeds the size limit")
     decompressor = zlib.decompressobj()
-    decompressed_limit = _MAX_ASSET_BYTES * 20
     try:
-        decompressed = decompressor.decompress(b"".join(idat_parts), decompressed_limit + 1)
+        decompressed = decompressor.decompress(
+            b"".join(idat_parts), expected_decompressed_bytes + 1
+        )
     except zlib.error as exc:
         raise P5OcrBenchmarkValidationError(f"{label} PNG image data is invalid") from exc
     if (
-        len(decompressed) > decompressed_limit
+        len(decompressed) != expected_decompressed_bytes
         or decompressor.unconsumed_tail
         or not decompressor.eof
         or decompressor.unused_data
     ):
-        raise P5OcrBenchmarkValidationError(f"{label} PNG image data is incomplete")
+        raise P5OcrBenchmarkValidationError(f"{label} PNG scanline data is invalid")
+    bytes_per_pixel = max(1, (bits_per_pixel + 7) // 8)
+    rows = _decode_png_scanlines(
+        decompressed,
+        height=height,
+        row_bytes=row_bytes,
+        bytes_per_pixel=bytes_per_pixel,
+        label=label,
+    )
+    if color_type == 0 and bit_depth == 8:
+        luma_values = {value for row in rows for value in row}
+        return _PngFacts(
+            bit_depth=bit_depth,
+            color_type=color_type,
+            min_luma=min(luma_values),
+            max_luma=max(luma_values),
+            distinct_luma_count=len(luma_values),
+        )
+    return _PngFacts(
+        bit_depth=bit_depth,
+        color_type=color_type,
+        min_luma=None,
+        max_luma=None,
+        distinct_luma_count=None,
+    )
+
+
+def _validate_degradation_profile(
+    *,
+    case_id: str,
+    degradation_profile: str,
+    png_facts: _PngFacts,
+) -> None:
+    if degradation_profile != "mild_blur_low_contrast":
+        return
+    if (
+        png_facts.bit_depth != 8
+        or png_facts.color_type != 0
+        or png_facts.min_luma is None
+        or png_facts.max_luma is None
+        or png_facts.distinct_luma_count is None
+        or png_facts.min_luma <= 0
+        or png_facts.max_luma >= 255
+        or not 20 <= png_facts.max_luma - png_facts.min_luma <= 180
+        or png_facts.distinct_luma_count < 16
+    ):
+        raise P5OcrBenchmarkValidationError(
+            f"corpus asset {case_id} does not match mild_blur_low_contrast image facts"
+        )
 
 
 def _load_ground_truth(
@@ -494,13 +653,18 @@ def load_p5_ocr_benchmark_corpus_v1(root: Path) -> P5OcrBenchmarkCorpus:
         truth_path = _safe_relative_path(
             corpus_root, truth_relative, label=f"corpus case {case_id}.ground_truth_path"
         )
-        asset_bytes = _load_asset(
-            asset_path, expected_sha256=input_sha256, label=f"corpus asset {case_id}"
-        )
         ground_truth = _load_ground_truth(
             truth_path,
             case_id=case_id,
             expected_sha256=truth_sha256,
+        )
+        asset_bytes, png_facts = _load_asset(
+            asset_path, expected_sha256=input_sha256, label=f"corpus asset {case_id}"
+        )
+        _validate_degradation_profile(
+            case_id=case_id,
+            degradation_profile=ground_truth.degradation_profile,
+            png_facts=png_facts,
         )
         cases.append(
             P5OcrBenchmarkCase(
@@ -568,6 +732,86 @@ def _prediction_set_identity(
     }
 
 
+def _validate_prediction_source_fields(
+    *,
+    prediction_source_kind: str,
+    provider_id: str,
+    provider_profile: str,
+    observed_runtime: bool,
+) -> None:
+    if prediction_source_kind == _METRIC_FIXTURE_SOURCE_KIND:
+        if observed_runtime or provider_id != "fixture-non-provider":
+            raise P5OcrBenchmarkValidationError(
+                "metric fixtures cannot claim observed provider runtime"
+            )
+        return
+    if prediction_source_kind == _G02_PREDICTION_SOURCE_KIND:
+        if (
+            not observed_runtime
+            or provider_id != P5_PADDLEOCR_PROVIDER_ID
+            or provider_profile != PADDLEOCR_V5_PROFILE
+        ):
+            raise P5OcrBenchmarkValidationError(
+                "G02 predictions require the accepted provider profile and observed runtime"
+            )
+        return
+    raise P5OcrBenchmarkValidationError("prediction_source_kind is outside the closed Q01 set")
+
+
+def _validate_prediction_set(
+    *,
+    corpus: P5OcrBenchmarkCorpus,
+    prediction_set: P5OcrPredictionSet,
+) -> None:
+    if prediction_set.benchmark_id != corpus.benchmark_id:
+        raise P5OcrBenchmarkValidationError("prediction set does not target this corpus")
+    for label, value in (
+        ("prediction_set_id", prediction_set.prediction_set_id),
+        ("prediction_source_kind", prediction_set.prediction_source_kind),
+        ("provider_id", prediction_set.provider_id),
+        ("provider_profile", prediction_set.provider_profile),
+    ):
+        raw_value = cast("object", value)
+        if not isinstance(raw_value, str) or _IDENTIFIER_RE.fullmatch(raw_value) is None:
+            raise P5OcrBenchmarkValidationError(f"{label} is not a safe identifier")
+    if type(prediction_set.observed_runtime) is not bool:
+        raise P5OcrBenchmarkValidationError("observed_runtime must be a boolean")
+    _validate_prediction_source_fields(
+        prediction_source_kind=prediction_set.prediction_source_kind,
+        provider_id=prediction_set.provider_id,
+        provider_profile=prediction_set.provider_profile,
+        observed_runtime=prediction_set.observed_runtime,
+    )
+    expected_ids = tuple(case.case_id for case in corpus.cases)
+    actual_ids = tuple(prediction.case_id for prediction in prediction_set.predictions)
+    if actual_ids != expected_ids:
+        raise P5OcrBenchmarkValidationError(
+            "prediction cases must exactly match corpus cases; "
+            f"expected={expected_ids}, actual={actual_ids}"
+        )
+    corpus_by_id = {case.case_id: case for case in corpus.cases}
+    for prediction in prediction_set.predictions:
+        raw_text = cast("object", prediction.text)
+        if not isinstance(raw_text, str) or len(raw_text) > _MAX_TEXT_CHARS:
+            raise P5OcrBenchmarkValidationError(f"prediction {prediction.case_id} text is invalid")
+        if prediction.input_sha256 != corpus_by_id[prediction.case_id].input_sha256:
+            raise P5OcrBenchmarkValidationError(
+                f"prediction {prediction.case_id} input_sha256 does not match the corpus"
+            )
+    identity = _prediction_set_identity(
+        benchmark_id=prediction_set.benchmark_id,
+        prediction_set_id=prediction_set.prediction_set_id,
+        prediction_source_kind=prediction_set.prediction_source_kind,
+        provider_id=prediction_set.provider_id,
+        provider_profile=prediction_set.provider_profile,
+        observed_runtime=prediction_set.observed_runtime,
+        predictions=prediction_set.predictions,
+    )
+    expected_sha256 = _sha256_bytes(_canonical_json_bytes(identity))
+    if prediction_set.prediction_set_sha256 != expected_sha256:
+        raise P5OcrBenchmarkValidationError("prediction_set_sha256 does not match its content")
+
+
 def _build_prediction_set(
     *,
     corpus: P5OcrBenchmarkCorpus,
@@ -578,6 +822,22 @@ def _build_prediction_set(
     observed_runtime: bool,
     predictions: Sequence[P5OcrPrediction],
 ) -> P5OcrPredictionSet:
+    for label, value in (
+        ("prediction_set_id", prediction_set_id),
+        ("prediction_source_kind", prediction_source_kind),
+        ("provider_id", provider_id),
+        ("provider_profile", provider_profile),
+    ):
+        if _IDENTIFIER_RE.fullmatch(value) is None:
+            raise P5OcrBenchmarkValidationError(f"{label} is not a safe identifier")
+    if type(observed_runtime) is not bool:
+        raise P5OcrBenchmarkValidationError("observed_runtime must be a boolean")
+    _validate_prediction_source_fields(
+        prediction_source_kind=prediction_source_kind,
+        provider_id=provider_id,
+        provider_profile=provider_profile,
+        observed_runtime=observed_runtime,
+    )
     ordered = tuple(sorted(predictions, key=lambda item: item.case_id))
     expected_ids = tuple(case.case_id for case in corpus.cases)
     actual_ids = tuple(prediction.case_id for prediction in ordered)
@@ -605,7 +865,7 @@ def _build_prediction_set(
         observed_runtime=observed_runtime,
         predictions=ordered,
     )
-    return P5OcrPredictionSet(
+    result = P5OcrPredictionSet(
         benchmark_id=corpus.benchmark_id,
         prediction_set_id=prediction_set_id,
         prediction_source_kind=prediction_source_kind,
@@ -615,6 +875,8 @@ def _build_prediction_set(
         predictions=ordered,
         prediction_set_sha256=_sha256_bytes(_canonical_json_bytes(identity)),
     )
+    _validate_prediction_set(corpus=corpus, prediction_set=result)
+    return result
 
 
 def load_p5_ocr_prediction_set_v1(
@@ -685,60 +947,42 @@ def load_p5_ocr_prediction_set_v1(
     )
 
 
-def build_p5_ocr_prediction_set_from_g02_candidates_v1(
+def build_p5_ocr_prediction_set_from_g02_observations_v1(
     *,
     corpus: P5OcrBenchmarkCorpus,
-    candidates: Mapping[str, Mapping[str, object]],
+    observations: Mapping[str, P5OcrG02Observation],
     prediction_set_id: str,
 ) -> P5OcrPredictionSet:
-    """Convert validated G02 candidate facts into a corpus-bound prediction set."""
+    """Convert fully validated G02 request/results into a corpus-bound prediction set."""
     if _IDENTIFIER_RE.fullmatch(prediction_set_id) is None:
         raise P5OcrBenchmarkValidationError("prediction_set_id is not a safe identifier")
     predictions: list[P5OcrPrediction] = []
     provider_profiles: set[str] = set()
     for case in corpus.cases:
-        candidate = candidates.get(case.case_id)
-        if candidate is None:
-            raise P5OcrBenchmarkValidationError(f"missing G02 candidate for {case.case_id}")
-        required_values = (
-            ("phase", _G02_PHASE),
-            ("candidate_kind", _G02_CANDIDATE_KIND),
-            ("provider_id", _G02_PROVIDER_ID),
-            ("truth_status", _G02_TRUTH_STATUS),
-            ("input_sha256", case.input_sha256),
-        )
-        for key, expected in required_values:
-            if candidate.get(key) != expected:
-                raise P5OcrBenchmarkValidationError(
-                    f"G02 candidate {case.case_id}.{key} is not bound to accepted G02 facts"
-                )
-        provider_profile = candidate.get("provider_profile")
-        if (
-            not isinstance(provider_profile, str)
-            or _IDENTIFIER_RE.fullmatch(provider_profile) is None
-        ):
+        observation = observations.get(case.case_id)
+        if observation is None:
+            raise P5OcrBenchmarkValidationError(f"missing G02 observation for {case.case_id}")
+        if observation.request.image_bytes != case.asset_bytes:
             raise P5OcrBenchmarkValidationError(
-                f"G02 candidate {case.case_id}.provider_profile is invalid"
+                f"G02 observation {case.case_id} does not contain the corpus image bytes"
             )
+        try:
+            validate_p5_paddleocr_result_binding_v1(
+                request=observation.request,
+                result=observation.result,
+            )
+            candidate = to_json_safe_p5_provider_payload_v1(observation.result.candidate_payload)
+        except P5ProviderGateValidationError as exc:
+            raise P5OcrBenchmarkValidationError(
+                f"G02 observation {case.case_id} failed accepted result binding"
+            ) from exc
+        provider_profile = cast("str", candidate["provider_profile"])
         provider_profiles.add(provider_profile)
-        raw_blocks = candidate.get("blocks")
-        if not isinstance(raw_blocks, list):
-            raise P5OcrBenchmarkValidationError(
-                f"G02 candidate {case.case_id}.blocks must be a list"
-            )
+        raw_blocks = cast("list[object]", candidate["blocks"])
         block_texts: list[str] = []
-        for block_index, raw_block in enumerate(cast("list[object]", raw_blocks)):
-            if not isinstance(raw_block, dict):
-                raise P5OcrBenchmarkValidationError("G02 candidate block must be an object")
+        for raw_block in raw_blocks:
             block = cast("dict[str, object]", raw_block)
-            if block.get("block_index") != block_index:
-                raise P5OcrBenchmarkValidationError(
-                    "G02 candidate block indexes must be contiguous"
-                )
-            block_text = block.get("text")
-            if not isinstance(block_text, str):
-                raise P5OcrBenchmarkValidationError("G02 candidate block text must be a string")
-            block_texts.append(block_text)
+            block_texts.append(cast("str", block["text"]))
         predictions.append(
             P5OcrPrediction(
                 case_id=case.case_id,
@@ -746,16 +990,16 @@ def build_p5_ocr_prediction_set_from_g02_candidates_v1(
                 text="\n".join(block_texts),
             )
         )
-    extra_ids = sorted(set(candidates) - {case.case_id for case in corpus.cases})
+    extra_ids = sorted(set(observations) - {case.case_id for case in corpus.cases})
     if extra_ids:
-        raise P5OcrBenchmarkValidationError(f"unexpected G02 candidate cases: {extra_ids}")
+        raise P5OcrBenchmarkValidationError(f"unexpected G02 observation cases: {extra_ids}")
     if len(provider_profiles) != 1:
         raise P5OcrBenchmarkValidationError("G02 candidates must use one provider_profile")
     return _build_prediction_set(
         corpus=corpus,
         prediction_set_id=prediction_set_id,
-        prediction_source_kind="p5_g02_candidate",
-        provider_id=_G02_PROVIDER_ID,
+        prediction_source_kind=_G02_PREDICTION_SOURCE_KIND,
+        provider_id=P5_PADDLEOCR_PROVIDER_ID,
         provider_profile=next(iter(provider_profiles)),
         observed_runtime=True,
         predictions=predictions,
@@ -768,8 +1012,7 @@ def build_p5_ocr_benchmark_report_v1(
     prediction_set: P5OcrPredictionSet,
 ) -> dict[str, object]:
     """Build a text-free, path-free, deterministic OCR quality report."""
-    if prediction_set.benchmark_id != corpus.benchmark_id:
-        raise P5OcrBenchmarkValidationError("prediction set does not target this corpus")
+    _validate_prediction_set(corpus=corpus, prediction_set=prediction_set)
     prediction_by_id = {prediction.case_id: prediction for prediction in prediction_set.predictions}
     case_reports: list[dict[str, object]] = []
     total_character_errors = 0
@@ -874,13 +1117,14 @@ def build_p5_ocr_benchmark_report_v1(
 def write_p5_ocr_benchmark_report_v1(
     *,
     output_path: Path,
-    report: Mapping[str, object],
+    corpus: P5OcrBenchmarkCorpus,
+    prediction_set: P5OcrPredictionSet,
 ) -> Path:
-    """Persist one canonical UTF-8 report with a trailing newline."""
-    if report.get("gate_id") != P5_Q01_GATE_ID:
-        raise P5OcrBenchmarkValidationError("report gate_id is invalid")
-    if report.get("thresholds_defined") is not False:
-        raise P5OcrBenchmarkValidationError("P5-Q01 reports must not define quality thresholds")
+    """Build and persist one canonical report from validated source objects."""
+    report = build_p5_ocr_benchmark_report_v1(
+        corpus=corpus,
+        prediction_set=prediction_set,
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_bytes(_canonical_json_bytes(report))
     return output_path
@@ -898,8 +1142,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_cli_parser().parse_args(argv)
     corpus = load_p5_ocr_benchmark_corpus_v1(cast("Path", args.corpus_root))
     predictions = load_p5_ocr_prediction_set_v1(cast("Path", args.predictions), corpus=corpus)
-    report = build_p5_ocr_benchmark_report_v1(corpus=corpus, prediction_set=predictions)
-    write_p5_ocr_benchmark_report_v1(output_path=cast("Path", args.output), report=report)
+    write_p5_ocr_benchmark_report_v1(
+        output_path=cast("Path", args.output),
+        corpus=corpus,
+        prediction_set=predictions,
+    )
     return 0
 
 
@@ -911,6 +1158,7 @@ __all__ = [
     "P5OcrBenchmarkCase",
     "P5OcrBenchmarkCorpus",
     "P5OcrBenchmarkValidationError",
+    "P5OcrG02Observation",
     "P5OcrGroundTruth",
     "P5OcrPrediction",
     "P5OcrPredictionSet",
@@ -918,7 +1166,7 @@ __all__ = [
     "P5_Q01_DEFAULT_CORPUS_ROOT",
     "P5_Q01_GATE_ID",
     "build_p5_ocr_benchmark_report_v1",
-    "build_p5_ocr_prediction_set_from_g02_candidates_v1",
+    "build_p5_ocr_prediction_set_from_g02_observations_v1",
     "compute_ocr_text_metrics_v1",
     "extract_numeric_tokens_v1",
     "levenshtein_distance_v1",

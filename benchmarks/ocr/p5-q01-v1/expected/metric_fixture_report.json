@@ -70,7 +70,7 @@
       "degradation_profile": "mild_blur_low_contrast",
       "document_family": "numeric_batch_note",
       "ground_truth_sha256": "12b9099fcf88557e57ea613e1a36ca14570fe63df162ca938e8d488bded09145",
-      "input_sha256": "ebf47734bd0d6c9283cf78489c630296ef247eef26f584dcc7a399327fbaba76",
+      "input_sha256": "878f405e375494a10173e23f4f04c941b1e3515816a8bcb88c3eca019d4c54eb",
       "language": "en",
       "metrics": {
         "cer": 0.020408163265,
@@ -90,7 +90,7 @@
       "prediction_text_sha256": "4c6f50298e9f4834e01323d8180c2eec98d896e5628233fdeb0ca2aa5ffedd19"
     }
   ],
-  "corpus_sha256": "75212b24e4ae1b95330e0a39258e23618234867f7c9802a73367bcc306d41bad",
+  "corpus_sha256": "2e29af19fb9916898e2aeaae684e0a88c22aa214023a5210af9fd36ac39d0392",
   "corpus_version": "1.0.0",
   "gate_id": "Kernel-P-Phase5-P5-Q01",
   "metric_contract": {
@@ -109,7 +109,7 @@
     "threshold_gate_not_defined"
   ],
   "prediction_set_id": "metric-sensitivity-v1",
-  "prediction_set_sha256": "99edc6f4823f54238c08c1f0b515f57d4a1549812bbaee133b3250d1181e89ee",
+  "prediction_set_sha256": "140002811be77900a312a3def99701abdbaf945abd62edefe4e4ab10ed297ee9",
   "prediction_source": {
     "kind": "metric_fixture",
     "observed_runtime": false,

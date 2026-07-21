@@ -13,7 +13,7 @@
     },
     {
       "case_id": "degraded_numbers_en",
-      "input_sha256": "ebf47734bd0d6c9283cf78489c630296ef247eef26f584dcc7a399327fbaba76",
+      "input_sha256": "878f405e375494a10173e23f4f04c941b1e3515816a8bcb88c3eca019d4c54eb",
       "text": "Batch 90818 contains 42 records.\nChecksum 771204."
     }
   ],

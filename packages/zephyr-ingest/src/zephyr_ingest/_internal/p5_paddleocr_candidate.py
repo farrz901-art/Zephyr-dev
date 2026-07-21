@@ -290,6 +290,17 @@ def validate_p5_paddleocr_public_projection_v1(
     return payload
 
 
+def validate_p5_paddleocr_result_binding_v1(
+    *,
+    request: P5PaddleOcrRequest,
+    result: P5ProviderGateResult,
+) -> P5ProviderGateResult:
+    """Validate all G02 result planes against the originating image request."""
+
+    _validate_result_binding(request=request, result=result)
+    return result
+
+
 def write_p5_paddleocr_artifacts_v1(
     *,
     out_dir: Path,
@@ -300,7 +311,7 @@ def write_p5_paddleocr_artifacts_v1(
 ) -> P5PaddleOcrArtifactWriteResult:
     """Persist all four planes and account for them in the minimal manifest."""
 
-    _validate_result_binding(request=request, result=result)
+    validate_p5_paddleocr_result_binding_v1(request=request, result=result)
     out_dir.mkdir(parents=True, exist_ok=True)
     candidate_path = _write_json(
         out_dir / P5_PADDLEOCR_CANDIDATE_FILENAME,
@@ -962,5 +973,6 @@ __all__ = [
     "run_p5_paddleocr_candidate_v1",
     "validate_p5_paddleocr_gate_config_v1",
     "validate_p5_paddleocr_public_projection_v1",
+    "validate_p5_paddleocr_result_binding_v1",
     "write_p5_paddleocr_artifacts_v1",
 ]
