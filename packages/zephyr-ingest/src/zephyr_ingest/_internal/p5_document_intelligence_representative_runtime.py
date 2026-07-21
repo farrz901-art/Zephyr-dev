@@ -30,6 +30,7 @@ from zephyr_core.contracts.v2.artifact_manifest import (
 )
 from zephyr_core.contracts.v2.minimal_workflow_runtime import (
     MinimalWorkflowRunV1,
+    compute_minimal_workflow_run_sha256_v1,
     validate_minimal_workflow_run_v1,
 )
 from zephyr_core.contracts.v2.module_runtime_contracts import ModuleRunContextV1
@@ -1028,6 +1029,37 @@ def _validate_child_manifest_snapshot(
         )
 
 
+def _validate_workflow_snapshot_bindings(
+    *,
+    workflow: MinimalWorkflowRunV1,
+    manifest: MinimalArtifactManifestV1,
+) -> None:
+    if workflow["workflow_run_sha256"] != compute_minimal_workflow_run_sha256_v1(workflow):
+        raise P5RepresentativeRuntimeError("P5-R01 workflow snapshot self-hash is invalid")
+    if (
+        workflow["workflow_id"] != "p5-r01-document-intelligence"
+        or workflow["workflow_run_id"] != manifest["run_id"]
+        or workflow["task_id"] != manifest["task_id"]
+        or workflow["status"] != "succeeded"
+        or workflow["profile"] != manifest["profile"]
+        or workflow["artifact_manifest_ref"] != MINIMAL_ARTIFACT_MANIFEST_FILENAME
+    ):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 workflow snapshot binding is inconsistent with the parent manifest"
+        )
+
+    registered_artifact_ids = {descriptor["artifact_id"] for descriptor in manifest["artifacts"]}
+    for step in workflow["steps"]:
+        if not set(step["artifact_refs"]).issubset(registered_artifact_ids):
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 workflow snapshot artifact_refs are not registered"
+            )
+        if not set(step["evidence_refs"]).issubset(registered_artifact_ids):
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 workflow snapshot evidence_refs are not registered"
+            )
+
+
 def _validate_success_closure_snapshot(
     *,
     out_dir: Path,
@@ -1132,6 +1164,7 @@ def _validate_success_closure_snapshot(
     workflow = validate_minimal_workflow_run_v1(raw_workflow)
     if _canonical_json(raw_workflow) != _canonical_json(workflow):
         raise P5RepresentativeRuntimeError("P5-R01 workflow snapshot contains unsupported fields")
+    _validate_workflow_snapshot_bindings(workflow=workflow, manifest=manifest)
 
     detector_descriptor = _one_parent_artifact(
         manifest,

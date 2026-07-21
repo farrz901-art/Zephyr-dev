@@ -36,7 +36,10 @@ from zephyr_core.contracts.v2.artifact_manifest import (
     compute_minimal_artifact_manifest_sha256_v1,
     validate_minimal_artifact_manifest_v1,
 )
-from zephyr_core.contracts.v2.minimal_workflow_runtime import validate_minimal_workflow_run_v1
+from zephyr_core.contracts.v2.minimal_workflow_runtime import (
+    compute_minimal_workflow_run_sha256_v1,
+    validate_minimal_workflow_run_v1,
+)
 from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
 from zephyr_ingest._internal.p5_document_intelligence_representative_runtime import (
     P5RepresentativeRuntimeBlockedError,
@@ -78,6 +81,33 @@ def _read_json(path: Path) -> dict[str, object]:
     payload: object = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(payload, dict)
     return cast("dict[str, object]", payload)
+
+
+def _reseal_parent_after_workflow_change(
+    *,
+    result: P5RepresentativeRuntimeResultV1,
+    workflow: Mapping[str, object],
+) -> None:
+    workflow_bytes = (
+        json.dumps(workflow, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    ).encode("utf-8")
+    result.workflow_run_path.write_bytes(workflow_bytes)
+
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    workflow_descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_workflow_run"
+    ]
+    assert len(workflow_descriptors) == 1
+    workflow_descriptor = workflow_descriptors[0]
+    workflow_descriptor["size_bytes"] = len(workflow_bytes)
+    workflow_descriptor["sha256"] = hashlib.sha256(workflow_bytes).hexdigest()
+    manifest["manifest_sha256"] = compute_minimal_artifact_manifest_sha256_v1(manifest)
+    result.artifact_manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def _write_selected_input(root: Path, *, image_bytes: bytes = _PNG) -> Path:
@@ -807,6 +837,72 @@ def test_read_time_validator_rejects_post_publication_tamper(
     )
 
     with pytest.raises(P5RepresentativeRuntimeError, match="snapshot"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_workflow_with_stale_self_hash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="stale-workflow-self-hash")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    workflow["metadata"] = {**workflow.get("metadata", {}), "review_probe": "changed"}
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="workflow snapshot self-hash"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+@pytest.mark.parametrize("ref_field", ["artifact_refs", "evidence_refs"])
+def test_read_time_validator_rejects_resealed_unregistered_workflow_refs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ref_field: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"unregistered-{ref_field}")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    if ref_field == "artifact_refs":
+        workflow["steps"][0]["artifact_refs"] = ["minart_v1_" + "0" * 64]
+    else:
+        workflow["steps"][0]["evidence_refs"] = ["minart_v1_" + "0" * 64]
+    workflow["workflow_run_sha256"] = compute_minimal_workflow_run_sha256_v1(workflow)
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match=f"workflow snapshot {ref_field}"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "workflow_id",
+        "workflow_run_id",
+        "task_id",
+        "profile",
+        "artifact_manifest_ref",
+    ],
+)
+def test_read_time_validator_rejects_resealed_workflow_identity_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"workflow-{field_name}")
+    workflow = validate_minimal_workflow_run_v1(_read_json(result.workflow_run_path))
+    if field_name == "workflow_id":
+        workflow["workflow_id"] = "other-workflow"
+    elif field_name == "workflow_run_id":
+        workflow["workflow_run_id"] = "other-run"
+    elif field_name == "task_id":
+        workflow["task_id"] = "other-task"
+    elif field_name == "profile":
+        workflow["profile"] = "debug"
+    else:
+        workflow["artifact_manifest_ref"] = "other-manifest.json"
+    workflow["workflow_run_sha256"] = compute_minimal_workflow_run_sha256_v1(workflow)
+    _reseal_parent_after_workflow_change(result=result, workflow=workflow)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="workflow snapshot binding"):
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
