@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -34,6 +35,7 @@ from zephyr_core.contracts.v2.run_index import (
 from zephyr_ingest._internal.package_manifest import PACKAGE_MANIFEST_FILENAME
 
 _RUN_INDEX_WRITE_LOCK = threading.Lock()
+_PACKAGE_MANIFEST_READ_RETRY_DELAYS_SECONDS = (0.01, 0.02, 0.04, 0.08, 0.16, 0.2)
 
 
 def _write_json_atomic(path: Path, payload: Mapping[str, object]) -> None:
@@ -53,24 +55,49 @@ def _write_text_atomic(path: Path, text: str) -> None:
     tmp_path.replace(path)
 
 
-def _load_json_dict(path: Path) -> dict[str, Any] | None:
-    if not path.exists():
+def _read_text_with_transient_access_retry(path: Path) -> str:
+    attempt = 0
+    while True:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if attempt >= len(_PACKAGE_MANIFEST_READ_RETRY_DELAYS_SECONDS):
+                raise
+            time.sleep(_PACKAGE_MANIFEST_READ_RETRY_DELAYS_SECONDS[attempt])
+            attempt += 1
+
+
+def _load_json_dict(path: Path, *, retry_transient_access: bool = False) -> dict[str, Any] | None:
+    try:
+        text = (
+            _read_text_with_transient_access_retry(path)
+            if retry_transient_access
+            else path.read_text(encoding="utf-8")
+        )
+    except FileNotFoundError:
         return None
-    raw_obj = json.loads(path.read_text(encoding="utf-8"))
+    raw_obj = json.loads(text)
     if not isinstance(raw_obj, dict):
         return None
     return cast("dict[str, Any]", raw_obj)
 
 
-def _load_manifest(path: Path) -> PackageManifestV1:
-    manifest_obj = _load_json_dict(path)
+def _load_manifest_if_available(path: Path) -> PackageManifestV1 | None:
+    manifest_obj = _load_json_dict(path, retry_transient_access=True)
     if manifest_obj is None:
+        return None
+    return validate_package_manifest_v1(cast("Mapping[str, object]", manifest_obj))
+
+
+def _load_manifest(path: Path) -> PackageManifestV1:
+    manifest = _load_manifest_if_available(path)
+    if manifest is None:
         raise ZephyrError(
             ErrorCode.DELIVERY_INVALID_PAYLOAD,
             "Package manifest missing or invalid while building run index",
             details={"manifest_path": str(path)},
         )
-    return validate_package_manifest_v1(cast("Mapping[str, object]", manifest_obj))
+    return manifest
 
 
 def _manifest_source_filename(manifest: PackageManifestV1) -> str | None:
@@ -231,9 +258,9 @@ def _manifest_paths_for_run(out_root: Path, run_id: str) -> list[Path]:
         if not child.is_dir() or child.name == "_runs":
             continue
         manifest_path = child / PACKAGE_MANIFEST_FILENAME
-        if not manifest_path.exists():
+        manifest = _load_manifest_if_available(manifest_path)
+        if manifest is None:
             continue
-        manifest = _load_manifest(manifest_path)
         if manifest["package_run_meta"]["run_id"] == run_id:
             manifest_paths.append(manifest_path)
     return sorted(manifest_paths, key=lambda path: path.as_posix())
