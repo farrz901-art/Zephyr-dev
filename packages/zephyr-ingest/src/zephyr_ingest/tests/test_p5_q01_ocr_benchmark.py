@@ -180,6 +180,12 @@ def _semantically_truncated_png() -> bytes:
     )
 
 
+def _png_with_unknown_critical_chunk(value: bytes) -> bytes:
+    ihdr_length = int.from_bytes(value[8:12], byteorder="big")
+    ihdr_end = 8 + 12 + ihdr_length
+    return value[:ihdr_end] + _png_chunk(b"ABCD", b"closed-critical-test") + value[ihdr_end:]
+
+
 @pytest.mark.fixture
 @pytest.mark.contract
 def test_checked_in_corpus_and_golden_report_are_reproducible(tmp_path: Path) -> None:
@@ -253,6 +259,7 @@ def test_metric_contract_rejects_empty_normalized_ground_truth() -> None:
     [
         "asset",
         "resealed_png_crc",
+        "unknown_critical_png_chunk",
         "invalid_scanline_length",
         "degradation_profile_mismatch",
         "ground_truth",
@@ -282,6 +289,16 @@ def test_corpus_rejects_tamper_and_path_escape(tmp_path: Path, tamper_kind: str)
     elif tamper_kind == "invalid_scanline_length":
         asset = root / "corpus" / "clean_invoice_en.png.base64"
         malformed = _semantically_truncated_png()
+        asset.write_bytes(base64.b64encode(malformed) + b"\n")
+        manifest = _load_json(root / "corpus.json")
+        raw_cases = cast("list[object]", manifest["cases"])
+        first_case = cast("dict[str, object]", raw_cases[0])
+        first_case["input_sha256"] = hashlib.sha256(malformed).hexdigest()
+        _write_json(root / "corpus.json", manifest)
+    elif tamper_kind == "unknown_critical_png_chunk":
+        asset = root / "corpus" / "clean_invoice_en.png.base64"
+        decoded_with_critical_chunk = base64.b64decode(asset.read_bytes().strip(), validate=True)
+        malformed = _png_with_unknown_critical_chunk(decoded_with_critical_chunk)
         asset.write_bytes(base64.b64encode(malformed) + b"\n")
         manifest = _load_json(root / "corpus.json")
         raw_cases = cast("list[object]", manifest["cases"])
@@ -385,7 +402,13 @@ def test_g02_observations_are_fully_bound_and_report_safe(
 @pytest.mark.contract
 @pytest.mark.parametrize(
     "tamper_kind",
-    ["request_image", "provider_profile", "extra_candidate_field", "block_source_ref"],
+    [
+        "request_image",
+        "provider_profile",
+        "extra_candidate_field",
+        "block_source_ref",
+        "block_text",
+    ],
 )
 def test_g02_observation_adapter_rejects_incomplete_or_forged_runtime_facts(
     tmp_path: Path,
@@ -414,7 +437,10 @@ def test_g02_observation_adapter_rejects_incomplete_or_forged_runtime_facts(
                 dict(cast("Mapping[str, object]", item))
                 for item in cast("Sequence[object]", raw_blocks)
             ]
-            blocks[0]["source_ref"] = "source:forged"
+            if tamper_kind == "block_source_ref":
+                blocks[0]["source_ref"] = "source:forged"
+            else:
+                blocks[0]["text"] = "forged normalized text"
             candidate["blocks"] = blocks
         observations[case_id] = replace(
             original,
@@ -461,3 +487,36 @@ def test_report_writer_rebuilds_closed_report_and_rejects_forged_prediction_set(
         )
     assert not forged_path.exists()
     assert P5_Q01_GATE_ID != ""
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "tamper_kind",
+    ["corpus_version", "corpus_sha256", "ground_truth_classification", "asset_bytes"],
+)
+def test_report_boundary_revalidates_complete_corpus(
+    tamper_kind: str,
+) -> None:
+    corpus = load_p5_ocr_benchmark_corpus_v1(P5_Q01_DEFAULT_CORPUS_ROOT)
+    predictions = load_p5_ocr_prediction_set_v1(_PREDICTIONS_PATH, corpus=corpus)
+    if tamper_kind == "corpus_version":
+        forged = replace(corpus, corpus_version="secret-token")
+    elif tamper_kind == "corpus_sha256":
+        forged = replace(corpus, corpus_sha256="0" * 64)
+    elif tamper_kind == "ground_truth_classification":
+        first = corpus.cases[0]
+        forged_truth = replace(first.ground_truth, document_family="private-key")
+        forged = replace(
+            corpus, cases=(replace(first, ground_truth=forged_truth), *corpus.cases[1:])
+        )
+    else:
+        first = corpus.cases[0]
+        forged = replace(
+            corpus, cases=(replace(first, asset_bytes=first.asset_bytes + b"x"), *corpus.cases[1:])
+        )
+
+    with pytest.raises(P5OcrBenchmarkValidationError):
+        build_p5_ocr_benchmark_report_v1(
+            corpus=forged,
+            prediction_set=predictions,
+        )

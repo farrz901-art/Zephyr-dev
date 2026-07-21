@@ -26,6 +26,7 @@ from zephyr_ingest._internal.p5_paddleocr_candidate import (
     run_p5_paddleocr_candidate_v1,
     validate_p5_paddleocr_gate_config_v1,
     validate_p5_paddleocr_public_projection_v1,
+    validate_p5_paddleocr_result_binding_v1,
     write_p5_paddleocr_artifacts_v1,
 )
 from zephyr_ingest._internal.p5_provider_gate import (
@@ -375,6 +376,25 @@ def test_writer_rejects_result_bound_to_a_different_request(
             result=result,
         )
     assert not (tmp_path / "mismatched-output").exists()
+
+
+def test_result_binding_rejects_candidate_block_content_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch)
+    candidate = to_json_safe_p5_provider_payload_v1(result.candidate_payload)
+    raw_blocks = cast("list[object]", candidate["blocks"])
+    blocks = [dict(cast("dict[str, object]", block)) for block in raw_blocks]
+    blocks[0]["text"] = "forged normalized text"
+    candidate["blocks"] = blocks
+    tampered = replace(result, candidate_payload=candidate)
+
+    with pytest.raises(P5ProviderGateValidationError, match="candidate_id"):
+        validate_p5_paddleocr_result_binding_v1(
+            request=_request(),
+            result=tampered,
+        )
 
 
 def test_writer_rejects_nested_private_model_diagnostics(

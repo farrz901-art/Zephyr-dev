@@ -42,6 +42,10 @@ _MAX_IMAGE_DIMENSION: Final[int] = 4096
 _MAX_DECOMPRESSED_IMAGE_BYTES: Final[int] = 64 * 1024 * 1024
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+_SECRET_LIKE_IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:^|[._-])(?:api[_-]?key|authorization|cookie|password|private[_-]?key|secret|token)(?:$|[._-])",
+    re.IGNORECASE,
+)
 _NUMERIC_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
     r"(?<![A-Za-z0-9])(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|[-+]?\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9])"
 )
@@ -227,15 +231,36 @@ def _require_list(value: Mapping[str, object], key: str, *, label: str) -> list[
 
 
 def _safe_relative_path(root: Path, raw_path: str, *, label: str) -> Path:
+    _validate_relative_path_value(raw_path, label=label)
     pure = PurePosixPath(raw_path)
-    if pure.is_absolute() or ".." in pure.parts or "." in pure.parts or not pure.parts:
-        raise P5OcrBenchmarkValidationError(f"{label} must be a normalized relative path")
     candidate = root.joinpath(*pure.parts)
     try:
         candidate.resolve(strict=False).relative_to(root.resolve(strict=True))
     except (OSError, ValueError) as exc:
         raise P5OcrBenchmarkValidationError(f"{label} escapes the corpus root") from exc
     return candidate
+
+
+def _validate_relative_path_value(raw_path: object, *, label: str) -> str:
+    if (
+        not isinstance(raw_path, str)
+        or raw_path == ""
+        or len(raw_path) > 512
+        or "\\" in raw_path
+        or ":" in raw_path
+        or "\x00" in raw_path
+    ):
+        raise P5OcrBenchmarkValidationError(f"{label} must be a normalized relative path")
+    pure = PurePosixPath(raw_path)
+    if (
+        pure.is_absolute()
+        or ".." in pure.parts
+        or "." in pure.parts
+        or not pure.parts
+        or str(pure) != raw_path
+    ):
+        raise P5OcrBenchmarkValidationError(f"{label} must be a normalized relative path")
+    return raw_path
 
 
 def normalize_ocr_text_v1(value: str) -> str:
@@ -382,6 +407,7 @@ def _validate_png_bytes(value: bytes, *, label: str) -> _PngFacts:
     chunk_index = 0
     saw_ihdr = False
     saw_iend = False
+    saw_plte = False
     saw_non_idat_after_idat = False
     idat_parts: list[bytes] = []
     width = 0
@@ -403,6 +429,12 @@ def _validate_png_bytes(value: bytes, *, label: str) -> _PngFacts:
             raise P5OcrBenchmarkValidationError(f"{label} has an invalid PNG chunk checksum")
         if chunk_index == 0 and chunk_type != b"IHDR":
             raise P5OcrBenchmarkValidationError(f"{label} PNG must start with IHDR")
+        if (
+            len(chunk_type) != 4
+            or any(not (65 <= value <= 90 or 97 <= value <= 122) for value in chunk_type)
+            or not 65 <= chunk_type[2] <= 90
+        ):
+            raise P5OcrBenchmarkValidationError(f"{label} PNG chunk type is invalid")
         if chunk_type == b"IHDR":
             if saw_ihdr or chunk_length != 13:
                 raise P5OcrBenchmarkValidationError(f"{label} PNG IHDR is invalid")
@@ -432,12 +464,27 @@ def _validate_png_bytes(value: bytes, *, label: str) -> _PngFacts:
             if not saw_ihdr or saw_non_idat_after_idat:
                 raise P5OcrBenchmarkValidationError(f"{label} PNG IDAT ordering is invalid")
             idat_parts.append(chunk_data)
+        elif chunk_type == b"PLTE":
+            if (
+                not saw_ihdr
+                or saw_plte
+                or idat_parts
+                or color_type in {0, 4}
+                or not 3 <= chunk_length <= 768
+                or chunk_length % 3 != 0
+            ):
+                raise P5OcrBenchmarkValidationError(f"{label} PNG PLTE is invalid")
+            saw_plte = True
         elif chunk_type == b"IEND":
             if chunk_length != 0 or chunk_end != len(value):
                 raise P5OcrBenchmarkValidationError(f"{label} PNG IEND is invalid")
             saw_iend = True
             offset = chunk_end
             break
+        elif 65 <= chunk_type[0] <= 90:
+            raise P5OcrBenchmarkValidationError(
+                f"{label} PNG contains an unsupported critical chunk"
+            )
         elif idat_parts:
             saw_non_idat_after_idat = True
         offset = chunk_end
@@ -578,6 +625,150 @@ def _load_ground_truth(
     )
 
 
+def _corpus_identity(corpus: P5OcrBenchmarkCorpus) -> dict[str, object]:
+    return {
+        "benchmark_id": corpus.benchmark_id,
+        "corpus_version": corpus.corpus_version,
+        "normalization_policy": P5_Q01_NORMALIZATION_POLICY,
+        "cases": [
+            {
+                "case_id": case.case_id,
+                "asset_path": case.asset_path,
+                "ground_truth_path": case.ground_truth_path,
+                "input_sha256": case.input_sha256,
+                "ground_truth_sha256": case.ground_truth.sha256,
+                "ground_truth_semantics": {
+                    "language": case.ground_truth.language,
+                    "document_family": case.ground_truth.document_family,
+                    "degradation_profile": case.ground_truth.degradation_profile,
+                    "text_sha256": _sha256_bytes(case.ground_truth.text.encode("utf-8")),
+                    "numeric_tokens": list(case.ground_truth.numeric_tokens),
+                },
+            }
+            for case in corpus.cases
+        ],
+    }
+
+
+def _validate_corpus(corpus: P5OcrBenchmarkCorpus) -> None:
+    raw_corpus = cast("object", corpus)
+    if not isinstance(raw_corpus, P5OcrBenchmarkCorpus):
+        raise P5OcrBenchmarkValidationError("corpus has an invalid type")
+    validated_corpus = raw_corpus
+    if validated_corpus.benchmark_id != P5_Q01_BENCHMARK_ID:
+        raise P5OcrBenchmarkValidationError("corpus benchmark_id is invalid")
+    raw_corpus_version = cast("object", validated_corpus.corpus_version)
+    if (
+        not isinstance(raw_corpus_version, str)
+        or _IDENTIFIER_RE.fullmatch(raw_corpus_version) is None
+        or _SECRET_LIKE_IDENTIFIER_RE.search(raw_corpus_version)
+    ):
+        raise P5OcrBenchmarkValidationError("corpus_version is not a safe identifier")
+    raw_cases = cast("object", validated_corpus.cases)
+    if not isinstance(raw_cases, tuple):
+        raise P5OcrBenchmarkValidationError("corpus cases are invalid")
+    case_values = cast("tuple[object, ...]", raw_cases)
+    if not 1 <= len(case_values) <= 100:
+        raise P5OcrBenchmarkValidationError("corpus cases are invalid")
+
+    seen_ids: set[str] = set()
+    seen_paths: set[str] = set()
+    validated_cases: list[P5OcrBenchmarkCase] = []
+    for raw_case in case_values:
+        if not isinstance(raw_case, P5OcrBenchmarkCase):
+            raise P5OcrBenchmarkValidationError("corpus case has an invalid type")
+        case = raw_case
+        raw_ground_truth = cast("object", case.ground_truth)
+        if not isinstance(raw_ground_truth, P5OcrGroundTruth):
+            raise P5OcrBenchmarkValidationError("ground truth has an invalid type")
+        ground_truth = raw_ground_truth
+        for label, value in (
+            ("case_id", case.case_id),
+            ("ground_truth.case_id", ground_truth.case_id),
+            ("ground_truth.language", ground_truth.language),
+            ("ground_truth.document_family", ground_truth.document_family),
+            ("ground_truth.degradation_profile", ground_truth.degradation_profile),
+        ):
+            raw_value = cast("object", value)
+            if (
+                not isinstance(raw_value, str)
+                or _IDENTIFIER_RE.fullmatch(raw_value) is None
+                or _SECRET_LIKE_IDENTIFIER_RE.search(raw_value)
+            ):
+                raise P5OcrBenchmarkValidationError(f"{label} is not a safe identifier")
+        if ground_truth.case_id != case.case_id:
+            raise P5OcrBenchmarkValidationError("ground truth case_id does not match its case")
+        if case.case_id in seen_ids:
+            raise P5OcrBenchmarkValidationError("corpus case_ids must be unique")
+        seen_ids.add(case.case_id)
+
+        asset_path = _validate_relative_path_value(case.asset_path, label="case.asset_path")
+        truth_path = _validate_relative_path_value(
+            case.ground_truth_path,
+            label="case.ground_truth_path",
+        )
+        if not asset_path.endswith(".png.base64") or not truth_path.endswith(".json"):
+            raise P5OcrBenchmarkValidationError("corpus case paths have invalid file types")
+        if asset_path in seen_paths or truth_path in seen_paths:
+            raise P5OcrBenchmarkValidationError("corpus paths must be unique")
+        seen_paths.update((asset_path, truth_path))
+
+        raw_input_sha256 = cast("object", case.input_sha256)
+        if not isinstance(raw_input_sha256, str) or _SHA256_RE.fullmatch(raw_input_sha256) is None:
+            raise P5OcrBenchmarkValidationError("case input_sha256 is invalid")
+        raw_asset_bytes = cast("object", case.asset_bytes)
+        if (
+            not isinstance(raw_asset_bytes, bytes)
+            or not 1 <= len(raw_asset_bytes) <= _MAX_ASSET_BYTES
+        ):
+            raise P5OcrBenchmarkValidationError("case asset_bytes are invalid")
+        if _sha256_bytes(raw_asset_bytes) != raw_input_sha256:
+            raise P5OcrBenchmarkValidationError("case input_sha256 does not match asset_bytes")
+        png_facts = _validate_png_bytes(raw_asset_bytes, label=f"corpus asset {case.case_id}")
+        _validate_degradation_profile(
+            case_id=case.case_id,
+            degradation_profile=ground_truth.degradation_profile,
+            png_facts=png_facts,
+        )
+
+        raw_ground_truth_sha256 = cast("object", ground_truth.sha256)
+        if (
+            not isinstance(raw_ground_truth_sha256, str)
+            or _SHA256_RE.fullmatch(raw_ground_truth_sha256) is None
+        ):
+            raise P5OcrBenchmarkValidationError("ground truth sha256 is invalid")
+        raw_ground_truth_text = cast("object", ground_truth.text)
+        if (
+            not isinstance(raw_ground_truth_text, str)
+            or not 1 <= len(raw_ground_truth_text) <= _MAX_TEXT_CHARS
+            or normalize_ocr_text_v1(raw_ground_truth_text) == ""
+        ):
+            raise P5OcrBenchmarkValidationError("ground truth text is invalid")
+        raw_numeric_tokens = cast("object", ground_truth.numeric_tokens)
+        if not isinstance(raw_numeric_tokens, tuple):
+            raise P5OcrBenchmarkValidationError("ground truth numeric_tokens are invalid")
+        numeric_token_values = cast("tuple[object, ...]", raw_numeric_tokens)
+        if any(not isinstance(item, str) or item == "" for item in numeric_token_values):
+            raise P5OcrBenchmarkValidationError("ground truth numeric_tokens are invalid")
+        numeric_tokens = cast("tuple[str, ...]", numeric_token_values)
+        if numeric_tokens != extract_numeric_tokens_v1(raw_ground_truth_text):
+            raise P5OcrBenchmarkValidationError(
+                "ground truth numeric_tokens do not match the closed extractor"
+            )
+        validated_cases.append(case)
+
+    ordered_ids = tuple(sorted(seen_ids))
+    actual_ids = tuple(case.case_id for case in validated_cases)
+    if actual_ids != ordered_ids:
+        raise P5OcrBenchmarkValidationError("corpus cases must be sorted by case_id")
+    raw_corpus_sha256 = cast("object", validated_corpus.corpus_sha256)
+    if not isinstance(raw_corpus_sha256, str) or _SHA256_RE.fullmatch(raw_corpus_sha256) is None:
+        raise P5OcrBenchmarkValidationError("corpus_sha256 is invalid")
+    expected_sha256 = _sha256_bytes(_canonical_json_bytes(_corpus_identity(validated_corpus)))
+    if raw_corpus_sha256 != expected_sha256:
+        raise P5OcrBenchmarkValidationError("corpus_sha256 does not match corpus content")
+
+
 def load_p5_ocr_benchmark_corpus_v1(root: Path) -> P5OcrBenchmarkCorpus:
     """Load and validate the complete versioned P5-Q01 corpus."""
     corpus_root = root.resolve(strict=True)
@@ -618,7 +809,6 @@ def load_p5_ocr_benchmark_corpus_v1(root: Path) -> P5OcrBenchmarkCorpus:
     cases: list[P5OcrBenchmarkCase] = []
     seen_case_ids: set[str] = set()
     seen_paths: set[str] = set()
-    corpus_descriptors: list[dict[str, object]] = []
     for index, raw_case in enumerate(raw_cases):
         if not isinstance(raw_case, dict):
             raise P5OcrBenchmarkValidationError(f"corpus case {index} must be an object")
@@ -676,32 +866,24 @@ def load_p5_ocr_benchmark_corpus_v1(root: Path) -> P5OcrBenchmarkCorpus:
                 ground_truth=ground_truth,
             )
         )
-        corpus_descriptors.append(
-            {
-                "case_id": case_id,
-                "asset_path": asset_relative,
-                "ground_truth_path": truth_relative,
-                "input_sha256": input_sha256,
-                "ground_truth_sha256": truth_sha256,
-            }
-        )
-
     ordered_cases = tuple(sorted(cases, key=lambda item: item.case_id))
     if tuple(case.case_id for case in cases) != tuple(case.case_id for case in ordered_cases):
         raise P5OcrBenchmarkValidationError("corpus cases must be sorted by case_id")
     corpus_version = _require_string(value, "corpus_version", label="corpus manifest")
-    corpus_identity = {
-        "benchmark_id": benchmark_id,
-        "corpus_version": corpus_version,
-        "normalization_policy": P5_Q01_NORMALIZATION_POLICY,
-        "cases": corpus_descriptors,
-    }
-    return P5OcrBenchmarkCorpus(
+    provisional = P5OcrBenchmarkCorpus(
         benchmark_id=benchmark_id,
         corpus_version=corpus_version,
         cases=ordered_cases,
-        corpus_sha256=_sha256_bytes(_canonical_json_bytes(corpus_identity)),
+        corpus_sha256="0" * 64,
     )
+    corpus = P5OcrBenchmarkCorpus(
+        benchmark_id=benchmark_id,
+        corpus_version=corpus_version,
+        cases=ordered_cases,
+        corpus_sha256=_sha256_bytes(_canonical_json_bytes(_corpus_identity(provisional))),
+    )
+    _validate_corpus(corpus)
+    return corpus
 
 
 def _prediction_set_identity(
@@ -763,6 +945,7 @@ def _validate_prediction_set(
     corpus: P5OcrBenchmarkCorpus,
     prediction_set: P5OcrPredictionSet,
 ) -> None:
+    _validate_corpus(corpus)
     if prediction_set.benchmark_id != corpus.benchmark_id:
         raise P5OcrBenchmarkValidationError("prediction set does not target this corpus")
     for label, value in (
@@ -822,6 +1005,7 @@ def _build_prediction_set(
     observed_runtime: bool,
     predictions: Sequence[P5OcrPrediction],
 ) -> P5OcrPredictionSet:
+    _validate_corpus(corpus)
     for label, value in (
         ("prediction_set_id", prediction_set_id),
         ("prediction_source_kind", prediction_source_kind),
@@ -954,6 +1138,7 @@ def build_p5_ocr_prediction_set_from_g02_observations_v1(
     prediction_set_id: str,
 ) -> P5OcrPredictionSet:
     """Convert fully validated G02 request/results into a corpus-bound prediction set."""
+    _validate_corpus(corpus)
     if _IDENTIFIER_RE.fullmatch(prediction_set_id) is None:
         raise P5OcrBenchmarkValidationError("prediction_set_id is not a safe identifier")
     predictions: list[P5OcrPrediction] = []

@@ -415,16 +415,6 @@ def _build_result(
     if text_chars > config.max_text_chars:
         raise P5ProviderGateValidationError("OCR output exceeds max_text_chars")
     risk_text = "\n".join(block.text for block in invocation.blocks).lower()
-    identity = {
-        "request_id": request.request_id,
-        "input_sha256": input_sha256,
-        "source_ref": request.source_ref,
-        "artifact_ref": request.artifact_ref,
-        "page_index": request.page_index,
-        "raw_output_sha256": invocation.raw_output_sha256,
-        "model_manifest_sha256": model_manifest_sha256,
-    }
-    candidate_id = f"p5g02-candidate-{_sha256_json(identity)[:32]}"
     blocks = [
         {
             "block_index": block.block_index,
@@ -437,6 +427,17 @@ def _build_result(
         }
         for block in invocation.blocks
     ]
+    identity = {
+        "request_id": request.request_id,
+        "input_sha256": input_sha256,
+        "source_ref": request.source_ref,
+        "artifact_ref": request.artifact_ref,
+        "page_index": request.page_index,
+        "raw_output_sha256": invocation.raw_output_sha256,
+        "model_manifest_sha256": model_manifest_sha256,
+        "candidate_blocks_sha256": _sha256_json(blocks),
+    }
+    candidate_id = f"p5g02-candidate-{_sha256_json(identity)[:32]}"
     candidate: dict[str, object] = {
         "schema_version": P5_PADDLEOCR_SCHEMA_VERSION,
         "phase": P5_PADDLEOCR_PHASE,
@@ -656,6 +657,10 @@ def _validate_result_binding(
         model_manifest_sha256
     ):
         raise P5ProviderGateValidationError("evidence model_manifest_sha256 is invalid")
+    raw_blocks_value = cast("object", candidate.get("blocks"))
+    if not isinstance(raw_blocks_value, list):
+        raise P5ProviderGateValidationError("candidate blocks are invalid")
+    raw_blocks_for_identity = cast("list[object]", raw_blocks_value)
     identity = {
         "request_id": request.request_id,
         "input_sha256": input_sha256,
@@ -664,6 +669,7 @@ def _validate_result_binding(
         "page_index": request.page_index,
         "raw_output_sha256": raw_output_sha256,
         "model_manifest_sha256": model_manifest_sha256,
+        "candidate_blocks_sha256": _sha256_json(raw_blocks_for_identity),
     }
     expected_candidate_id = f"p5g02-candidate-{_sha256_json(identity)[:32]}"
 
