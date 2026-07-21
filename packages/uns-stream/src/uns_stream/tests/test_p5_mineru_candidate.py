@@ -1445,40 +1445,125 @@ def test_worker_non_timeout_failure_terminates_nested_process(
             process.wait(timeout=5)
 
 
-def test_worker_timeout_terminates_nested_process_before_it_can_continue(tmp_path: Path) -> None:
+def test_worker_timeout_terminates_nested_process_before_it_can_continue(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     run_worker = cast("Callable[..., int]", getattr(candidate, "_run_worker_process"))
     ready_path = tmp_path / "child-ready.txt"
+    release_path = tmp_path / "release-child.txt"
     survived_path = tmp_path / "child-survived.txt"
-    child_code = (
-        "import pathlib,sys,time; "
-        "time.sleep(2); "
-        "pathlib.Path(sys.argv[1]).write_text('survived', encoding='utf-8')"
-    )
-    parent_code = (
-        "import pathlib,subprocess,sys,time; "
-        "child=subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[3]]); "
-        "pathlib.Path(sys.argv[2]).write_text(str(child.pid), encoding='utf-8'); "
-        "time.sleep(30)"
-    )
-
-    with pytest.raises(subprocess.TimeoutExpired):
-        run_worker(
-            [
-                sys.executable,
-                "-c",
-                parent_code,
-                child_code,
-                str(ready_path),
-                str(survived_path),
-            ],
-            input_bytes=b"",
-            timeout_seconds=1.0,
-            cwd=tmp_path,
-            env=dict(os.environ),
+    child_code = "\n".join(
+        (
+            "import os,pathlib,sys,time",
+            "ready=pathlib.Path(sys.argv[1])",
+            "release=pathlib.Path(sys.argv[2])",
+            "survived=pathlib.Path(sys.argv[3])",
+            "ready.write_text(str(os.getpid()), encoding='utf-8')",
+            "deadline=time.monotonic()+30",
+            "while not release.exists() and time.monotonic()<deadline:",
+            "    time.sleep(0.01)",
+            "if release.exists():",
+            "    survived.write_text('survived', encoding='utf-8')",
         )
+    )
+    start_token = cast("bytes", getattr(candidate, "_WORKER_START_TOKEN"))
+    parent_code = "\n".join(
+        (
+            "import subprocess,sys,time",
+            f"assert sys.stdin.buffer.read({len(start_token)}) == {start_token!r}",
+            "subprocess.Popen([sys.executable,'-c',sys.argv[1],*sys.argv[2:5]])",
+            "time.sleep(30)",
+        )
+    )
+    timeout_error = subprocess.TimeoutExpired("worker", 30.0)
+    original_popen = cast("Callable[..., subprocess.Popen[bytes]]", subprocess.Popen)
 
-    assert ready_path.is_file()
-    time.sleep(1.5)
+    class _ReadyTimeoutProcess:
+        def __init__(self, process: subprocess.Popen[bytes]) -> None:
+            self._process = process
+            self.waited = False
+
+        @property
+        def pid(self) -> int:
+            return self._process.pid
+
+        @property
+        def returncode(self) -> int | None:
+            return self._process.returncode
+
+        def communicate(
+            self,
+            *,
+            input: bytes | None,
+            timeout: float | None,
+        ) -> tuple[bytes | None, bytes | None]:
+            assert input is not None
+            assert input == start_token
+            assert self._process.stdin is not None
+            self._process.stdin.write(input)
+            self._process.stdin.flush()
+            self._process.stdin.close()
+            deadline = time.monotonic() + min(timeout or 10.0, 10.0)
+            while not ready_path.is_file() and time.monotonic() < deadline:
+                if self._process.poll() is not None:
+                    break
+                time.sleep(0.01)
+            assert ready_path.is_file()
+            raise timeout_error
+
+        def poll(self) -> int | None:
+            return self._process.poll()
+
+        def kill(self) -> None:
+            self._process.kill()
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.waited = True
+            return self._process.wait(timeout=timeout)
+
+    created: list[_ReadyTimeoutProcess] = []
+
+    def _popen(*args: object, **kwargs: object) -> object:
+        process = _ReadyTimeoutProcess(original_popen(*args, **kwargs))
+        created.append(process)
+        return process
+
+    monkeypatch.setattr(candidate.subprocess, "Popen", _popen)
+
+    try:
+        with pytest.raises(subprocess.TimeoutExpired) as captured:
+            run_worker(
+                [
+                    sys.executable,
+                    "-c",
+                    parent_code,
+                    child_code,
+                    str(ready_path),
+                    str(release_path),
+                    str(survived_path),
+                ],
+                input_bytes=b"",
+                timeout_seconds=30.0,
+                cwd=tmp_path,
+                env=dict(os.environ),
+            )
+
+        assert captured.value is timeout_error
+        assert ready_path.is_file()
+        assert len(created) == 1
+        assert created[0].waited is True
+        assert created[0].poll() is not None
+    finally:
+        release_path.write_text("release", encoding="utf-8")
+        deadline = time.monotonic() + 2.0
+        while not survived_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        for process in created:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+
     assert not survived_path.exists()
 
 
