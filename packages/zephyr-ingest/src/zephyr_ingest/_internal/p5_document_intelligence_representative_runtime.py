@@ -21,6 +21,7 @@ from uns_stream.postprocess.doctree import (
 from zephyr_core.contracts.v2.artifact_manifest import (
     MinimalArtifactManifestV1,
     MinimalArtifactSourceRefV1,
+    compute_minimal_artifact_manifest_sha256_v1,
     validate_minimal_artifact_manifest_v1,
     validate_minimal_artifact_source_ref_v1,
 )
@@ -262,7 +263,7 @@ def _source_facts(
     *,
     phase2: Phase2UnsRepresentativeRuntimeResultV1,
     page_image_bytes: bytes,
-) -> tuple[MinimalArtifactSourceRefV1, dict[str, object], str, str]:
+) -> tuple[dict[str, object], str, str]:
     p2_source = phase2.artifact_manifest["source_ref"]
     p2_source_sha = p2_source["source_sha256"]
     if not isinstance(p2_source_sha, str):
@@ -275,27 +276,13 @@ def _source_facts(
         "schema_version": 1,
         "identity_kind": "p5_r01_selected_local_document_with_page_image",
         "source_ref": source_ref,
-        "source_identity_sha256": p2_source_sha,
+        "parent_source_sha256": p2_source_sha,
         "page_artifact_ref": page_artifact_ref,
         "page_image_sha256": page_sha,
         "path_material_included": False,
         "source_runtime": "phase2_uns_representative_runtime",
     }
-    source = validate_minimal_artifact_source_ref_v1(
-        {
-            "schema_version": 1,
-            "source_uri": f"p5-r01://{token}",
-            "source_sha256": p2_source_sha,
-            "source_id": source_ref,
-            "source_kind": "local_document_with_page_image",
-            "metadata": {
-                "page_artifact_ref": page_artifact_ref,
-                "page_image_sha256": page_sha,
-                "path_material_included": False,
-            },
-        }
-    )
-    return source, source_identity, source_ref, page_artifact_ref
+    return source_identity, source_ref, page_artifact_ref
 
 
 def _artifact_path_for_kind(
@@ -414,40 +401,90 @@ def _module_context(*, run_id: str) -> ModuleRunContextV1:
     }
 
 
+def _read_persisted_manifest(
+    path: Path,
+    *,
+    plane_name: str,
+) -> MinimalArtifactManifestV1:
+    raw_manifest = _read_json(path)
+    manifest = validate_minimal_artifact_manifest_v1(raw_manifest)
+    if _canonical_json(raw_manifest) != _canonical_json(manifest):
+        raise P5RepresentativeRuntimeError(f"{plane_name} contains unsupported fields")
+    if manifest["manifest_sha256"] != compute_minimal_artifact_manifest_sha256_v1(manifest):
+        raise P5RepresentativeRuntimeError(f"{plane_name} self-hash is invalid")
+    return manifest
+
+
 def _validate_child_closure(child: _ChildClosure) -> tuple[MinimalArtifactManifestBuildSpecV1, ...]:
-    manifest = validate_minimal_artifact_manifest_v1(cast("Mapping[str, object]", child.manifest))
+    child_root = child.out_dir.resolve()
+    manifest_path = child.manifest_path.resolve()
+    expected_manifest_path = (child_root / MINIMAL_ARTIFACT_MANIFEST_FILENAME).resolve()
+    if child.manifest_path.is_symlink() or manifest_path != expected_manifest_path:
+        raise P5RepresentativeRuntimeError("child manifest path is not canonical")
+    if not manifest_path.is_file():
+        raise P5RepresentativeRuntimeError("persisted child manifest is missing")
+
+    manifest = _read_persisted_manifest(manifest_path, plane_name="persisted child manifest")
+    returned_manifest = validate_minimal_artifact_manifest_v1(
+        cast("Mapping[str, object]", child.manifest)
+    )
+    if _canonical_json(manifest) != _canonical_json(returned_manifest):
+        raise P5RepresentativeRuntimeError(
+            "persisted child manifest does not match the returned child snapshot"
+        )
+
     specs: list[MinimalArtifactManifestBuildSpecV1] = []
     for descriptor in manifest["artifacts"]:
-        path = (child.out_dir / descriptor["relative_path"]).resolve()
+        path = (child_root / descriptor["relative_path"]).resolve()
         try:
-            path.relative_to(child.out_dir.resolve())
+            path.relative_to(child_root)
         except ValueError as exc:
             raise P5RepresentativeRuntimeError(
                 "child artifact escapes its stage directory"
             ) from exc
-        if descriptor["required"] and not path.is_file():
+        exists = path.is_file()
+        if descriptor["created"] != exists:
+            raise P5RepresentativeRuntimeError(
+                "child artifact creation state does not match reality"
+            )
+        if descriptor["required"] and not exists:
             raise P5RepresentativeRuntimeError("required child artifact is missing")
-        if descriptor["hash_status"] == "hashed" and descriptor["sha256"] != _sha256_path(path):
-            raise P5RepresentativeRuntimeError("child artifact hash does not match its manifest")
+        expected_descriptor_path = (
+            descriptor["relative_path"] if descriptor["visibility"] == "public" else str(path)
+        )
+        if descriptor["path"] != expected_descriptor_path:
+            raise P5RepresentativeRuntimeError("child artifact descriptor path is inconsistent")
+        if exists and descriptor["size_bytes"] != path.stat().st_size:
+            raise P5RepresentativeRuntimeError("child artifact size does not match its manifest")
+        if not exists and descriptor["size_bytes"] is not None:
+            raise P5RepresentativeRuntimeError("missing child artifact has a recorded size")
+        if descriptor["hash_status"] == "hashed":
+            if not exists or descriptor["sha256"] != _sha256_path(path):
+                raise P5RepresentativeRuntimeError(
+                    "child artifact hash does not match its manifest"
+                )
+        elif descriptor["hash_status"] == "missing" and exists:
+            raise P5RepresentativeRuntimeError("existing child artifact is marked missing")
         specs.append(
             MinimalArtifactManifestBuildSpecV1(
                 path=path,
                 artifact_kind=f"p5_r01_{child.stage}_{descriptor['artifact_kind']}",
                 visibility=descriptor["visibility"],
-                producer=_PRODUCER,
+                producer=descriptor["producer"],
                 required=descriptor["required"],
                 media_type=descriptor["media_type"],
                 hash_status=descriptor["hash_status"],
                 metadata={
                     "child_artifact_id": descriptor["artifact_id"],
                     "child_artifact_kind": descriptor["artifact_kind"],
+                    "origin_producer": descriptor["producer"],
                     "child_stage": child.stage,
                 },
             )
         )
     specs.append(
         MinimalArtifactManifestBuildSpecV1(
-            path=child.manifest_path,
+            path=manifest_path,
             artifact_kind=f"p5_r01_{child.stage}_artifact_manifest",
             visibility="evidence",
             producer=_PRODUCER,
@@ -649,7 +686,7 @@ def _write_parent_manifest(
             "derived_exports_are_canonical": False,
         },
     )
-    return validate_minimal_artifact_manifest_v1(_read_json(path))
+    return _read_persisted_manifest(path, plane_name="persisted parent manifest")
 
 
 def _finalize_parent_closure(
@@ -911,12 +948,29 @@ def stable_p5_representative_artifact_fingerprint_v1(
         "p5_r01_g10_p5_doctree_derived_markdown",
         "p5_r01_g10_p5_doctree_derived_text",
     }
+
+    def _semantic_sha256(artifact: Mapping[str, object]) -> str | None:
+        sha256 = artifact.get("sha256")
+        if not isinstance(sha256, str):
+            return None
+        if artifact.get("artifact_kind") != "p5_r01_g08_p5_layout_aware_chunk_manifest":
+            return sha256
+        relative_path = artifact.get("relative_path")
+        if not isinstance(relative_path, str):
+            raise P5RepresentativeRuntimeError("stable artifact relative path is invalid")
+        payload = _read_json(result.out_dir / relative_path)
+        chunks_path = payload.get("chunks_path")
+        if not isinstance(chunks_path, str):
+            raise P5RepresentativeRuntimeError("layout chunk manifest chunks_path is invalid")
+        payload["chunks_path"] = Path(chunks_path).name
+        return _sha256_bytes(_canonical_json(payload).encode("utf-8"))
+
     rows = [
         (
             artifact["artifact_kind"],
             artifact["relative_path"],
             artifact["visibility"],
-            artifact["sha256"],
+            _semantic_sha256(artifact),
         )
         for artifact in result.artifact_manifest["artifacts"]
         if artifact["artifact_kind"] in stable_kinds
@@ -961,16 +1015,33 @@ def write_p5_document_intelligence_representative_runtime_v1(
             run_id=f"{run_id}-p2",
             task_id=f"{task_id}-p2",
         )
-        source_ref, source_identity, source_id, page_artifact_ref = _source_facts(
+        source_identity, source_id, page_artifact_ref = _source_facts(
             phase2=phase2,
             page_image_bytes=page_image_bytes,
         )
-        manifest_source_ref = source_ref
         source_dir = out_dir / "source"
         source_identity_path = _write_json(
             source_dir / P5_R01_SOURCE_IDENTITY_FILENAME,
             source_identity,
         )
+        source_identity_sha256 = _sha256_path(source_identity_path)
+        source_ref = validate_minimal_artifact_source_ref_v1(
+            {
+                "schema_version": 1,
+                "source_uri": f"p5-r01://{source_id.removeprefix('source:p5r01-')}",
+                "source_sha256": source_identity_sha256,
+                "source_id": source_id,
+                "source_kind": "local_document_with_page_image",
+                "metadata": {
+                    "parent_source_sha256": source_identity["parent_source_sha256"],
+                    "page_artifact_ref": page_artifact_ref,
+                    "page_image_sha256": source_identity["page_image_sha256"],
+                    "path_material_included": False,
+                    "source_identity_hash_scope": "persisted_artifact_bytes",
+                },
+            }
+        )
+        manifest_source_ref = source_ref
         selected_page_path = source_dir / "selected_page.png"
         selected_page_path.write_bytes(page_image_bytes)
         route_path = write_minimal_route_decision_for_local_spine_v1(
@@ -988,7 +1059,7 @@ def write_p5_document_intelligence_representative_runtime_v1(
                 workflow_run_id=run_id,
                 source_ref=source_id,
                 source_identity_ref=f"source_identity:{source_id}",
-                source_identity_sha256=cast("str", source_ref["source_sha256"]),
+                source_identity_sha256=source_identity_sha256,
                 artifact_manifest_ref=MINIMAL_ARTIFACT_MANIFEST_FILENAME,
                 input_refs=(page_artifact_ref,),
                 metadata={

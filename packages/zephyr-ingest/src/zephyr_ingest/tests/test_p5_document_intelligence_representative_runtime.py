@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -32,7 +32,10 @@ from uns_stream.qwen_vl_candidate import (
     QwenVlInvocationResult,
     QwenVlRuntimeProfile,
 )
-from zephyr_core.contracts.v2.artifact_manifest import validate_minimal_artifact_manifest_v1
+from zephyr_core.contracts.v2.artifact_manifest import (
+    compute_minimal_artifact_manifest_sha256_v1,
+    validate_minimal_artifact_manifest_v1,
+)
 from zephyr_core.contracts.v2.minimal_workflow_runtime import validate_minimal_workflow_run_v1
 from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
 from zephyr_ingest._internal.p5_document_intelligence_representative_runtime import (
@@ -56,6 +59,9 @@ from zephyr_ingest._internal.p5_provider_gate import P5ProviderGateResult
 from zephyr_ingest._internal.p5_qwen_vl_candidate import (
     P5QwenVlGateConfig,
     enabled_p5_qwen_vl_gate_config_v1,
+)
+from zephyr_ingest._internal.phase2_uns_representative_runtime import (
+    Phase2UnsRepresentativeRuntimeResultV1,
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.uns]
@@ -290,6 +296,44 @@ def _run(
     )
 
 
+def _install_phase2_manifest_tamper(
+    monkeypatch: pytest.MonkeyPatch,
+    mutate: Callable[[dict[str, object]], None],
+) -> None:
+    original_writer = runtime.write_phase2_uns_representative_runtime_flow_v1
+
+    def _tampered_writer(
+        *,
+        input_root: Path,
+        out_dir: Path,
+        run_id: str = "p2r01-run",
+        task_id: str = "p2r01-task",
+        max_files: int = 20,
+        repeated_run_hashes: Mapping[str, str] | None = None,
+    ) -> Phase2UnsRepresentativeRuntimeResultV1:
+        result = original_writer(
+            input_root=input_root,
+            out_dir=out_dir,
+            run_id=run_id,
+            task_id=task_id,
+            max_files=max_files,
+            repeated_run_hashes=repeated_run_hashes,
+        )
+        persisted = _read_json(result.artifact_manifest_path)
+        mutate(persisted)
+        result.artifact_manifest_path.write_text(
+            json.dumps(persisted, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return result
+
+    monkeypatch.setattr(
+        runtime,
+        "write_phase2_uns_representative_runtime_flow_v1",
+        _tampered_writer,
+    )
+
+
 def test_gate_is_disabled_by_default_without_writing_output(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
 
@@ -343,8 +387,45 @@ def test_selected_runtime_writes_manifested_doctree_derived_closure(
     assert evidence["truth_layer"] == "DocTreeV1_reconciled"
     assert evidence["candidate_outputs_are_public_truth"] is False
     assert "production_readiness_not_claimed" in cast("list[str]", evidence["nonclaims"])
-    serialized = result.artifact_manifest_path.read_text(encoding="utf-8")
-    assert str(tmp_path.resolve()) not in serialized
+
+    source_identity_path = result.out_dir / "source" / runtime.P5_R01_SOURCE_IDENTITY_FILENAME
+    source_identity = _read_json(source_identity_path)
+    source_identity_sha256 = hashlib.sha256(source_identity_path.read_bytes()).hexdigest()
+    route = _read_json(result.out_dir / "route" / "route_decision.min.json")
+    assert (
+        source_identity["parent_source_sha256"]
+        == result.phase2.artifact_manifest["source_ref"]["source_sha256"]
+    )
+    assert source_identity_sha256 == manifest["source_ref"]["source_sha256"]
+    assert source_identity_sha256 == route["source_identity_sha256"]
+
+    child_artifacts = {
+        item["artifact_id"]: item for item in result.phase2.artifact_manifest["artifacts"]
+    }
+    parent_child_artifacts = [
+        item
+        for item in manifest["artifacts"]
+        if item.get("metadata", {}).get("child_stage") == "p2_uns"
+        and "child_artifact_id" in item.get("metadata", {})
+    ]
+    assert parent_child_artifacts
+    for descriptor in parent_child_artifacts:
+        metadata = descriptor.get("metadata")
+        assert metadata is not None
+        child_descriptor = child_artifacts[metadata["child_artifact_id"]]
+        assert descriptor["producer"] == child_descriptor["producer"]
+        assert metadata["origin_producer"] == child_descriptor["producer"]
+
+    public_descriptors = [
+        descriptor for descriptor in manifest["artifacts"] if descriptor["visibility"] == "public"
+    ]
+    assert public_descriptors
+    for descriptor in public_descriptors:
+        assert descriptor["path"] == descriptor["relative_path"]
+        public_payload = json.dumps(descriptor, ensure_ascii=False, sort_keys=True).lower()
+        assert str(tmp_path.resolve()).lower() not in public_payload
+        for secret_marker in ("api_key", "authorization", "password", "private_key", "token"):
+            assert secret_marker not in public_payload
 
 
 def test_repeated_selected_runtime_has_stable_artifact_fingerprint(
@@ -382,13 +463,22 @@ def test_selected_vlm_pipeline_composes_candidate_layout_and_chunk_gates(
 ) -> None:
     input_root = tmp_path / "input"
     page = _write_selected_input(input_root)
+    config = _enabled_vlm_config(tmp_path, monkeypatch)
     result = write_p5_document_intelligence_representative_runtime_v1(
         input_root=input_root,
         page_image_path=page,
-        out_dir=tmp_path / "out",
+        out_dir=tmp_path / "out-first",
         run_id="run-p5-r01-vlm",
         task_id="task-p5-r01-vlm",
-        config=_enabled_vlm_config(tmp_path, monkeypatch),
+        config=config,
+    )
+    repeated = write_p5_document_intelligence_representative_runtime_v1(
+        input_root=input_root,
+        page_image_path=page,
+        out_dir=tmp_path / "out-second",
+        run_id="run-p5-r01-vlm",
+        task_id="task-p5-r01-vlm",
+        config=config,
     )
     kinds = {item["artifact_kind"] for item in result.artifact_manifest["artifacts"]}
     step_ids = [step["step_id"] for step in result.workflow_run["steps"]]
@@ -418,6 +508,61 @@ def test_selected_vlm_pipeline_composes_candidate_layout_and_chunk_gates(
         "deliver",
     ]
     assert result.unregistered_output_paths == ()
+    assert stable_p5_representative_artifact_fingerprint_v1(
+        result
+    ) == stable_p5_representative_artifact_fingerprint_v1(repeated)
+
+
+def test_child_manifest_self_hash_tamper_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _tamper_self_hash(payload: dict[str, object]) -> None:
+        payload["manifest_sha256"] = "0" * 64
+
+    _install_phase2_manifest_tamper(monkeypatch, _tamper_self_hash)
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    with pytest.raises(P5RepresentativeRuntimeExecutionError) as exc_info:
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=tmp_path / "out",
+            run_id="run-tampered-self-hash",
+            task_id="task-tampered-self-hash",
+            config=_enabled_config(tmp_path, monkeypatch),
+        )
+
+    assert "self-hash" in str(exc_info.value.__cause__)
+
+
+def test_child_manifest_persisted_snapshot_mismatch_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _tamper_snapshot(payload: dict[str, object]) -> None:
+        persisted = validate_minimal_artifact_manifest_v1(payload)
+        metadata = dict(persisted.get("metadata", {}))
+        metadata["tampered_after_return"] = True
+        persisted["metadata"] = metadata
+        persisted["manifest_sha256"] = compute_minimal_artifact_manifest_sha256_v1(persisted)
+        payload.clear()
+        payload.update(persisted)
+
+    _install_phase2_manifest_tamper(monkeypatch, _tamper_snapshot)
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    with pytest.raises(P5RepresentativeRuntimeExecutionError) as exc_info:
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=tmp_path / "out",
+            run_id="run-tampered-snapshot",
+            task_id="task-tampered-snapshot",
+            config=_enabled_config(tmp_path, monkeypatch),
+        )
+
+    assert "returned child snapshot" in str(exc_info.value.__cause__)
 
 
 def test_stage_failure_writes_sanitized_failed_closure(
