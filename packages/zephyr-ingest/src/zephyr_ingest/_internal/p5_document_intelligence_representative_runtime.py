@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import tempfile
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
 import zephyr_ingest._internal.p5_mineru_candidate as mineru_gate
@@ -19,6 +21,7 @@ from uns_stream.postprocess.doctree import (
     build_doctree_text_candidate_from_paddleocr_v1,
 )
 from zephyr_core.contracts.v2.artifact_manifest import (
+    MinimalArtifactDescriptorV1,
     MinimalArtifactManifestV1,
     MinimalArtifactSourceRefV1,
     compute_minimal_artifact_manifest_sha256_v1,
@@ -189,6 +192,11 @@ class _ChildClosure:
     manifest: MinimalArtifactManifestV1
 
 
+@dataclass(frozen=True, slots=True)
+class _ClosureByteSnapshot:
+    files: tuple[tuple[str, bytes], ...]
+
+
 def enabled_p5_representative_runtime_gate_config_v1(
     *,
     paddleocr: P5PaddleOcrGateConfig,
@@ -260,6 +268,8 @@ def _validate_input_paths(*, input_root: Path, page_image_path: Path, out_dir: P
         pass
     else:
         raise P5RepresentativeRuntimeError("P5-R01 out_dir must not be under input_root")
+    if out_dir.is_symlink():
+        raise P5RepresentativeRuntimeError("P5-R01 output directory must not be a symlink")
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise P5RepresentativeRuntimeError("P5-R01 output directory is not empty")
 
@@ -729,7 +739,7 @@ def _one_parent_artifact(
     manifest: MinimalArtifactManifestV1,
     *,
     artifact_kind: str,
-) -> Mapping[str, object]:
+) -> MinimalArtifactDescriptorV1:
     matches = [
         artifact for artifact in manifest["artifacts"] if artifact["artifact_kind"] == artifact_kind
     ]
@@ -737,7 +747,7 @@ def _one_parent_artifact(
         raise P5RepresentativeRuntimeError(
             f"final parent manifest requires exactly one {artifact_kind} artifact"
         )
-    return cast("Mapping[str, object]", matches[0])
+    return matches[0]
 
 
 def _validate_final_success_bindings(
@@ -799,6 +809,422 @@ def _validate_final_success_bindings(
 
     for child in children:
         _validate_child_closure(child)
+
+
+def _decode_snapshot_json_object(value: bytes, *, plane_name: str) -> dict[str, object]:
+    try:
+        payload: object = json.loads(value.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise P5RepresentativeRuntimeError(f"{plane_name} is not valid UTF-8 JSON") from exc
+    if not isinstance(payload, dict):
+        raise P5RepresentativeRuntimeError(f"{plane_name} must be a JSON object")
+    return cast("dict[str, object]", payload)
+
+
+def _snapshot_file_mapping(snapshot: _ClosureByteSnapshot) -> dict[str, bytes]:
+    return dict(snapshot.files)
+
+
+def _capture_closure_byte_snapshot(out_dir: Path) -> _ClosureByteSnapshot:
+    root = out_dir.resolve()
+    if out_dir.is_symlink() or not root.is_dir():
+        raise P5RepresentativeRuntimeError("P5-R01 closure root is not a regular directory")
+    captured: dict[str, bytes] = {}
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise P5RepresentativeRuntimeError("P5-R01 closure contains a symlink")
+        if not path.is_file():
+            continue
+        resolved = path.resolve()
+        try:
+            relative_path = resolved.relative_to(root).as_posix()
+        except ValueError as exc:
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 closure artifact escapes the output directory"
+            ) from exc
+        if relative_path in captured:
+            raise P5RepresentativeRuntimeError("P5-R01 closure contains duplicate artifact paths")
+        captured[relative_path] = path.read_bytes()
+    return _ClosureByteSnapshot(files=tuple(sorted(captured.items())))
+
+
+def _safe_snapshot_relative_path(value: str, *, plane_name: str) -> PurePosixPath:
+    relative = PurePosixPath(value)
+    if (
+        relative.is_absolute()
+        or not relative.parts
+        or any(part in {"", ".", ".."} for part in relative.parts)
+    ):
+        raise P5RepresentativeRuntimeError(f"{plane_name} has an unsafe relative path")
+    return relative
+
+
+def _snapshot_descriptor_bytes(
+    *,
+    descriptor: MinimalArtifactDescriptorV1,
+    out_dir: Path,
+    files: Mapping[str, bytes],
+    stage_root: PurePosixPath | None = None,
+    plane_name: str,
+) -> bytes | None:
+    local_relative = _safe_snapshot_relative_path(
+        descriptor["relative_path"],
+        plane_name=plane_name,
+    )
+    root_relative = stage_root or PurePosixPath()
+    closure_relative = root_relative / local_relative
+    closure_relative_path = closure_relative.as_posix()
+    payload = files.get(closure_relative_path)
+    exists = payload is not None
+    if descriptor["created"] is not exists:
+        raise P5RepresentativeRuntimeError(f"{plane_name} creation state does not match snapshot")
+    if descriptor["required"] and not exists:
+        raise P5RepresentativeRuntimeError(f"{plane_name} required artifact is missing")
+
+    descriptor_root = out_dir.joinpath(*root_relative.parts)
+    expected_path = (
+        local_relative.as_posix()
+        if descriptor["visibility"] == "public"
+        else str(descriptor_root.joinpath(*local_relative.parts).resolve())
+    )
+    if descriptor["path"] != expected_path:
+        raise P5RepresentativeRuntimeError(f"{plane_name} path does not match snapshot ownership")
+
+    expected_size = len(payload) if payload is not None else None
+    if descriptor["size_bytes"] != expected_size:
+        raise P5RepresentativeRuntimeError(f"{plane_name} size does not match snapshot")
+    if descriptor["hash_status"] == "hashed":
+        if payload is None or descriptor["sha256"] != _sha256_bytes(payload):
+            raise P5RepresentativeRuntimeError(f"{plane_name} hash does not match snapshot")
+    elif descriptor["hash_status"] == "missing":
+        if payload is not None or descriptor["sha256"] is not None:
+            raise P5RepresentativeRuntimeError(f"{plane_name} missing state is inconsistent")
+    elif descriptor["sha256"] is not None:
+        raise P5RepresentativeRuntimeError(f"{plane_name} non-hashed artifact has a digest")
+    return payload
+
+
+def _validated_manifest_from_snapshot(
+    value: bytes,
+    *,
+    plane_name: str,
+) -> MinimalArtifactManifestV1:
+    raw_manifest = _decode_snapshot_json_object(value, plane_name=plane_name)
+    manifest = validate_minimal_artifact_manifest_v1(raw_manifest)
+    if _canonical_json(raw_manifest) != _canonical_json(manifest):
+        raise P5RepresentativeRuntimeError(f"{plane_name} contains unsupported fields")
+    if manifest["manifest_sha256"] != compute_minimal_artifact_manifest_sha256_v1(manifest):
+        raise P5RepresentativeRuntimeError(f"{plane_name} self-hash is invalid")
+    return manifest
+
+
+def _child_manifest_parent_descriptors(
+    manifest: MinimalArtifactManifestV1,
+) -> dict[str, MinimalArtifactDescriptorV1]:
+    result: dict[str, MinimalArtifactDescriptorV1] = {}
+    for descriptor in manifest["artifacts"]:
+        metadata = descriptor.get("metadata")
+        if not isinstance(metadata, Mapping):
+            continue
+        stage = metadata.get("child_stage")
+        if not isinstance(stage, str):
+            continue
+        if descriptor["artifact_kind"] != f"p5_r01_{stage}_artifact_manifest":
+            continue
+        if stage in result:
+            raise P5RepresentativeRuntimeError("P5-R01 snapshot has duplicate child manifests")
+        result[stage] = descriptor
+    return result
+
+
+def _validate_child_manifest_snapshot(
+    *,
+    stage: str,
+    parent_manifest: MinimalArtifactManifestV1,
+    manifest_descriptor: MinimalArtifactDescriptorV1,
+    out_dir: Path,
+    files: Mapping[str, bytes],
+    expected_manifest: MinimalArtifactManifestV1 | None,
+) -> None:
+    manifest_relative = _safe_snapshot_relative_path(
+        manifest_descriptor["relative_path"],
+        plane_name=f"P5-R01 {stage} child manifest",
+    )
+    if manifest_relative.name != MINIMAL_ARTIFACT_MANIFEST_FILENAME:
+        raise P5RepresentativeRuntimeError("P5-R01 child manifest filename is not canonical")
+    child_root = manifest_relative.parent
+    manifest_bytes = files.get(manifest_relative.as_posix())
+    if manifest_bytes is None:
+        raise P5RepresentativeRuntimeError("P5-R01 child manifest snapshot is missing")
+    child_manifest = _validated_manifest_from_snapshot(
+        manifest_bytes,
+        plane_name=f"P5-R01 {stage} child manifest snapshot",
+    )
+    if expected_manifest is not None and _canonical_json(child_manifest) != _canonical_json(
+        validate_minimal_artifact_manifest_v1(expected_manifest)
+    ):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 child manifest snapshot does not match the returned child snapshot"
+        )
+
+    consumed_parent_ids: set[str] = set()
+    for descriptor in child_manifest["artifacts"]:
+        _snapshot_descriptor_bytes(
+            descriptor=descriptor,
+            out_dir=out_dir,
+            files=files,
+            stage_root=child_root,
+            plane_name=f"P5-R01 {stage} child artifact",
+        )
+        matches: list[MinimalArtifactDescriptorV1] = []
+        for parent_descriptor in parent_manifest["artifacts"]:
+            metadata = parent_descriptor.get("metadata")
+            if not isinstance(metadata, Mapping):
+                continue
+            if (
+                metadata.get("child_stage") == stage
+                and metadata.get("child_artifact_id") == descriptor["artifact_id"]
+            ):
+                matches.append(parent_descriptor)
+        if len(matches) != 1:
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 child artifact is not uniquely registered in the parent manifest"
+            )
+        parent_descriptor = matches[0]
+        expected_parent_relative = (child_root / descriptor["relative_path"]).as_posix()
+        expected_parent_kind = f"p5_r01_{stage}_{descriptor['artifact_kind']}"
+        parent_metadata = parent_descriptor.get("metadata")
+        if not isinstance(parent_metadata, Mapping):
+            raise P5RepresentativeRuntimeError("P5-R01 parent child descriptor metadata is missing")
+        if (
+            parent_descriptor["relative_path"] != expected_parent_relative
+            or parent_descriptor["artifact_kind"] != expected_parent_kind
+            or parent_descriptor["visibility"] != descriptor["visibility"]
+            or parent_descriptor["producer"] != descriptor["producer"]
+            or parent_descriptor["required"] is not descriptor["required"]
+            or parent_descriptor["created"] is not descriptor["created"]
+            or parent_descriptor["hash_status"] != descriptor["hash_status"]
+            or parent_descriptor["sha256"] != descriptor["sha256"]
+            or parent_descriptor["size_bytes"] != descriptor["size_bytes"]
+            or parent_metadata.get("origin_producer") != descriptor["producer"]
+        ):
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 parent descriptor does not preserve the child snapshot"
+            )
+        consumed_parent_ids.add(parent_descriptor["artifact_id"])
+
+    registered_child_ids: set[str] = set()
+    for descriptor in parent_manifest["artifacts"]:
+        metadata = descriptor.get("metadata")
+        if (
+            isinstance(metadata, Mapping)
+            and metadata.get("child_stage") == stage
+            and metadata.get("child_artifact_id") is not None
+        ):
+            registered_child_ids.add(descriptor["artifact_id"])
+    if registered_child_ids != consumed_parent_ids:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 parent manifest has stale or unexpected child registrations"
+        )
+
+
+def _validate_success_closure_snapshot(
+    *,
+    out_dir: Path,
+    snapshot: _ClosureByteSnapshot,
+    expected_manifest: MinimalArtifactManifestV1 | None = None,
+    expected_source_identity: Mapping[str, object] | None = None,
+    expected_children: Mapping[str, MinimalArtifactManifestV1] | None = None,
+) -> tuple[MinimalArtifactManifestV1, MinimalWorkflowRunV1]:
+    files = _snapshot_file_mapping(snapshot)
+    manifest_bytes = files.get(MINIMAL_ARTIFACT_MANIFEST_FILENAME)
+    if manifest_bytes is None:
+        raise P5RepresentativeRuntimeError("P5-R01 snapshot has no parent artifact manifest")
+    manifest = _validated_manifest_from_snapshot(
+        manifest_bytes,
+        plane_name="P5-R01 parent manifest snapshot",
+    )
+    if expected_manifest is not None and _canonical_json(manifest) != _canonical_json(
+        validate_minimal_artifact_manifest_v1(expected_manifest)
+    ):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 parent manifest snapshot changed after final closure"
+        )
+
+    registered_paths: list[str] = []
+    for descriptor in manifest["artifacts"]:
+        _snapshot_descriptor_bytes(
+            descriptor=descriptor,
+            out_dir=out_dir,
+            files=files,
+            plane_name="P5-R01 parent artifact",
+        )
+        if descriptor["created"]:
+            registered_paths.append(descriptor["relative_path"])
+    if len(registered_paths) != len(set(registered_paths)):
+        raise P5RepresentativeRuntimeError("P5-R01 parent manifest registers a path more than once")
+    expected_paths = set(registered_paths) | {MINIMAL_ARTIFACT_MANIFEST_FILENAME}
+    if set(files) != expected_paths:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 byte snapshot contains unregistered or missing output paths"
+        )
+
+    source_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_source_identity",
+    )
+    source_bytes = files[source_descriptor["relative_path"]]
+    source_identity = _decode_snapshot_json_object(
+        source_bytes,
+        plane_name="P5-R01 source identity snapshot",
+    )
+    if expected_source_identity is not None and _canonical_json(source_identity) != _canonical_json(
+        expected_source_identity
+    ):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 source identity snapshot changed after runtime selection"
+        )
+    source_sha256 = _sha256_bytes(source_bytes)
+    if manifest["source_ref"]["source_sha256"] != source_sha256:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 parent source reference does not bind the source snapshot"
+        )
+
+    page_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_selected_page_image",
+    )
+    page_bytes = files[page_descriptor["relative_path"]]
+    if source_identity.get("page_image_sha256") != _sha256_bytes(page_bytes):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 source identity does not bind the selected page snapshot"
+        )
+
+    route_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_route_decision",
+    )
+    raw_route = _decode_snapshot_json_object(
+        files[route_descriptor["relative_path"]],
+        plane_name="P5-R01 route snapshot",
+    )
+    route = validate_minimal_route_decision_v1(raw_route)
+    if _canonical_json(raw_route) != _canonical_json(route):
+        raise P5RepresentativeRuntimeError("P5-R01 route snapshot contains unsupported fields")
+    if route["route_decision_sha256"] != compute_minimal_route_decision_sha256_v1(route):
+        raise P5RepresentativeRuntimeError("P5-R01 route snapshot self-hash is invalid")
+    if (
+        route["run_id"] != manifest["run_id"]
+        or route["task_id"] != manifest["task_id"]
+        or route["source_ref"] != manifest["source_ref"]["source_id"]
+        or route["source_identity_sha256"] != source_sha256
+    ):
+        raise P5RepresentativeRuntimeError("P5-R01 route snapshot binding is inconsistent")
+
+    workflow_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_workflow_run",
+    )
+    raw_workflow = _decode_snapshot_json_object(
+        files[workflow_descriptor["relative_path"]],
+        plane_name="P5-R01 workflow snapshot",
+    )
+    workflow = validate_minimal_workflow_run_v1(raw_workflow)
+    if _canonical_json(raw_workflow) != _canonical_json(workflow):
+        raise P5RepresentativeRuntimeError("P5-R01 workflow snapshot contains unsupported fields")
+
+    detector_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_unregistered_output_detector",
+    )
+    detector = _decode_snapshot_json_object(
+        files[detector_descriptor["relative_path"]],
+        plane_name="P5-R01 detector snapshot",
+    )
+    if (
+        detector.get("status") != "clean"
+        or detector.get("unregistered_output_paths") != []
+        or detector.get("registered_artifact_count") != len(manifest["artifacts"])
+    ):
+        raise P5RepresentativeRuntimeError("P5-R01 detector snapshot is not clean")
+
+    child_descriptors = _child_manifest_parent_descriptors(manifest)
+    if expected_children is not None and set(child_descriptors) != set(expected_children):
+        raise P5RepresentativeRuntimeError("P5-R01 child snapshot set is incomplete")
+    for stage, descriptor in child_descriptors.items():
+        _validate_child_manifest_snapshot(
+            stage=stage,
+            parent_manifest=manifest,
+            manifest_descriptor=descriptor,
+            out_dir=out_dir,
+            files=files,
+            expected_manifest=(
+                expected_children.get(stage) if expected_children is not None else None
+            ),
+        )
+    return manifest, workflow
+
+
+def _write_closure_snapshot_tree(*, root: Path, snapshot: _ClosureByteSnapshot) -> None:
+    for relative_path, payload in snapshot.files:
+        relative = _safe_snapshot_relative_path(
+            relative_path,
+            plane_name="P5-R01 publication snapshot",
+        )
+        target = root.joinpath(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as handle:
+            handle.write(payload)
+            handle.flush()
+
+
+def _publish_closure_byte_snapshot(*, out_dir: Path, snapshot: _ClosureByteSnapshot) -> None:
+    parent = out_dir.parent.resolve()
+    token = uuid.uuid4().hex
+    publish_dir = Path(
+        tempfile.mkdtemp(
+            prefix=f".{out_dir.name}.p5-r01-publish-",
+            dir=parent,
+        )
+    )
+    backup_dir = parent / f".{out_dir.name}.p5-r01-staging-{token}"
+    published = False
+    try:
+        _write_closure_snapshot_tree(root=publish_dir, snapshot=snapshot)
+        if _capture_closure_byte_snapshot(publish_dir) != snapshot:
+            raise P5RepresentativeRuntimeError("P5-R01 publication copy changed during write")
+        out_dir.replace(backup_dir)
+        try:
+            publish_dir.replace(out_dir)
+            published = True
+        except Exception:
+            backup_dir.replace(out_dir)
+            raise
+        try:
+            shutil.rmtree(backup_dir)
+        except Exception:
+            shutil.rmtree(out_dir)
+            backup_dir.replace(out_dir)
+            published = False
+            raise
+    finally:
+        if publish_dir.exists():
+            shutil.rmtree(publish_dir)
+        if backup_dir.exists() and published:
+            shutil.rmtree(backup_dir)
+
+
+def validate_p5_document_intelligence_representative_closure_v1(
+    *,
+    out_dir: Path,
+) -> MinimalArtifactManifestV1:
+    """Validate one persisted P5-R01 closure from a detached byte snapshot."""
+    snapshot = _capture_closure_byte_snapshot(out_dir)
+    manifest, _workflow = _validate_success_closure_snapshot(
+        out_dir=out_dir,
+        snapshot=snapshot,
+    )
+    return manifest
 
 
 def _finalize_parent_closure(
@@ -1507,6 +1933,16 @@ def write_p5_document_intelligence_representative_runtime_v1(
             ),
             created_at_utc=created_at_utc,
         )
+        stage = "atomic_closure_snapshot_publish"
+        closure_snapshot = _capture_closure_byte_snapshot(out_dir)
+        manifest, workflow = _validate_success_closure_snapshot(
+            out_dir=out_dir,
+            snapshot=closure_snapshot,
+            expected_manifest=manifest,
+            expected_source_identity=source_identity,
+            expected_children={child.stage: child.manifest for child in children},
+        )
+        _publish_closure_byte_snapshot(out_dir=out_dir, snapshot=closure_snapshot)
         return P5RepresentativeRuntimeResultV1(
             out_dir=out_dir,
             artifact_manifest_path=out_dir / MINIMAL_ARTIFACT_MANIFEST_FILENAME,
@@ -1559,5 +1995,6 @@ __all__ = [
     "P5RepresentativeVlmPipelineConfig",
     "enabled_p5_representative_runtime_gate_config_v1",
     "stable_p5_representative_artifact_fingerprint_v1",
+    "validate_p5_document_intelligence_representative_closure_v1",
     "write_p5_document_intelligence_representative_runtime_v1",
 ]

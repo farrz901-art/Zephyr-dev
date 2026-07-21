@@ -40,6 +40,7 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import validate_minimal_w
 from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
 from zephyr_ingest._internal.p5_document_intelligence_representative_runtime import (
     P5RepresentativeRuntimeBlockedError,
+    P5RepresentativeRuntimeError,
     P5RepresentativeRuntimeExecutionError,
     P5RepresentativeRuntimeGateConfig,
     P5RepresentativeRuntimeResultV1,
@@ -664,6 +665,149 @@ def test_child_artifact_mutation_after_validation_is_rejected_by_final_closure(
 
     assert "child artifact hash" in str(exc_info.value.__cause__)
     _assert_manifest_accounted_failed_closure(out_dir)
+
+
+def test_source_identity_mutation_after_final_hash_is_rejected_by_snapshot_publish(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_sha256_path = cast(
+        "Callable[[Path], str]",
+        getattr(runtime, "_sha256_path"),
+    )
+    source_hash_calls = 0
+
+    def _tampering_sha256_path(path: Path) -> str:
+        nonlocal source_hash_calls
+        digest = original_sha256_path(path)
+        if path.name == runtime.P5_R01_SOURCE_IDENTITY_FILENAME:
+            source_hash_calls += 1
+            if source_hash_calls == 2:
+                source_identity = _read_json(path)
+                source_identity["tampered_after_final_source_hash"] = True
+                path.write_text(
+                    json.dumps(source_identity, ensure_ascii=False, sort_keys=True, indent=2)
+                    + "\n",
+                    encoding="utf-8",
+                )
+        return digest
+
+    monkeypatch.setattr(runtime, "_sha256_path", _tampering_sha256_path)
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    out_dir = tmp_path / "out"
+    with pytest.raises(P5RepresentativeRuntimeExecutionError) as exc_info:
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=out_dir,
+            run_id="run-source-final-hash-toctou",
+            task_id="task-source-final-hash-toctou",
+            config=_enabled_config(tmp_path, monkeypatch),
+        )
+
+    assert source_hash_calls == 2
+    assert "snapshot" in str(exc_info.value.__cause__)
+    _assert_manifest_accounted_failed_closure(out_dir)
+
+
+def test_child_mutation_after_final_hash_is_rejected_by_snapshot_publish(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_sha256_path = cast(
+        "Callable[[Path], str]",
+        getattr(runtime, "_sha256_path"),
+    )
+    element_hash_calls = 0
+
+    def _tampering_sha256_path(path: Path) -> str:
+        nonlocal element_hash_calls
+        digest = original_sha256_path(path)
+        if path.name == "elements.jsonl" and path.parent.name == "p2_uns":
+            element_hash_calls += 1
+            if element_hash_calls == 3:
+                persisted = path.read_bytes()
+                path.write_bytes(b"[" + persisted[1:])
+        return digest
+
+    monkeypatch.setattr(runtime, "_sha256_path", _tampering_sha256_path)
+    input_root = tmp_path / "input"
+    page = _write_selected_input(input_root)
+    out_dir = tmp_path / "out"
+    with pytest.raises(P5RepresentativeRuntimeExecutionError) as exc_info:
+        write_p5_document_intelligence_representative_runtime_v1(
+            input_root=input_root,
+            page_image_path=page,
+            out_dir=out_dir,
+            run_id="run-child-final-hash-toctou",
+            task_id="task-child-final-hash-toctou",
+            config=_enabled_config(tmp_path, monkeypatch),
+        )
+
+    assert element_hash_calls == 3
+    assert "snapshot" in str(exc_info.value.__cause__)
+    _assert_manifest_accounted_failed_closure(out_dir)
+
+
+def test_post_snapshot_staging_mutation_cannot_change_atomic_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_publish = cast(
+        "Callable[..., None]",
+        getattr(runtime, "_publish_closure_byte_snapshot"),
+    )
+
+    def _tampering_publish(
+        *,
+        out_dir: Path,
+        snapshot: object,
+    ) -> None:
+        source_path = out_dir / "source" / runtime.P5_R01_SOURCE_IDENTITY_FILENAME
+        source_identity = _read_json(source_path)
+        source_identity["tampered_after_snapshot_capture"] = True
+        source_path.write_text(
+            json.dumps(source_identity, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        elements_path = out_dir / "p2_uns" / "elements.jsonl"
+        persisted = elements_path.read_bytes()
+        elements_path.write_bytes(b"[" + persisted[1:])
+        original_publish(out_dir=out_dir, snapshot=snapshot)
+
+    monkeypatch.setattr(runtime, "_publish_closure_byte_snapshot", _tampering_publish)
+    result = _run(tmp_path, monkeypatch, name="atomic-publication")
+
+    source_identity = _read_json(
+        result.out_dir / "source" / runtime.P5_R01_SOURCE_IDENTITY_FILENAME
+    )
+    assert "tampered_after_snapshot_capture" not in source_identity
+    assert (result.out_dir / "p2_uns" / "elements.jsonl").read_bytes().startswith(b"{")
+    assert tuple(tmp_path.glob(".atomic-publication.p5-r01-*")) == ()
+    assert (
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)[
+            "manifest_sha256"
+        ]
+        == result.artifact_manifest["manifest_sha256"]
+    )
+
+
+def test_read_time_validator_rejects_post_publication_tamper(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="post-publication-tamper")
+    source_path = result.out_dir / "source" / runtime.P5_R01_SOURCE_IDENTITY_FILENAME
+    source_identity = _read_json(source_path)
+    source_identity["tampered_after_publication"] = True
+    source_path.write_text(
+        json.dumps(source_identity, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="snapshot"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
 def test_stage_failure_writes_sanitized_failed_closure(
