@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase5-FINAL-REVALIDATION-RG1-HF04
 phase: Kernel-P-Phase5
 name: Phase5 Final Revalidation Test Coverage Semantics Reconciliation
 mode: Record_Metadata_Hotfix
-status: implemented_pending_review
+status: accepted
 baseline_sha: 63cfd09001d57946effbe0cef8cf1a19f8c9f44a
-accepted_sha: pending_review
+accepted_sha: ea6e0a7d6380c25da5232f165c7a8db3c94fc9af
 record_only: true
 ---
 
@@ -90,6 +90,14 @@ runtime proofs remain individual evidence runs; they do not imply that every exc
 was executed. No `Makefile`, runtime, test, validation configuration, or `AGENTS.md` file changes
 are part of HF04.
 
+## Independent HF04 Source Review
+
+HF04 was independently source-reviewed at
+`ea6e0a7d6380c25da5232f165c7a8db3c94fc9af` with no blocking finding. The review confirmed that the
+record matches the source-defined `make test -> test-core` scope and its four excluded marker
+families, preserves the earlier G05, Git-history, and Pyright corrections, and changes no runtime,
+configuration, or test behavior. HF04 is accepted by this record update.
+
 ## Verification
 
 ```yaml
@@ -149,6 +157,8 @@ HF03_docs_only_change: PASS
 make_test_scope_accurately_recorded: PASS
 excluded_marker_families_not_claimed_as_fully_covered: PASS
 HF04_docs_only_change: PASS
+HF04_independent_source_review: PASS
+HF04_record_acceptance: PASS
 make_check_exact_command: PASS
 make_test_exact_command: PASS
 runtime_or_test_behavior_changed: false
@@ -165,10 +175,11 @@ production_readiness: NOT_CLAIMED
 - no OS-level network sandbox, model fleet, provider platform, or GPU fleet;
 - no vector database runtime, public API, or production readiness;
 - no complete all-marker repository test coverage claim;
-- no Kernel-P-Phase5 final closeout before independent HF04 review and acceptance.
+- no Kernel-P-Phase5 final closeout from this record acceptance; final closeout remains a separate
+  gate.
 
 ## Next Boundary
 
-The next gate is an independent source review of RG1-HF04. If the review accepts this record-only
-test-coverage correction without finding a source-truth gap, record acceptance may follow, then
-`Kernel-P-Phase5-FINAL-CLOSEOUT` may be evaluated separately.
+RG1-HF04 is accepted at `ea6e0a7d6380c25da5232f165c7a8db3c94fc9af`. The next gate is
+`Kernel-P-Phase5-FINAL-CLOSEOUT`, which must separately evaluate the accepted Phase5 chain and
+preserved nonclaims before any phase-close decision.
