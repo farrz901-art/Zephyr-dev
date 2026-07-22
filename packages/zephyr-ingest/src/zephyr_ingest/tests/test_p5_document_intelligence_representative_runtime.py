@@ -141,6 +141,42 @@ def _reseal_parent_after_artifact_change(
     _write_resealed_parent_manifest(result=result, manifest=manifest)
 
 
+def _remove_artifact_and_reseal_parent(
+    *,
+    result: P5RepresentativeRuntimeResultV1,
+    artifact_kind: str,
+) -> None:
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == artifact_kind
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    (result.out_dir / descriptor["relative_path"]).unlink()
+    manifest["artifacts"] = [
+        item for item in manifest["artifacts"] if item["artifact_kind"] != artifact_kind
+    ]
+    detector_descriptors = [
+        item
+        for item in manifest["artifacts"]
+        if item["artifact_kind"] == "p5_r01_unregistered_output_detector"
+    ]
+    assert len(detector_descriptors) == 1
+    detector_descriptor = detector_descriptors[0]
+    detector_path = result.out_dir / detector_descriptor["relative_path"]
+    detector = _read_json(detector_path)
+    detector["registered_artifact_count"] = len(manifest["artifacts"])
+    detector_bytes = (
+        json.dumps(detector, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    ).encode("utf-8")
+    detector_path.write_bytes(detector_bytes)
+    detector_descriptor["size_bytes"] = len(detector_bytes)
+    detector_descriptor["sha256"] = hashlib.sha256(detector_bytes).hexdigest()
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+
 def _write_selected_input(root: Path, *, image_bytes: bytes = _PNG) -> Path:
     (root / "docs" / "nested").mkdir(parents=True)
     (root / "docs" / "a.txt").write_text("Quarterly results\n", encoding="utf-8")
@@ -1063,7 +1099,14 @@ def test_read_time_validator_rejects_resealed_forged_hashed_evidence(
 
 @pytest.mark.parametrize(
     "field_name",
-    ["run_id", "source_ref", "candidate_stages", "selected_hashes", "nonclaims"],
+    [
+        "run_id",
+        "source_ref",
+        "candidate_stages",
+        "selected_hashes",
+        "quality_boundary",
+        "nonclaims",
+    ],
 )
 def test_read_time_validator_rejects_resealed_evidence_binding_drift(
     tmp_path: Path,
@@ -1086,6 +1129,8 @@ def test_read_time_validator_rejects_resealed_evidence_binding_drift(
         assert isinstance(selected_hashes_obj, dict)
         selected_hashes = cast("dict[str, object]", selected_hashes_obj)
         selected_hashes["ocr_candidate_sha256"] = "0" * 64
+    elif field_name == "quality_boundary":
+        evidence["quality_boundary"] = "other-quality-boundary"
     else:
         nonclaims_obj = evidence["nonclaims"]
         assert isinstance(nonclaims_obj, list)
@@ -1100,6 +1145,60 @@ def test_read_time_validator_rejects_resealed_evidence_binding_drift(
     )
 
     with pytest.raises(P5RepresentativeRuntimeError, match="evidence summary binding"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_missing_quality_boundary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="missing-quality-boundary")
+    _remove_artifact_and_reseal_parent(
+        result=result,
+        artifact_kind="p5_r01_quality_boundary",
+    )
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="requires exactly one"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_optional_quality_boundary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="optional-quality-boundary")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_quality_boundary"
+    ]
+    assert len(descriptors) == 1
+    descriptors[0]["required"] = False
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="must be required, created, and hashed"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_forged_quality_boundary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="forged-quality-boundary")
+    quality_path = result.out_dir / "quality" / runtime.P5_R01_QUALITY_BOUNDARY_FILENAME
+    quality = _read_json(quality_path)
+    quality["status"] = "production_quality_authority"
+    quality_path.write_text(
+        json.dumps(quality, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _reseal_parent_after_artifact_change(
+        result=result,
+        artifact_kind="p5_r01_quality_boundary",
+    )
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="accepted benchmark reference"):
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 

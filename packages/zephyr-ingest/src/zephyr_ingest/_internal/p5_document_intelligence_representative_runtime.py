@@ -875,11 +875,54 @@ def _derived_export_snapshot_hashes(
     return result
 
 
+def _validate_quality_boundary_snapshot(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    files: Mapping[str, bytes],
+) -> str:
+    descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_quality_boundary",
+    )
+    if (
+        not descriptor["required"]
+        or not descriptor["created"]
+        or descriptor["hash_status"] != "hashed"
+        or descriptor["sha256"] is None
+        or descriptor["size_bytes"] is None
+    ):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 quality boundary must be required, created, and hashed"
+        )
+    payload = files.get(descriptor["relative_path"])
+    if payload is None:
+        raise P5RepresentativeRuntimeError("P5-R01 quality boundary snapshot is missing")
+    quality_boundary = _decode_snapshot_json_object(
+        payload,
+        plane_name="P5-R01 quality boundary snapshot",
+    )
+    expected: dict[str, object] = {
+        "schema_version": 1,
+        "quality_boundary_kind": "p5_r01_accepted_benchmark_reference",
+        "gate_id": P5_Q01_GATE_ID,
+        "benchmark_id": P5_Q01_BENCHMARK_ID,
+        "status": "accepted_minimal_benchmark_baseline",
+        "threshold_defined": False,
+        "provider_quality_authority": False,
+    }
+    if _canonical_json(quality_boundary) != _canonical_json(expected):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 quality boundary does not match the accepted benchmark reference"
+        )
+    return cast("str", quality_boundary["benchmark_id"])
+
+
 def _validate_evidence_summary_snapshot(
     *,
     evidence: Mapping[str, object],
     manifest: MinimalArtifactManifestV1,
     files: Mapping[str, bytes],
+    quality_boundary_id: str,
 ) -> None:
     source_ref = manifest["source_ref"]["source_id"]
     if source_ref is None:
@@ -922,7 +965,7 @@ def _validate_evidence_summary_snapshot(
         "truth_layer": "DocTreeV1_reconciled",
         "candidate_outputs_are_public_truth": False,
         "derived_export_canonical": False,
-        "quality_boundary": P5_Q01_BENCHMARK_ID,
+        "quality_boundary": quality_boundary_id,
         "selected_hashes": {
             "page_image_sha256": _snapshot_artifact_sha256(
                 manifest=manifest,
@@ -1356,6 +1399,11 @@ def _validate_success_closure_snapshot(
         raise P5RepresentativeRuntimeError("P5-R01 workflow snapshot contains unsupported fields")
     _validate_workflow_snapshot_bindings(workflow=workflow, manifest=manifest)
 
+    quality_boundary_id = _validate_quality_boundary_snapshot(
+        manifest=manifest,
+        files=files,
+    )
+
     evidence_descriptor = _one_parent_artifact(
         manifest,
         artifact_kind="p5_r01_evidence_summary",
@@ -1368,6 +1416,7 @@ def _validate_success_closure_snapshot(
         evidence=evidence,
         manifest=manifest,
         files=files,
+        quality_boundary_id=quality_boundary_id,
     )
 
     detector_descriptor = _one_parent_artifact(
