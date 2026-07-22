@@ -5,15 +5,15 @@ goal_id: Kernel-P-Phase5-FINAL-CLOSEOUT
 phase: Kernel-P-Phase5
 name: Phase5 Final Closeout
 mode: Record_Only_Closeout
-status: implemented_pending_review
+status: accepted
 baseline_sha: 86d1f8757c7d80fc1d538ab554599843b7633b03
-accepted_sha: pending_review
+accepted_sha: 61d581e7c8e8a31a930443502a6cea32a6af2040
 record_only: true
 ---
 
 ## Scope
 
-This record is the closeout candidate for the Kernel-P-Phase5 selected document-intelligence
+This accepted record closes the Kernel-P-Phase5 selected document-intelligence
 route. It reconciles the accepted entry, P5-G01 through P5-G10, P5-Q01, P5-R01, and final
 revalidation records against the current implementation and the Phase5 release gate.
 
@@ -146,11 +146,11 @@ DeepSeek dependency, runtime, model download, or default selection.
 
 ## Bounded Closeout Claim
 
-The maximum Phase5 claim proposed by this record is:
+The maximum Phase5 claim accepted by this record is:
 
 ```yaml
 Kernel_P_Phase5_selected_document_intelligence_layer:
-  status: implemented_pending_independent_closeout_review
+  status: accepted
   scope:
     - provider-gated and disabled-by-default real OCR/VLM/NER/embedding candidate paths
     - deterministic mock and portable candidate proofs
@@ -301,14 +301,12 @@ Kernel-P-Phase5 does not claim:
 | all-marker test coverage not claimed | PASS |
 | public API not claimed | PASS |
 | production readiness not claimed | PASS |
-| Phase5 final closeout decision | PENDING_INDEPENDENT_REVIEW |
+| Phase5 final closeout decision | ACCEPTED |
 | Phase6 entry | NOT_CLAIMED |
 
 ## Next Boundary
 
-The next gate is an independent source review of `Kernel-P-Phase5-FINAL-CLOSEOUT`. If that review
-finds no source-truth, evidence-scope, or nonclaim gap, a separate record-acceptance update may mark
-this closeout accepted at the reviewed SHA.
+This closeout is accepted at `61d581e7c8e8a31a930443502a6cea32a6af2040`. The next route boundary
+that may be evaluated is `Kernel-P-Phase6-ENTRY-RG0`.
 
-Only after accepted closeout may `Kernel-P-Phase6-ENTRY-RG0` be evaluated. Phase6 entry must not be
-inferred automatically from this pending closeout record.
+Phase6 entry or readiness must not be inferred automatically from this accepted closeout record.
