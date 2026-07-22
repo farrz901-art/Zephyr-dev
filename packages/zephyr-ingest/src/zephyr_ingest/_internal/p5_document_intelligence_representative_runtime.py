@@ -117,6 +117,7 @@ P5_Q01_GATE_ID: Final = "Kernel-P-Phase5-P5-Q01"
 P5_Q01_BENCHMARK_ID: Final = "p5-q01-ocr-min-v1"
 
 _PRODUCER: Final = "zephyr_ingest.p5_document_intelligence_representative_runtime"
+_QUALITY_BOUNDARY_RELATIVE_PATH: Final = f"quality/{P5_R01_QUALITY_BOUNDARY_FILENAME}"
 _NONCLAIMS: Final = (
     "process_task_auto_P5_artifact_emission_not_claimed",
     "runner_integrated_P5_callsite_not_claimed",
@@ -893,6 +894,23 @@ def _validate_quality_boundary_snapshot(
     ):
         raise P5RepresentativeRuntimeError(
             "P5-R01 quality boundary must be required, created, and hashed"
+        )
+    artifact_id_body = (
+        f"minimal_artifact_manifest_v1\n{manifest['run_id']}\n{manifest['task_id']}\n"
+        "p5_r01_quality_boundary\n"
+        f"{_QUALITY_BOUNDARY_RELATIVE_PATH}\nevidence\n{_PRODUCER}\n"
+    ).encode("utf-8")
+    expected_artifact_id = f"minart_v1_{_sha256_bytes(artifact_id_body)}"
+    if (
+        descriptor["artifact_id"] != expected_artifact_id
+        or descriptor["relative_path"] != _QUALITY_BOUNDARY_RELATIVE_PATH
+        or descriptor["visibility"] != "evidence"
+        or descriptor["producer"] != _PRODUCER
+        or descriptor["media_type"] != "application/json"
+        or descriptor.get("metadata") is not None
+    ):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 quality boundary descriptor ownership is inconsistent"
         )
     payload = files.get(descriptor["relative_path"])
     if payload is None:

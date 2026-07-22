@@ -41,7 +41,11 @@ from zephyr_core.contracts.v2.minimal_workflow_runtime import (
     compute_minimal_workflow_run_sha256_v1,
     validate_minimal_workflow_run_v1,
 )
-from zephyr_ingest._internal.artifact_manifest import find_unregistered_output_paths_v1
+from zephyr_ingest._internal.artifact_manifest import (
+    MinimalArtifactManifestBuildSpecV1,
+    build_minimal_artifact_descriptor_v1,
+    find_unregistered_output_paths_v1,
+)
 from zephyr_ingest._internal.p5_document_intelligence_representative_runtime import (
     P5RepresentativeRuntimeBlockedError,
     P5RepresentativeRuntimeError,
@@ -1178,6 +1182,73 @@ def test_read_time_validator_rejects_resealed_optional_quality_boundary(
     _write_resealed_parent_manifest(result=result, manifest=manifest)
 
     with pytest.raises(P5RepresentativeRuntimeError, match="must be required, created, and hashed"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ["artifact_id", "visibility", "producer", "media_type", "metadata"],
+)
+def test_read_time_validator_rejects_resealed_quality_descriptor_ownership_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"quality-descriptor-drift-{field_name}")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_quality_boundary"
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    if field_name == "artifact_id":
+        descriptor["artifact_id"] = "minart_v1_" + "0" * 64
+    elif field_name == "visibility":
+        descriptor["visibility"] = "internal"
+    elif field_name == "producer":
+        descriptor["producer"] = "forged.quality.owner"
+    elif field_name == "media_type":
+        descriptor["media_type"] = "text/plain"
+    else:
+        descriptor["metadata"] = {"authority": "forged"}
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="descriptor ownership"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_relocated_quality_boundary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="relocated-quality-boundary")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    original_path = result.out_dir / "quality" / runtime.P5_R01_QUALITY_BOUNDARY_FILENAME
+    relocated_path = result.out_dir / "relocated-quality-boundary.json"
+    original_path.replace(relocated_path)
+    relocated_descriptor = build_minimal_artifact_descriptor_v1(
+        out_dir=result.out_dir,
+        run_id=manifest["run_id"],
+        task_id=manifest["task_id"],
+        spec=MinimalArtifactManifestBuildSpecV1(
+            path=relocated_path,
+            artifact_kind="p5_r01_quality_boundary",
+            visibility="evidence",
+            producer="zephyr_ingest.p5_document_intelligence_representative_runtime",
+            media_type="application/json",
+        ),
+    )
+    manifest["artifacts"] = [
+        relocated_descriptor
+        if descriptor["artifact_kind"] == "p5_r01_quality_boundary"
+        else descriptor
+        for descriptor in manifest["artifacts"]
+    ]
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="descriptor ownership"):
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
