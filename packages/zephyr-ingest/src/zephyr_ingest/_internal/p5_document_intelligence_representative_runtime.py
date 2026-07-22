@@ -1056,7 +1056,11 @@ def _validate_workflow_snapshot_bindings(
             "P5-R01 workflow snapshot must not claim an evidence graph"
         )
 
-    registered_artifact_ids = {descriptor["artifact_id"] for descriptor in manifest["artifacts"]}
+    descriptors_by_id = {
+        descriptor["artifact_id"]: descriptor for descriptor in manifest["artifacts"]
+    }
+    registered_artifact_ids = set(descriptors_by_id)
+    referenced_artifact_ids: set[str] = set()
     for step in workflow["steps"]:
         if not set(step["artifact_refs"]).issubset(registered_artifact_ids):
             raise P5RepresentativeRuntimeError(
@@ -1065,6 +1069,20 @@ def _validate_workflow_snapshot_bindings(
         if not set(step["evidence_refs"]).issubset(registered_artifact_ids):
             raise P5RepresentativeRuntimeError(
                 "P5-R01 workflow snapshot evidence_refs are not registered"
+            )
+        referenced_artifact_ids.update(step["artifact_refs"])
+        referenced_artifact_ids.update(step["evidence_refs"])
+    for artifact_id in referenced_artifact_ids:
+        descriptor = descriptors_by_id[artifact_id]
+        if (
+            not descriptor["required"]
+            or not descriptor["created"]
+            or descriptor["hash_status"] != "hashed"
+            or descriptor["sha256"] is None
+            or descriptor["size_bytes"] is None
+        ):
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 workflow snapshot refs must bind required, created, hashed artifacts"
             )
 
     artifact_kinds = {descriptor["artifact_kind"] for descriptor in manifest["artifacts"]}

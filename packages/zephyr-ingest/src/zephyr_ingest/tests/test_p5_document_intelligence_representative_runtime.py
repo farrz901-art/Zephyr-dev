@@ -33,6 +33,7 @@ from uns_stream.qwen_vl_candidate import (
     QwenVlRuntimeProfile,
 )
 from zephyr_core.contracts.v2.artifact_manifest import (
+    MinimalArtifactManifestV1,
     compute_minimal_artifact_manifest_sha256_v1,
     validate_minimal_artifact_manifest_v1,
 )
@@ -83,6 +84,18 @@ def _read_json(path: Path) -> dict[str, object]:
     return cast("dict[str, object]", payload)
 
 
+def _write_resealed_parent_manifest(
+    *,
+    result: P5RepresentativeRuntimeResultV1,
+    manifest: MinimalArtifactManifestV1,
+) -> None:
+    manifest["manifest_sha256"] = compute_minimal_artifact_manifest_sha256_v1(manifest)
+    result.artifact_manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _reseal_parent_after_workflow_change(
     *,
     result: P5RepresentativeRuntimeResultV1,
@@ -103,11 +116,7 @@ def _reseal_parent_after_workflow_change(
     workflow_descriptor = workflow_descriptors[0]
     workflow_descriptor["size_bytes"] = len(workflow_bytes)
     workflow_descriptor["sha256"] = hashlib.sha256(workflow_bytes).hexdigest()
-    manifest["manifest_sha256"] = compute_minimal_artifact_manifest_sha256_v1(manifest)
-    result.artifact_manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
 
 
 def _write_selected_input(root: Path, *, image_bytes: bytes = _PNG) -> Path:
@@ -960,6 +969,55 @@ def test_read_time_validator_rejects_resealed_workflow_gate_metadata_drift(
     _reseal_parent_after_workflow_change(result=result, workflow=workflow)
 
     with pytest.raises(P5RepresentativeRuntimeError, match="workflow snapshot binding"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_missing_referenced_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-missing-referenced-evidence")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_evidence_summary"
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    (result.out_dir / descriptor["relative_path"]).unlink()
+    descriptor["created"] = False
+    descriptor["required"] = False
+    descriptor["hash_status"] = "missing"
+    descriptor["sha256"] = None
+    descriptor["size_bytes"] = None
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="required, created, hashed"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_unhashed_referenced_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-unhashed-referenced-evidence")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_evidence_summary"
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    evidence_path = result.out_dir / descriptor["relative_path"]
+    evidence_path.write_text('{"changed":"unvalidated evidence"}\n', encoding="utf-8")
+    descriptor["hash_status"] = "not_hashed"
+    descriptor["sha256"] = None
+    descriptor["size_bytes"] = evidence_path.stat().st_size
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="required, created, hashed"):
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
