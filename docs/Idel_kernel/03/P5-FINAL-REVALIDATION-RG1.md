@@ -1,20 +1,21 @@
-# Kernel-P-Phase5 Final Revalidation RG1 HF02
+# Kernel-P-Phase5 Final Revalidation RG1 HF03
 
 ---
-goal_id: Kernel-P-Phase5-FINAL-REVALIDATION-RG1-HF02
+goal_id: Kernel-P-Phase5-FINAL-REVALIDATION-RG1-HF03
 phase: Kernel-P-Phase5
-name: Phase5 Final Revalidation Record Semantics Reconciliation
+name: Phase5 Final Revalidation Historical Record Reconciliation
 mode: Record_Metadata_Hotfix
 status: implemented_pending_review
-baseline_sha: ba238362ad669841885e179c1216d1cd11d12c75
+baseline_sha: f48482fee84bc725b6dceb99fb37dd21e51f7dd2
 accepted_sha: pending_review
 record_only: true
 ---
 
 ## Scope
 
-HF02 resolves two record-semantics findings from the independent HF01 source review without changing
-Phase5 runtime, validation configuration, or test behavior. It preserves the three HF01 changes:
+HF03 resolves two historical-record findings from the independent HF02 source review without
+changing Phase5 runtime, validation configuration, or test behavior. It preserves the three HF01
+changes and both HF02 semantic corrections:
 
 - reconcile the stale P5-G05 nonclaim with its accepted bounded real Qwen CPU fixture;
 - align the root and package `AGENTS.md` files with the accepted P5-G01 through P5-G10, P5-Q01,
@@ -28,9 +29,10 @@ not additionally exclude tracked package source. Existing Pyright exclusions, in
 
 ## RG1 Source And Runtime Evidence
 
-The immediately preceding RG1 review ran against the same accepted Phase5 source at
-`3434654c8728a067820ad575ea60e56b1dff7d29`; current HEAD differed only by the accepted P5-R01
-record commit. It established:
+The initial RG1 review was performed at
+`bd4a0ebe89508392c36079d50921cefd372576cd`. Its runtime source matched
+`3434654c8728a067820ad575ea60e56b1dff7d29`; `bd4a0ebe89508392c36079d50921cefd372576cd`
+differed from that source commit only by the accepted P5-R01 record update. The review established:
 
 - P5-G01 through P5-G10, P5-Q01, and P5-R01 accepted commits are ancestors of the reviewed HEAD;
 - focused Phase5 portable coverage: `493 passed, 10 skipped`;
@@ -51,10 +53,10 @@ The P5-G05 record now distinguishes the accepted single bounded CPU fixture from
 runtime-availability or model-quality claim. All five tracked `AGENTS.md` files now identify final
 revalidation as the current gate and keep final closeout unaccepted.
 
-`tool.pyright.exclude` now includes only the generated transient prefixes `.codex_tmp_*` and
-`.pytest_tmp_artifacts*`, at repository root or nested locations. Bare `pyright` therefore checks
-the intended workspace without parsing deliberately malformed attack fixtures retained under
-untracked test output directories.
+HF01 added only the generated transient-prefix patterns `.codex_tmp_*` and
+`.pytest_tmp_artifacts*`, at repository root or nested locations, to the existing
+`tool.pyright.exclude` list. Bare `pyright` therefore checks the intended workspace without parsing
+deliberately malformed attack fixtures retained under untracked test output directories.
 
 ## HF02 Review Corrections
 
@@ -66,6 +68,17 @@ The workspace-check description now scopes its statement to the transient-prefix
 by HF01. It records the pre-existing `**/tools` and `validation/local_only` Pyright exclusions
 without implying that tools are part of bare Pyright enumeration. No `pyproject.toml`, runtime,
 test, or `AGENTS.md` file changes are part of HF02.
+
+## HF03 Review Corrections
+
+The RG1 evidence paragraph now identifies `bd4a0ebe89508392c36079d50921cefd372576cd`
+as the reviewed baseline and limits the record-only comparison with
+`3434654c8728a067820ad575ea60e56b1dff7d29` to those two historical commits. It no longer describes
+the later HF01, HF02, or current HF03 HEAD as differing only by P5-R01 record acceptance.
+
+The HF01 Pyright paragraph now says that HF01 added only the transient-prefix patterns to an
+existing exclusion list. It does not imply that `tool.pyright.exclude` contains no other entries.
+No `pyproject.toml`, runtime, test, or `AGENTS.md` file changes are part of HF03.
 
 ## Verification
 
@@ -88,6 +101,11 @@ HF02_record_checks:
   pre_commit_target_files: PASS
   git_diff_check: PASS
   make_tidy: 889_files_left_unchanged
+HF03_record_checks:
+  git_history_reconciliation: PASS
+  pre_commit_target_file: PASS
+  git_diff_check: PASS
+  make_tidy: 889_files_left_unchanged
 tracked_source_changes:
   runtime: none
   tests: none
@@ -107,6 +125,9 @@ bare_pyright_ignores_generated_attack_fixtures: PASS
 tracked_packages_remain_strictly_type_checked: PASS
 pyright_exclusion_description_matches_configuration: PASS
 HF02_docs_only_change: PASS
+RG1_historical_SHA_statement_accurate: PASS
+HF01_pyright_addition_wording_accurate: PASS
+HF03_docs_only_change: PASS
 make_check_exact_command: PASS
 make_test_exact_command: PASS
 runtime_or_test_behavior_changed: false
@@ -122,10 +143,10 @@ production_readiness: NOT_CLAIMED
 - no automatic `process_task` or runner P5 artifact emission;
 - no OS-level network sandbox, model fleet, provider platform, or GPU fleet;
 - no vector database runtime, public API, or production readiness;
-- no Kernel-P-Phase5 final closeout before independent HF02 review and acceptance.
+- no Kernel-P-Phase5 final closeout before independent HF03 review and acceptance.
 
 ## Next Boundary
 
-The next gate is an independent source review of RG1-HF02. If the review accepts these record-only
-semantic corrections without finding a source-truth gap, record acceptance may follow, then
+The next gate is an independent source review of RG1-HF03. If the review accepts these record-only
+historical corrections without finding a source-truth gap, record acceptance may follow, then
 `Kernel-P-Phase5-FINAL-CLOSEOUT` may be evaluated separately.
