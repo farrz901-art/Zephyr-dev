@@ -1,21 +1,21 @@
-# Kernel-P-Phase5 Final Revalidation RG1 HF03
+# Kernel-P-Phase5 Final Revalidation RG1 HF04
 
 ---
-goal_id: Kernel-P-Phase5-FINAL-REVALIDATION-RG1-HF03
+goal_id: Kernel-P-Phase5-FINAL-REVALIDATION-RG1-HF04
 phase: Kernel-P-Phase5
-name: Phase5 Final Revalidation Historical Record Reconciliation
+name: Phase5 Final Revalidation Test Coverage Semantics Reconciliation
 mode: Record_Metadata_Hotfix
 status: implemented_pending_review
-baseline_sha: f48482fee84bc725b6dceb99fb37dd21e51f7dd2
+baseline_sha: 63cfd09001d57946effbe0cef8cf1a19f8c9f44a
 accepted_sha: pending_review
 record_only: true
 ---
 
 ## Scope
 
-HF03 resolves two historical-record findings from the independent HF02 source review without
-changing Phase5 runtime, validation configuration, or test behavior. It preserves the three HF01
-changes and both HF02 semantic corrections:
+HF04 resolves the test-coverage wording finding from the independent HF03 source review without
+changing Phase5 runtime, validation configuration, or test behavior. It preserves the HF01 through
+HF03 corrections:
 
 - reconcile the stale P5-G05 nonclaim with its accepted bounded real Qwen CPU fixture;
 - align the root and package `AGENTS.md` files with the accepted P5-G01 through P5-G10, P5-Q01,
@@ -36,7 +36,8 @@ differed from that source commit only by the accepted P5-R01 record update. The 
 
 - P5-G01 through P5-G10, P5-Q01, and P5-R01 accepted commits are ancestors of the reviewed HEAD;
 - focused Phase5 portable coverage: `493 passed, 10 skipped`;
-- full repository coverage: `7833 passed, 17 skipped`;
+- repository core/default test gate, excluding `auth_local_real`, `auth_service_live`,
+  `auth_recovery_drill`, and `slow`: `7833 passed, 17 skipped`;
 - real PP-OCRv5 G02 plus real PP-OCRv5-through-R01: `2 passed`;
 - real MinerU CUDA selected fixture: `1 passed`;
 - real Qwen2.5-VL bounded CPU fixture: `1 passed`;
@@ -80,6 +81,15 @@ The HF01 Pyright paragraph now says that HF01 added only the transient-prefix pa
 existing exclusion list. It does not imply that `tool.pyright.exclude` contains no other entries.
 No `pyproject.toml`, runtime, test, or `AGENTS.md` file changes are part of HF03.
 
+## HF04 Review Correction
+
+The RG1 evidence list now describes `make test` according to its source-defined scope:
+`make test` delegates to `test-core`, whose marker expression excludes `auth_local_real`,
+`auth_service_live`, `auth_recovery_drill`, and `slow`. The separately listed authorized external
+runtime proofs remain individual evidence runs; they do not imply that every excluded marker family
+was executed. No `Makefile`, runtime, test, validation configuration, or `AGENTS.md` file changes
+are part of HF04.
+
 ## Verification
 
 ```yaml
@@ -95,6 +105,9 @@ make_check:
   tools_compile: PASS
 make_test:
   result: PASS
+  target: test-core
+  scope: repository_core_default_gate
+  marker_exclusion: not_auth_local_real_and_not_auth_service_live_and_not_auth_recovery_drill_and_not_slow
   passed: 7833
   skipped: 17
 HF02_record_checks:
@@ -103,6 +116,11 @@ HF02_record_checks:
   make_tidy: 889_files_left_unchanged
 HF03_record_checks:
   git_history_reconciliation: PASS
+  pre_commit_target_file: PASS
+  git_diff_check: PASS
+  make_tidy: 889_files_left_unchanged
+HF04_record_checks:
+  make_test_scope_reconciliation: PASS
   pre_commit_target_file: PASS
   git_diff_check: PASS
   make_tidy: 889_files_left_unchanged
@@ -128,6 +146,9 @@ HF02_docs_only_change: PASS
 RG1_historical_SHA_statement_accurate: PASS
 HF01_pyright_addition_wording_accurate: PASS
 HF03_docs_only_change: PASS
+make_test_scope_accurately_recorded: PASS
+excluded_marker_families_not_claimed_as_fully_covered: PASS
+HF04_docs_only_change: PASS
 make_check_exact_command: PASS
 make_test_exact_command: PASS
 runtime_or_test_behavior_changed: false
@@ -143,10 +164,11 @@ production_readiness: NOT_CLAIMED
 - no automatic `process_task` or runner P5 artifact emission;
 - no OS-level network sandbox, model fleet, provider platform, or GPU fleet;
 - no vector database runtime, public API, or production readiness;
-- no Kernel-P-Phase5 final closeout before independent HF03 review and acceptance.
+- no complete all-marker repository test coverage claim;
+- no Kernel-P-Phase5 final closeout before independent HF04 review and acceptance.
 
 ## Next Boundary
 
-The next gate is an independent source review of RG1-HF03. If the review accepts these record-only
-historical corrections without finding a source-truth gap, record acceptance may follow, then
+The next gate is an independent source review of RG1-HF04. If the review accepts this record-only
+test-coverage correction without finding a source-truth gap, record acceptance may follow, then
 `Kernel-P-Phase5-FINAL-CLOSEOUT` may be evaluated separately.
