@@ -128,6 +128,12 @@ _NONCLAIMS: Final = (
     "production_readiness_not_claimed",
     "Kernel_P_Phase5_complete_not_claimed",
 )
+_DERIVED_EXPORT_PARENT_KINDS: Final = {
+    "html": "p5_r01_g10_p5_doctree_derived_html",
+    "markdown": "p5_r01_g10_p5_doctree_derived_markdown",
+    "text": "p5_r01_g10_p5_doctree_derived_text",
+    "latex": "p5_r01_g10_p5_doctree_derived_latex",
+}
 
 
 class P5RepresentativeRuntimeError(ValueError):
@@ -827,6 +833,131 @@ def _snapshot_file_mapping(snapshot: _ClosureByteSnapshot) -> dict[str, bytes]:
     return dict(snapshot.files)
 
 
+def _snapshot_artifact_sha256(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    files: Mapping[str, bytes],
+    artifact_kind: str,
+) -> str:
+    descriptor = _one_parent_artifact(manifest, artifact_kind=artifact_kind)
+    payload = files.get(descriptor["relative_path"])
+    if payload is None:
+        raise P5RepresentativeRuntimeError(
+            f"P5-R01 evidence binding requires persisted {artifact_kind!r} bytes"
+        )
+    return _sha256_bytes(payload)
+
+
+def _derived_export_snapshot_hashes(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    files: Mapping[str, bytes],
+) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for export_format, artifact_kind in _DERIVED_EXPORT_PARENT_KINDS.items():
+        matches = [
+            descriptor
+            for descriptor in manifest["artifacts"]
+            if descriptor["artifact_kind"] == artifact_kind
+        ]
+        if len(matches) > 1:
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 evidence binding has duplicate derived export artifacts"
+            )
+        if not matches:
+            continue
+        payload = files.get(matches[0]["relative_path"])
+        if payload is None:
+            raise P5RepresentativeRuntimeError(
+                "P5-R01 evidence binding requires persisted derived export bytes"
+            )
+        result[export_format] = _sha256_bytes(payload)
+    return result
+
+
+def _validate_evidence_summary_snapshot(
+    *,
+    evidence: Mapping[str, object],
+    manifest: MinimalArtifactManifestV1,
+    files: Mapping[str, bytes],
+) -> None:
+    source_ref = manifest["source_ref"]["source_id"]
+    if source_ref is None:
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 evidence binding requires a stable parent source identity"
+        )
+    artifact_kinds = {descriptor["artifact_kind"] for descriptor in manifest["artifacts"]}
+    expected: dict[str, object] = {
+        "schema_version": 1,
+        "evidence_kind": "p5_document_intelligence_representative_runtime_v1",
+        "gate_id": P5_R01_GATE_ID,
+        "run_id": manifest["run_id"],
+        "task_id": manifest["task_id"],
+        "source_ref": source_ref,
+        "selected_flow": "uns",
+        "public_baseline_source": "phase2_uns_representative_runtime",
+        "candidate_stages": {
+            "paddleocr": "executed",
+            "mineru": (
+                "executed" if "p5_r01_g03_p5_mineru_candidate" in artifact_kinds else "not_selected"
+            ),
+            "table_layout": (
+                "executed"
+                if "p5_r01_g04_p5_table_layout_candidate" in artifact_kinds
+                else "not_selected"
+            ),
+            "qwen_vl": (
+                "executed"
+                if "p5_r01_g05_p5_qwen_vl_candidate" in artifact_kinds
+                else "not_selected"
+            ),
+            "layout_chunker": (
+                "executed"
+                if "p5_r01_g08_p5_layout_aware_chunks" in artifact_kinds
+                else "not_selected"
+            ),
+            "gliner2": "accepted_gate_not_selected_by_p5_r01",
+            "qwen3_embedding": "accepted_gate_not_selected_by_p5_r01",
+        },
+        "truth_layer": "DocTreeV1_reconciled",
+        "candidate_outputs_are_public_truth": False,
+        "derived_export_canonical": False,
+        "quality_boundary": P5_Q01_BENCHMARK_ID,
+        "selected_hashes": {
+            "page_image_sha256": _snapshot_artifact_sha256(
+                manifest=manifest,
+                files=files,
+                artifact_kind="p5_r01_selected_page_image",
+            ),
+            "elements_jsonl_sha256": _snapshot_artifact_sha256(
+                manifest=manifest,
+                files=files,
+                artifact_kind="p5_r01_p2_uns_uns_elements_jsonl",
+            ),
+            "ocr_candidate_sha256": _snapshot_artifact_sha256(
+                manifest=manifest,
+                files=files,
+                artifact_kind="p5_r01_g02_p5_ocr_candidate",
+            ),
+            "document_tree_sha256": _snapshot_artifact_sha256(
+                manifest=manifest,
+                files=files,
+                artifact_kind="p5_r01_g09_p5_document_tree",
+            ),
+            "derived_export_hashes": _derived_export_snapshot_hashes(
+                manifest=manifest,
+                files=files,
+            ),
+        },
+        "runtime_observation_claim": "not_inferred_from_portable_execution",
+        "nonclaims": list(_NONCLAIMS),
+    }
+    if _canonical_json(evidence) != _canonical_json(expected):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 evidence summary binding does not match the closure snapshot"
+        )
+
+
 def _capture_closure_byte_snapshot(out_dir: Path) -> _ClosureByteSnapshot:
     root = out_dir.resolve()
     if out_dir.is_symlink() or not root.is_dir():
@@ -1224,6 +1355,20 @@ def _validate_success_closure_snapshot(
     if _canonical_json(raw_workflow) != _canonical_json(workflow):
         raise P5RepresentativeRuntimeError("P5-R01 workflow snapshot contains unsupported fields")
     _validate_workflow_snapshot_bindings(workflow=workflow, manifest=manifest)
+
+    evidence_descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_evidence_summary",
+    )
+    evidence = _decode_snapshot_json_object(
+        files[evidence_descriptor["relative_path"]],
+        plane_name="P5-R01 evidence summary snapshot",
+    )
+    _validate_evidence_summary_snapshot(
+        evidence=evidence,
+        manifest=manifest,
+        files=files,
+    )
 
     detector_descriptor = _one_parent_artifact(
         manifest,

@@ -119,6 +119,28 @@ def _reseal_parent_after_workflow_change(
     _write_resealed_parent_manifest(result=result, manifest=manifest)
 
 
+def _reseal_parent_after_artifact_change(
+    *,
+    result: P5RepresentativeRuntimeResultV1,
+    artifact_kind: str,
+) -> None:
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == artifact_kind
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    artifact_bytes = (result.out_dir / descriptor["relative_path"]).read_bytes()
+    descriptor["required"] = True
+    descriptor["created"] = True
+    descriptor["hash_status"] = "hashed"
+    descriptor["size_bytes"] = len(artifact_bytes)
+    descriptor["sha256"] = hashlib.sha256(artifact_bytes).hexdigest()
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+
 def _write_selected_input(root: Path, *, image_bytes: bytes = _PNG) -> Path:
     (root / "docs" / "nested").mkdir(parents=True)
     (root / "docs" / "a.txt").write_text("Quarterly results\n", encoding="utf-8")
@@ -1018,6 +1040,66 @@ def test_read_time_validator_rejects_resealed_unhashed_referenced_evidence(
     _write_resealed_parent_manifest(result=result, manifest=manifest)
 
     with pytest.raises(P5RepresentativeRuntimeError, match="required, created, hashed"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_forged_hashed_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="workflow-forged-hashed-evidence")
+    result.evidence_summary_path.write_text(
+        '{"schema_version":1,"evidence_kind":"forged_but_hashed"}\n',
+        encoding="utf-8",
+    )
+    _reseal_parent_after_artifact_change(
+        result=result,
+        artifact_kind="p5_r01_evidence_summary",
+    )
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="evidence summary binding"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ["run_id", "source_ref", "candidate_stages", "selected_hashes", "nonclaims"],
+)
+def test_read_time_validator_rejects_resealed_evidence_binding_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"workflow-evidence-drift-{field_name}")
+    evidence = _read_json(result.evidence_summary_path)
+    if field_name == "run_id":
+        evidence["run_id"] = "other-run"
+    elif field_name == "source_ref":
+        evidence["source_ref"] = "source_v1_other"
+    elif field_name == "candidate_stages":
+        candidate_stages_obj = evidence["candidate_stages"]
+        assert isinstance(candidate_stages_obj, dict)
+        candidate_stages = cast("dict[str, object]", candidate_stages_obj)
+        candidate_stages["paddleocr"] = "not_selected"
+    elif field_name == "selected_hashes":
+        selected_hashes_obj = evidence["selected_hashes"]
+        assert isinstance(selected_hashes_obj, dict)
+        selected_hashes = cast("dict[str, object]", selected_hashes_obj)
+        selected_hashes["ocr_candidate_sha256"] = "0" * 64
+    else:
+        nonclaims_obj = evidence["nonclaims"]
+        assert isinstance(nonclaims_obj, list)
+        evidence["nonclaims"] = nonclaims_obj[:-1]
+    result.evidence_summary_path.write_text(
+        json.dumps(evidence, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _reseal_parent_after_artifact_change(
+        result=result,
+        artifact_kind="p5_r01_evidence_summary",
+    )
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="evidence summary binding"):
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
