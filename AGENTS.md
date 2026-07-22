@@ -8,8 +8,9 @@ Current Kernel-P phase state from `docs/Idel_kernel`:
 - `Kernel-P-Phase2` is accepted complete for the bounded UNS representative flow.
 - `Kernel-P-Phase3` is accepted complete for the bounded IT representative flow.
 - `Kernel-P-Phase4` is accepted complete for the bounded local/operator ingest runtime.
-- `Kernel-P-Phase5` is the current route. Its entry gate and P5-G01 are accepted; P5-G02 is
-  implemented pending source review.
+- `Kernel-P-Phase5` is the current route. Its entry gate, P5-G01 through P5-G10, P5-Q01,
+  and P5-R01 are accepted. Final revalidation is the current gate; final closeout is not yet
+  accepted.
 
 ## Kernel-P phase route namespace
 The active roadmap is the `Kernel-P-Phase` route under `docs/Idel_kernel`.
@@ -259,7 +260,8 @@ phase between Kernel-P-Phase4 and Kernel-P-Phase5.
 
 Current state at the Kernel-P-Phase4 boundary:
 - Kernel-P-Phase4 final closeout is accepted in the checked-in records
-- Kernel-P-Phase5 entry and P5-G01 are accepted; P5-G02 remains implemented pending source review
+- Kernel-P-Phase5 entry, P5-G01 through P5-G10, P5-Q01, and P5-R01 are accepted; final
+  revalidation and final closeout remain separate gates
 - accepted Phase1-Phase4 behavior remains subject to current-source revalidation and anti-drift tests
 - the current supported connector world is the package-level source and destination support surface
   explicitly named in `packages/it-stream/AGENTS.md`, `packages/uns-stream/AGENTS.md`, and

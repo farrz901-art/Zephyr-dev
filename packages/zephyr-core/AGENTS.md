@@ -11,9 +11,9 @@ It owns stable platform primitives such as:
 ## Kernel-P phase route namespace
 Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
 `Kernel-P-Phase1` through `Kernel-P-Phase5` naming. Kernel-P-Phase1 through Kernel-P-Phase4 are
-accepted; Kernel-P-Phase5 is current, with P5-G02 implemented pending source review. Short forms
-such as `P3-G01` or `P4-G04` are gate IDs inside the Kernel-P route, not a separate older plain-P
-route.
+accepted; Kernel-P-Phase5 is current, with its entry, P5-G01 through P5-G10, P5-Q01, and P5-R01
+accepted. Final revalidation is current and final closeout is not yet accepted. Short forms such as
+`P3-G01` or `P4-G04` are gate IDs inside the Kernel-P route, not a separate older plain-P route.
 
 There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not introduce
 core contracts just because stale wording suggests a `P4.5` phase.

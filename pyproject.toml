@@ -60,8 +60,12 @@ strictSetInference = true
 exclude = [
     ".tmp",
     "**/.tmp",
+    ".codex_tmp_*",
+    "**/.codex_tmp_*",
     ".pytest_tmp_artifacts",
     "**/.pytest_tmp_artifacts",
+    ".pytest_tmp_artifacts*",
+    "**/.pytest_tmp_artifacts*",
     "validation/local_only",
     "packages/uns-stream/src/uns_stream/tests/fixtures",
     "**/node_modules",

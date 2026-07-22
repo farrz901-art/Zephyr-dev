@@ -1,0 +1,111 @@
+# Kernel-P-Phase5 Final Revalidation RG1 HF01
+
+---
+goal_id: Kernel-P-Phase5-FINAL-REVALIDATION-RG1-HF01
+phase: Kernel-P-Phase5
+name: Phase5 Final Revalidation Record And Workspace Check Reconciliation
+mode: Hotfix_Implementation_Gate
+status: implemented_pending_review
+baseline_sha: bd4a0ebe89508392c36079d50921cefd372576cd
+accepted_sha: pending_review
+record_only: false
+---
+
+## Scope
+
+HF01 closes three governance and validation gaps found by the read-only RG1 review without changing
+Phase5 runtime or test behavior:
+
+- reconcile the stale P5-G05 nonclaim with its accepted bounded real Qwen CPU fixture;
+- align the root and package `AGENTS.md` files with the accepted P5-G01 through P5-G10, P5-Q01,
+  and P5-R01 chain;
+- prevent repository-local generated `.codex_tmp_*` and `.pytest_tmp_artifacts*` test trees from
+  entering bare Pyright workspace enumeration.
+
+The transient trees are not deleted or treated as source. The Pyright exclusions do not exclude
+tracked package source, tools, or general validation code.
+
+## RG1 Source And Runtime Evidence
+
+The immediately preceding RG1 review ran against the same accepted Phase5 source at
+`3434654c8728a067820ad575ea60e56b1dff7d29`; current HEAD differed only by the accepted P5-R01
+record commit. It established:
+
+- P5-G01 through P5-G10, P5-Q01, and P5-R01 accepted commits are ancestors of the reviewed HEAD;
+- focused Phase5 portable coverage: `493 passed, 10 skipped`;
+- full repository coverage: `7833 passed, 17 skipped`;
+- real PP-OCRv5 G02 plus real PP-OCRv5-through-R01: `2 passed`;
+- real MinerU CUDA selected fixture: `1 passed`;
+- real Qwen2.5-VL bounded CPU fixture: `1 passed`;
+- real GLiNER2 selected CPU corpus: `1 passed`;
+- real Qwen3-Embedding selected CPU corpus and complete runtime audit: `1 passed`.
+
+All external model/runtime proofs used explicitly authorized assets under `E:\Zephyr_Runtime`,
+except the separately validated system CUDA toolkit path. No model download or network provider
+authority was enabled.
+
+## HF01 Changes
+
+The P5-G05 record now distinguishes the accepted single bounded CPU fixture from any general Qwen
+runtime-availability or model-quality claim. All five tracked `AGENTS.md` files now identify final
+revalidation as the current gate and keep final closeout unaccepted.
+
+`tool.pyright.exclude` now includes only the generated transient prefixes `.codex_tmp_*` and
+`.pytest_tmp_artifacts*`, at repository root or nested locations. Bare `pyright` therefore checks
+the intended workspace without parsing deliberately malformed attack fixtures retained under
+untracked test output directories.
+
+## Verification
+
+```yaml
+bare_pyright:
+  result: PASS
+  summary: 0_errors_0_warnings_0_informations
+make_check:
+  result: PASS
+  format: 889_files_already_formatted
+  ruff: all_checks_passed
+  pyright: 0_errors_0_warnings_0_informations
+  mypy: no_issues_in_890_source_files
+  tools_compile: PASS
+make_test:
+  result: PASS
+  passed: 7833
+  skipped: 17
+tracked_source_changes:
+  runtime: none
+  tests: none
+untracked_transient_trees_deleted: false
+```
+
+## Acceptance Matrix
+
+```yaml
+G05_real_fixture_record_consistent: PASS
+root_AGENTS_phase_state_current: PASS
+package_AGENTS_phase_state_current: PASS
+P5_G01_through_G10_Q01_R01_chain_preserved: PASS
+bare_pyright_ignores_generated_attack_fixtures: PASS
+tracked_packages_remain_strictly_type_checked: PASS
+make_check_exact_command: PASS
+make_test_exact_command: PASS
+runtime_or_test_behavior_changed: false
+model_download_or_network_authority_added: false
+Phase5_final_closeout: NOT_CLAIMED
+production_readiness: NOT_CLAIMED
+```
+
+## Nonclaims
+
+- no general OCR, VLM, NER, embedding, parser, or document-quality authority;
+- no all-provider real-model composition in one P5-R01 invocation;
+- no automatic `process_task` or runner P5 artifact emission;
+- no OS-level network sandbox, model fleet, provider platform, or GPU fleet;
+- no vector database runtime, public API, or production readiness;
+- no Kernel-P-Phase5 final closeout before independent HF01 review and acceptance.
+
+## Next Boundary
+
+The next gate is an independent source review of RG1-HF01. If the review accepts the record
+reconciliation and narrow Pyright exclusion without finding a source-truth gap, record acceptance
+may follow, then `Kernel-P-Phase5-FINAL-CLOSEOUT` may be evaluated separately.
