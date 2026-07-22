@@ -1273,6 +1273,130 @@ def test_read_time_validator_rejects_resealed_forged_quality_boundary(
         runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
 
 
+@pytest.mark.parametrize(
+    "mutation",
+    ["missing_schema_version", "missing_detector_kind", "positive_production_claim"],
+)
+def test_read_time_validator_rejects_resealed_detector_shape_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"detector-shape-drift-{mutation}")
+    detector = _read_json(result.detector_path)
+    if mutation == "missing_schema_version":
+        detector.pop("schema_version")
+    elif mutation == "missing_detector_kind":
+        detector.pop("detector_kind")
+    else:
+        detector["production_readiness"] = True
+    result.detector_path.write_text(
+        json.dumps(detector, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _reseal_parent_after_artifact_change(
+        result=result,
+        artifact_kind="p5_r01_unregistered_output_detector",
+    )
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="closed evidence shape"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+@pytest.mark.parametrize("field_name", ["required", "hash_status"])
+def test_read_time_validator_rejects_resealed_detector_integrity_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"detector-integrity-drift-{field_name}")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_unregistered_output_detector"
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    if field_name == "required":
+        descriptor["required"] = False
+    else:
+        descriptor["hash_status"] = "not_hashed"
+        descriptor["sha256"] = None
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="required, created, and hashed"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ["artifact_id", "visibility", "producer", "media_type", "metadata"],
+)
+def test_read_time_validator_rejects_resealed_detector_descriptor_ownership_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name=f"detector-descriptor-drift-{field_name}")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    descriptors = [
+        descriptor
+        for descriptor in manifest["artifacts"]
+        if descriptor["artifact_kind"] == "p5_r01_unregistered_output_detector"
+    ]
+    assert len(descriptors) == 1
+    descriptor = descriptors[0]
+    if field_name == "artifact_id":
+        descriptor["artifact_id"] = "minart_v1_" + "0" * 64
+    elif field_name == "visibility":
+        descriptor["visibility"] = "internal"
+        descriptor["path"] = str(result.detector_path.resolve())
+    elif field_name == "producer":
+        descriptor["producer"] = "forged.detector.owner"
+    elif field_name == "media_type":
+        descriptor["media_type"] = "text/plain"
+    else:
+        descriptor["metadata"] = {"authority": "forged"}
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="descriptor ownership"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
+def test_read_time_validator_rejects_resealed_relocated_detector(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _run(tmp_path, monkeypatch, name="relocated-detector")
+    manifest = validate_minimal_artifact_manifest_v1(_read_json(result.artifact_manifest_path))
+    relocated_path = result.out_dir / "evidence" / runtime.P5_R01_DETECTOR_FILENAME
+    relocated_path.parent.mkdir()
+    result.detector_path.replace(relocated_path)
+    relocated_descriptor = build_minimal_artifact_descriptor_v1(
+        out_dir=result.out_dir,
+        run_id=manifest["run_id"],
+        task_id=manifest["task_id"],
+        spec=MinimalArtifactManifestBuildSpecV1(
+            path=relocated_path,
+            artifact_kind="p5_r01_unregistered_output_detector",
+            visibility="evidence",
+            producer="zephyr_ingest.p5_document_intelligence_representative_runtime",
+            media_type="application/json",
+        ),
+    )
+    manifest["artifacts"] = [
+        relocated_descriptor
+        if descriptor["artifact_kind"] == "p5_r01_unregistered_output_detector"
+        else descriptor
+        for descriptor in manifest["artifacts"]
+    ]
+    _write_resealed_parent_manifest(result=result, manifest=manifest)
+
+    with pytest.raises(P5RepresentativeRuntimeError, match="descriptor ownership"):
+        runtime.validate_p5_document_intelligence_representative_closure_v1(out_dir=result.out_dir)
+
+
 def test_stage_failure_writes_sanitized_failed_closure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

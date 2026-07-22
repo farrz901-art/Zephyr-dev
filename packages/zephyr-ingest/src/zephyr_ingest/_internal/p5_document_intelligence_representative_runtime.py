@@ -117,6 +117,7 @@ P5_Q01_GATE_ID: Final = "Kernel-P-Phase5-P5-Q01"
 P5_Q01_BENCHMARK_ID: Final = "p5-q01-ocr-min-v1"
 
 _PRODUCER: Final = "zephyr_ingest.p5_document_intelligence_representative_runtime"
+_DETECTOR_RELATIVE_PATH: Final = P5_R01_DETECTOR_FILENAME
 _QUALITY_BOUNDARY_RELATIVE_PATH: Final = f"quality/{P5_R01_QUALITY_BOUNDARY_FILENAME}"
 _NONCLAIMS: Final = (
     "process_task_auto_P5_artifact_emission_not_claimed",
@@ -935,6 +936,58 @@ def _validate_quality_boundary_snapshot(
     return cast("str", quality_boundary["benchmark_id"])
 
 
+def _validate_detector_snapshot(
+    *,
+    manifest: MinimalArtifactManifestV1,
+    files: Mapping[str, bytes],
+) -> None:
+    descriptor = _one_parent_artifact(
+        manifest,
+        artifact_kind="p5_r01_unregistered_output_detector",
+    )
+    if (
+        not descriptor["required"]
+        or not descriptor["created"]
+        or descriptor["hash_status"] != "hashed"
+        or descriptor["sha256"] is None
+        or descriptor["size_bytes"] is None
+    ):
+        raise P5RepresentativeRuntimeError("P5-R01 detector must be required, created, and hashed")
+    artifact_id_body = (
+        f"minimal_artifact_manifest_v1\n{manifest['run_id']}\n{manifest['task_id']}\n"
+        "p5_r01_unregistered_output_detector\n"
+        f"{_DETECTOR_RELATIVE_PATH}\nevidence\n{_PRODUCER}\n"
+    ).encode("utf-8")
+    expected_artifact_id = f"minart_v1_{_sha256_bytes(artifact_id_body)}"
+    if (
+        descriptor["artifact_id"] != expected_artifact_id
+        or descriptor["relative_path"] != _DETECTOR_RELATIVE_PATH
+        or descriptor["visibility"] != "evidence"
+        or descriptor["producer"] != _PRODUCER
+        or descriptor["media_type"] != "application/json"
+        or descriptor.get("metadata") is not None
+    ):
+        raise P5RepresentativeRuntimeError("P5-R01 detector descriptor ownership is inconsistent")
+    payload = files.get(descriptor["relative_path"])
+    if payload is None:
+        raise P5RepresentativeRuntimeError("P5-R01 detector snapshot is missing")
+    detector = _decode_snapshot_json_object(
+        payload,
+        plane_name="P5-R01 detector snapshot",
+    )
+    expected: dict[str, object] = {
+        "schema_version": 1,
+        "detector_kind": "p5_r01_unregistered_output_detector",
+        "status": "clean",
+        "unregistered_output_paths": [],
+        "registered_artifact_count": len(manifest["artifacts"]),
+    }
+    if _canonical_json(detector) != _canonical_json(expected):
+        raise P5RepresentativeRuntimeError(
+            "P5-R01 detector snapshot does not match the closed evidence shape"
+        )
+
+
 def _validate_evidence_summary_snapshot(
     *,
     evidence: Mapping[str, object],
@@ -1437,20 +1490,7 @@ def _validate_success_closure_snapshot(
         quality_boundary_id=quality_boundary_id,
     )
 
-    detector_descriptor = _one_parent_artifact(
-        manifest,
-        artifact_kind="p5_r01_unregistered_output_detector",
-    )
-    detector = _decode_snapshot_json_object(
-        files[detector_descriptor["relative_path"]],
-        plane_name="P5-R01 detector snapshot",
-    )
-    if (
-        detector.get("status") != "clean"
-        or detector.get("unregistered_output_paths") != []
-        or detector.get("registered_artifact_count") != len(manifest["artifacts"])
-    ):
-        raise P5RepresentativeRuntimeError("P5-R01 detector snapshot is not clean")
+    _validate_detector_snapshot(manifest=manifest, files=files)
 
     child_descriptors = _child_manifest_parent_descriptors(manifest)
     if expected_children is not None and set(child_descriptors) != set(expected_children):
