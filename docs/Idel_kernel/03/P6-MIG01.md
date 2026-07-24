@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-MIG01
 phase: Kernel-P-Phase6
 name: Route, Docs, Tests And Validation Reconciliation
 mode: Route_Docs_Tests_Validation_Reconciliation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 805c37bd6f200c1d97fbbfce8fa6d87a6cf7b60a
-accepted_sha: pending_review
+accepted_sha: 1d1b214359605a4de4d24287d4d168a80bca9943
 record_only: false
 latest_hotfix: Kernel-P-Phase6-MIG01-CLASSIFIER-BOUNDARY-REFACTOR-HF05
 latest_revision: Kernel-P-Phase6-MIG01-CLASSIFIER-BOUNDARY-REFACTOR-HF05
@@ -257,7 +257,7 @@ source_truth_scope:
   - staged
   - untracked_nonignored
 legacy_reference_path_count: 742
-legacy_reference_inventory_sha256: a523aa97a37f5ae1e2d3ff0da6ac9fc540bfffcb0079634c6a3bfe4004a4cbca
+legacy_reference_inventory_sha256: 8b42400f9289f8a4ade19dfbc46b4643c2a10eab3cebd0ef8569337c701dbaf2
 classification:
   route_governance: 19
   historical_dependency: 524
@@ -679,7 +679,7 @@ inventory_cli:
   legacy_paths: 483
   legacy_path_blocking_debt: 0
   legacy_reference_paths: 742
-  legacy_reference_inventory_sha256: a523aa97a37f5ae1e2d3ff0da6ac9fc540bfffcb0079634c6a3bfe4004a4cbca
+  legacy_reference_inventory_sha256: 8b42400f9289f8a4ade19dfbc46b4643c2a10eab3cebd0ef8569337c701dbaf2
   legacy_reference_status_counts:
     route_governance: 19
     historical_dependency: 524
@@ -756,8 +756,9 @@ pre_commit_all_files:
     - ruff_format
 ```
 
-These are implementation-gate results. Independent source review must still inspect the source and
-record before acceptance; this implementation record does not self-accept.
+These implementation-gate results were independently source-reviewed through HF05. MIG01 acceptance
+is anchored to implementation commit `1d1b214359605a4de4d24287d4d168a80bca9943`; the record does
+not claim acceptance for the still-pending Phase6 entry record.
 
 ## Acceptance Matrix
 
@@ -803,7 +804,7 @@ record before acceptance; this implementation record does not self-accept.
 | Generated-output lifecycle recorded | PASS |
 | Validation reports treated as runtime evidence | FAIL_BY_DESIGN |
 | Runtime behavior changed | NO |
-| MIG01 accepted | NOT_YET_REVIEWED |
+| MIG01 accepted | PASS |
 
 ## Nonclaims
 
@@ -817,7 +818,7 @@ record before acceptance; this implementation record does not self-accept.
 
 ## Next Boundary
 
-After independent classifier-boundary-refactor-HF05 source review and MIG01 record acceptance:
+With classifier-boundary-refactor-HF05 source-reviewed and MIG01 accepted:
 
 1. enter `Kernel-P-Phase6-DATA01` for corpus acquisition and truth governance;
 2. continue non-runtime `P6-C01` inventory work if separately authorized;
