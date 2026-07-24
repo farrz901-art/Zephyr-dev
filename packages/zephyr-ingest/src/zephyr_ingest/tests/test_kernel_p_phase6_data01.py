@@ -9,16 +9,21 @@ import zipfile
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from time import perf_counter
 from typing import cast
 
 import pytest
 
+from zephyr_ingest.testing import kernel_p_phase6_data01 as data01
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
     DATA01_EXTERNAL_RUNTIME_ROOT,
     ArchiveLimits,
     Data01ValidationError,
+    DatasetEntry,
     RemoteFile,
+    acquire_dataset,
+    acquire_huggingface_dataset,
     assert_acquisition_authorized,
     build_acquisition_manifest_payload,
     build_acquisition_plan,
@@ -100,6 +105,36 @@ def test_registry_preserves_license_and_source_preflight_boundaries() -> None:
     assert cord.license_id == "CC-BY-4.0"
     assert cord.splits == ("train", "validation", "test")
     assert pubtables.acquisition_status == cord.acquisition_status == "preflight_ready"
+
+
+def test_registry_rejects_legal_policy_and_nonclaim_drift(tmp_path: Path) -> None:
+    def fresh_payload() -> dict[str, object]:
+        return cast(
+            "dict[str, object]",
+            json.loads(DATA01_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8")),
+        )
+
+    legal_drift = fresh_payload()
+    datasets = cast("list[dict[str, object]]", legal_drift["datasets"])
+    omni = datasets[0]
+    license_preflight = cast("dict[str, object]", omni["license_preflight"])
+    license_preflight["decision"] = "allowed"
+    omni["acquisition_status"] = "preflight_ready"
+    omni["preflight_blockers"] = []
+    omni["commercial_use_allowed"] = True
+    omni["redistribution_allowed"] = True
+    omni["public_artifact_allowed"] = True
+    legal_path = tmp_path / "legal-drift.json"
+    legal_path.write_text(json.dumps(legal_drift), encoding="utf-8")
+    with pytest.raises(Data01ValidationError, match="legal policy drifted"):
+        load_data01_registry(legal_path)
+
+    nonclaim_drift = fresh_payload()
+    nonclaim_drift["nonclaims"] = ["Phase6_complete"]
+    nonclaim_path = tmp_path / "nonclaim-drift.json"
+    nonclaim_path.write_text(json.dumps(nonclaim_drift), encoding="utf-8")
+    with pytest.raises(Data01ValidationError, match="nonclaims drifted"):
+        load_data01_registry(nonclaim_path)
 
 
 def test_registry_pins_revisions_urls_and_file_manifest_facts() -> None:
@@ -263,9 +298,42 @@ def test_file_manifest_and_acquisition_manifest_keep_required_truth_fields() -> 
         "known_contamination",
         "intended_metrics",
         "prohibited_uses",
+        "license_decision",
+        "license_notice",
+        "restricted_terms_acknowledged",
     ):
         assert field in acquisition
     assert acquisition["quality_authority_claimed"] is False
+    assert acquisition["restricted_terms_acknowledged"] is False
+
+
+def test_restricted_acquisition_manifest_persists_terms_acknowledgement() -> None:
+    original = load_data01_registry().by_id("omnidocbench")
+    file = _remote_file("OmniDocBench.json", b"{}")
+    dataset = replace(
+        original,
+        expected_file_count=1,
+        expected_size_bytes=file.size,
+        file_manifest_sha256=remote_manifest_sha256((file,)),
+    )
+
+    with pytest.raises(Data01ValidationError, match="research-only terms"):
+        build_acquisition_manifest_payload(
+            dataset,
+            (file,),
+            retrieved_at=datetime(2026, 7, 24, tzinfo=UTC),
+        )
+    acquisition = build_acquisition_manifest_payload(
+        dataset,
+        (file,),
+        retrieved_at=datetime(2026, 7, 24, tzinfo=UTC),
+        acknowledge_restricted_research=True,
+    )
+
+    assert acquisition["license_decision"] == "restricted_internal_research"
+    assert acquisition["restricted_terms_acknowledged"] is True
+    assert acquisition["commercial_use_allowed"] is False
+    assert acquisition["public_artifact_allowed"] is False
 
 
 def test_acquired_file_validation_rejects_missing_unexpected_and_mutated_truth(
@@ -355,7 +423,18 @@ def test_safe_zip_inspection_and_atomic_extraction(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "unsafe_name",
-    ["../escape.txt", "/absolute.txt", "C:/drive.txt", "safe/../../escape.txt", "NUL.txt"],
+    [
+        "../escape.txt",
+        "/absolute.txt",
+        "C:/drive.txt",
+        "safe/../../escape.txt",
+        "NUL.txt",
+        "bad?.txt",
+        "bad*.txt",
+        "bad|name.txt",
+        "bad<name>.txt",
+        "line\nfeed.txt",
+    ],
 )
 def test_zip_path_traversal_and_windows_aliases_are_rejected(
     tmp_path: Path, unsafe_name: str
@@ -388,6 +467,11 @@ def test_zip_symlink_case_collision_and_bomb_ratio_are_rejected(tmp_path: Path) 
     with pytest.raises(Data01ValidationError, match="file/directory collision"):
         inspect_archive_safely(parent_collision, limits=_SMALL_LIMITS)
 
+    reverse_parent_collision = tmp_path / "reverse-parent-collision.zip"
+    _write_zip(reverse_parent_collision, {"folder/child.txt": b"child", "folder": b"file"})
+    with pytest.raises(Data01ValidationError, match="file/directory collision"):
+        inspect_archive_safely(reverse_parent_collision, limits=_SMALL_LIMITS)
+
     special_archive = tmp_path / "special.zip"
     with zipfile.ZipFile(special_archive, mode="w") as archive:
         special = zipfile.ZipInfo("pipe")
@@ -402,6 +486,27 @@ def test_zip_symlink_case_collision_and_bomb_ratio_are_rejected(tmp_path: Path) 
     strict_limits = replace(_SMALL_LIMITS, max_compression_ratio=2)
     with pytest.raises(Data01ValidationError, match="compression ratio"):
         inspect_archive_safely(bomb_archive, limits=strict_limits)
+
+
+def test_archive_path_validation_scales_to_large_member_sets(tmp_path: Path) -> None:
+    archive_path = tmp_path / "large-member-set.zip"
+    member_count = 20_000
+    with zipfile.ZipFile(archive_path, mode="w", compression=zipfile.ZIP_STORED) as archive:
+        for index in range(member_count):
+            archive.writestr(f"pages/page-{index:05d}.json", b"{}")
+    limits = ArchiveLimits(
+        max_member_count=member_count,
+        max_member_bytes=16,
+        max_total_uncompressed_bytes=member_count * 2,
+        max_compression_ratio=2,
+    )
+
+    started = perf_counter()
+    inspection = inspect_archive_safely(archive_path, limits=limits)
+    elapsed = perf_counter() - started
+
+    assert inspection.file_count == member_count
+    assert elapsed < 15
 
 
 def test_tar_path_traversal_and_links_are_rejected(tmp_path: Path) -> None:
@@ -450,6 +555,158 @@ def test_external_registry_writer_rejects_repository_local_runtime_root(tmp_path
         write_runtime_registry_snapshot(DATA01_DEFAULT_REGISTRY_PATH, runtime_root=tmp_path)
 
 
+def test_huggingface_acquisition_writes_validated_atomic_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"contract-valid parquet bytes"
+    remote_file = _remote_file("data/test.parquet", content)
+    dataset = replace(
+        load_data01_registry().by_id("cord-v2"),
+        expected_file_count=1,
+        expected_size_bytes=remote_file.size,
+        file_manifest_sha256=remote_manifest_sha256((remote_file,)),
+        external_relative_path="cord/v2/acquisition-test",
+    )
+
+    def allow_test_runtime_root(runtime_root: Path) -> None:
+        assert runtime_root == tmp_path
+
+    def fake_verify(
+        received: DatasetEntry, *, timeout_seconds: float = 60.0
+    ) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        assert timeout_seconds == 5
+        return (remote_file,)
+
+    def fake_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        assert url.startswith("https://huggingface.co/")
+        assert expected == remote_file
+        assert timeout_seconds == 5
+        target.write_bytes(content)
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01, "_download_remote_file", fake_download)
+
+    destination = acquire_huggingface_dataset(
+        dataset,
+        runtime_root=tmp_path,
+        timeout_seconds=5,
+    )
+
+    validate_acquired_files(
+        destination,
+        (remote_file,),
+        allowed_control_files=frozenset({"acquisition_manifest.json", "file_manifest.json"}),
+    )
+    acquisition = cast(
+        "dict[str, object]",
+        json.loads((destination / "acquisition_manifest.json").read_text(encoding="utf-8")),
+    )
+    assert acquisition["license_decision"] == "allowed"
+    assert acquisition["restricted_terms_acknowledged"] is False
+    assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
+
+
+def test_huggingface_acquisition_failure_never_promotes_partial_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _remote_file("data/a.parquet", b"a")
+    second = _remote_file("data/b.parquet", b"b")
+    files = (first, second)
+    dataset = replace(
+        load_data01_registry().by_id("cord-v2"),
+        expected_file_count=2,
+        expected_size_bytes=2,
+        file_manifest_sha256=remote_manifest_sha256(files),
+        external_relative_path="cord/v2/failure-test",
+    )
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        del received, timeout_seconds
+        return files
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+
+    def fail_second_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        del url, timeout_seconds
+        if expected == second:
+            raise Data01ValidationError("simulated second-file failure")
+        target.write_bytes(b"a")
+
+    monkeypatch.setattr(data01, "_download_remote_file", fail_second_download)
+
+    with pytest.raises(Data01ValidationError, match="second-file failure"):
+        acquire_huggingface_dataset(dataset, runtime_root=tmp_path)
+
+    destination = tmp_path / "cord" / "v2" / "failure-test"
+    assert not destination.exists()
+    assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
+
+
+def test_doclaynet_acquisition_remains_blocked_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbidden_download(**_: object) -> None:
+        raise AssertionError("blocked DocLayNet acquisition reached the network")
+
+    monkeypatch.setattr(data01, "_download_remote_file", forbidden_download)
+    doclaynet = load_data01_registry().by_id("doclaynet")
+    falsely_ready = replace(
+        doclaynet,
+        acquisition_status="preflight_ready",
+        preflight_blockers=(),
+    )
+    for dataset in (doclaynet, falsely_ready):
+        with pytest.raises(Data01ValidationError, match="acquisition is blocked"):
+            acquire_dataset(dataset, runtime_root=tmp_path)
+
+
+def test_runtime_registry_writer_round_trip_and_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+
+    target = write_runtime_registry_snapshot(
+        DATA01_DEFAULT_REGISTRY_PATH,
+        runtime_root=tmp_path,
+    )
+
+    assert load_data01_registry(target) == load_data01_registry()
+    assert (
+        write_runtime_registry_snapshot(
+            DATA01_DEFAULT_REGISTRY_PATH,
+            runtime_root=tmp_path,
+        )
+        == target
+    )
+    target.write_text("{}", encoding="utf-8")
+    with pytest.raises(Data01ValidationError, match="already exists with drift"):
+        write_runtime_registry_snapshot(
+            DATA01_DEFAULT_REGISTRY_PATH,
+            runtime_root=tmp_path,
+        )
+
+
 def test_registry_unknown_key_and_floating_revision_fail_closed(tmp_path: Path) -> None:
     payload = cast("dict[str, object]", json.loads(DATA01_DEFAULT_REGISTRY_PATH.read_text("utf-8")))
     payload["unexpected"] = True
@@ -467,7 +724,7 @@ def test_registry_unknown_key_and_floating_revision_fail_closed(tmp_path: Path) 
 
     payload["metadata_observed_at"] = "2026-07-24T00:00:00Z"
     datasets = cast("list[dict[str, object]]", payload["datasets"])
-    datasets[0]["revision_or_release"] = "main"
+    datasets[0]["revision_or_release"] = "develop"
     floating = tmp_path / "floating.json"
     floating.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(Data01ValidationError, match="floating revision"):

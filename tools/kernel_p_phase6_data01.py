@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--acquire",
         metavar="DATASET_ID",
-        help="Acquire one authorized pinned Hugging Face dataset selection.",
+        help="Acquire one authorized checksum-pinned dataset selection.",
     )
     parser.add_argument(
         "--runtime-root",
