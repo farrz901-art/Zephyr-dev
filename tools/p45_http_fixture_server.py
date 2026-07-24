@@ -16,7 +16,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self._write_json(HTTPStatus.OK, {"ok": True, "service": "http-fixture"})
             return
         if parsed.path == "/documents/plain":
-            body = b"Zephyr P4.5 fixture document.\n"
+            body = b"Zephyr Kernel-P authenticity fixture document.\n"
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

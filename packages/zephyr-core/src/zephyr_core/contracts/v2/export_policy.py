@@ -238,7 +238,11 @@ _LEGACY_NAME_MARKERS: Final[tuple[str, ...]] = (
 )
 
 EXPORT_POLICY_ENTRIES: Final[tuple[ExportPolicyEntry, ...]] = (
-    ExportPolicyEntry("doc_runtime_*_plan*", _PLANNING_GOVERNANCE, "P6K planning surface"),
+    ExportPolicyEntry(
+        "doc_runtime_*_plan*",
+        _PLANNING_GOVERNANCE,
+        "historical planning compatibility surface",
+    ),
     ExportPolicyEntry("vlm_package_*_plan*", _PLANNING_GOVERNANCE, "VLM package plan surface"),
     ExportPolicyEntry("*_fixtures", _FIXTURE_TEST_SUPPORT, "fixture/test helper surface"),
     ExportPolicyEntry("healthz/lifecycle/batch_report", _STABLE_RUNTIME, "real runtime consumers"),

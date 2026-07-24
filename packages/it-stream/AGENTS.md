@@ -5,10 +5,10 @@ Use it for `it-stream` recovery, checkpoint, and source/runtime changes.
 
 ## Kernel-P phase route namespace
 Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
-`Kernel-P-Phase1` through `Kernel-P-Phase5` naming. Kernel-P-Phase1 through Kernel-P-Phase4 are
-accepted; Kernel-P-Phase5 is current, with its entry, P5-G01 through P5-G10, P5-Q01, and P5-R01
-accepted. Final revalidation is current and final closeout is not yet accepted. Short forms such as
-`P3-G05` or `P4-G03` are gate IDs inside the Kernel-P route, not a separate older plain-P route.
+`Kernel-P-Phase1` through `Kernel-P-Phase6` naming. Kernel-P-Phase1 through Kernel-P-Phase5 have
+accepted final closeouts. Kernel-P-Phase6 is active; only its checked-in gate records establish
+acceptance. Short forms such as `P3-G05` or `P4-G03` are gate IDs inside the Kernel-P route, not a
+separate older plain-P route.
 
 There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
 `P4.5` wording as current `it-stream` guidance.

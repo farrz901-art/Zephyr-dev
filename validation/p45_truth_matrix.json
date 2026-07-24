@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "phase": "P4.5 authenticity hardening",
+  "phase": "Kernel-P connector authenticity compatibility matrix",
   "truth_state": {
-    "phase_sync_branch": "main",
-    "repository_phase_baseline": "8863aeb9acf6f40b09fea9c8d6157e95c8edf7bc",
-    "docs_alignment_truth_state": "414be2baa97f1a84964d209da4fab61dbf95f21f",
+    "phase_sync_branch": "master",
+    "repository_phase_baseline": "805c37bd6f200c1d97fbbfce8fa6d87a6cf7b60a",
+    "docs_alignment_truth_state": "Kernel-P-Phase6-MIG01-HF01",
     "p4_complete": true,
-    "current_stage": "P4.5 authenticity hardening",
-    "p5_started": false,
+    "current_stage": "Kernel-P-Phase6 connector revalidation pending",
+    "p5_started": true,
     "p45_covers_full_retained_support_surface": true,
     "baseline_and_second_round_use_dual_authenticity_standards": false
   },

@@ -22,9 +22,9 @@ def _build_report() -> dict[str, Any]:
         "repo_compose_example_exists": runtime_paths.repo_compose_example.exists(),
         "platform": platform.system(),
         "platform_path_note": (
-            "Legacy p45-substrate-up/down targets still compose the --env-file path with a "
-            "Windows-oriented string join. Use this inspection target before manual substrate "
-            "operations on non-Windows shells."
+            "The legacy p45 filename/env compatibility layer still composes the --env-file path "
+            "with a Windows-oriented string join. Use this inspection target before manual "
+            "substrate operations on non-Windows shells."
         ),
     }
 
@@ -42,7 +42,7 @@ def _format_lines(report: dict[str, Any]) -> str:
         "platform",
         "platform_path_note",
     )
-    lines = ["P4.5 authenticity compose configuration"]
+    lines = ["Kernel-P authenticity compose configuration"]
     for key in ordered_keys:
         lines.append(f"{key}: {report[key]}")
     return "\n".join(lines)
@@ -50,7 +50,7 @@ def _format_lines(report: dict[str, Any]) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Print the resolved P4.5 authenticity compose/runtime configuration."
+        description="Print the resolved Kernel-P authenticity compose/runtime configuration."
     )
     parser.add_argument(
         "--json",

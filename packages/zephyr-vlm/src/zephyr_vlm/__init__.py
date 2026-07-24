@@ -2,6 +2,7 @@ from __future__ import annotations
 
 PACKAGE_NAME = "zephyr-vlm"
 PACKAGE_STATUS = "skeleton_only"
+# Compatibility-only serialized identifier; it is not current Kernel-P route authority.
 PACKAGE_PHASE = "P6K-VLM-PACKAGE-SKELETON1-FIX1"
 RUNTIME_AVAILABLE = False
 WORKER_AVAILABLE = False

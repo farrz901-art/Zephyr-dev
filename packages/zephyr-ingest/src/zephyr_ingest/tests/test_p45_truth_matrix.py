@@ -9,7 +9,12 @@ from zephyr_ingest.testing.p45_matrix import P45_TIERS, load_p45_truth_matrix, s
 def test_p45_truth_matrix_covers_full_retained_surface() -> None:
     matrix = load_p45_truth_matrix()
 
-    assert matrix["phase"] == "P4.5 authenticity hardening"
+    assert matrix["phase"] == "Kernel-P connector authenticity compatibility matrix"
+    assert matrix["truth_state"]["phase_sync_branch"] == "master"
+    assert matrix["truth_state"]["current_stage"] == (
+        "Kernel-P-Phase6 connector revalidation pending"
+    )
+    assert matrix["truth_state"]["p5_started"] is True
     assert tuple(matrix["taxonomy"]) == P45_TIERS
     assert set(surface_names_by_kind(matrix, kind="destination")) == {
         "filesystem",

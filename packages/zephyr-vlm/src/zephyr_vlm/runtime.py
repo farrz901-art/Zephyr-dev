@@ -4,6 +4,7 @@ from typing import Final
 
 RUNTIME_SKELETON_SCHEMA_VERSION: Final[int] = 1
 RUNTIME_SKELETON_STATUS: Final[str] = "skeleton_only"
+# Compatibility-only serialized identifier; it is not current Kernel-P route authority.
 RUNTIME_SKELETON_PHASE: Final[str] = "P6K-VLM-PACKAGE-RUNTIME-SKELETON1"
 RUNTIME_READY: Final[bool] = False
 RUNTIME_BEHAVIOR_AVAILABLE: Final[bool] = False

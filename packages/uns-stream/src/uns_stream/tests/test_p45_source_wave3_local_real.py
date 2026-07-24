@@ -22,7 +22,7 @@ def test_p45_m55_git_document_local_real_success_identity_and_partition_path(
     commit = init_git_text_repo(
         repo_root,
         relative_path="docs/report.txt",
-        content="Zephyr P4.5 git fixture document.\n",
+        content="Zephyr Kernel-P authenticity git fixture document.\n",
     )
 
     left = tmp_path / "git-left.json"
@@ -75,7 +75,7 @@ def test_p45_m55_git_document_local_real_success_identity_and_partition_path(
     assert result.engine.name == "unstructured"
     assert result.engine.backend == "local"
     assert len(result.elements) > 0
-    assert "Zephyr P4.5 git fixture document." in result.normalized_text
+    assert "Zephyr Kernel-P authenticity git fixture document." in result.normalized_text
     for element in result.elements:
         assert element.metadata["source_kind"] == "git_document_v1"
         assert element.metadata["source_repo_root"] == str(repo_root.resolve())
