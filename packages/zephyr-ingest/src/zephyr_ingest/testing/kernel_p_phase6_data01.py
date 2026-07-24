@@ -1,0 +1,1501 @@
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import tarfile
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Final, cast
+
+DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01"
+DATA01_REGISTRY_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_registry_v1"
+DATA01_FILE_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_files_v1"
+DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_acquisition_v1"
+DATA01_DEFAULT_REGISTRY_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[5] / "benchmarks" / "registry" / "kernel_p_phase6_data01.json"
+)
+DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+DATA01_EXTERNAL_RUNTIME_ROOT: Final[str] = r"E:\Zephyr_Runtime\benchmarks"
+DATA01_RUNTIME_ROOT_ENV: Final[str] = "ZEPHYR_BENCHMARK_ROOT"
+
+_REQUIRED_DATASET_IDS: Final[frozenset[str]] = frozenset(
+    {"omnidocbench", "doclaynet", "pubtables1m", "cord-v2"}
+)
+_READY_STATUSES: Final[frozenset[str]] = frozenset(
+    {"preflight_ready", "restricted_manual_ack_required"}
+)
+_ACQUISITION_STATUSES: Final[frozenset[str]] = frozenset(
+    {
+        "preflight_ready",
+        "restricted_manual_ack_required",
+        "blocked_missing_upstream_checksum",
+    }
+)
+_LICENSE_DECISIONS: Final[frozenset[str]] = frozenset(
+    {"allowed", "restricted_internal_research", "blocked"}
+)
+_SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
+_IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+_FLOATING_REVISIONS: Final[frozenset[str]] = frozenset(
+    {"main", "master", "head", "latest", "stable"}
+)
+_SECRET_QUERY_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "access_token",
+        "api_key",
+        "authorization",
+        "cookie",
+        "credential",
+        "password",
+        "private_key",
+        "secret",
+        "session",
+        "signature",
+        "token",
+        "x-amz-credential",
+        "x-amz-signature",
+        "x-goog-signature",
+    }
+)
+_WINDOWS_RESERVED_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        "aux",
+        "clock$",
+        "con",
+        "nul",
+        "prn",
+        *(f"com{index}" for index in range(1, 10)),
+        *(f"lpt{index}" for index in range(1, 10)),
+    }
+)
+_MAX_REGISTRY_BYTES: Final[int] = 2 * 1024 * 1024
+_MAX_REMOTE_METADATA_BYTES: Final[int] = 32 * 1024 * 1024
+_COPY_CHUNK_BYTES: Final[int] = 1024 * 1024
+
+
+class Data01ValidationError(ValueError):
+    """Raised when DATA01 registry, acquisition, or archive facts are invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveLimits:
+    max_member_count: int
+    max_member_bytes: int
+    max_total_uncompressed_bytes: int
+    max_compression_ratio: float
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteFile:
+    path: str
+    size: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSource:
+    kind: str
+    api_url: str | None
+    download_base_url: str | None
+    include_patterns: tuple[str, ...]
+    exclude_patterns: tuple[str, ...]
+    archive_url: str | None
+    archive_name: str | None
+    archive_sha256: str | None
+    source_etag: str | None
+    archive_limits: ArchiveLimits | None
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetEntry:
+    dataset_id: str
+    dataset_family: str
+    source_url: str
+    repository_id: str
+    revision_or_release: str
+    retrieved_at: str | None
+    license_id: str
+    license_source: str
+    redistribution_allowed: bool
+    commercial_use_allowed: bool
+    splits: tuple[str, ...]
+    selection_filter: tuple[str, ...]
+    expected_file_count: int | None
+    expected_size_bytes: int | None
+    file_manifest_sha256: str | None
+    adapter_version: str
+    ground_truth_format: tuple[str, ...]
+    pii_or_sensitive_data_policy: str
+    known_contamination: tuple[str, ...]
+    intended_metrics: tuple[str, ...]
+    prohibited_uses: tuple[str, ...]
+    acquisition_status: str
+    preflight_blockers: tuple[str, ...]
+    external_relative_path: str
+    license_decision: str
+    license_notice: str
+    adapter_truth_policy: str
+    public_artifact_allowed: bool
+    manifest_source: ManifestSource
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetRegistry:
+    schema_version: str
+    gate_id: str
+    metadata_observed_at: str
+    external_runtime_root: str
+    network_download_policy: str
+    repository_large_dataset_write_allowed: bool
+    datasets: tuple[DatasetEntry, ...]
+    nonclaims: tuple[str, ...]
+
+    def by_id(self, dataset_id: str) -> DatasetEntry:
+        for dataset in self.datasets:
+            if dataset.dataset_id == dataset_id:
+                return dataset
+        raise Data01ValidationError(f"unknown DATA01 dataset_id: {dataset_id}")
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveInspection:
+    archive_kind: str
+    member_count: int
+    file_count: int
+    total_uncompressed_bytes: int
+    paths: tuple[str, ...]
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise Data01ValidationError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _load_json_object(path: Path, *, label: str, max_bytes: int) -> dict[str, object]:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise Data01ValidationError(f"{label} cannot be read: {path}") from exc
+    if len(raw) > max_bytes:
+        raise Data01ValidationError(f"{label} exceeds {max_bytes} bytes")
+    try:
+        value = cast(
+            "object",
+            json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Data01ValidationError(f"{label} is not strict UTF-8 JSON") from exc
+    return _expect_mapping(value, label=label)
+
+
+def _expect_mapping(value: object, *, label: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise Data01ValidationError(f"{label} must be a JSON object")
+    raw_mapping = cast("dict[object, object]", value)
+    if not all(isinstance(key, str) for key in raw_mapping):
+        raise Data01ValidationError(f"{label} must be a JSON object")
+    return cast("dict[str, object]", raw_mapping)
+
+
+def _expect_exact_keys(value: Mapping[str, object], *, expected: set[str], label: str) -> None:
+    actual = set(value)
+    if actual != expected:
+        missing = sorted(expected - actual)
+        unknown = sorted(actual - expected)
+        raise Data01ValidationError(
+            f"{label} keys mismatch; missing={missing!r}, unknown={unknown!r}"
+        )
+
+
+def _expect_str(value: object, *, label: str, nonempty: bool = True) -> str:
+    if not isinstance(value, str) or (nonempty and not value.strip()):
+        raise Data01ValidationError(f"{label} must be a non-empty string")
+    return value
+
+
+def _expect_optional_str(value: object, *, label: str) -> str | None:
+    if value is None:
+        return None
+    return _expect_str(value, label=label)
+
+
+def _expect_bool(value: object, *, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise Data01ValidationError(f"{label} must be a boolean")
+    return value
+
+
+def _expect_int(value: object, *, label: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise Data01ValidationError(f"{label} must be an integer >= {minimum}")
+    return value
+
+
+def _expect_optional_int(value: object, *, label: str, minimum: int = 0) -> int | None:
+    if value is None:
+        return None
+    return _expect_int(value, label=label, minimum=minimum)
+
+
+def _expect_str_tuple(value: object, *, label: str, allow_empty: bool = False) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise Data01ValidationError(f"{label} must be an array")
+    raw_values = cast("list[object]", value)
+    values = tuple(_expect_str(item, label=f"{label}[]") for item in raw_values)
+    if not allow_empty and not values:
+        raise Data01ValidationError(f"{label} must not be empty")
+    if len(set(values)) != len(values):
+        raise Data01ValidationError(f"{label} must not contain duplicates")
+    return values
+
+
+def _validate_url(
+    value: str, *, label: str, allow_query_keys: frozenset[str] = frozenset()
+) -> None:
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        raise Data01ValidationError(f"{label} must be an unauthenticated HTTPS URL")
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    for key, _ in query:
+        lowered = key.casefold()
+        if lowered in _SECRET_QUERY_KEYS or lowered not in allow_query_keys:
+            raise Data01ValidationError(f"{label} contains a forbidden query key: {key}")
+
+
+def _validate_revision(value: str, *, label: str) -> None:
+    normalized = value.strip().casefold()
+    if normalized in _FLOATING_REVISIONS or "/main" in normalized or "refs/heads" in normalized:
+        raise Data01ValidationError(f"{label} must not use a floating revision")
+    if any(character.isspace() for character in value):
+        raise Data01ValidationError(f"{label} must not contain whitespace")
+
+
+def _validate_sha256(value: str | None, *, label: str, required: bool) -> None:
+    if value is None:
+        if required:
+            raise Data01ValidationError(f"{label} is required")
+        return
+    if _SHA256_RE.fullmatch(value) is None:
+        raise Data01ValidationError(f"{label} must be lowercase SHA256")
+
+
+def _parse_archive_limits(value: object, *, label: str) -> ArchiveLimits | None:
+    if value is None:
+        return None
+    payload = _expect_mapping(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected={
+            "max_member_count",
+            "max_member_bytes",
+            "max_total_uncompressed_bytes",
+            "max_compression_ratio",
+        },
+        label=label,
+    )
+    ratio = payload["max_compression_ratio"]
+    if isinstance(ratio, bool) or not isinstance(ratio, int | float) or not 1 <= ratio <= 1000:
+        raise Data01ValidationError(f"{label}.max_compression_ratio must be between 1 and 1000")
+    return ArchiveLimits(
+        max_member_count=_expect_int(
+            payload["max_member_count"], label=f"{label}.max_member_count", minimum=1
+        ),
+        max_member_bytes=_expect_int(
+            payload["max_member_bytes"], label=f"{label}.max_member_bytes", minimum=1
+        ),
+        max_total_uncompressed_bytes=_expect_int(
+            payload["max_total_uncompressed_bytes"],
+            label=f"{label}.max_total_uncompressed_bytes",
+            minimum=1,
+        ),
+        max_compression_ratio=float(ratio),
+    )
+
+
+def _parse_manifest_source(value: object, *, label: str) -> ManifestSource:
+    payload = _expect_mapping(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected={
+            "kind",
+            "api_url",
+            "download_base_url",
+            "include_patterns",
+            "exclude_patterns",
+            "archive_url",
+            "archive_name",
+            "archive_sha256",
+            "source_etag",
+            "archive_limits",
+        },
+        label=label,
+    )
+    kind = _expect_str(payload["kind"], label=f"{label}.kind")
+    if kind not in {"huggingface_revision", "direct_archive"}:
+        raise Data01ValidationError(f"{label}.kind is unsupported: {kind}")
+    api_url = _expect_optional_str(payload["api_url"], label=f"{label}.api_url")
+    download_base_url = _expect_optional_str(
+        payload["download_base_url"], label=f"{label}.download_base_url"
+    )
+    archive_url = _expect_optional_str(payload["archive_url"], label=f"{label}.archive_url")
+    archive_name = _expect_optional_str(payload["archive_name"], label=f"{label}.archive_name")
+    archive_sha256 = _expect_optional_str(
+        payload["archive_sha256"], label=f"{label}.archive_sha256"
+    )
+    source_etag = _expect_optional_str(payload["source_etag"], label=f"{label}.source_etag")
+    include_patterns = _expect_str_tuple(
+        payload["include_patterns"], label=f"{label}.include_patterns", allow_empty=True
+    )
+    exclude_patterns = _expect_str_tuple(
+        payload["exclude_patterns"], label=f"{label}.exclude_patterns", allow_empty=True
+    )
+    if kind == "huggingface_revision":
+        if api_url is None or download_base_url is None or not include_patterns:
+            raise Data01ValidationError(f"{label} lacks pinned Hugging Face source facts")
+        if any(value is not None for value in (archive_url, archive_name, source_etag)):
+            raise Data01ValidationError(f"{label} mixes Hugging Face and direct archive facts")
+        _validate_url(api_url, label=f"{label}.api_url")
+        _validate_url(download_base_url, label=f"{label}.download_base_url")
+        _validate_sha256(archive_sha256, label=f"{label}.archive_sha256", required=False)
+    else:
+        if archive_url is None or archive_name is None:
+            raise Data01ValidationError(f"{label} lacks direct archive facts")
+        if (
+            api_url is not None
+            or download_base_url is not None
+            or include_patterns
+            or exclude_patterns
+        ):
+            raise Data01ValidationError(
+                f"{label} mixes direct archive and manifest selection facts"
+            )
+        _validate_url(archive_url, label=f"{label}.archive_url")
+        _safe_relative_path(archive_name, label=f"{label}.archive_name")
+        _validate_sha256(archive_sha256, label=f"{label}.archive_sha256", required=False)
+    return ManifestSource(
+        kind=kind,
+        api_url=api_url,
+        download_base_url=download_base_url,
+        include_patterns=include_patterns,
+        exclude_patterns=exclude_patterns,
+        archive_url=archive_url,
+        archive_name=archive_name,
+        archive_sha256=archive_sha256,
+        source_etag=source_etag,
+        archive_limits=_parse_archive_limits(
+            payload["archive_limits"], label=f"{label}.archive_limits"
+        ),
+    )
+
+
+def _parse_dataset(value: object, *, label: str) -> DatasetEntry:
+    payload = _expect_mapping(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected={
+            "dataset_id",
+            "dataset_family",
+            "source_url",
+            "repository_id",
+            "revision_or_release",
+            "retrieved_at",
+            "license_id",
+            "license_source",
+            "redistribution_allowed",
+            "commercial_use_allowed",
+            "splits",
+            "selection_filter",
+            "expected_file_count",
+            "expected_size_bytes",
+            "file_manifest_sha256",
+            "adapter_version",
+            "ground_truth_format",
+            "pii_or_sensitive_data_policy",
+            "known_contamination",
+            "intended_metrics",
+            "prohibited_uses",
+            "acquisition_status",
+            "preflight_blockers",
+            "external_relative_path",
+            "license_preflight",
+            "adapter_truth_policy",
+            "public_artifact_allowed",
+            "manifest_source",
+        },
+        label=label,
+    )
+    dataset_id = _expect_str(payload["dataset_id"], label=f"{label}.dataset_id")
+    if _IDENTIFIER_RE.fullmatch(dataset_id) is None:
+        raise Data01ValidationError(f"{label}.dataset_id is invalid")
+    source_url = _expect_str(payload["source_url"], label=f"{label}.source_url")
+    license_source = _expect_str(payload["license_source"], label=f"{label}.license_source")
+    _validate_url(source_url, label=f"{label}.source_url")
+    _validate_url(license_source, label=f"{label}.license_source")
+    revision = _expect_str(payload["revision_or_release"], label=f"{label}.revision_or_release")
+    _validate_revision(revision, label=f"{label}.revision_or_release")
+    retrieved_at = _expect_optional_str(payload["retrieved_at"], label=f"{label}.retrieved_at")
+    if retrieved_at is not None:
+        try:
+            datetime.fromisoformat(retrieved_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise Data01ValidationError(f"{label}.retrieved_at must be ISO-8601") from exc
+    status = _expect_str(payload["acquisition_status"], label=f"{label}.acquisition_status")
+    if status not in _ACQUISITION_STATUSES:
+        raise Data01ValidationError(f"{label}.acquisition_status is unsupported: {status}")
+    blockers = _expect_str_tuple(
+        payload["preflight_blockers"], label=f"{label}.preflight_blockers", allow_empty=True
+    )
+    expected_file_count = _expect_optional_int(
+        payload["expected_file_count"], label=f"{label}.expected_file_count", minimum=1
+    )
+    expected_size_bytes = _expect_optional_int(
+        payload["expected_size_bytes"], label=f"{label}.expected_size_bytes", minimum=1
+    )
+    file_manifest_sha256 = _expect_optional_str(
+        payload["file_manifest_sha256"], label=f"{label}.file_manifest_sha256"
+    )
+    requires_complete_manifest = status in _READY_STATUSES
+    if requires_complete_manifest and (
+        expected_file_count is None or expected_size_bytes is None or file_manifest_sha256 is None
+    ):
+        raise Data01ValidationError(f"{label} is ready without a complete pinned file manifest")
+    _validate_sha256(
+        file_manifest_sha256,
+        label=f"{label}.file_manifest_sha256",
+        required=requires_complete_manifest,
+    )
+    if status == "preflight_ready" and blockers:
+        raise Data01ValidationError(f"{label} is preflight_ready but still has blockers")
+    if status != "preflight_ready" and not blockers:
+        raise Data01ValidationError(f"{label} must explain every non-ready status")
+
+    license_payload = _expect_mapping(
+        payload["license_preflight"], label=f"{label}.license_preflight"
+    )
+    _expect_exact_keys(
+        license_payload,
+        expected={"decision", "notice"},
+        label=f"{label}.license_preflight",
+    )
+    license_decision = _expect_str(
+        license_payload["decision"], label=f"{label}.license_preflight.decision"
+    )
+    if license_decision not in _LICENSE_DECISIONS:
+        raise Data01ValidationError(f"{label}.license_preflight.decision is unsupported")
+    commercial_use = _expect_bool(
+        payload["commercial_use_allowed"], label=f"{label}.commercial_use_allowed"
+    )
+    public_artifact_allowed = _expect_bool(
+        payload["public_artifact_allowed"], label=f"{label}.public_artifact_allowed"
+    )
+    if license_decision == "restricted_internal_research" and (
+        commercial_use or public_artifact_allowed or status != "restricted_manual_ack_required"
+    ):
+        raise Data01ValidationError(f"{label} violates restricted research-only policy")
+    if license_decision == "blocked" and status in _READY_STATUSES:
+        raise Data01ValidationError(f"{label} has a blocked license but is acquisition-ready")
+
+    external_relative_path = _expect_str(
+        payload["external_relative_path"], label=f"{label}.external_relative_path"
+    )
+    _safe_relative_path(external_relative_path, label=f"{label}.external_relative_path")
+    adapter_truth_policy = _expect_str(
+        payload["adapter_truth_policy"], label=f"{label}.adapter_truth_policy"
+    )
+    if adapter_truth_policy != "read_only_source_truth_sha256_guarded":
+        raise Data01ValidationError(f"{label}.adapter_truth_policy weakens source truth")
+
+    manifest_source = _parse_manifest_source(
+        payload["manifest_source"], label=f"{label}.manifest_source"
+    )
+    if (
+        manifest_source.kind == "direct_archive"
+        and manifest_source.archive_sha256 is None
+        and status != "blocked_missing_upstream_checksum"
+    ):
+        raise Data01ValidationError(f"{label} lacks an archive checksum but is not blocked")
+
+    return DatasetEntry(
+        dataset_id=dataset_id,
+        dataset_family=_expect_str(payload["dataset_family"], label=f"{label}.dataset_family"),
+        source_url=source_url,
+        repository_id=_expect_str(payload["repository_id"], label=f"{label}.repository_id"),
+        revision_or_release=revision,
+        retrieved_at=retrieved_at,
+        license_id=_expect_str(payload["license_id"], label=f"{label}.license_id"),
+        license_source=license_source,
+        redistribution_allowed=_expect_bool(
+            payload["redistribution_allowed"], label=f"{label}.redistribution_allowed"
+        ),
+        commercial_use_allowed=commercial_use,
+        splits=_expect_str_tuple(payload["splits"], label=f"{label}.splits"),
+        selection_filter=_expect_str_tuple(
+            payload["selection_filter"], label=f"{label}.selection_filter"
+        ),
+        expected_file_count=expected_file_count,
+        expected_size_bytes=expected_size_bytes,
+        file_manifest_sha256=file_manifest_sha256,
+        adapter_version=_expect_str(payload["adapter_version"], label=f"{label}.adapter_version"),
+        ground_truth_format=_expect_str_tuple(
+            payload["ground_truth_format"], label=f"{label}.ground_truth_format"
+        ),
+        pii_or_sensitive_data_policy=_expect_str(
+            payload["pii_or_sensitive_data_policy"],
+            label=f"{label}.pii_or_sensitive_data_policy",
+        ),
+        known_contamination=_expect_str_tuple(
+            payload["known_contamination"],
+            label=f"{label}.known_contamination",
+            allow_empty=True,
+        ),
+        intended_metrics=_expect_str_tuple(
+            payload["intended_metrics"], label=f"{label}.intended_metrics"
+        ),
+        prohibited_uses=_expect_str_tuple(
+            payload["prohibited_uses"], label=f"{label}.prohibited_uses"
+        ),
+        acquisition_status=status,
+        preflight_blockers=blockers,
+        external_relative_path=external_relative_path,
+        license_decision=license_decision,
+        license_notice=_expect_str(
+            license_payload["notice"], label=f"{label}.license_preflight.notice"
+        ),
+        adapter_truth_policy=adapter_truth_policy,
+        public_artifact_allowed=public_artifact_allowed,
+        manifest_source=manifest_source,
+    )
+
+
+def load_data01_registry(path: Path = DATA01_DEFAULT_REGISTRY_PATH) -> DatasetRegistry:
+    payload = _load_json_object(path, label="DATA01 registry", max_bytes=_MAX_REGISTRY_BYTES)
+    _expect_exact_keys(
+        payload,
+        expected={
+            "schema_version",
+            "gate_id",
+            "metadata_observed_at",
+            "external_runtime_root",
+            "network_download_policy",
+            "repository_large_dataset_write_allowed",
+            "datasets",
+            "nonclaims",
+        },
+        label="DATA01 registry",
+    )
+    schema_version = _expect_str(payload["schema_version"], label="schema_version")
+    if schema_version != DATA01_REGISTRY_SCHEMA_VERSION:
+        raise Data01ValidationError(f"unsupported DATA01 registry schema: {schema_version}")
+    gate_id = _expect_str(payload["gate_id"], label="gate_id")
+    if gate_id != DATA01_GATE_ID:
+        raise Data01ValidationError(f"unexpected DATA01 gate_id: {gate_id}")
+    external_root = _expect_str(payload["external_runtime_root"], label="external_runtime_root")
+    if PureWindowsPath(external_root) != PureWindowsPath(DATA01_EXTERNAL_RUNTIME_ROOT):
+        raise Data01ValidationError(
+            "DATA01 external runtime root must stay on the E: runtime plane"
+        )
+    network_policy = _expect_str(
+        payload["network_download_policy"], label="network_download_policy"
+    )
+    if network_policy != "only_after_manifest_and_license_preflight":
+        raise Data01ValidationError("DATA01 network policy was weakened")
+    repository_write = _expect_bool(
+        payload["repository_large_dataset_write_allowed"],
+        label="repository_large_dataset_write_allowed",
+    )
+    if repository_write:
+        raise Data01ValidationError("large DATA01 datasets must not be written to the repository")
+    raw_datasets = payload["datasets"]
+    if not isinstance(raw_datasets, list):
+        raise Data01ValidationError("datasets must be an array")
+    raw_dataset_values = cast("list[object]", raw_datasets)
+    datasets = tuple(
+        _parse_dataset(item, label=f"datasets[{index}]")
+        for index, item in enumerate(raw_dataset_values)
+    )
+    dataset_ids = [dataset.dataset_id for dataset in datasets]
+    if len(set(dataset_ids)) != len(dataset_ids):
+        raise Data01ValidationError("DATA01 dataset_id values must be unique")
+    if frozenset(dataset_ids) != _REQUIRED_DATASET_IDS:
+        raise Data01ValidationError(f"DATA01 initial corpus set mismatch: {sorted(dataset_ids)!r}")
+    external_paths = [dataset.external_relative_path.casefold() for dataset in datasets]
+    if len(set(external_paths)) != len(external_paths):
+        raise Data01ValidationError("DATA01 external dataset paths must be unique")
+    return DatasetRegistry(
+        schema_version=schema_version,
+        gate_id=gate_id,
+        metadata_observed_at=_validate_iso_timestamp(
+            payload["metadata_observed_at"], label="metadata_observed_at"
+        ),
+        external_runtime_root=external_root,
+        network_download_policy=network_policy,
+        repository_large_dataset_write_allowed=repository_write,
+        datasets=datasets,
+        nonclaims=_expect_str_tuple(payload["nonclaims"], label="nonclaims"),
+    )
+
+
+def _validate_iso_timestamp(value: object, *, label: str) -> str:
+    timestamp = _expect_str(value, label=label)
+    try:
+        parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise Data01ValidationError(f"{label} must be ISO-8601") from exc
+    if parsed.tzinfo is None:
+        raise Data01ValidationError(f"{label} must include a timezone")
+    return timestamp
+
+
+def _canonical_remote_manifest_bytes(files: Sequence[RemoteFile]) -> bytes:
+    payload = [
+        {"path": item.path, "sha256": item.sha256, "size": item.size}
+        for item in sorted(files, key=lambda item: item.path)
+    ]
+    return json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+
+
+def remote_manifest_sha256(files: Sequence[RemoteFile]) -> str:
+    return hashlib.sha256(_canonical_remote_manifest_bytes(files)).hexdigest()
+
+
+def _matches_selection(path: str, source: ManifestSource) -> bool:
+    included = any(fnmatch.fnmatchcase(path, pattern) for pattern in source.include_patterns)
+    excluded = any(fnmatch.fnmatchcase(path, pattern) for pattern in source.exclude_patterns)
+    return included and not excluded
+
+
+def build_huggingface_file_manifest(
+    metadata: Mapping[str, object], *, dataset: DatasetEntry
+) -> tuple[RemoteFile, ...]:
+    source = dataset.manifest_source
+    if source.kind != "huggingface_revision":
+        raise Data01ValidationError(f"{dataset.dataset_id} is not a Hugging Face manifest source")
+    remote_sha = _expect_str(metadata.get("sha"), label="Hugging Face metadata.sha")
+    if remote_sha != dataset.revision_or_release:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} resolved to unexpected revision {remote_sha}"
+        )
+    remote_id = _expect_str(metadata.get("id"), label="Hugging Face metadata.id")
+    if remote_id.casefold() != dataset.repository_id.casefold():
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} resolved to unexpected repository {remote_id}"
+        )
+    siblings = metadata.get("siblings")
+    if not isinstance(siblings, list):
+        raise Data01ValidationError("Hugging Face metadata.siblings must be an array")
+    raw_siblings = cast("list[object]", siblings)
+    selected: list[RemoteFile] = []
+    seen: set[str] = set()
+    for index, raw_item in enumerate(raw_siblings):
+        item = _expect_mapping(raw_item, label=f"Hugging Face siblings[{index}]")
+        path = _expect_str(item.get("rfilename"), label=f"siblings[{index}].rfilename")
+        if not _matches_selection(path, source):
+            continue
+        safe_path = _safe_relative_path(path, label=f"siblings[{index}].rfilename")
+        path_key = safe_path.casefold()
+        if path_key in seen:
+            raise Data01ValidationError(f"duplicate selected upstream path: {path}")
+        seen.add(path_key)
+        size = _expect_int(item.get("size"), label=f"siblings[{index}].size", minimum=1)
+        lfs = _expect_mapping(item.get("lfs"), label=f"siblings[{index}].lfs")
+        sha256 = _expect_str(lfs.get("sha256"), label=f"siblings[{index}].lfs.sha256")
+        _validate_sha256(sha256, label=f"siblings[{index}].lfs.sha256", required=True)
+        if _expect_int(lfs.get("size"), label=f"siblings[{index}].lfs.size", minimum=1) != size:
+            raise Data01ValidationError(f"upstream size facts disagree for {path}")
+        selected.append(RemoteFile(path=safe_path, size=size, sha256=sha256))
+    files = tuple(sorted(selected, key=lambda item: item.path))
+    validate_declared_file_manifest(dataset, files)
+    return files
+
+
+def validate_declared_file_manifest(dataset: DatasetEntry, files: Sequence[RemoteFile]) -> None:
+    if dataset.expected_file_count is None or dataset.expected_size_bytes is None:
+        raise Data01ValidationError(f"{dataset.dataset_id} has no complete declared manifest")
+    if dataset.file_manifest_sha256 is None:
+        raise Data01ValidationError(f"{dataset.dataset_id} has no declared manifest SHA256")
+    if len(files) != dataset.expected_file_count:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} file count drift: {len(files)} != {dataset.expected_file_count}"
+        )
+    actual_size = sum(item.size for item in files)
+    if actual_size != dataset.expected_size_bytes:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} size drift: {actual_size} != {dataset.expected_size_bytes}"
+        )
+    actual_sha = remote_manifest_sha256(files)
+    if actual_sha != dataset.file_manifest_sha256:
+        raise Data01ValidationError(f"{dataset.dataset_id} file manifest drift: {actual_sha}")
+
+
+def assert_acquisition_authorized(
+    dataset: DatasetEntry, *, acknowledge_restricted_research: bool = False
+) -> None:
+    if dataset.acquisition_status == "preflight_ready":
+        return
+    if dataset.acquisition_status == "restricted_manual_ack_required":
+        if acknowledge_restricted_research:
+            return
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} requires explicit acknowledgement of research-only terms"
+        )
+    blockers = "; ".join(dataset.preflight_blockers)
+    raise Data01ValidationError(f"{dataset.dataset_id} acquisition is blocked: {blockers}")
+
+
+def _read_url_bytes(url: str, *, max_bytes: int, timeout_seconds: float) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "Zephyr-DATA01/1"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            raw = response.read(max_bytes + 1)
+    except (OSError, urllib.error.URLError) as exc:
+        raise Data01ValidationError(f"DATA01 upstream metadata request failed: {url}") from exc
+    if len(raw) > max_bytes:
+        raise Data01ValidationError("DATA01 upstream metadata exceeds the size limit")
+    return raw
+
+
+def verify_huggingface_upstream(
+    dataset: DatasetEntry, *, timeout_seconds: float = 60.0
+) -> tuple[RemoteFile, ...]:
+    source = dataset.manifest_source
+    if source.kind != "huggingface_revision" or source.api_url is None:
+        raise Data01ValidationError(f"{dataset.dataset_id} has no Hugging Face metadata source")
+    raw = _read_url_bytes(
+        f"{source.api_url}?blobs=true",
+        max_bytes=_MAX_REMOTE_METADATA_BYTES,
+        timeout_seconds=timeout_seconds,
+    )
+    try:
+        payload = cast(
+            "object",
+            json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Data01ValidationError("Hugging Face metadata is not strict UTF-8 JSON") from exc
+    return build_huggingface_file_manifest(
+        _expect_mapping(payload, label="Hugging Face metadata"), dataset=dataset
+    )
+
+
+def _safe_relative_path(value: str, *, label: str) -> str:
+    if not value or "\\" in value or "\x00" in value:
+        raise Data01ValidationError(f"{label} contains an unsafe path separator")
+    if value.startswith(("/", "//")) or re.match(r"^[A-Za-z]:", value):
+        raise Data01ValidationError(f"{label} must be relative")
+    path = PurePosixPath(value)
+    parts = path.parts
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        raise Data01ValidationError(f"{label} contains traversal or empty components")
+    for part in parts:
+        if ":" in part or part.endswith((" ", ".")):
+            raise Data01ValidationError(f"{label} is unsafe on Windows")
+        stem = part.split(".", 1)[0].casefold()
+        if stem in _WINDOWS_RESERVED_NAMES:
+            raise Data01ValidationError(f"{label} uses a reserved Windows path name")
+    return path.as_posix()
+
+
+def _archive_path_key(value: str, *, label: str) -> tuple[str, str]:
+    normalized = _safe_relative_path(value.rstrip("/"), label=label)
+    return normalized, normalized.casefold()
+
+
+def _register_archive_path(
+    *, normalized: str, path_key: str, is_directory: bool, seen: dict[str, bool]
+) -> None:
+    if path_key in seen:
+        raise Data01ValidationError(f"archive has a duplicate path: {normalized}")
+    parts = PurePosixPath(path_key).parts
+    for index in range(1, len(parts)):
+        ancestor = "/".join(parts[:index])
+        if ancestor in seen and not seen[ancestor]:
+            raise Data01ValidationError(f"archive has a file/directory collision: {normalized}")
+    if not is_directory and any(existing.startswith(f"{path_key}/") for existing in seen):
+        raise Data01ValidationError(f"archive has a file/directory collision: {normalized}")
+    seen[path_key] = is_directory
+
+
+def _validate_archive_count_and_size(
+    *, member_count: int, file_count: int, total_size: int, limits: ArchiveLimits
+) -> None:
+    if member_count > limits.max_member_count:
+        raise Data01ValidationError("archive member count exceeds the configured limit")
+    if total_size > limits.max_total_uncompressed_bytes:
+        raise Data01ValidationError("archive uncompressed size exceeds the configured limit")
+    if file_count == 0:
+        raise Data01ValidationError("archive contains no regular files")
+
+
+def _inspect_zip(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
+    paths: list[str] = []
+    seen: dict[str, bool] = {}
+    total_size = 0
+    file_count = 0
+    try:
+        archive = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise Data01ValidationError("archive is not a valid ZIP file") from exc
+    with archive:
+        members = archive.infolist()
+        for index, member in enumerate(members):
+            normalized, path_key = _archive_path_key(member.filename, label=f"ZIP member[{index}]")
+            unix_mode = member.external_attr >> 16
+            file_type = stat.S_IFMT(unix_mode)
+            if file_type == stat.S_IFLNK:
+                raise Data01ValidationError(f"ZIP symlink entries are forbidden: {normalized}")
+            if file_type not in {0, stat.S_IFREG, stat.S_IFDIR}:
+                raise Data01ValidationError(f"non-file ZIP entries are forbidden: {normalized}")
+            if member.flag_bits & 0x1:
+                raise Data01ValidationError(f"encrypted ZIP entries are forbidden: {normalized}")
+            is_directory = member.is_dir() or file_type == stat.S_IFDIR
+            _register_archive_path(
+                normalized=normalized,
+                path_key=path_key,
+                is_directory=is_directory,
+                seen=seen,
+            )
+            paths.append(normalized)
+            if is_directory:
+                continue
+            if member.file_size > limits.max_member_bytes:
+                raise Data01ValidationError(f"archive member is too large: {normalized}")
+            if member.file_size and member.compress_size == 0:
+                raise Data01ValidationError(
+                    f"archive member has an invalid compressed size: {normalized}"
+                )
+            ratio = member.file_size / max(member.compress_size, 1)
+            if ratio > limits.max_compression_ratio:
+                raise Data01ValidationError(f"archive compression ratio is too high: {normalized}")
+            total_size += member.file_size
+            file_count += 1
+        _validate_archive_count_and_size(
+            member_count=len(members), file_count=file_count, total_size=total_size, limits=limits
+        )
+    return ArchiveInspection(
+        archive_kind="zip",
+        member_count=len(paths),
+        file_count=file_count,
+        total_uncompressed_bytes=total_size,
+        paths=tuple(paths),
+    )
+
+
+def _inspect_tar(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
+    paths: list[str] = []
+    seen: dict[str, bool] = {}
+    total_size = 0
+    file_count = 0
+    try:
+        archive = tarfile.open(path, mode="r:*")
+    except (OSError, tarfile.TarError) as exc:
+        raise Data01ValidationError("archive is not a valid TAR file") from exc
+    with archive:
+        member_count = 0
+        for index, member in enumerate(archive):
+            member_count += 1
+            if member_count > limits.max_member_count:
+                raise Data01ValidationError("archive member count exceeds the configured limit")
+            normalized, path_key = _archive_path_key(member.name, label=f"TAR member[{index}]")
+            if member.issym() or member.islnk():
+                raise Data01ValidationError(f"TAR links are forbidden: {normalized}")
+            if not member.isdir() and not member.isfile():
+                raise Data01ValidationError(f"non-file TAR entries are forbidden: {normalized}")
+            _register_archive_path(
+                normalized=normalized,
+                path_key=path_key,
+                is_directory=member.isdir(),
+                seen=seen,
+            )
+            paths.append(normalized)
+            if member.isdir():
+                continue
+            if member.size > limits.max_member_bytes:
+                raise Data01ValidationError(f"archive member is too large: {normalized}")
+            total_size += member.size
+            file_count += 1
+        _validate_archive_count_and_size(
+            member_count=member_count, file_count=file_count, total_size=total_size, limits=limits
+        )
+        archive_size = path.stat().st_size
+        ratio = total_size / max(archive_size, 1)
+        if ratio > limits.max_compression_ratio:
+            raise Data01ValidationError("TAR compression ratio exceeds the configured limit")
+    return ArchiveInspection(
+        archive_kind="tar",
+        member_count=member_count,
+        file_count=file_count,
+        total_uncompressed_bytes=total_size,
+        paths=tuple(paths),
+    )
+
+
+def inspect_archive_safely(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
+    if path.is_symlink() or not path.is_file():
+        raise Data01ValidationError("archive path must be a regular file")
+    if zipfile.is_zipfile(path):
+        return _inspect_zip(path, limits=limits)
+    if tarfile.is_tarfile(path):
+        return _inspect_tar(path, limits=limits)
+    raise Data01ValidationError("unsupported or malformed archive")
+
+
+def _copy_stream(source: object, destination: Path) -> None:
+    read = getattr(source, "read", None)
+    if not callable(read):
+        raise Data01ValidationError("archive member stream is unreadable")
+    with destination.open("xb") as target:
+        while True:
+            chunk = cast("bytes", read(_COPY_CHUNK_BYTES))
+            if not chunk:
+                break
+            target.write(chunk)
+
+
+def _extract_zip(path: Path, *, staging: Path) -> None:
+    with zipfile.ZipFile(path) as archive:
+        for index, member in enumerate(archive.infolist()):
+            relative = _safe_relative_path(
+                member.filename.rstrip("/"), label=f"ZIP member[{index}]"
+            )
+            target = staging.joinpath(*PurePosixPath(relative).parts)
+            if member.is_dir() or stat.S_IFMT(member.external_attr >> 16) == stat.S_IFDIR:
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member, mode="r") as source:
+                _copy_stream(source, target)
+
+
+def _extract_tar(path: Path, *, staging: Path) -> None:
+    with tarfile.open(path, mode="r:*") as archive:
+        for index, member in enumerate(archive):
+            relative = _safe_relative_path(member.name.rstrip("/"), label=f"TAR member[{index}]")
+            target = staging.joinpath(*PurePosixPath(relative).parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = archive.extractfile(member)
+            if source is None:
+                raise Data01ValidationError(f"TAR member cannot be read: {relative}")
+            with source:
+                _copy_stream(source, target)
+
+
+def extract_archive_safely(
+    path: Path, *, destination: Path, limits: ArchiveLimits
+) -> ArchiveInspection:
+    inspection = inspect_archive_safely(path, limits=limits)
+    if destination.exists() or destination.is_symlink():
+        raise Data01ValidationError("archive destination must not already exist")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}.data01-", dir=destination.parent))
+    try:
+        if inspection.archive_kind == "zip":
+            _extract_zip(path, staging=staging)
+        else:
+            _extract_tar(path, staging=staging)
+        staging.replace(destination)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return inspection
+
+
+def hash_file(path: Path) -> tuple[int, str]:
+    if path.is_symlink() or not path.is_file():
+        raise Data01ValidationError(f"expected a regular acquired file: {path.name}")
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with path.open("rb") as stream:
+            while chunk := stream.read(_COPY_CHUNK_BYTES):
+                size += len(chunk)
+                digest.update(chunk)
+    except OSError as exc:
+        raise Data01ValidationError(f"cannot hash acquired file: {path.name}") from exc
+    return size, digest.hexdigest()
+
+
+def validate_acquired_files(
+    root: Path,
+    files: Sequence[RemoteFile],
+    *,
+    allowed_control_files: frozenset[str] = frozenset(),
+) -> None:
+    if root.is_symlink() or not root.is_dir():
+        raise Data01ValidationError("acquired dataset root must be a regular directory")
+    expected = {item.path.casefold(): item for item in files}
+    if len(expected) != len(files):
+        raise Data01ValidationError("acquisition manifest contains duplicate paths")
+    actual: dict[str, str] = {}
+    seen_actual: dict[str, str] = {}
+    for path in root.rglob("*"):
+        if path.is_dir() and not path.is_symlink():
+            continue
+        relative = path.relative_to(root).as_posix()
+        safe_relative = _safe_relative_path(relative, label="acquired path")
+        if path.is_symlink():
+            raise Data01ValidationError(f"acquired dataset contains a symlink: {safe_relative}")
+        path_key = safe_relative.casefold()
+        if path_key in seen_actual:
+            raise Data01ValidationError(
+                f"acquired dataset contains a case-colliding path: {safe_relative}"
+            )
+        seen_actual[path_key] = safe_relative
+        if safe_relative in allowed_control_files:
+            continue
+        actual[path_key] = safe_relative
+    if set(actual) != set(expected):
+        missing = sorted(set(expected) - set(actual))
+        unexpected = sorted(set(actual) - set(expected))
+        raise Data01ValidationError(
+            f"acquired file set mismatch; missing={missing!r}, unexpected={unexpected!r}"
+        )
+    for item in files:
+        path = root.joinpath(*PurePosixPath(item.path).parts)
+        size, sha256 = hash_file(path)
+        if size != item.size or sha256 != item.sha256:
+            raise Data01ValidationError(f"acquired file hash/size drift: {item.path}")
+
+
+def default_runtime_root() -> Path:
+    configured = os.environ.get(DATA01_RUNTIME_ROOT_ENV)
+    if configured:
+        return Path(configured).expanduser()
+    if os.name == "nt":
+        return Path(DATA01_EXTERNAL_RUNTIME_ROOT)
+    raise Data01ValidationError(
+        f"set {DATA01_RUNTIME_ROOT_ENV} outside Windows before writing DATA01 runtime assets"
+    )
+
+
+def build_acquisition_plan(
+    registry: DatasetRegistry, *, acknowledge_restricted_research: bool = False
+) -> dict[str, object]:
+    datasets: list[dict[str, object]] = []
+    for dataset in registry.datasets:
+        authorized = True
+        reason: str | None = None
+        try:
+            assert_acquisition_authorized(
+                dataset,
+                acknowledge_restricted_research=acknowledge_restricted_research,
+            )
+        except Data01ValidationError as exc:
+            authorized = False
+            reason = str(exc)
+        datasets.append(
+            {
+                "dataset_id": dataset.dataset_id,
+                "external_relative_path": dataset.external_relative_path,
+                "network_download_authorized": authorized,
+                "reason": reason,
+                "revision_or_release": dataset.revision_or_release,
+                "expected_file_count": dataset.expected_file_count,
+                "expected_size_bytes": dataset.expected_size_bytes,
+                "license_decision": dataset.license_decision,
+                "public_artifact_allowed": dataset.public_artifact_allowed,
+            }
+        )
+    return {
+        "schema_version": "kernel_p_phase6_data01_plan_v1",
+        "gate_id": registry.gate_id,
+        "external_runtime_root": registry.external_runtime_root,
+        "datasets": datasets,
+        "quality_authority_claimed": False,
+        "corpora_acquired_claimed": False,
+    }
+
+
+def build_file_manifest_payload(
+    dataset: DatasetEntry, files: Sequence[RemoteFile]
+) -> dict[str, object]:
+    validate_declared_file_manifest(dataset, files)
+    return {
+        "schema_version": DATA01_FILE_MANIFEST_SCHEMA_VERSION,
+        "dataset_id": dataset.dataset_id,
+        "revision_or_release": dataset.revision_or_release,
+        "file_manifest_sha256": remote_manifest_sha256(files),
+        "files": [
+            {"path": item.path, "size": item.size, "sha256": item.sha256}
+            for item in sorted(files, key=lambda item: item.path)
+        ],
+    }
+
+
+def build_acquisition_manifest_payload(
+    dataset: DatasetEntry, files: Sequence[RemoteFile], *, retrieved_at: datetime
+) -> dict[str, object]:
+    if retrieved_at.tzinfo is None:
+        raise Data01ValidationError("retrieved_at must be timezone-aware")
+    validate_declared_file_manifest(dataset, files)
+    return {
+        "schema_version": DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION,
+        "dataset_id": dataset.dataset_id,
+        "dataset_family": dataset.dataset_family,
+        "source_url": dataset.source_url,
+        "repository_id": dataset.repository_id,
+        "revision_or_release": dataset.revision_or_release,
+        "retrieved_at": retrieved_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "license_id": dataset.license_id,
+        "license_source": dataset.license_source,
+        "redistribution_allowed": dataset.redistribution_allowed,
+        "commercial_use_allowed": dataset.commercial_use_allowed,
+        "splits": list(dataset.splits),
+        "selection_filter": list(dataset.selection_filter),
+        "expected_file_count": dataset.expected_file_count,
+        "expected_size_bytes": dataset.expected_size_bytes,
+        "file_manifest_sha256": dataset.file_manifest_sha256,
+        "adapter_version": dataset.adapter_version,
+        "ground_truth_format": list(dataset.ground_truth_format),
+        "pii_or_sensitive_data_policy": dataset.pii_or_sensitive_data_policy,
+        "known_contamination": list(dataset.known_contamination),
+        "intended_metrics": list(dataset.intended_metrics),
+        "prohibited_uses": list(dataset.prohibited_uses),
+        "adapter_truth_policy": dataset.adapter_truth_policy,
+        "public_artifact_allowed": dataset.public_artifact_allowed,
+        "quality_authority_claimed": False,
+    }
+
+
+def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
+    return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _download_remote_file(
+    *,
+    url: str,
+    target: Path,
+    expected: RemoteFile,
+    timeout_seconds: float,
+) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "Zephyr-DATA01/1"})
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            resolved_url = cast("str", response.geturl())
+            if urllib.parse.urlsplit(resolved_url).scheme != "https":
+                raise Data01ValidationError(
+                    f"DATA01 download redirected to a non-HTTPS URL: {expected.path}"
+                )
+            content_length = response.headers.get("Content-Length")
+            if content_length is not None and int(content_length) != expected.size:
+                raise Data01ValidationError(
+                    f"upstream Content-Length drift for {expected.path}: {content_length}"
+                )
+            with target.open("xb") as stream:
+                while chunk := response.read(_COPY_CHUNK_BYTES):
+                    size += len(chunk)
+                    if size > expected.size:
+                        raise Data01ValidationError(
+                            f"upstream payload exceeds declared size: {expected.path}"
+                        )
+                    digest.update(chunk)
+                    stream.write(chunk)
+    except Data01ValidationError:
+        raise
+    except (OSError, ValueError, urllib.error.URLError) as exc:
+        raise Data01ValidationError(f"DATA01 download failed: {expected.path}") from exc
+    if size != expected.size or digest.hexdigest() != expected.sha256:
+        raise Data01ValidationError(f"downloaded file hash/size drift: {expected.path}")
+
+
+def _validate_external_runtime_root(runtime_root: Path) -> None:
+    if os.name != "nt":
+        raise Data01ValidationError(
+            "DATA01 external writes are authorized only on the Windows E: runtime plane"
+        )
+    expected = Path(DATA01_EXTERNAL_RUNTIME_ROOT).resolve(strict=False)
+    actual = runtime_root.resolve(strict=False)
+    if actual != expected:
+        raise Data01ValidationError(
+            f"DATA01 runtime root must be exactly {DATA01_EXTERNAL_RUNTIME_ROOT}"
+        )
+    repository_root = DATA01_REPOSITORY_ROOT.resolve(strict=True)
+    try:
+        actual.relative_to(repository_root)
+    except ValueError:
+        return
+    raise Data01ValidationError("DATA01 runtime assets must not be written inside the repository")
+
+
+def _resolve_dataset_destination(*, runtime_root: Path, dataset: DatasetEntry) -> Path:
+    _validate_external_runtime_root(runtime_root)
+    if runtime_root.is_symlink():
+        raise Data01ValidationError("DATA01 runtime root must not be a symlink")
+    runtime_root.mkdir(parents=True, exist_ok=True)
+    resolved_root = runtime_root.resolve(strict=True)
+    destination = resolved_root.joinpath(*PurePosixPath(dataset.external_relative_path).parts)
+    resolved_destination = destination.resolve(strict=False)
+    try:
+        resolved_destination.relative_to(resolved_root)
+    except ValueError as exc:
+        raise Data01ValidationError("DATA01 dataset destination escapes the runtime root") from exc
+    return resolved_destination
+
+
+def acquire_huggingface_dataset(
+    dataset: DatasetEntry,
+    *,
+    runtime_root: Path,
+    acknowledge_restricted_research: bool = False,
+    timeout_seconds: float = 300.0,
+) -> Path:
+    """Download one authorized pinned HF selection into the external runtime plane."""
+
+    assert_acquisition_authorized(
+        dataset,
+        acknowledge_restricted_research=acknowledge_restricted_research,
+    )
+    source = dataset.manifest_source
+    if source.kind != "huggingface_revision" or source.download_base_url is None:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} has no authorized pinned Hugging Face acquisition path"
+        )
+    files = verify_huggingface_upstream(dataset, timeout_seconds=timeout_seconds)
+    destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
+    if destination.exists() or destination.is_symlink():
+        raise Data01ValidationError(
+            f"DATA01 destination already exists; verify or remove it explicitly: {destination}"
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(
+        tempfile.mkdtemp(prefix=f".{dataset.dataset_id}.data01-", dir=destination.parent)
+    )
+    try:
+        for expected in files:
+            relative = PurePosixPath(expected.path)
+            target = staging.joinpath(*relative.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            remote_path = urllib.parse.quote(expected.path, safe="/")
+            url = f"{source.download_base_url.rstrip('/')}/{remote_path}?download=true"
+            _download_remote_file(
+                url=url,
+                target=target,
+                expected=expected,
+                timeout_seconds=timeout_seconds,
+            )
+            if source.archive_limits is not None and (
+                expected.path.endswith(".zip")
+                or expected.path.endswith(".tar")
+                or expected.path.endswith(".tar.gz")
+                or expected.path.endswith(".tgz")
+            ):
+                inspect_archive_safely(target, limits=source.archive_limits)
+
+        validate_acquired_files(staging, files)
+        file_manifest = build_file_manifest_payload(dataset, files)
+        acquisition_manifest = build_acquisition_manifest_payload(
+            dataset, files, retrieved_at=datetime.now(UTC)
+        )
+        (staging / "file_manifest.json").write_bytes(_canonical_json_bytes(file_manifest))
+        (staging / "acquisition_manifest.json").write_bytes(
+            _canonical_json_bytes(acquisition_manifest)
+        )
+        validate_acquired_files(
+            staging,
+            files,
+            allowed_control_files=frozenset({"acquisition_manifest.json", "file_manifest.json"}),
+        )
+        staging.replace(destination)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return destination
+
+
+def acquire_direct_archive_dataset(
+    dataset: DatasetEntry,
+    *,
+    runtime_root: Path,
+    acknowledge_restricted_research: bool = False,
+    timeout_seconds: float = 300.0,
+) -> Path:
+    """Download one authorized direct archive with a pre-pinned SHA256."""
+
+    assert_acquisition_authorized(
+        dataset,
+        acknowledge_restricted_research=acknowledge_restricted_research,
+    )
+    source = dataset.manifest_source
+    if (
+        source.kind != "direct_archive"
+        or source.archive_url is None
+        or source.archive_name is None
+        or source.archive_sha256 is None
+        or dataset.expected_size_bytes is None
+    ):
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} has no authorized checksum-pinned direct archive"
+        )
+    expected = RemoteFile(
+        path=source.archive_name,
+        size=dataset.expected_size_bytes,
+        sha256=source.archive_sha256,
+    )
+    validate_declared_file_manifest(dataset, (expected,))
+    destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
+    if destination.exists() or destination.is_symlink():
+        raise Data01ValidationError(
+            f"DATA01 destination already exists; verify or remove it explicitly: {destination}"
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(
+        tempfile.mkdtemp(prefix=f".{dataset.dataset_id}.data01-", dir=destination.parent)
+    )
+    try:
+        target = staging / source.archive_name
+        _download_remote_file(
+            url=source.archive_url,
+            target=target,
+            expected=expected,
+            timeout_seconds=timeout_seconds,
+        )
+        if source.archive_limits is None:
+            raise Data01ValidationError(
+                f"{dataset.dataset_id} direct archive has no extraction safety limits"
+            )
+        inspect_archive_safely(target, limits=source.archive_limits)
+        validate_acquired_files(staging, (expected,))
+        (staging / "file_manifest.json").write_bytes(
+            _canonical_json_bytes(build_file_manifest_payload(dataset, (expected,)))
+        )
+        (staging / "acquisition_manifest.json").write_bytes(
+            _canonical_json_bytes(
+                build_acquisition_manifest_payload(
+                    dataset,
+                    (expected,),
+                    retrieved_at=datetime.now(UTC),
+                )
+            )
+        )
+        validate_acquired_files(
+            staging,
+            (expected,),
+            allowed_control_files=frozenset({"acquisition_manifest.json", "file_manifest.json"}),
+        )
+        staging.replace(destination)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return destination
+
+
+def acquire_dataset(
+    dataset: DatasetEntry,
+    *,
+    runtime_root: Path,
+    acknowledge_restricted_research: bool = False,
+    timeout_seconds: float = 300.0,
+) -> Path:
+    if dataset.manifest_source.kind == "huggingface_revision":
+        return acquire_huggingface_dataset(
+            dataset,
+            runtime_root=runtime_root,
+            acknowledge_restricted_research=acknowledge_restricted_research,
+            timeout_seconds=timeout_seconds,
+        )
+    return acquire_direct_archive_dataset(
+        dataset,
+        runtime_root=runtime_root,
+        acknowledge_restricted_research=acknowledge_restricted_research,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def write_runtime_registry_snapshot(
+    registry_path: Path,
+    *,
+    runtime_root: Path,
+) -> Path:
+    registry = load_data01_registry(registry_path)
+    _validate_external_runtime_root(runtime_root)
+    if runtime_root.is_symlink():
+        raise Data01ValidationError("DATA01 runtime root must not be a symlink")
+    target_dir = runtime_root / "registry"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    if target_dir.is_symlink():
+        raise Data01ValidationError("runtime DATA01 registry directory must not be a symlink")
+    target = target_dir / "kernel_p_phase6_data01.json"
+    if registry_path.is_symlink():
+        raise Data01ValidationError("repository DATA01 registry must not be a symlink")
+    try:
+        source_bytes = registry_path.read_bytes()
+    except OSError as exc:
+        raise Data01ValidationError("repository DATA01 registry cannot be read") from exc
+    if target.exists():
+        try:
+            drifted = target.is_symlink() or target.read_bytes() != source_bytes
+        except OSError as exc:
+            raise Data01ValidationError("runtime DATA01 registry snapshot cannot be read") from exc
+        if drifted:
+            raise Data01ValidationError(
+                "runtime DATA01 registry snapshot already exists with drift"
+            )
+        return target
+    temporary = target.with_suffix(".json.tmp")
+    if temporary.exists() or temporary.is_symlink():
+        raise Data01ValidationError("stale runtime DATA01 registry staging file exists")
+    try:
+        temporary.write_bytes(source_bytes)
+        temporary.replace(target)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+    loaded = load_data01_registry(target)
+    if loaded != registry:
+        raise Data01ValidationError("runtime DATA01 registry snapshot failed round-trip validation")
+    return target
+
+
+__all__ = [
+    "ArchiveInspection",
+    "ArchiveLimits",
+    "DATA01_DEFAULT_REGISTRY_PATH",
+    "DATA01_EXTERNAL_RUNTIME_ROOT",
+    "DATA01_GATE_ID",
+    "DATA01_RUNTIME_ROOT_ENV",
+    "Data01ValidationError",
+    "DatasetEntry",
+    "DatasetRegistry",
+    "ManifestSource",
+    "RemoteFile",
+    "assert_acquisition_authorized",
+    "acquire_dataset",
+    "acquire_direct_archive_dataset",
+    "acquire_huggingface_dataset",
+    "build_acquisition_manifest_payload",
+    "build_acquisition_plan",
+    "build_file_manifest_payload",
+    "build_huggingface_file_manifest",
+    "default_runtime_root",
+    "extract_archive_safely",
+    "hash_file",
+    "inspect_archive_safely",
+    "load_data01_registry",
+    "remote_manifest_sha256",
+    "validate_acquired_files",
+    "validate_declared_file_manifest",
+    "verify_huggingface_upstream",
+    "write_runtime_registry_snapshot",
+]
