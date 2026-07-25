@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-ENTRY-RG0
 phase: Kernel-P-Phase6
 name: Phase6 Entry Source And Evidence Reconciliation
 mode: Read_Only_Source_And_Evidence_Reconciliation
-status: implemented_pending_review
+status: accepted
 baseline_sha: 805c37bd6f200c1d97fbbfce8fa6d87a6cf7b60a
-accepted_sha: pending_review
+accepted_sha: 1d1b214359605a4de4d24287d4d168a80bca9943
 record_only: true
 ---
 
