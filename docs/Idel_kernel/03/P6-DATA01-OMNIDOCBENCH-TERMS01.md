@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01-HF02
 phase: Kernel-P-Phase6
 name: OmniDocBench Terms Dispatch And Snapshot Consistency Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: dbb7b12769f40329d82bdb594e0b2caf2375bae7
-accepted_sha: pending_review
+accepted_sha: 6ba657a5f57cf3e5259045cd7708920837273b3a
 record_only: false
 ---
 
