@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-DOCLAYNET-ACQUISITION01-HF01
 phase: Kernel-P-Phase6
 name: DocLayNet Archive Binding And CLI Mode Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: b6fd0871057bd441d970a9ffd9ba1b4d10aa861c
-accepted_sha: pending_review
+accepted_sha: b22b46b65393fb035c0618480a551c37cbfeb068
 record_only: false
 ---
 
