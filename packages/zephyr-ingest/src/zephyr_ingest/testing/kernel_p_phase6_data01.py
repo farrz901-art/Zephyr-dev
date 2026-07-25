@@ -17,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from types import MappingProxyType
 from typing import Final, cast
 
 DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01"
@@ -87,10 +88,18 @@ _WINDOWS_RESERVED_NAMES: Final[frozenset[str]] = frozenset(
         "aux",
         "clock$",
         "con",
+        "conin$",
+        "conout$",
         "nul",
         "prn",
         *(f"com{index}" for index in range(1, 10)),
         *(f"lpt{index}" for index in range(1, 10)),
+        "com\u00b9",
+        "com\u00b2",
+        "com\u00b3",
+        "lpt\u00b9",
+        "lpt\u00b2",
+        "lpt\u00b3",
     }
 )
 _MAX_REGISTRY_BYTES: Final[int] = 2 * 1024 * 1024
@@ -212,9 +221,12 @@ class _DatasetLegalPolicy:
     license_id: str
     license_source: str
     license_decision: str
+    license_notice: str
     redistribution_allowed: bool
     commercial_use_allowed: bool
     public_artifact_allowed: bool
+    pii_or_sensitive_data_policy: str
+    prohibited_uses: tuple[str, ...]
     required_acquisition_status: str | None = None
 
 
@@ -226,57 +238,116 @@ def _new_archive_ancestor_paths() -> set[str]:
     return set()
 
 
-_DATASET_LEGAL_POLICIES: Final[dict[str, _DatasetLegalPolicy]] = {
-    "omnidocbench": _DatasetLegalPolicy(
-        repository_id="opendatalab/OmniDocBench",
-        license_id="LicenseRef-OmniDocBench-Research-Only-2026",
-        license_source=(
-            "https://huggingface.co/datasets/opendatalab/OmniDocBench/blob/"
-            "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/README.md"
+_DATASET_LEGAL_POLICIES: Final[Mapping[str, _DatasetLegalPolicy]] = MappingProxyType(
+    {
+        "omnidocbench": _DatasetLegalPolicy(
+            repository_id="opendatalab/OmniDocBench",
+            license_id="LicenseRef-OmniDocBench-Research-Only-2026",
+            license_source=(
+                "https://huggingface.co/datasets/opendatalab/OmniDocBench/blob/"
+                "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/README.md"
+            ),
+            license_decision="restricted_internal_research",
+            license_notice=(
+                "The pinned upstream notice limits the dataset to research and forbids commercial "
+                "use; acquisition requires an explicit research-only acknowledgement and outputs "
+                "must remain non-public."
+            ),
+            redistribution_allowed=False,
+            commercial_use_allowed=False,
+            public_artifact_allowed=False,
+            pii_or_sensitive_data_policy=(
+                "internal research storage only; do not republish pages or annotations; aggregate "
+                "non-text metrics only"
+            ),
+            prohibited_uses=(
+                "commercial use",
+                "public corpus redistribution",
+                "public CI artifacts containing source pages or annotations",
+                "release-authority use without a separate legal decision",
+            ),
+            required_acquisition_status="restricted_manual_ack_required",
         ),
-        license_decision="restricted_internal_research",
-        redistribution_allowed=False,
-        commercial_use_allowed=False,
-        public_artifact_allowed=False,
-        required_acquisition_status="restricted_manual_ack_required",
-    ),
-    "doclaynet": _DatasetLegalPolicy(
-        repository_id="docling-project/DocLayNet",
-        license_id="CDLA-Permissive-1.0",
-        license_source=(
-            "https://github.com/DS4SD/DocLayNet/blob/"
-            "66947398f04d050fed84e89e5509828f2ee17ecf/LICENSE"
+        "doclaynet": _DatasetLegalPolicy(
+            repository_id="docling-project/DocLayNet",
+            license_id="CDLA-Permissive-1.0",
+            license_source=(
+                "https://github.com/DS4SD/DocLayNet/blob/"
+                "66947398f04d050fed84e89e5509828f2ee17ecf/LICENSE"
+            ),
+            license_decision="allowed",
+            license_notice=(
+                "The official repository identifies DocLayNet as CDLA-Permissive-1.0; DATA01 "
+                "selects validation/test only. The official 1.0.0 archive does not publish a "
+                "trusted SHA256 in the reviewed sources, so download remains fail-closed."
+            ),
+            redistribution_allowed=True,
+            commercial_use_allowed=True,
+            public_artifact_allowed=False,
+            pii_or_sensitive_data_policy=(
+                "external runtime plane only; preserve official split; publish aggregate metrics, "
+                "never source pages"
+            ),
+            prohibited_uses=(
+                "training on validation or test pages",
+                "public CI artifacts containing source pages",
+                "quality claims before benchmark authority thresholds",
+                "trust-on-first-use download presented as independently verified",
+            ),
         ),
-        license_decision="allowed",
-        redistribution_allowed=True,
-        commercial_use_allowed=True,
-        public_artifact_allowed=False,
-    ),
-    "pubtables1m": _DatasetLegalPolicy(
-        repository_id="bsmock/pubtables-1m",
-        license_id="CDLA-Permissive-2.0",
-        license_source=(
-            "https://huggingface.co/datasets/bsmock/pubtables-1m/blob/"
-            "35b1c097807e0b07ec5313879b85956b7b3890db/README.md"
+        "pubtables1m": _DatasetLegalPolicy(
+            repository_id="bsmock/pubtables-1m",
+            license_id="CDLA-Permissive-2.0",
+            license_source=(
+                "https://huggingface.co/datasets/bsmock/pubtables-1m/blob/"
+                "35b1c097807e0b07ec5313879b85956b7b3890db/README.md"
+            ),
+            license_decision="allowed",
+            license_notice=(
+                "The pinned Hugging Face dataset card declares CDLA-Permissive-2.0; "
+                "DATA01 excludes every train archive and selects only detection/structure "
+                "validation and test annotations/images."
+            ),
+            redistribution_allowed=True,
+            commercial_use_allowed=True,
+            public_artifact_allowed=False,
+            pii_or_sensitive_data_policy=(
+                "external runtime plane only; fixed evaluation splits; aggregate reports must not "
+                "embed source images or annotation text"
+            ),
+            prohibited_uses=(
+                "train split acquisition in DATA01",
+                "public CI artifacts containing source images or annotations",
+                "table or layout quality claims before benchmark authority thresholds",
+            ),
         ),
-        license_decision="allowed",
-        redistribution_allowed=True,
-        commercial_use_allowed=True,
-        public_artifact_allowed=False,
-    ),
-    "cord-v2": _DatasetLegalPolicy(
-        repository_id="naver-clova-ix/cord-v2",
-        license_id="CC-BY-4.0",
-        license_source=(
-            "https://huggingface.co/datasets/naver-clova-ix/cord-v2/blob/"
-            "7f0115a4b758a71d6473b8d085751692da2fef98/README.md"
+        "cord-v2": _DatasetLegalPolicy(
+            repository_id="naver-clova-ix/cord-v2",
+            license_id="CC-BY-4.0",
+            license_source=(
+                "https://huggingface.co/datasets/naver-clova-ix/cord-v2/blob/"
+                "7f0115a4b758a71d6473b8d085751692da2fef98/README.md"
+            ),
+            license_decision="allowed",
+            license_notice=(
+                "CORD v2 is published under CC-BY-4.0. Attribution and source/revision references "
+                "must remain attached to reports and derived metadata."
+            ),
+            redistribution_allowed=True,
+            commercial_use_allowed=True,
+            public_artifact_allowed=False,
+            pii_or_sensitive_data_policy=(
+                "external runtime plane only; treat receipt images and text as sensitive benchmark "
+                "inputs; publish aggregate metrics only"
+            ),
+            prohibited_uses=(
+                "public CI artifacts containing receipt images or text",
+                "general receipt quality claims outside the pinned CORD v2 domain",
+                "removal of required CC-BY attribution",
+            ),
         ),
-        license_decision="allowed",
-        redistribution_allowed=True,
-        commercial_use_allowed=True,
-        public_artifact_allowed=False,
-    ),
-}
+    }
+)
 
 
 @dataclass(slots=True)
@@ -423,18 +494,24 @@ def _validate_dataset_legal_policy(dataset: DatasetEntry) -> None:
         dataset.license_id,
         dataset.license_source,
         dataset.license_decision,
+        dataset.license_notice,
         dataset.redistribution_allowed,
         dataset.commercial_use_allowed,
         dataset.public_artifact_allowed,
+        dataset.pii_or_sensitive_data_policy,
+        dataset.prohibited_uses,
     )
     expected = (
         policy.repository_id,
         policy.license_id,
         policy.license_source,
         policy.license_decision,
+        policy.license_notice,
         policy.redistribution_allowed,
         policy.commercial_use_allowed,
         policy.public_artifact_allowed,
+        policy.pii_or_sensitive_data_policy,
+        policy.prohibited_uses,
     )
     if actual != expected:
         raise Data01ValidationError(

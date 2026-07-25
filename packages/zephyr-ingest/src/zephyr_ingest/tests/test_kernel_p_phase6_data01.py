@@ -129,6 +129,24 @@ def test_registry_rejects_legal_policy_and_nonclaim_drift(tmp_path: Path) -> Non
     with pytest.raises(Data01ValidationError, match="legal policy drifted"):
         load_data01_registry(legal_path)
 
+    for field, drifted_value in (
+        ("license_notice", "Commercial use is permitted."),
+        ("pii_or_sensitive_data_policy", "public source material"),
+        ("prohibited_uses", ["none"]),
+    ):
+        audit_drift = fresh_payload()
+        datasets = cast("list[dict[str, object]]", audit_drift["datasets"])
+        omni = datasets[0]
+        if field == "license_notice":
+            license_preflight = cast("dict[str, object]", omni["license_preflight"])
+            license_preflight["notice"] = drifted_value
+        else:
+            omni[field] = drifted_value
+        audit_path = tmp_path / f"{field}-drift.json"
+        audit_path.write_text(json.dumps(audit_drift), encoding="utf-8")
+        with pytest.raises(Data01ValidationError, match="legal policy drifted"):
+            load_data01_registry(audit_path)
+
     nonclaim_drift = fresh_payload()
     nonclaim_drift["nonclaims"] = ["Phase6_complete"]
     nonclaim_path = tmp_path / "nonclaim-drift.json"
@@ -434,6 +452,14 @@ def test_safe_zip_inspection_and_atomic_extraction(tmp_path: Path) -> None:
         "bad|name.txt",
         "bad<name>.txt",
         "line\nfeed.txt",
+        "CONIN$",
+        "CONOUT$",
+        "COM\u00b9.txt",
+        "COM\u00b2.txt",
+        "COM\u00b3.txt",
+        "LPT\u00b9.json",
+        "LPT\u00b2.json",
+        "LPT\u00b3.json",
     ],
 )
 def test_zip_path_traversal_and_windows_aliases_are_rejected(
@@ -507,6 +533,34 @@ def test_archive_path_validation_scales_to_large_member_sets(tmp_path: Path) -> 
 
     assert inspection.file_count == member_count
     assert elapsed < 15
+
+
+@pytest.mark.parametrize("archive_kind", ["zip", "tar"])
+@pytest.mark.parametrize("limit_case", ["member_count", "member_size", "total_size"])
+def test_archive_limits_fail_closed_during_inspection(
+    tmp_path: Path, archive_kind: str, limit_case: str
+) -> None:
+    entries = {"first.txt": b"ab", "second.txt": b"cd"}
+    limits = _SMALL_LIMITS
+    expected_error = ""
+    if limit_case == "member_count":
+        limits = replace(limits, max_member_count=1)
+        expected_error = "member count"
+    elif limit_case == "member_size":
+        limits = replace(limits, max_member_bytes=1)
+        expected_error = "member is too large"
+    else:
+        limits = replace(limits, max_total_uncompressed_bytes=3)
+        expected_error = "uncompressed size"
+
+    archive_path = tmp_path / f"limit-{limit_case}.{archive_kind}"
+    if archive_kind == "zip":
+        _write_zip(archive_path, entries)
+    else:
+        _write_tar(archive_path, entries)
+
+    with pytest.raises(Data01ValidationError, match=expected_error):
+        inspect_archive_safely(archive_path, limits=limits)
 
 
 def test_tar_path_traversal_and_links_are_rejected(tmp_path: Path) -> None:

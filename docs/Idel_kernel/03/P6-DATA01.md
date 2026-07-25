@@ -1,15 +1,15 @@
 # Kernel-P-Phase6 DATA01
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-HF01
+goal_id: Kernel-P-Phase6-DATA01-HF02
 phase: Kernel-P-Phase6
-name: Dataset Acquisition Governance Review Hotfix 01
+name: Dataset Acquisition Governance Review Hotfix 02
 mode: Review_Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 6549588bae650d048a8769efc9a27261d7e9c2fd
+baseline_sha: 15ef3e7379c05d25cce706284c5a8f8cf6c4681d
 accepted_sha: pending_review
 record_only: false
-implementation_result: source_review_findings_repaired_with_acquisition_blockers_preserved
+implementation_result: independent_source_review_findings_repaired_with_blockers_preserved
 ---
 
 ## Scope
@@ -25,9 +25,9 @@ any model has been benchmarked, or that a release threshold exists.
 ## Preflight
 
 ```yaml
-head: 6549588bae650d048a8769efc9a27261d7e9c2fd
+head: 15ef3e7379c05d25cce706284c5a8f8cf6c4681d
 branch: master
-tracked_dirty_files_before_DATA01_HF01: []
+tracked_dirty_files_before_DATA01_HF02: []
 large_dataset_write_in_repository: forbidden
 external_runtime_root: E:\Zephyr_Runtime\benchmarks
 network_policy: only_after_manifest_and_license_preflight
@@ -61,6 +61,10 @@ by direct user instruction and does not retroactively accept the entry record.
   Member count, cumulative size, and TAR compression-ratio limits fail during traversal.
 - HF01 adds mocked-network acquisition proofs for successful atomic promotion, partial-download
   cleanup, DocLayNet pre-network blocking, and runtime registry round-trip/drift handling.
+- HF02 makes the legal trust-root mapping read-only and additionally pins the persisted license
+  notice, sensitive-data policy, and prohibited-use list for every initial corpus.
+- HF02 rejects Windows console and superscript COM/LPT device aliases and adds explicit ZIP/TAR
+  member-count, per-member-size, and cumulative-size limit regression tests.
 
 No dependency, lockfile, model, provider, parser, runtime flow, public API, or CI workflow changed.
 
@@ -88,9 +92,10 @@ that restriction instead of converting repository accessibility into a permissiv
 An acknowledgement authorizes only a bounded internal research download; it does not authorize
 commercial use, redistribution, public CI artifacts, or release-authority use.
 
-HF01 pins repository, license id/source/decision, redistribution, commercial-use, and public
-artifact facts for every initial corpus in code. Registry self-description cannot change these
-facts or turn a restricted corpus into `preflight_ready`.
+HF02 pins repository, license id/source/decision/notice, redistribution, commercial-use, public
+artifact, sensitive-data policy, and prohibited-use facts for every initial corpus in a read-only
+code trust root. Registry self-description cannot alter the persisted legal/audit narrative or
+turn a restricted corpus into `preflight_ready`.
 
 DocLayNet, PubTables-1M, and CORD retain their pinned license references. Redistributable license
 status does not make source pages, annotations, or receipt text public Zephyr artifacts. DATA01
@@ -122,7 +127,7 @@ extra, symlinked, resized, or mutated truth files.
 ZIP and TAR validation rejects:
 
 - absolute, drive-qualified, parent-traversal, backslash, ADS, trailing-dot/space, or Windows
-  reserved paths;
+  reserved paths, including console and superscript COM/LPT device aliases;
 - case-insensitive path collisions;
 - symbolic links, hard links, devices, FIFOs, encrypted ZIP members, and unsupported entries;
 - member count, member size, total uncompressed size, and compression-ratio limit violations.
@@ -168,12 +173,13 @@ The focused test suite proves:
 
 - mandatory corpus coverage and exact external/runtime/network policy;
 - legal/revision/source/file-manifest boundaries and research-only acknowledgement;
-- fixed initial-corpus legal policy and exact required nonclaim policy;
+- fixed initial-corpus legal/audit policy and exact required nonclaim policy;
 - lowercase 40-character Hugging Face commit and repository/API/download URL binding;
 - upstream repository/revision/count/size/SHA drift rejection;
 - required acquisition-manifest fields and explicit quality nonclaims;
 - local missing/unexpected/mutated truth rejection;
-- ZIP/TAR safe inspection, 20,000-member scale sanity, early limit failure, and atomic extraction;
+- ZIP/TAR safe inspection, 20,000-member scale sanity, explicit count/member/total limit failure,
+  and atomic extraction;
 - path traversal, Windows alias, symlink/hardlink, case collision, and compression-bomb rejection;
 - successful and failed HF acquisition staging/promotion behavior with network substitutes;
 - DocLayNet rejection before network and runtime registry snapshot round-trip/drift rejection;
@@ -187,6 +193,7 @@ mandatory_initial_corpus_entries: PASS
 pinned_non_floating_sources: PASS
 license_preflight_recorded: PASS
 immutable_initial_corpus_legal_policy: PASS
+immutable_initial_corpus_audit_narrative: PASS
 restricted_acknowledgement_persisted: PASS
 required_nonclaim_policy_locked: PASS
 external_runtime_plane_enforced: PASS
@@ -196,6 +203,7 @@ canonical_file_manifest_validation: PASS
 archive_safe_extraction_boundary: PASS
 archive_path_index_scale_sanity: PASS
 archive_limits_fail_during_traversal: PASS
+windows_reserved_device_aliases_rejected: PASS
 truth_mutation_detection: PASS
 acquisition_atomic_success_and_failure_proof: PASS
 runtime_registry_round_trip_and_drift_proof: PASS
