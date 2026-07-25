@@ -23,9 +23,45 @@ from typing import Final, cast
 DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01"
 DATA01_REGISTRY_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_registry_v1"
 DATA01_FILE_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_files_v1"
-DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_acquisition_v2"
+DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_acquisition_v3"
 DATA01_DEFAULT_REGISTRY_PATH: Final[Path] = (
     Path(__file__).resolve().parents[5] / "benchmarks" / "registry" / "kernel_p_phase6_data01.json"
+)
+OMNIDOCBENCH_TERMS_DECISION_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_omnidocbench_terms_decision_v1"
+)
+OMNIDOCBENCH_TERMS_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01"
+OMNIDOCBENCH_TERMS_DECISION_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[5]
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_omnidocbench_terms.json"
+)
+OMNIDOCBENCH_REPOSITORY_ID: Final[str] = "opendatalab/OmniDocBench"
+OMNIDOCBENCH_REVISION: Final[str] = "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec"
+OMNIDOCBENCH_TERMS_SOURCE_URL: Final[str] = (
+    "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/"
+    f"{OMNIDOCBENCH_REVISION}/README.md"
+)
+OMNIDOCBENCH_TERMS_SOURCE_SHA256: Final[str] = (
+    "9ac999a6615ae74009c997c4ddc8a72c52423c2b0384235b4126bdc213576e81"
+)
+OMNIDOCBENCH_METADATA_API_URL: Final[str] = (
+    "https://huggingface.co/api/datasets/opendatalab/OmniDocBench/revision/" + OMNIDOCBENCH_REVISION
+)
+OMNIDOCBENCH_EFFECTIVE_LICENSE_ID: Final[str] = "LicenseRef-OmniDocBench-Research-Only-2026"
+OMNIDOCBENCH_REQUIRED_NOTICE_FRAGMENTS: Final[tuple[str, ...]] = (
+    "research purposes only",
+    "not for commercial use",
+)
+OMNIDOCBENCH_TERMS_NONCLAIMS: Final[tuple[str, ...]] = (
+    "operator_terms_acknowledgement_not_recorded",
+    "dataset_acquisition_not_claimed",
+    "public_redistribution_not_claimed",
+    "commercial_use_not_claimed",
+    "benchmark_quality_authority_not_claimed",
+    "Phase6_complete_not_claimed",
+    "production_readiness_not_claimed",
 )
 DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 DATA01_EXTERNAL_RUNTIME_ROOT: Final[str] = r"E:\Zephyr_Runtime\benchmarks"
@@ -216,6 +252,28 @@ class DatasetRegistry:
 
 
 @dataclass(frozen=True, slots=True)
+class OmniDocBenchTermsDecision:
+    schema_version: str
+    gate_id: str
+    dataset_id: str
+    repository_id: str
+    revision: str
+    terms_source_url: str
+    terms_source_sha256: str
+    metadata_api_url: str
+    machine_readable_license_id: str | None
+    effective_license_id: str
+    decision: str
+    commercial_use_allowed: bool
+    redistribution_allowed: bool
+    public_source_artifacts_allowed: bool
+    internal_research_use_allowed: bool
+    operator_acknowledgement_required: bool
+    required_notice_fragments: tuple[str, ...]
+    nonclaims: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ArchiveInspection:
     archive_kind: str
     member_count: int
@@ -250,8 +308,8 @@ def _new_archive_ancestor_paths() -> set[str]:
 _DATASET_LEGAL_POLICIES: Final[Mapping[str, _DatasetLegalPolicy]] = MappingProxyType(
     {
         "omnidocbench": _DatasetLegalPolicy(
-            repository_id="opendatalab/OmniDocBench",
-            license_id="LicenseRef-OmniDocBench-Research-Only-2026",
+            repository_id=OMNIDOCBENCH_REPOSITORY_ID,
+            license_id=OMNIDOCBENCH_EFFECTIVE_LICENSE_ID,
             license_source=(
                 "https://huggingface.co/datasets/opendatalab/OmniDocBench/blob/"
                 "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/README.md"
@@ -602,6 +660,158 @@ def _validate_sha256(value: str | None, *, label: str, required: bool) -> None:
         return
     if _SHA256_RE.fullmatch(value) is None:
         raise Data01ValidationError(f"{label} must be lowercase SHA256")
+
+
+def load_omnidocbench_terms_decision_v1(
+    path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
+) -> OmniDocBenchTermsDecision:
+    payload = _load_json_object(
+        path,
+        label="OmniDocBench terms decision",
+        max_bytes=_MAX_REGISTRY_BYTES,
+    )
+    _expect_exact_keys(
+        payload,
+        expected={
+            "schema_version",
+            "gate_id",
+            "dataset_id",
+            "repository_id",
+            "revision",
+            "terms_source_url",
+            "terms_source_sha256",
+            "metadata_api_url",
+            "machine_readable_license_id",
+            "effective_license_id",
+            "decision",
+            "commercial_use_allowed",
+            "redistribution_allowed",
+            "public_source_artifacts_allowed",
+            "internal_research_use_allowed",
+            "operator_acknowledgement_required",
+            "required_notice_fragments",
+            "nonclaims",
+        },
+        label="OmniDocBench terms decision",
+    )
+    decision = OmniDocBenchTermsDecision(
+        schema_version=_expect_str(payload["schema_version"], label="terms.schema_version"),
+        gate_id=_expect_str(payload["gate_id"], label="terms.gate_id"),
+        dataset_id=_expect_str(payload["dataset_id"], label="terms.dataset_id"),
+        repository_id=_expect_str(payload["repository_id"], label="terms.repository_id"),
+        revision=_expect_str(payload["revision"], label="terms.revision"),
+        terms_source_url=_expect_str(payload["terms_source_url"], label="terms.terms_source_url"),
+        terms_source_sha256=_expect_str(
+            payload["terms_source_sha256"], label="terms.terms_source_sha256"
+        ),
+        metadata_api_url=_expect_str(payload["metadata_api_url"], label="terms.metadata_api_url"),
+        machine_readable_license_id=_expect_optional_str(
+            payload["machine_readable_license_id"],
+            label="terms.machine_readable_license_id",
+        ),
+        effective_license_id=_expect_str(
+            payload["effective_license_id"], label="terms.effective_license_id"
+        ),
+        decision=_expect_str(payload["decision"], label="terms.decision"),
+        commercial_use_allowed=_expect_bool(
+            payload["commercial_use_allowed"], label="terms.commercial_use_allowed"
+        ),
+        redistribution_allowed=_expect_bool(
+            payload["redistribution_allowed"], label="terms.redistribution_allowed"
+        ),
+        public_source_artifacts_allowed=_expect_bool(
+            payload["public_source_artifacts_allowed"],
+            label="terms.public_source_artifacts_allowed",
+        ),
+        internal_research_use_allowed=_expect_bool(
+            payload["internal_research_use_allowed"],
+            label="terms.internal_research_use_allowed",
+        ),
+        operator_acknowledgement_required=_expect_bool(
+            payload["operator_acknowledgement_required"],
+            label="terms.operator_acknowledgement_required",
+        ),
+        required_notice_fragments=_expect_str_tuple(
+            payload["required_notice_fragments"],
+            label="terms.required_notice_fragments",
+        ),
+        nonclaims=_expect_str_tuple(payload["nonclaims"], label="terms.nonclaims"),
+    )
+    _validate_revision(decision.revision, label="terms.revision")
+    _validate_url(decision.terms_source_url, label="terms.terms_source_url")
+    _validate_url(decision.metadata_api_url, label="terms.metadata_api_url")
+    _validate_sha256(
+        decision.terms_source_sha256,
+        label="terms.terms_source_sha256",
+        required=True,
+    )
+    actual = (
+        decision.schema_version,
+        decision.gate_id,
+        decision.dataset_id,
+        decision.repository_id,
+        decision.revision,
+        decision.terms_source_url,
+        decision.terms_source_sha256,
+        decision.metadata_api_url,
+        decision.machine_readable_license_id,
+        decision.effective_license_id,
+        decision.decision,
+        decision.commercial_use_allowed,
+        decision.redistribution_allowed,
+        decision.public_source_artifacts_allowed,
+        decision.internal_research_use_allowed,
+        decision.operator_acknowledgement_required,
+        decision.required_notice_fragments,
+        decision.nonclaims,
+    )
+    expected = (
+        OMNIDOCBENCH_TERMS_DECISION_SCHEMA_VERSION,
+        OMNIDOCBENCH_TERMS_GATE_ID,
+        "omnidocbench",
+        OMNIDOCBENCH_REPOSITORY_ID,
+        OMNIDOCBENCH_REVISION,
+        OMNIDOCBENCH_TERMS_SOURCE_URL,
+        OMNIDOCBENCH_TERMS_SOURCE_SHA256,
+        OMNIDOCBENCH_METADATA_API_URL,
+        None,
+        OMNIDOCBENCH_EFFECTIVE_LICENSE_ID,
+        "restricted_internal_research",
+        False,
+        False,
+        False,
+        True,
+        True,
+        OMNIDOCBENCH_REQUIRED_NOTICE_FRAGMENTS,
+        OMNIDOCBENCH_TERMS_NONCLAIMS,
+    )
+    if actual != expected:
+        raise Data01ValidationError("OmniDocBench terms decision drifted from the trust root")
+    return decision
+
+
+def omnidocbench_terms_decision_sha256_v1(
+    path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
+) -> str:
+    load_omnidocbench_terms_decision_v1(path)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def validate_omnidocbench_terms_acknowledgement_v1(
+    terms_decision_sha256: str,
+    *,
+    decision_path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
+) -> None:
+    _validate_sha256(
+        terms_decision_sha256,
+        label="OmniDocBench acknowledged terms decision SHA256",
+        required=True,
+    )
+    expected_sha256 = omnidocbench_terms_decision_sha256_v1(decision_path)
+    if terms_decision_sha256 != expected_sha256:
+        raise Data01ValidationError(
+            "OmniDocBench acknowledgement does not match the current terms decision"
+        )
 
 
 def _parse_archive_limits(value: object, *, label: str) -> ArchiveLimits | None:
@@ -1110,6 +1320,23 @@ def assert_acquisition_authorized(
         return
     if dataset.acquisition_status == "restricted_manual_ack_required":
         if acknowledge_restricted_research:
+            if dataset.dataset_id != "omnidocbench":
+                raise Data01ValidationError(
+                    f"{dataset.dataset_id} has no source-bound restricted terms decision"
+                )
+            terms = load_omnidocbench_terms_decision_v1()
+            if (
+                dataset.repository_id != terms.repository_id
+                or dataset.revision_or_release != terms.revision
+                or dataset.license_id != terms.effective_license_id
+                or dataset.license_decision != terms.decision
+                or dataset.commercial_use_allowed != terms.commercial_use_allowed
+                or dataset.redistribution_allowed != terms.redistribution_allowed
+                or dataset.public_artifact_allowed != terms.public_source_artifacts_allowed
+            ):
+                raise Data01ValidationError(
+                    "omnidocbench acquisition facts drifted from its terms decision"
+                )
             return
         raise Data01ValidationError(
             f"{dataset.dataset_id} requires explicit acknowledgement of research-only terms"
@@ -1128,6 +1355,84 @@ def _read_url_bytes(url: str, *, max_bytes: int, timeout_seconds: float) -> byte
     if len(raw) > max_bytes:
         raise Data01ValidationError("DATA01 upstream metadata exceeds the size limit")
     return raw
+
+
+def verify_omnidocbench_terms_upstream_v1(
+    *,
+    decision_path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
+    timeout_seconds: float = 60.0,
+) -> dict[str, object]:
+    decision = load_omnidocbench_terms_decision_v1(decision_path)
+    terms_bytes = _read_url_bytes(
+        decision.terms_source_url,
+        max_bytes=256_000,
+        timeout_seconds=timeout_seconds,
+    )
+    terms_sha256 = hashlib.sha256(terms_bytes).hexdigest()
+    if terms_sha256 != decision.terms_source_sha256:
+        raise Data01ValidationError(f"OmniDocBench terms source drifted: {terms_sha256}")
+    try:
+        terms_text = terms_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Data01ValidationError("OmniDocBench terms source is not UTF-8") from exc
+    normalized_terms = " ".join(terms_text.casefold().split())
+    missing_fragments = tuple(
+        fragment
+        for fragment in decision.required_notice_fragments
+        if fragment.casefold() not in normalized_terms
+    )
+    if missing_fragments:
+        raise Data01ValidationError(
+            f"OmniDocBench required terms disappeared: {missing_fragments!r}"
+        )
+
+    metadata_bytes = _read_url_bytes(
+        decision.metadata_api_url,
+        max_bytes=_MAX_REMOTE_METADATA_BYTES,
+        timeout_seconds=timeout_seconds,
+    )
+    try:
+        metadata_value = cast(
+            "object",
+            json.loads(
+                metadata_bytes.decode("utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+            ),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Data01ValidationError("OmniDocBench metadata is not strict UTF-8 JSON") from exc
+    metadata = _expect_mapping(metadata_value, label="OmniDocBench metadata")
+    if _expect_str(metadata.get("id"), label="OmniDocBench metadata.id") != decision.repository_id:
+        raise Data01ValidationError("OmniDocBench metadata repository drifted")
+    if _expect_str(metadata.get("sha"), label="OmniDocBench metadata.sha") != decision.revision:
+        raise Data01ValidationError("OmniDocBench metadata revision drifted")
+    card_data_value = metadata.get("cardData")
+    machine_readable_license_id: str | None = None
+    if card_data_value is not None:
+        card_data = _expect_mapping(card_data_value, label="OmniDocBench metadata.cardData")
+        raw_license = card_data.get("license")
+        if raw_license is not None:
+            machine_readable_license_id = _expect_str(
+                raw_license,
+                label="OmniDocBench metadata.cardData.license",
+            )
+    if machine_readable_license_id != decision.machine_readable_license_id:
+        raise Data01ValidationError(
+            "OmniDocBench machine-readable license metadata changed; legal review is required"
+        )
+    return {
+        "schema_version": "kernel_p_phase6_omnidocbench_terms_verification_v1",
+        "dataset_id": decision.dataset_id,
+        "repository_id": decision.repository_id,
+        "revision": decision.revision,
+        "terms_source_sha256": terms_sha256,
+        "terms_decision_sha256": omnidocbench_terms_decision_sha256_v1(decision_path),
+        "machine_readable_license_id": machine_readable_license_id,
+        "decision": decision.decision,
+        "operator_acknowledgement_recorded": False,
+        "dataset_acquisition_claimed": False,
+        "benchmark_quality_authority_claimed": False,
+    }
 
 
 def verify_huggingface_upstream(
@@ -1532,6 +1837,11 @@ def build_acquisition_manifest_payload(
         dataset.license_decision == "restricted_internal_research"
         and acknowledge_restricted_research
     )
+    restricted_terms_decision_sha256 = (
+        omnidocbench_terms_decision_sha256_v1()
+        if restricted_terms_acknowledged and dataset.dataset_id == "omnidocbench"
+        else None
+    )
     return {
         "schema_version": DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION,
         "dataset_id": dataset.dataset_id,
@@ -1547,6 +1857,7 @@ def build_acquisition_manifest_payload(
         "redistribution_allowed": dataset.redistribution_allowed,
         "commercial_use_allowed": dataset.commercial_use_allowed,
         "restricted_terms_acknowledged": restricted_terms_acknowledged,
+        "restricted_terms_decision_sha256": restricted_terms_decision_sha256,
         "splits": list(dataset.splits),
         "selection_filter": list(dataset.selection_filter),
         "expected_file_count": dataset.expected_file_count,
@@ -1962,10 +2273,22 @@ __all__ = [
     "DOCLAYNET_RELEASE_V1",
     "DOCLAYNET_SELECTOR_ADAPTER_VERSION",
     "DOCLAYNET_SOURCE_URL_V1",
+    "OMNIDOCBENCH_EFFECTIVE_LICENSE_ID",
+    "OMNIDOCBENCH_METADATA_API_URL",
+    "OMNIDOCBENCH_REPOSITORY_ID",
+    "OMNIDOCBENCH_REQUIRED_NOTICE_FRAGMENTS",
+    "OMNIDOCBENCH_REVISION",
+    "OMNIDOCBENCH_TERMS_DECISION_PATH",
+    "OMNIDOCBENCH_TERMS_DECISION_SCHEMA_VERSION",
+    "OMNIDOCBENCH_TERMS_GATE_ID",
+    "OMNIDOCBENCH_TERMS_NONCLAIMS",
+    "OMNIDOCBENCH_TERMS_SOURCE_SHA256",
+    "OMNIDOCBENCH_TERMS_SOURCE_URL",
     "Data01ValidationError",
     "DatasetEntry",
     "DatasetRegistry",
     "ManifestSource",
+    "OmniDocBenchTermsDecision",
     "RemoteFile",
     "assert_acquisition_authorized",
     "acquire_dataset",
@@ -1981,11 +2304,15 @@ __all__ = [
     "inspect_archive_safely",
     "inspect_open_zip_safely",
     "load_data01_registry",
+    "load_omnidocbench_terms_decision_v1",
+    "omnidocbench_terms_decision_sha256_v1",
     "remote_manifest_sha256",
     "rotate_runtime_registry_snapshot",
     "validate_acquired_files",
     "validate_declared_file_manifest",
     "validate_doclaynet_source_binding_v1",
+    "validate_omnidocbench_terms_acknowledgement_v1",
     "verify_huggingface_upstream",
+    "verify_omnidocbench_terms_upstream_v1",
     "write_runtime_registry_snapshot",
 ]

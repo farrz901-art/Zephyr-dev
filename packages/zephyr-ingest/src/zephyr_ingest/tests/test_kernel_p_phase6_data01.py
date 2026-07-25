@@ -22,6 +22,14 @@ from zephyr_ingest.testing import kernel_p_phase6_doclaynet_acquisition as acqui
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
     DATA01_EXTERNAL_RUNTIME_ROOT,
+    OMNIDOCBENCH_EFFECTIVE_LICENSE_ID,
+    OMNIDOCBENCH_METADATA_API_URL,
+    OMNIDOCBENCH_REPOSITORY_ID,
+    OMNIDOCBENCH_REVISION,
+    OMNIDOCBENCH_TERMS_DECISION_PATH,
+    OMNIDOCBENCH_TERMS_GATE_ID,
+    OMNIDOCBENCH_TERMS_SOURCE_SHA256,
+    OMNIDOCBENCH_TERMS_SOURCE_URL,
     ArchiveLimits,
     Data01ValidationError,
     DatasetEntry,
@@ -36,10 +44,14 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     extract_archive_safely,
     inspect_archive_safely,
     load_data01_registry,
+    load_omnidocbench_terms_decision_v1,
+    omnidocbench_terms_decision_sha256_v1,
     remote_manifest_sha256,
     rotate_runtime_registry_snapshot,
     validate_acquired_files,
     validate_declared_file_manifest,
+    validate_omnidocbench_terms_acknowledgement_v1,
+    verify_omnidocbench_terms_upstream_v1,
     write_runtime_registry_snapshot,
 )
 
@@ -99,6 +111,7 @@ def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
         "observe_doclaynet_upstream_v1",
         "rotate_runtime_registry_snapshot",
         "verify_huggingface_upstream",
+        "verify_omnidocbench_terms_upstream_v1",
         "write_runtime_registry_snapshot",
     ):
         monkeypatch.setattr(cli, name, unexpected_action)
@@ -109,6 +122,8 @@ def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
     for conflicting_args in (
         ["--check", "--acquire", "doclaynet"],
         ["--check", "--verify-upstream"],
+        ["--check", "--verify-omnidocbench-terms"],
+        ["--verify-upstream", "--verify-omnidocbench-terms"],
         ["--acquire", "doclaynet", "--bootstrap-doclaynet-checksum"],
         ["--write-runtime-registry", "--observe-doclaynet"],
     ):
@@ -116,6 +131,239 @@ def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
             main(conflicting_args)
         assert exc_info.value.code == 2
     assert action_calls == 0
+
+
+def test_omnidocbench_terms_decision_is_source_bound_and_restricted() -> None:
+    decision = load_omnidocbench_terms_decision_v1()
+
+    assert decision.gate_id == OMNIDOCBENCH_TERMS_GATE_ID
+    assert decision.repository_id == OMNIDOCBENCH_REPOSITORY_ID
+    assert decision.revision == OMNIDOCBENCH_REVISION
+    assert decision.terms_source_url == OMNIDOCBENCH_TERMS_SOURCE_URL
+    assert decision.terms_source_sha256 == OMNIDOCBENCH_TERMS_SOURCE_SHA256
+    assert decision.metadata_api_url == OMNIDOCBENCH_METADATA_API_URL
+    assert decision.machine_readable_license_id is None
+    assert decision.effective_license_id == OMNIDOCBENCH_EFFECTIVE_LICENSE_ID
+    assert decision.decision == "restricted_internal_research"
+    assert decision.internal_research_use_allowed is True
+    assert decision.operator_acknowledgement_required is True
+    assert decision.commercial_use_allowed is False
+    assert decision.redistribution_allowed is False
+    assert decision.public_source_artifacts_allowed is False
+    assert "operator_terms_acknowledgement_not_recorded" in decision.nonclaims
+    assert "benchmark_quality_authority_not_claimed" in decision.nonclaims
+    assert (
+        omnidocbench_terms_decision_sha256_v1()
+        == hashlib.sha256(OMNIDOCBENCH_TERMS_DECISION_PATH.read_bytes()).hexdigest()
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("machine_readable_license_id", "cc-by-nc-4.0"),
+        ("commercial_use_allowed", True),
+        ("redistribution_allowed", True),
+        ("public_source_artifacts_allowed", True),
+        ("operator_acknowledgement_required", False),
+        ("revision", "b" * 40),
+        ("terms_source_sha256", "0" * 64),
+    ],
+)
+def test_omnidocbench_terms_decision_rejects_policy_drift(
+    tmp_path: Path,
+    field: str,
+    value: object,
+) -> None:
+    payload = cast(
+        "dict[str, object]",
+        json.loads(OMNIDOCBENCH_TERMS_DECISION_PATH.read_text(encoding="utf-8")),
+    )
+    payload[field] = value
+    path = tmp_path / "terms.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(Data01ValidationError, match="terms decision drifted"):
+        load_omnidocbench_terms_decision_v1(path)
+
+
+def test_omnidocbench_terms_upstream_verifier_binds_bytes_and_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    terms_bytes = (
+        b"Copyright Statement: dataset is for research purposes only and not for commercial use."
+    )
+    terms_sha256 = hashlib.sha256(terms_bytes).hexdigest()
+    payload = cast(
+        "dict[str, object]",
+        json.loads(OMNIDOCBENCH_TERMS_DECISION_PATH.read_text(encoding="utf-8")),
+    )
+    payload["terms_source_sha256"] = terms_sha256
+    decision_path = tmp_path / "terms.json"
+    decision_path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+    monkeypatch.setattr(data01, "OMNIDOCBENCH_TERMS_SOURCE_SHA256", terms_sha256)
+    requested: list[str] = []
+
+    def fake_read_url_bytes(url: str, *, max_bytes: int, timeout_seconds: float) -> bytes:
+        assert max_bytes > 0
+        assert timeout_seconds == 5
+        requested.append(url)
+        if url == OMNIDOCBENCH_TERMS_SOURCE_URL:
+            return terms_bytes
+        assert url == OMNIDOCBENCH_METADATA_API_URL
+        return json.dumps(
+            {
+                "id": OMNIDOCBENCH_REPOSITORY_ID,
+                "sha": OMNIDOCBENCH_REVISION,
+                "cardData": {},
+            }
+        ).encode()
+
+    monkeypatch.setattr(data01, "_read_url_bytes", fake_read_url_bytes)
+
+    result = verify_omnidocbench_terms_upstream_v1(
+        decision_path=decision_path,
+        timeout_seconds=5,
+    )
+
+    assert requested == [OMNIDOCBENCH_TERMS_SOURCE_URL, OMNIDOCBENCH_METADATA_API_URL]
+    assert result["terms_source_sha256"] == terms_sha256
+    assert result["machine_readable_license_id"] is None
+    assert result["operator_acknowledgement_recorded"] is False
+    assert result["dataset_acquisition_claimed"] is False
+    assert result["benchmark_quality_authority_claimed"] is False
+
+
+def test_omnidocbench_terms_verifier_rejects_new_machine_license_without_review(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    terms_bytes = b"research purposes only; not for commercial use"
+    terms_sha256 = hashlib.sha256(terms_bytes).hexdigest()
+    payload = cast(
+        "dict[str, object]",
+        json.loads(OMNIDOCBENCH_TERMS_DECISION_PATH.read_text(encoding="utf-8")),
+    )
+    payload["terms_source_sha256"] = terms_sha256
+    decision_path = tmp_path / "terms.json"
+    decision_path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(data01, "OMNIDOCBENCH_TERMS_SOURCE_SHA256", terms_sha256)
+
+    def fake_read_url_bytes(url: str, *, max_bytes: int, timeout_seconds: float) -> bytes:
+        del max_bytes, timeout_seconds
+        if url == OMNIDOCBENCH_TERMS_SOURCE_URL:
+            return terms_bytes
+        return json.dumps(
+            {
+                "id": OMNIDOCBENCH_REPOSITORY_ID,
+                "sha": OMNIDOCBENCH_REVISION,
+                "cardData": {"license": "cc-by-nc-4.0"},
+            }
+        ).encode()
+
+    monkeypatch.setattr(data01, "_read_url_bytes", fake_read_url_bytes)
+
+    with pytest.raises(Data01ValidationError, match="legal review is required"):
+        verify_omnidocbench_terms_upstream_v1(
+            decision_path=decision_path,
+            timeout_seconds=5,
+        )
+
+
+def test_data01_cli_terms_verification_is_read_only_and_non_acknowledging(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli = _load_data01_cli()
+    calls = 0
+
+    def fake_verify() -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return {
+            "operator_acknowledgement_recorded": False,
+            "dataset_acquisition_claimed": False,
+            "benchmark_quality_authority_claimed": False,
+        }
+
+    monkeypatch.setattr(cli, "verify_omnidocbench_terms_upstream_v1", fake_verify)
+    main = cast("Callable[[list[str] | None], int]", getattr(cli, "main"))
+
+    assert main(["--verify-omnidocbench-terms", "--json"]) == 0
+    output = cast("dict[str, object]", json.loads(capsys.readouterr().out))
+    verification = cast(
+        "dict[str, object]",
+        output["omnidocbench_terms_verification"],
+    )
+    assert calls == 1
+    assert output["acquired_path"] is None
+    assert output["runtime_registry_path"] is None
+    assert verification["operator_acknowledgement_recorded"] is False
+    assert verification["dataset_acquisition_claimed"] is False
+    assert verification["benchmark_quality_authority_claimed"] is False
+
+
+def test_omnidocbench_terms_acknowledgement_requires_current_decision_sha() -> None:
+    current_sha256 = omnidocbench_terms_decision_sha256_v1()
+
+    validate_omnidocbench_terms_acknowledgement_v1(current_sha256)
+    with pytest.raises(Data01ValidationError, match="does not match"):
+        validate_omnidocbench_terms_acknowledgement_v1("0" * 64)
+    with pytest.raises(Data01ValidationError, match="lowercase SHA256"):
+        validate_omnidocbench_terms_acknowledgement_v1("not-a-sha256")
+
+
+def test_data01_cli_terms_acknowledgement_is_acquisition_bound(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli = _load_data01_cli()
+    current_sha256 = omnidocbench_terms_decision_sha256_v1()
+    captured: dict[str, object] = {}
+
+    def fake_acquire_dataset(
+        dataset: DatasetEntry,
+        *,
+        runtime_root: Path,
+        acknowledge_restricted_research: bool,
+    ) -> Path:
+        captured.update(
+            dataset_id=dataset.dataset_id,
+            runtime_root=runtime_root,
+            acknowledge_restricted_research=acknowledge_restricted_research,
+        )
+        return runtime_root / dataset.external_relative_path
+
+    monkeypatch.setattr(cli, "acquire_dataset", fake_acquire_dataset)
+    main = cast("Callable[[list[str] | None], int]", getattr(cli, "main"))
+
+    assert main(["--check", "--acknowledge-restricted-research", current_sha256]) == 2
+    assert captured == {}
+    assert "valid only with --acquire omnidocbench" in capsys.readouterr().out
+
+    assert (
+        main(
+            [
+                "--acquire",
+                "omnidocbench",
+                "--runtime-root",
+                str(tmp_path),
+                "--acknowledge-restricted-research",
+                current_sha256,
+                "--json",
+            ]
+        )
+        == 0
+    )
+    output = cast("dict[str, object]", json.loads(capsys.readouterr().out))
+    assert captured == {
+        "dataset_id": "omnidocbench",
+        "runtime_root": tmp_path,
+        "acknowledge_restricted_research": True,
+    }
+    assert output["acquired_path"] == str(tmp_path / "omnidocbench" / OMNIDOCBENCH_REVISION)
 
 
 def test_registry_covers_mandatory_initial_corpora_and_external_plane() -> None:
@@ -378,10 +626,12 @@ def test_file_manifest_and_acquisition_manifest_keep_required_truth_fields() -> 
         "license_decision",
         "license_notice",
         "restricted_terms_acknowledged",
+        "restricted_terms_decision_sha256",
     ):
         assert field in acquisition
     assert acquisition["quality_authority_claimed"] is False
     assert acquisition["restricted_terms_acknowledged"] is False
+    assert acquisition["restricted_terms_decision_sha256"] is None
 
 
 def test_restricted_acquisition_manifest_persists_terms_acknowledgement() -> None:
@@ -409,6 +659,9 @@ def test_restricted_acquisition_manifest_persists_terms_acknowledgement() -> Non
 
     assert acquisition["license_decision"] == "restricted_internal_research"
     assert acquisition["restricted_terms_acknowledged"] is True
+    assert acquisition["restricted_terms_decision_sha256"] == (
+        omnidocbench_terms_decision_sha256_v1()
+    )
     assert acquisition["commercial_use_allowed"] is False
     assert acquisition["public_artifact_allowed"] is False
 
@@ -724,6 +977,7 @@ def test_huggingface_acquisition_writes_validated_atomic_artifacts(
     )
     assert acquisition["license_decision"] == "allowed"
     assert acquisition["restricted_terms_acknowledged"] is False
+    assert acquisition["restricted_terms_decision_sha256"] is None
     assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
 
 

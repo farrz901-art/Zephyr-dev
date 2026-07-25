@@ -12,7 +12,9 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     default_runtime_root,
     load_data01_registry,
     rotate_runtime_registry_snapshot,
+    validate_omnidocbench_terms_acknowledgement_v1,
     verify_huggingface_upstream,
+    verify_omnidocbench_terms_upstream_v1,
     write_runtime_registry_snapshot,
 )
 from zephyr_ingest.testing.kernel_p_phase6_doclaynet_acquisition import (
@@ -46,6 +48,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--verify-upstream",
         action="store_true",
         help="Verify pinned Hugging Face metadata against declared file manifests.",
+    )
+    action.add_argument(
+        "--verify-omnidocbench-terms",
+        action="store_true",
+        help=(
+            "Verify the pinned OmniDocBench terms bytes and revision metadata without "
+            "acknowledging terms or downloading corpus files."
+        ),
     )
     action.add_argument(
         "--write-runtime-registry",
@@ -94,8 +104,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--acknowledge-restricted-research",
-        action="store_true",
-        help="Acknowledge non-commercial, non-public research-only terms for a restricted corpus.",
+        metavar="TERMS_DECISION_SHA256",
+        help=(
+            "Acknowledge the exact OmniDocBench non-commercial, non-public research-only "
+            "terms decision; valid only with --acquire omnidocbench."
+        ),
     )
     return parser
 
@@ -110,13 +123,22 @@ def _runtime_root(args: argparse.Namespace) -> Path:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        acknowledge_restricted_research = False
+        if isinstance(args.acknowledge_restricted_research, str):
+            if args.acquire != "omnidocbench":
+                raise Data01ValidationError(
+                    "OmniDocBench terms acknowledgement is valid only with --acquire omnidocbench"
+                )
+            validate_omnidocbench_terms_acknowledgement_v1(args.acknowledge_restricted_research)
+            acknowledge_restricted_research = True
         registry_path = args.registry.resolve()
         registry = load_data01_registry(registry_path)
         plan = build_acquisition_plan(
             registry,
-            acknowledge_restricted_research=args.acknowledge_restricted_research,
+            acknowledge_restricted_research=acknowledge_restricted_research,
         )
         upstream_results: dict[str, object] = {}
+        omnidocbench_terms_verification: dict[str, object] | None = None
         if args.verify_upstream:
             for dataset in registry.datasets:
                 if dataset.manifest_source.kind != "huggingface_revision":
@@ -132,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
                     "expected_size_bytes": sum(item.size for item in files),
                     "file_manifest_sha256": dataset.file_manifest_sha256,
                 }
+        if args.verify_omnidocbench_terms:
+            omnidocbench_terms_verification = verify_omnidocbench_terms_upstream_v1()
         runtime_registry_path: str | None = None
         if isinstance(args.rotate_runtime_registry_from_sha256, str):
             runtime_registry_path = str(
@@ -155,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
                 acquire_dataset(
                     dataset,
                     runtime_root=_runtime_root(args),
-                    acknowledge_restricted_research=args.acknowledge_restricted_research,
+                    acknowledge_restricted_research=acknowledge_restricted_research,
                 )
             )
         doclaynet_observation: dict[str, object] | None = None
@@ -184,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     output = {
         **plan,
         "upstream_verification": upstream_results,
+        "omnidocbench_terms_verification": omnidocbench_terms_verification,
         "runtime_registry_path": runtime_registry_path,
         "acquired_path": acquired_path,
         "doclaynet_observation": doclaynet_observation,
@@ -210,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         network_used = bool(
             args.verify_upstream
+            or args.verify_omnidocbench_terms
             or args.acquire
             or args.observe_doclaynet
             or args.bootstrap_doclaynet_checksum
