@@ -3,13 +3,15 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import urllib.error
 import zipfile
+from collections.abc import Callable
 from dataclasses import replace
 from email.message import Message
 from http.client import IncompleteRead
 from pathlib import Path
-from typing import cast
+from typing import BinaryIO, cast
 from urllib.request import Request
 
 import pytest
@@ -835,6 +837,174 @@ def test_selected_acquisition_extracts_only_validation_and_test_and_writes_evide
     assert closure["selected_splits"] == ["validation", "test"]
     assert result.verified_archive_path.name.endswith(".verified")
     assert downloaded_parts == list(range(1, observation.multipart_part_count + 1))
+
+
+@pytest.mark.parametrize("drift_kind", ["archive-content", "archive-path"])
+def test_selected_acquisition_rejects_verified_archive_drift_before_promotion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    drift_kind: str,
+) -> None:
+    payload = _archive_bytes()
+    observation = _observation(payload, part_size=max(1, len(payload) // 3))
+    dataset = _ready_dataset(payload, observation)
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", _runtime_root_passthrough)
+    monkeypatch.setattr(
+        acquisition,
+        "_validate_doclaynet_dataset",
+        _allow_synthetic_doclaynet_dataset,
+    )
+    monkeypatch.setattr(
+        acquisition,
+        "assert_acquisition_authorized",
+        _allow_synthetic_acquisition,
+    )
+    monkeypatch.setattr(
+        data01,
+        "validate_doclaynet_source_binding_v1",
+        _allow_synthetic_source_binding,
+    )
+
+    def fake_observe(
+        supplied_dataset: DatasetEntry,
+        *,
+        timeout_seconds: float = 60.0,
+    ) -> DocLayNetUpstreamObservation:
+        del supplied_dataset, timeout_seconds
+        return observation
+
+    monkeypatch.setattr(acquisition, "observe_doclaynet_upstream_v1", fake_observe)
+    quarantine = tmp_path / "quarantine" / "doclaynet" / "1.0.0"
+    quarantine.mkdir(parents=True)
+    (quarantine / "DocLayNet_core.zip.verified").write_bytes(payload)
+
+    if drift_kind == "archive-content":
+        hash_calls = 0
+
+        def drift_second_hash(
+            stream: BinaryIO,
+            *,
+            observation: DocLayNetUpstreamObservation,
+        ) -> tuple[int, str, str]:
+            nonlocal hash_calls
+            hash_calls += 1
+            stream.seek(0)
+            identity = (
+                len(stream.read()),
+                hashlib.sha256(payload).hexdigest(),
+                observation.source_etag,
+            )
+            if hash_calls == 2:
+                return identity[0], "0" * 64, identity[2]
+            return identity
+
+        monkeypatch.setattr(
+            acquisition,
+            "_hash_doclaynet_archive_stream_identity_v1",
+            drift_second_hash,
+        )
+        expected_message = "changed during selected extraction"
+    else:
+        path_check_calls = 0
+
+        def drift_second_path_check(archive_path: Path, stream: BinaryIO) -> None:
+            nonlocal path_check_calls
+            del archive_path, stream
+            path_check_calls += 1
+            if path_check_calls == 2:
+                raise Data01ValidationError("DocLayNet verified archive path identity drifted")
+
+        monkeypatch.setattr(
+            acquisition,
+            "_assert_open_archive_path_identity",
+            drift_second_path_check,
+        )
+        expected_message = "path identity drifted"
+
+    with pytest.raises(Data01ValidationError, match=expected_message):
+        acquire_doclaynet_selected_dataset_v1(dataset, runtime_root=tmp_path)
+
+    assert not (tmp_path / "doclaynet" / "test-selected").exists()
+    assert not tuple((tmp_path / "doclaynet").glob(".doclaynet-selected-data01-*"))
+
+
+def test_selected_acquisition_holds_stable_archive_during_real_path_swap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = _archive_bytes()
+    observation = _observation(payload, part_size=max(1, len(payload) // 3))
+    dataset = _ready_dataset(payload, observation)
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", _runtime_root_passthrough)
+    monkeypatch.setattr(
+        acquisition,
+        "_validate_doclaynet_dataset",
+        _allow_synthetic_doclaynet_dataset,
+    )
+    monkeypatch.setattr(
+        acquisition,
+        "assert_acquisition_authorized",
+        _allow_synthetic_acquisition,
+    )
+    monkeypatch.setattr(
+        data01,
+        "validate_doclaynet_source_binding_v1",
+        _allow_synthetic_source_binding,
+    )
+
+    def fake_observe(
+        supplied_dataset: DatasetEntry,
+        *,
+        timeout_seconds: float = 60.0,
+    ) -> DocLayNetUpstreamObservation:
+        del supplied_dataset, timeout_seconds
+        return observation
+
+    monkeypatch.setattr(acquisition, "observe_doclaynet_upstream_v1", fake_observe)
+    quarantine = tmp_path / "quarantine" / "doclaynet" / "1.0.0"
+    quarantine.mkdir(parents=True)
+    verified = quarantine / "DocLayNet_core.zip.verified"
+    verified.write_bytes(payload)
+    replacement = quarantine / "DocLayNet_core.zip.replacement"
+    replacement.write_bytes(payload + b"replacement")
+    real_select = cast(
+        "Callable[..., object]",
+        getattr(acquisition, "_select_doclaynet_archive_members"),
+    )
+    replacement_succeeded = False
+
+    def swap_path_then_select(
+        archive: zipfile.ZipFile,
+        *,
+        selected_root: Path,
+        dataset: DatasetEntry,
+    ) -> object:
+        nonlocal replacement_succeeded
+        try:
+            replacement.replace(verified)
+        except PermissionError:
+            replacement_succeeded = False
+        else:
+            replacement_succeeded = True
+        return real_select(archive, selected_root=selected_root, dataset=dataset)
+
+    monkeypatch.setattr(
+        acquisition,
+        "_select_doclaynet_archive_members",
+        swap_path_then_select,
+    )
+
+    if os.name == "nt":
+        result = acquire_doclaynet_selected_dataset_v1(dataset, runtime_root=tmp_path)
+        assert replacement_succeeded is False
+        assert (result.destination / "selected" / "PNG" / "val.png").read_bytes() == _png(
+            "validation"
+        )
+    else:
+        with pytest.raises(Data01ValidationError, match="path identity drifted"):
+            acquire_doclaynet_selected_dataset_v1(dataset, runtime_root=tmp_path)
+        assert replacement_succeeded is True
+        assert not (tmp_path / "doclaynet" / "test-selected").exists()
 
 
 def test_selected_acquisition_rejects_linked_quarantine_component(

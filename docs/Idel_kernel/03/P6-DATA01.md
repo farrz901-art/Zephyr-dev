@@ -1,22 +1,22 @@
-# Kernel-P-Phase6 DATA01 DocLayNet Acquisition
+# Kernel-P-Phase6 DATA01 DocLayNet Acquisition HF01
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-DOCLAYNET-ACQUISITION01
+goal_id: Kernel-P-Phase6-DATA01-DOCLAYNET-ACQUISITION01-HF01
 phase: Kernel-P-Phase6
-name: DocLayNet Controlled Acquisition And Selected Corpus Closure
-mode: Implementation_Gate
+name: DocLayNet Archive Binding And CLI Mode Hotfix
+mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 2ec773cf21b8cbf99aa2b03b1d11f3841b0afca2
+baseline_sha: b6fd0871057bd441d970a9ffd9ba1b4d10aa861c
 accepted_sha: pending_review
 record_only: false
 ---
 
 ## Scope
 
-This gate closes the DocLayNet-specific DATA01 acquisition path. It establishes a source-bound
-archive identity, performs the real controlled download on the external runtime plane, safely
-inspects the complete archive, extracts only the validation/test truth selected by the accepted
-selector, and persists canonical acquisition evidence.
+This hotfix closes two blockers found by the independent ACQUISITION01 source review. It binds
+archive identity validation, ZIP safety inspection, and selected extraction to one stable open file
+object, and makes every DATA01 CLI network/write action mutually exclusive with read-only
+`--check`.
 
 This gate does not close acquisition for every initial DATA01 corpus and is not benchmark-quality
 authority.
@@ -24,8 +24,15 @@ authority.
 ## Preflight
 
 ```yaml
-head: 2ec773cf21b8cbf99aa2b03b1d11f3841b0afca2
+head: b6fd0871057bd441d970a9ffd9ba1b4d10aa861c
 branch: master
+reviewed_implementation:
+  gate: Kernel-P-Phase6-DATA01-DOCLAYNET-ACQUISITION01
+  sha: b6fd0871057bd441d970a9ffd9ba1b4d10aa861c
+  result: blocked_pending_hotfix
+  blockers:
+    - verified archive path could change between initial hash and selected extraction
+    - --check did not reject network/write action flags
 accepted_predecessor:
   gate: Kernel-P-Phase6-DATA01-DOCLAYNET-SELECTOR01-HF01
   accepted_sha: 00bb8ec39ee4beb7b09d8a5b4c09d07c0237d7e5
@@ -73,6 +80,11 @@ it as independent upstream checksum authority remains prohibited.
   promotes a checksum candidate.
 - Existing candidates are fully revalidated. Unknown part entries, links, oversized parts, stale
   assembly files, source drift, hash drift, or non-canonical candidate evidence fail closed.
+- The promoted `.verified` archive is opened once for selected extraction. The same file object is
+  bound to the verified path, hashed against the pinned SHA/multipart ETag, inspected for ZIP
+  safety, used for extraction, hashed again, and rebound to the path before evidence promotion.
+- Archive content drift or path replacement during extraction fails before the selected destination
+  is promoted, and the staging directory is removed.
 - Every runtime path component is checked for symlink/junction escape. Runtime writes are allowed
   only under the exact Windows `E:` benchmark plane.
 - `acquire_dataset()` routes DocLayNet through the specialized selected-acquisition closure.
@@ -80,9 +92,10 @@ it as independent upstream checksum authority remains prohibited.
   files referenced by those annotations are extracted.
 - Selection manifests are rebuilt from extracted truth and validated before atomic destination
   promotion.
-- The DATA01 CLI exposes explicit read-only observation and one-time checksum bootstrap operations.
-  Normal `--acquire doclaynet` remains available only after the checksum and file manifest are
-  pinned in the repository registry.
+- The DATA01 CLI exposes one mutually exclusive action mode. Read-only `--check` cannot be combined
+  with upstream verification, registry writes/rotation, acquisition, observation, or checksum
+  bootstrap. Normal `--acquire doclaynet` remains available only after the checksum and file
+  manifest are pinned in the repository registry.
 - External registry drift requires an explicit expected-old-SHA rotation. The prior bytes are
   retained under `registry/history`; the new snapshot is fsynced, atomically replaced, and
   round-trip validated.
@@ -158,11 +171,20 @@ round_trip_validation: PASS
 ```yaml
 focused_pytest:
   result: PASS
-  passed: 94
+  passed: 98
   skipped: 4
 ruff_check: PASS
 pyright_strict: PASS
 mypy: PASS
+changed_files_diff_check: PASS
+repository_make_check:
+  source_format_lint_pyright_mypy_tools: PASS
+  mig01_inventory: BLOCKED_BY_PRESERVED_UNRELATED_MASTER_PLAN_DIRTY_LINE
+repository_make_test:
+  passed: 8152
+  skipped: 23
+  failed: 3
+  failure_scope: MIG01 inventory fingerprint sees the preserved unrelated master-plan dirty line
 real_upstream_observation: PASS
 real_multipart_download: PASS
 double_sha256_reproduction: PASS
@@ -187,6 +209,9 @@ zero_byte_interruption_resume: PASS
 transient_transfer_retry_bounded: PASS
 multipart_topology_reproduced: PASS
 archive_sha256_reproduced_twice: PASS
+archive_hash_inspection_extraction_same_open_file: PASS
+archive_content_drift_before_promotion_rejected: PASS
+archive_path_drift_before_promotion_rejected: PASS
 candidate_manifest_canonical_and_atomic: PASS
 complete_archive_safety_inspection: PASS
 archive_limits_real_source_calibrated_and_pinned: PASS
@@ -195,6 +220,8 @@ train_and_unreferenced_images_excluded: PASS
 selected_truth_hash_accounting: PASS
 selected_destination_atomic_promotion: PASS
 runtime_registry_expected_SHA_rotation: PASS
+CLI_check_zero_network_and_external_write: PASS
+CLI_action_modes_mutually_exclusive: PASS
 external_runtime_plane_only: PASS
 doclaynet_selected_corpus_acquired: PASS
 all_initial_DATA01_corpora_acquired: NOT_CLAIMED
@@ -218,8 +245,8 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-ACQUISITION01 requires an independent source review before record acceptance. DATA01 still needs an
-explicit decision and governed execution for OmniDocBench's research-only terms, and the remaining
-ready corpora must be acquired if required by the Phase6 benchmark plan. Benchmark authority belongs
-to the later quality gate and must consume immutable corpus manifests rather than infer quality from
-acquisition success.
+ACQUISITION01-HF01 requires an independent source review before record acceptance. DATA01 still
+needs an explicit decision and governed execution for OmniDocBench's research-only terms, and the
+remaining ready corpora must be acquired if required by the Phase6 benchmark plan. Benchmark
+authority belongs to the later quality gate and must consume immutable corpus manifests rather than
+infer quality from acquisition success.

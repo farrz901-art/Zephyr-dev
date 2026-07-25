@@ -6,10 +6,13 @@ import json
 import stat
 import tarfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from time import perf_counter
+from types import ModuleType
 from typing import cast
 
 import pytest
@@ -66,6 +69,53 @@ def _write_tar(path: Path, entries: dict[str, bytes]) -> None:
             info = tarfile.TarInfo(name=name)
             info.size = len(content)
             archive.addfile(info, io.BytesIO(content))
+
+
+def _load_data01_cli() -> ModuleType:
+    path = data01.DATA01_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_data01.py"
+    spec = spec_from_file_location("kernel_p_phase6_data01_cli_test", path)
+    if spec is None or spec.loader is None:
+        raise AssertionError("DATA01 CLI module cannot be loaded")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cli = _load_data01_cli()
+    action_calls = 0
+
+    def unexpected_action(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        nonlocal action_calls
+        action_calls += 1
+        raise AssertionError("read-only DATA01 check invoked an action")
+
+    for name in (
+        "acquire_dataset",
+        "bootstrap_doclaynet_checksum_candidate_v1",
+        "observe_doclaynet_upstream_v1",
+        "rotate_runtime_registry_snapshot",
+        "verify_huggingface_upstream",
+        "write_runtime_registry_snapshot",
+    ):
+        monkeypatch.setattr(cli, name, unexpected_action)
+    main = cast("Callable[[list[str] | None], int]", getattr(cli, "main"))
+
+    assert main(["--check", "--json"]) == 0
+    assert action_calls == 0
+    for conflicting_args in (
+        ["--check", "--acquire", "doclaynet"],
+        ["--check", "--verify-upstream"],
+        ["--acquire", "doclaynet", "--bootstrap-doclaynet-checksum"],
+        ["--write-runtime-registry", "--observe-doclaynet"],
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            main(conflicting_args)
+        assert exc_info.value.code == 2
+    assert action_calls == 0
 
 
 def test_registry_covers_mandatory_initial_corpora_and_external_plane() -> None:

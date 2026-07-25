@@ -1195,56 +1195,53 @@ def _validate_archive_count_and_size(
         raise Data01ValidationError("archive contains no regular files")
 
 
-def _inspect_zip(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
+def inspect_open_zip_safely(
+    archive: zipfile.ZipFile,
+    *,
+    limits: ArchiveLimits,
+) -> ArchiveInspection:
     paths: list[str] = []
     path_index = _ArchivePathIndex()
     total_size = 0
     file_count = 0
-    try:
-        archive = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise Data01ValidationError("archive is not a valid ZIP file") from exc
-    with archive:
-        members = archive.infolist()
-        if len(members) > limits.max_member_count:
-            raise Data01ValidationError("archive member count exceeds the configured limit")
-        for index, member in enumerate(members):
-            normalized, path_key = _archive_path_key(member.filename, label=f"ZIP member[{index}]")
-            unix_mode = member.external_attr >> 16
-            file_type = stat.S_IFMT(unix_mode)
-            if file_type == stat.S_IFLNK:
-                raise Data01ValidationError(f"ZIP symlink entries are forbidden: {normalized}")
-            if file_type not in {0, stat.S_IFREG, stat.S_IFDIR}:
-                raise Data01ValidationError(f"non-file ZIP entries are forbidden: {normalized}")
-            if member.flag_bits & 0x1:
-                raise Data01ValidationError(f"encrypted ZIP entries are forbidden: {normalized}")
-            is_directory = member.is_dir() or file_type == stat.S_IFDIR
-            path_index.register(
-                normalized=normalized,
-                path_key=path_key,
-                is_directory=is_directory,
-            )
-            paths.append(normalized)
-            if is_directory:
-                continue
-            if member.file_size > limits.max_member_bytes:
-                raise Data01ValidationError(f"archive member is too large: {normalized}")
-            if member.file_size and member.compress_size == 0:
-                raise Data01ValidationError(
-                    f"archive member has an invalid compressed size: {normalized}"
-                )
-            ratio = member.file_size / max(member.compress_size, 1)
-            if ratio > limits.max_compression_ratio:
-                raise Data01ValidationError(f"archive compression ratio is too high: {normalized}")
-            total_size += member.file_size
-            if total_size > limits.max_total_uncompressed_bytes:
-                raise Data01ValidationError(
-                    "archive uncompressed size exceeds the configured limit"
-                )
-            file_count += 1
-        _validate_archive_count_and_size(
-            member_count=len(members), file_count=file_count, total_size=total_size, limits=limits
+    members = archive.infolist()
+    if len(members) > limits.max_member_count:
+        raise Data01ValidationError("archive member count exceeds the configured limit")
+    for index, member in enumerate(members):
+        normalized, path_key = _archive_path_key(member.filename, label=f"ZIP member[{index}]")
+        unix_mode = member.external_attr >> 16
+        file_type = stat.S_IFMT(unix_mode)
+        if file_type == stat.S_IFLNK:
+            raise Data01ValidationError(f"ZIP symlink entries are forbidden: {normalized}")
+        if file_type not in {0, stat.S_IFREG, stat.S_IFDIR}:
+            raise Data01ValidationError(f"non-file ZIP entries are forbidden: {normalized}")
+        if member.flag_bits & 0x1:
+            raise Data01ValidationError(f"encrypted ZIP entries are forbidden: {normalized}")
+        is_directory = member.is_dir() or file_type == stat.S_IFDIR
+        path_index.register(
+            normalized=normalized,
+            path_key=path_key,
+            is_directory=is_directory,
         )
+        paths.append(normalized)
+        if is_directory:
+            continue
+        if member.file_size > limits.max_member_bytes:
+            raise Data01ValidationError(f"archive member is too large: {normalized}")
+        if member.file_size and member.compress_size == 0:
+            raise Data01ValidationError(
+                f"archive member has an invalid compressed size: {normalized}"
+            )
+        ratio = member.file_size / max(member.compress_size, 1)
+        if ratio > limits.max_compression_ratio:
+            raise Data01ValidationError(f"archive compression ratio is too high: {normalized}")
+        total_size += member.file_size
+        if total_size > limits.max_total_uncompressed_bytes:
+            raise Data01ValidationError("archive uncompressed size exceeds the configured limit")
+        file_count += 1
+    _validate_archive_count_and_size(
+        member_count=len(members), file_count=file_count, total_size=total_size, limits=limits
+    )
     return ArchiveInspection(
         archive_kind="zip",
         member_count=len(paths),
@@ -1252,6 +1249,15 @@ def _inspect_zip(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
         total_uncompressed_bytes=total_size,
         paths=tuple(paths),
     )
+
+
+def _inspect_zip(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
+    try:
+        archive = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise Data01ValidationError("archive is not a valid ZIP file") from exc
+    with archive:
+        return inspect_open_zip_safely(archive, limits=limits)
 
 
 def _inspect_tar(path: Path, *, limits: ArchiveLimits) -> ArchiveInspection:
@@ -1973,6 +1979,7 @@ __all__ = [
     "extract_archive_safely",
     "hash_file",
     "inspect_archive_safely",
+    "inspect_open_zip_safely",
     "load_data01_registry",
     "remote_manifest_sha256",
     "rotate_runtime_registry_snapshot",

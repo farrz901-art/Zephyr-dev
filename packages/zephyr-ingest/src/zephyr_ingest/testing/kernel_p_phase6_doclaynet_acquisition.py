@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Final, cast
+from typing import BinaryIO, Final, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_EXTERNAL_RUNTIME_ROOT,
@@ -29,7 +29,7 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     build_acquisition_manifest_payload,
     build_file_manifest_payload,
     hash_file,
-    inspect_archive_safely,
+    inspect_open_zip_safely,
     validate_doclaynet_source_binding_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_doclaynet_selector import (
@@ -459,25 +459,42 @@ def hash_doclaynet_archive_identity_v1(
 ) -> tuple[int, str, str]:
     if _is_link_like(archive_path) or not archive_path.is_file():
         raise Data01ValidationError("DocLayNet archive candidate must be a regular file")
+    try:
+        with archive_path.open("rb") as stream:
+            return _hash_doclaynet_archive_stream_identity_v1(
+                stream,
+                observation=observation,
+            )
+    except Data01ValidationError:
+        raise
+    except OSError as exc:
+        raise Data01ValidationError("DocLayNet archive candidate cannot be read") from exc
+
+
+def _hash_doclaynet_archive_stream_identity_v1(
+    stream: BinaryIO,
+    *,
+    observation: DocLayNetUpstreamObservation,
+) -> tuple[int, str, str]:
     sha256 = hashlib.sha256()
     part_digests: list[bytes] = []
     size = 0
     try:
-        with archive_path.open("rb") as stream:
-            for index in range(1, observation.multipart_part_count + 1):
-                remaining = observation.part_size(index)
-                part_md5 = hashlib.md5(usedforsecurity=False)
-                while remaining:
-                    chunk = stream.read(min(_COPY_CHUNK_BYTES, remaining))
-                    if not chunk:
-                        raise Data01ValidationError("DocLayNet archive candidate is truncated")
-                    remaining -= len(chunk)
-                    size += len(chunk)
-                    sha256.update(chunk)
-                    part_md5.update(chunk)
-                part_digests.append(part_md5.digest())
-            if stream.read(1):
-                raise Data01ValidationError("DocLayNet archive candidate exceeds its expected size")
+        stream.seek(0)
+        for index in range(1, observation.multipart_part_count + 1):
+            remaining = observation.part_size(index)
+            part_md5 = hashlib.md5(usedforsecurity=False)
+            while remaining:
+                chunk = stream.read(min(_COPY_CHUNK_BYTES, remaining))
+                if not chunk:
+                    raise Data01ValidationError("DocLayNet archive candidate is truncated")
+                remaining -= len(chunk)
+                size += len(chunk)
+                sha256.update(chunk)
+                part_md5.update(chunk)
+            part_digests.append(part_md5.digest())
+        if stream.read(1):
+            raise Data01ValidationError("DocLayNet archive candidate exceeds its expected size")
     except Data01ValidationError:
         raise
     except OSError as exc:
@@ -485,6 +502,36 @@ def hash_doclaynet_archive_identity_v1(
     aggregate = hashlib.md5(b"".join(part_digests), usedforsecurity=False).hexdigest()
     multipart_etag = f"{aggregate}-{observation.multipart_part_count}"
     return size, sha256.hexdigest(), multipart_etag
+
+
+def _assert_expected_doclaynet_archive_identity(
+    dataset: DatasetEntry,
+    *,
+    size: int,
+    sha256: str,
+    recomputed_etag: str,
+) -> None:
+    source = dataset.manifest_source
+    if (
+        size != dataset.expected_size_bytes
+        or sha256 != source.archive_sha256
+        or recomputed_etag != source.source_etag
+    ):
+        raise Data01ValidationError("DocLayNet verified archive identity drifted")
+
+
+def _assert_open_archive_path_identity(archive_path: Path, stream: BinaryIO) -> None:
+    if _is_link_like(archive_path) or not archive_path.is_file():
+        raise Data01ValidationError("DocLayNet verified archive path identity drifted")
+    try:
+        path_stat = archive_path.stat()
+        stream_stat = os.fstat(stream.fileno())
+    except OSError as exc:
+        raise Data01ValidationError(
+            "DocLayNet verified archive identity cannot be inspected"
+        ) from exc
+    if not os.path.samestat(path_stat, stream_stat):
+        raise Data01ValidationError("DocLayNet verified archive path identity drifted")
 
 
 def _checksum_candidate_payload(
@@ -729,50 +776,88 @@ def _extract_zip_member(
 
 
 def _select_doclaynet_archive_members(
-    archive_path: Path,
+    archive: zipfile.ZipFile,
     *,
     selected_root: Path,
     dataset: DatasetEntry,
 ) -> DocLayNetSelection:
     limits = dataset.manifest_source.archive_limits
     assert limits is not None
-    inspection = inspect_archive_safely(archive_path, limits=limits)
+    inspection = inspect_open_zip_safely(archive, limits=limits)
     if inspection.archive_kind != "zip":
         raise Data01ValidationError("DocLayNet core archive must be ZIP")
     selected_root.mkdir(parents=True)
-    with zipfile.ZipFile(archive_path) as archive:
-        members = {
-            member.filename.rstrip("/"): member
-            for member in archive.infolist()
-            if not member.is_dir()
-        }
-        for annotation_path in ("COCO/val.json", "COCO/test.json"):
-            member = members.get(annotation_path)
-            if member is None:
-                raise Data01ValidationError(
-                    f"DocLayNet archive lacks required member: {annotation_path}"
-                )
-            _extract_zip_member(
-                archive,
-                member=member,
-                target=selected_root.joinpath(*PurePosixPath(annotation_path).parts),
+    members = {
+        member.filename.rstrip("/"): member for member in archive.infolist() if not member.is_dir()
+    }
+    for annotation_path in ("COCO/val.json", "COCO/test.json"):
+        member = members.get(annotation_path)
+        if member is None:
+            raise Data01ValidationError(
+                f"DocLayNet archive lacks required member: {annotation_path}"
             )
-        (selected_root / "PNG").mkdir()
-        required_paths = collect_doclaynet_validation_test_required_paths_v1(selected_root)
-        for relative_path in required_paths:
-            if relative_path.startswith("COCO/"):
-                continue
-            member = members.get(relative_path)
-            if member is None:
-                raise Data01ValidationError(
-                    f"DocLayNet archive lacks selected member: {relative_path}"
-                )
-            _extract_zip_member(
-                archive,
-                member=member,
-                target=selected_root.joinpath(*PurePosixPath(relative_path).parts),
-            )
+        _extract_zip_member(
+            archive,
+            member=member,
+            target=selected_root.joinpath(*PurePosixPath(annotation_path).parts),
+        )
+    (selected_root / "PNG").mkdir()
+    required_paths = collect_doclaynet_validation_test_required_paths_v1(selected_root)
+    for relative_path in required_paths:
+        if relative_path.startswith("COCO/"):
+            continue
+        member = members.get(relative_path)
+        if member is None:
+            raise Data01ValidationError(f"DocLayNet archive lacks selected member: {relative_path}")
+        _extract_zip_member(
+            archive,
+            member=member,
+            target=selected_root.joinpath(*PurePosixPath(relative_path).parts),
+        )
     return build_doclaynet_validation_test_selection_v1(selected_root)
+
+
+def _extract_bound_doclaynet_selection(
+    archive_path: Path,
+    *,
+    selected_root: Path,
+    dataset: DatasetEntry,
+    observation: DocLayNetUpstreamObservation,
+) -> tuple[DocLayNetSelection, int, str, str]:
+    try:
+        with archive_path.open("rb") as stream:
+            _assert_open_archive_path_identity(archive_path, stream)
+            size, sha256, recomputed_etag = _hash_doclaynet_archive_stream_identity_v1(
+                stream,
+                observation=observation,
+            )
+            _assert_expected_doclaynet_archive_identity(
+                dataset,
+                size=size,
+                sha256=sha256,
+                recomputed_etag=recomputed_etag,
+            )
+            stream.seek(0)
+            with zipfile.ZipFile(stream) as archive:
+                selection = _select_doclaynet_archive_members(
+                    archive,
+                    selected_root=selected_root,
+                    dataset=dataset,
+                )
+            repeated_identity = _hash_doclaynet_archive_stream_identity_v1(
+                stream,
+                observation=observation,
+            )
+            if repeated_identity != (size, sha256, recomputed_etag):
+                raise Data01ValidationError(
+                    "DocLayNet verified archive changed during selected extraction"
+                )
+            _assert_open_archive_path_identity(archive_path, stream)
+    except Data01ValidationError:
+        raise
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise Data01ValidationError("DocLayNet verified archive cannot be extracted") from exc
+    return selection, size, sha256, recomputed_etag
 
 
 def _selected_file_manifest_payload(selection: DocLayNetSelection) -> dict[str, object]:
@@ -840,17 +925,17 @@ def acquire_doclaynet_selected_dataset_v1(
     if _is_link_like(quarantine) or not quarantine.is_dir():
         raise Data01ValidationError("DocLayNet quarantine directory must be a regular directory")
     archive_path = verified if verified.exists() else candidate
-    size, sha256, recomputed_etag = hash_doclaynet_archive_identity_v1(
-        archive_path,
-        observation=observation,
-    )
-    if (
-        size != dataset.expected_size_bytes
-        or sha256 != source.archive_sha256
-        or recomputed_etag != source.source_etag
-    ):
-        raise Data01ValidationError("DocLayNet verified archive identity drifted")
     if archive_path == candidate:
+        size, sha256, recomputed_etag = hash_doclaynet_archive_identity_v1(
+            archive_path,
+            observation=observation,
+        )
+        _assert_expected_doclaynet_archive_identity(
+            dataset,
+            size=size,
+            sha256=sha256,
+            recomputed_etag=recomputed_etag,
+        )
         candidate.replace(verified)
         archive_path = verified
 
@@ -871,10 +956,11 @@ def acquire_doclaynet_selected_dataset_v1(
     staging = Path(tempfile.mkdtemp(prefix=".doclaynet-selected-data01-", dir=destination.parent))
     try:
         selected_root = staging / "selected"
-        selection = _select_doclaynet_archive_members(
+        selection, size, sha256, recomputed_etag = _extract_bound_doclaynet_selection(
             archive_path,
             selected_root=selected_root,
             dataset=dataset,
+            observation=observation,
         )
         evidence = staging / "evidence"
         evidence.mkdir()

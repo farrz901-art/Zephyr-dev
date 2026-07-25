@@ -31,7 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=DATA01_DEFAULT_REGISTRY_PATH,
         help="Pinned repository corpus registry.",
     )
-    parser.add_argument(
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
         "--check",
         action="store_true",
         help="Validate the registry without network or external runtime writes.",
@@ -41,17 +42,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the acquisition plan as deterministic JSON.",
     )
-    parser.add_argument(
+    action.add_argument(
         "--verify-upstream",
         action="store_true",
         help="Verify pinned Hugging Face metadata against declared file manifests.",
     )
-    parser.add_argument(
+    action.add_argument(
         "--write-runtime-registry",
         action="store_true",
         help="Copy the validated registry to the external runtime registry directory.",
     )
-    parser.add_argument(
+    action.add_argument(
         "--rotate-runtime-registry-from-sha256",
         metavar="SHA256",
         help=(
@@ -59,17 +60,17 @@ def build_parser() -> argparse.ArgumentParser:
             "matches this expected value; preserve the old bytes in registry/history."
         ),
     )
-    parser.add_argument(
+    action.add_argument(
         "--acquire",
         metavar="DATASET_ID",
         help="Acquire one authorized checksum-pinned dataset selection.",
     )
-    parser.add_argument(
+    action.add_argument(
         "--observe-doclaynet",
         action="store_true",
         help="Observe the current first-party DocLayNet multipart object identity without writing.",
     )
-    parser.add_argument(
+    action.add_argument(
         "--bootstrap-doclaynet-checksum",
         action="store_true",
         help=(
@@ -131,10 +132,6 @@ def main(argv: list[str] | None = None) -> int:
                     "expected_size_bytes": sum(item.size for item in files),
                     "file_manifest_sha256": dataset.file_manifest_sha256,
                 }
-        if args.write_runtime_registry and args.rotate_runtime_registry_from_sha256:
-            raise Data01ValidationError(
-                "--write-runtime-registry and --rotate-runtime-registry-from-sha256 are exclusive"
-            )
         runtime_registry_path: str | None = None
         if isinstance(args.rotate_runtime_registry_from_sha256, str):
             runtime_registry_path = str(
