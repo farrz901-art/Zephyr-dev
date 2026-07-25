@@ -15,6 +15,7 @@ from typing import cast
 import pytest
 
 from zephyr_ingest.testing import kernel_p_phase6_data01 as data01
+from zephyr_ingest.testing import kernel_p_phase6_doclaynet_acquisition as acquisition
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
     DATA01_EXTERNAL_RUNTIME_ROOT,
@@ -33,6 +34,7 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     inspect_archive_safely,
     load_data01_registry,
     remote_manifest_sha256,
+    rotate_runtime_registry_snapshot,
     validate_acquired_files,
     validate_declared_file_manifest,
     write_runtime_registry_snapshot,
@@ -78,7 +80,12 @@ def test_registry_covers_mandatory_initial_corpora_and_external_plane() -> None:
         "pubtables1m",
         "cord-v2",
     }
-    assert all(dataset.retrieved_at is None for dataset in registry.datasets)
+    assert registry.by_id("doclaynet").retrieved_at == "2026-07-25T06:48:50.524410Z"
+    assert all(
+        dataset.retrieved_at is None
+        for dataset in registry.datasets
+        if dataset.dataset_id != "doclaynet"
+    )
     assert "dataset_acquisition_complete_not_claimed" in registry.nonclaims
     assert "benchmark_quality_authority_not_claimed" in registry.nonclaims
     assert "production_readiness_not_claimed" in registry.nonclaims
@@ -97,8 +104,11 @@ def test_registry_preserves_license_and_source_preflight_boundaries() -> None:
     assert omni.public_artifact_allowed is False
     assert omni.acquisition_status == "restricted_manual_ack_required"
     assert doclaynet.license_id == "CDLA-Permissive-1.0"
-    assert doclaynet.acquisition_status == "blocked_missing_upstream_checksum"
-    assert doclaynet.manifest_source.archive_sha256 is None
+    assert doclaynet.acquisition_status == "preflight_ready"
+    assert (
+        doclaynet.manifest_source.archive_sha256
+        == "af4cd16150209ee1df353c1b619489668408257e72f5e6bfbb906f1059506d2a"
+    )
     assert pubtables.license_id == "CDLA-Permissive-2.0"
     assert pubtables.splits == ("validation", "test")
     assert all("Train" not in pattern for pattern in pubtables.manifest_source.include_patterns)
@@ -187,8 +197,7 @@ def test_acquisition_authorization_fails_closed() -> None:
     assert_acquisition_authorized(
         registry.by_id("omnidocbench"), acknowledge_restricted_research=True
     )
-    with pytest.raises(Data01ValidationError, match="acquisition is blocked"):
-        assert_acquisition_authorized(registry.by_id("doclaynet"))
+    assert_acquisition_authorized(registry.by_id("doclaynet"))
 
 
 def test_acquisition_plan_does_not_claim_download_or_quality() -> None:
@@ -201,7 +210,7 @@ def test_acquisition_plan_does_not_claim_download_or_quality() -> None:
 
     assert status == {
         "omnidocbench": False,
-        "doclaynet": False,
+        "doclaynet": True,
         "pubtables1m": True,
         "cord-v2": True,
     }
@@ -714,29 +723,98 @@ def test_huggingface_acquisition_failure_never_promotes_partial_output(
     assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
 
 
-def test_doclaynet_acquisition_remains_blocked_before_network(
+def test_doclaynet_missing_or_drifted_checksum_remains_blocked_before_network(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def forbidden_download(**_: object) -> None:
+    def forbidden_network(*_: object, **__: object) -> None:
         raise AssertionError("blocked DocLayNet acquisition reached the network")
 
-    monkeypatch.setattr(data01, "_download_remote_file", forbidden_download)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", forbidden_network)
     doclaynet = load_data01_registry().by_id("doclaynet")
-    falsely_ready = replace(
+    checksum_missing = replace(
         doclaynet,
-        acquisition_status="preflight_ready",
-        preflight_blockers=(),
+        acquisition_status="blocked_missing_upstream_checksum",
+        preflight_blockers=("checksum missing",),
+        manifest_source=replace(
+            doclaynet.manifest_source,
+            archive_sha256=None,
+        ),
     )
     falsely_checksum_ready = replace(
-        falsely_ready,
+        doclaynet,
         manifest_source=replace(
-            falsely_ready.manifest_source,
+            doclaynet.manifest_source,
             archive_sha256="0" * 64,
         ),
     )
-    for dataset in (doclaynet, falsely_ready, falsely_checksum_ready):
-        with pytest.raises(Data01ValidationError, match="acquisition is blocked"):
-            acquire_dataset(dataset, runtime_root=tmp_path)
+    with pytest.raises(Data01ValidationError, match="no pinned archive SHA256"):
+        acquire_dataset(checksum_missing, runtime_root=tmp_path)
+    with pytest.raises(Data01ValidationError, match="file manifest drift"):
+        acquire_dataset(falsely_checksum_ready, runtime_root=tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("source_url", "https://example.test/not-doclaynet"),
+        ("revision_or_release", "2.0.0"),
+        ("expected_size_bytes", 1),
+        ("external_relative_path", "doclaynet/other"),
+    ],
+)
+def test_registry_rejects_doclaynet_source_binding_drift(
+    tmp_path: Path,
+    field: str,
+    value: object,
+) -> None:
+    payload = json.loads(DATA01_DEFAULT_REGISTRY_PATH.read_bytes())
+    datasets = cast("list[dict[str, object]]", payload["datasets"])
+    doclaynet = next(item for item in datasets if item["dataset_id"] == "doclaynet")
+    doclaynet[field] = value
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(Data01ValidationError, match="source binding drifted"):
+        load_data01_registry(path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("archive_url", "https://example.test/DocLayNet_core.zip"),
+        ("archive_name", "other.zip"),
+        ("source_etag", "00000000000000000000000000000000-448"),
+    ],
+)
+def test_registry_rejects_doclaynet_archive_binding_drift(
+    tmp_path: Path,
+    field: str,
+    value: str,
+) -> None:
+    payload = json.loads(DATA01_DEFAULT_REGISTRY_PATH.read_bytes())
+    datasets = cast("list[dict[str, object]]", payload["datasets"])
+    doclaynet = next(item for item in datasets if item["dataset_id"] == "doclaynet")
+    source = cast("dict[str, object]", doclaynet["manifest_source"])
+    source[field] = value
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(Data01ValidationError, match="source binding drifted"):
+        load_data01_registry(path)
+
+
+def test_registry_rejects_doclaynet_archive_limit_drift(tmp_path: Path) -> None:
+    payload = json.loads(DATA01_DEFAULT_REGISTRY_PATH.read_bytes())
+    datasets = cast("list[dict[str, object]]", payload["datasets"])
+    doclaynet = next(item for item in datasets if item["dataset_id"] == "doclaynet")
+    source = cast("dict[str, object]", doclaynet["manifest_source"])
+    limits = cast("dict[str, object]", source["archive_limits"])
+    limits["max_compression_ratio"] = 100
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(Data01ValidationError, match="source binding drifted"):
+        load_data01_registry(path)
 
 
 def test_runtime_registry_writer_round_trip_and_drift(
@@ -766,6 +844,61 @@ def test_runtime_registry_writer_round_trip_and_drift(
             DATA01_DEFAULT_REGISTRY_PATH,
             runtime_root=tmp_path,
         )
+
+
+def test_runtime_registry_rotation_requires_old_sha_and_preserves_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    source_bytes = DATA01_DEFAULT_REGISTRY_PATH.read_bytes()
+    old_payload = json.loads(source_bytes)
+    old_payload["metadata_observed_at"] = "2026-07-23T00:00:00Z"
+    old_bytes = (
+        json.dumps(old_payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    old_sha256 = hashlib.sha256(old_bytes).hexdigest()
+    target_dir = tmp_path / "registry"
+    target_dir.mkdir()
+    target = target_dir / "kernel_p_phase6_data01.json"
+    target.write_bytes(old_bytes)
+
+    with pytest.raises(Data01ValidationError, match="SHA256 drifted"):
+        rotate_runtime_registry_snapshot(
+            DATA01_DEFAULT_REGISTRY_PATH,
+            runtime_root=tmp_path,
+            expected_existing_sha256="0" * 64,
+        )
+
+    rotated = rotate_runtime_registry_snapshot(
+        DATA01_DEFAULT_REGISTRY_PATH,
+        runtime_root=tmp_path,
+        expected_existing_sha256=old_sha256,
+    )
+
+    assert rotated.read_bytes() == source_bytes
+    history = target_dir / "history" / f"kernel_p_phase6_data01.{old_sha256}.json"
+    assert history.read_bytes() == old_bytes
+    assert load_data01_registry(rotated) == load_data01_registry()
+
+    with pytest.raises(Data01ValidationError, match="SHA256 drifted"):
+        rotate_runtime_registry_snapshot(
+            DATA01_DEFAULT_REGISTRY_PATH,
+            runtime_root=tmp_path,
+            expected_existing_sha256=old_sha256,
+        )
+    current_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    assert (
+        rotate_runtime_registry_snapshot(
+            DATA01_DEFAULT_REGISTRY_PATH,
+            runtime_root=tmp_path,
+            expected_existing_sha256=current_sha256,
+        )
+        == target
+    )
 
 
 def test_registry_unknown_key_and_floating_revision_fail_closed(tmp_path: Path) -> None:

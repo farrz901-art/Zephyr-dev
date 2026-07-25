@@ -351,24 +351,20 @@ def test_selector_rejects_malformed_duplicate_key_and_invalid_coco_shape(
         build_doclaynet_validation_test_selection_v1(root)
 
 
-def test_registry_records_selector_completion_but_keeps_checksum_gate_closed() -> None:
+def test_registry_records_selector_completion_and_acquisition_binding() -> None:
     doclaynet = load_data01_registry().by_id("doclaynet")
 
     assert doclaynet.adapter_version == DOCLAYNET_SELECTOR_ADAPTER_VERSION
-    assert doclaynet.preflight_blockers == (
-        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources",
-        (
-            "validation/test selector is source-defined but not integrated into "
-            "direct-archive extraction/acquisition closure"
-        ),
+    assert doclaynet.preflight_blockers == ()
+    assert doclaynet.acquisition_status == "preflight_ready"
+    assert (
+        doclaynet.manifest_source.archive_sha256
+        == "af4cd16150209ee1df353c1b619489668408257e72f5e6bfbb906f1059506d2a"
     )
-    assert doclaynet.acquisition_status == "blocked_missing_upstream_checksum"
-    assert doclaynet.manifest_source.archive_sha256 is None
-    with pytest.raises(Data01ValidationError, match="acquisition is blocked"):
-        assert_acquisition_authorized(doclaynet)
+    assert_acquisition_authorized(doclaynet)
 
 
-def test_registry_rejects_doclaynet_adapter_or_integration_blocker_drift(
+def test_registry_rejects_doclaynet_adapter_drift(
     tmp_path: Path,
 ) -> None:
     def fresh_payload() -> dict[str, object]:
@@ -385,17 +381,6 @@ def test_registry_rejects_doclaynet_adapter_or_integration_blocker_drift(
     adapter_path.write_text(json.dumps(adapter_drift), encoding="utf-8")
     with pytest.raises(Data01ValidationError, match="adapter version drifted"):
         load_data01_registry(adapter_path)
-
-    blocker_drift = fresh_payload()
-    datasets = cast("list[dict[str, object]]", blocker_drift["datasets"])
-    doclaynet = next(item for item in datasets if item["dataset_id"] == "doclaynet")
-    doclaynet["preflight_blockers"] = [
-        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources"
-    ]
-    blocker_path = tmp_path / "blocker-drift.json"
-    blocker_path.write_text(json.dumps(blocker_drift), encoding="utf-8")
-    with pytest.raises(Data01ValidationError, match="acquisition-integration blocker"):
-        load_data01_registry(blocker_path)
 
 
 def test_runtime_guard_rejects_forged_doclaynet_adapter_and_ready_state() -> None:

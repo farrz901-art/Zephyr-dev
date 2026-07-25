@@ -361,6 +361,68 @@ def _selection_basis(
     }
 
 
+def collect_doclaynet_validation_test_required_paths_v1(
+    source_root: Path,
+) -> tuple[str, ...]:
+    """Return the bounded archive members required by the validation/test selector."""
+
+    root = _assert_directory(source_root, label="DocLayNet source root")
+    coco_root = _assert_directory(root / "COCO", label="DocLayNet COCO directory")
+    _ensure_within_root(coco_root, root=root, label="DocLayNet COCO directory")
+
+    required_paths = [annotation_path for _, annotation_path in _SPLIT_ANNOTATIONS]
+    global_image_paths: set[str] = set()
+    for split, annotation_path in _SPLIT_ANNOTATIONS:
+        annotation_file = root / PurePosixPath(annotation_path)
+        _ensure_within_root(
+            annotation_file,
+            root=root,
+            label=f"DocLayNet {split} annotation",
+        )
+        payload, _ = _read_json_object(
+            annotation_file,
+            label=f"DocLayNet {split} annotation",
+            max_bytes=_MAX_COCO_JSON_BYTES,
+        )
+        images = _expect_list(
+            payload.get("images"),
+            label=f"DocLayNet {split} images",
+            maximum=_MAX_IMAGES_PER_SPLIT,
+        )
+        image_ids: set[int] = set()
+        split_image_paths: set[str] = set()
+        for index, raw_image in enumerate(images):
+            image = _expect_mapping(raw_image, label=f"{split}.images[{index}]")
+            image_id = _expect_int(image.get("id"), label=f"{split}.images[{index}].id")
+            if image_id in image_ids:
+                raise Data01ValidationError(f"{split} contains duplicate image id: {image_id}")
+            image_ids.add(image_id)
+            filename = _safe_png_filename(
+                image.get("file_name"),
+                label=f"{split}.images[{index}].file_name",
+            )
+            relative_path = f"PNG/{filename}"
+            path_key = relative_path.casefold()
+            if path_key in split_image_paths:
+                raise Data01ValidationError(
+                    f"{split} contains duplicate image path: {relative_path}"
+                )
+            if path_key in global_image_paths:
+                raise Data01ValidationError(
+                    f"DocLayNet validation/test split overlap: {relative_path}"
+                )
+            split_image_paths.add(path_key)
+            global_image_paths.add(path_key)
+            required_paths.append(relative_path)
+
+    return tuple(
+        sorted(
+            required_paths,
+            key=lambda value: (value.casefold(), value),
+        )
+    )
+
+
 def build_doclaynet_validation_test_selection_v1(source_root: Path) -> DocLayNetSelection:
     root = _assert_directory(source_root, label="DocLayNet source root")
     coco_root = _assert_directory(root / "COCO", label="DocLayNet COCO directory")
@@ -479,6 +541,7 @@ __all__ = [
     "DocLayNetSelectedImage",
     "DocLayNetSelection",
     "build_doclaynet_validation_test_selection_v1",
+    "collect_doclaynet_validation_test_required_paths_v1",
     "load_and_validate_doclaynet_selection_manifest_v1",
     "write_doclaynet_selection_manifest_v1",
 ]

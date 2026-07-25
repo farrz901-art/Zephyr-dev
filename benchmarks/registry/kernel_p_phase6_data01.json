@@ -72,7 +72,7 @@
       ]
     },
     {
-      "acquisition_status": "blocked_missing_upstream_checksum",
+      "acquisition_status": "preflight_ready",
       "adapter_truth_policy": "read_only_source_truth_sha256_guarded",
       "adapter_version": "data01-doclaynet-selector-v1",
       "commercial_use_allowed": true,
@@ -81,7 +81,7 @@
       "expected_file_count": 1,
       "expected_size_bytes": 30012083650,
       "external_relative_path": "doclaynet/1.0.0",
-      "file_manifest_sha256": null,
+      "file_manifest_sha256": "b233d68d857e62ebce58d1b7189d930d0cae9b6473a9baabe1b3f1d9651b7b96",
       "ground_truth_format": [
         "COCO JSON annotations",
         "PNG page images"
@@ -98,19 +98,19 @@
       "license_id": "CDLA-Permissive-1.0",
       "license_preflight": {
         "decision": "allowed",
-        "notice": "The official repository identifies DocLayNet as CDLA-Permissive-1.0; DATA01 selects validation/test only. The official 1.0.0 archive does not publish a trusted SHA256 in the reviewed sources, so download remains fail-closed."
+        "notice": "The official repository identifies DocLayNet as CDLA-Permissive-1.0; DATA01 selects validation/test only. The official 1.0.0 archive does not publish a SHA256 in the reviewed first-party sources. DATA01 pins a locally reproduced SHA256 only after exact size and the pre-existing 448-part source ETag topology match; this is source-bound acquisition evidence, not an independently published checksum."
       },
       "license_source": "https://github.com/DS4SD/DocLayNet/blob/66947398f04d050fed84e89e5509828f2ee17ecf/LICENSE",
       "manifest_source": {
         "api_url": null,
         "archive_limits": {
-          "max_compression_ratio": 4,
+          "max_compression_ratio": 40,
           "max_member_bytes": 1073741824,
           "max_member_count": 250000,
           "max_total_uncompressed_bytes": 85899345920
         },
         "archive_name": "DocLayNet_core.zip",
-        "archive_sha256": null,
+        "archive_sha256": "af4cd16150209ee1df353c1b619489668408257e72f5e6bfbb906f1059506d2a",
         "archive_url": "https://codait-cos-dax.s3.us.cloud-object-storage.appdomain.cloud/dax-doclaynet/1.0.0/DocLayNet_core.zip",
         "download_base_url": null,
         "exclude_patterns": [],
@@ -119,10 +119,7 @@
         "source_etag": "52242220284e12538949c5b06eb2777c-448"
       },
       "pii_or_sensitive_data_policy": "external runtime plane only; preserve official split; publish aggregate metrics, never source pages",
-      "preflight_blockers": [
-        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources",
-        "validation/test selector is source-defined but not integrated into direct-archive extraction/acquisition closure"
-      ],
+      "preflight_blockers": [],
       "prohibited_uses": [
         "training on validation or test pages",
         "public CI artifacts containing source pages",
@@ -132,7 +129,7 @@
       "public_artifact_allowed": false,
       "redistribution_allowed": true,
       "repository_id": "docling-project/DocLayNet",
-      "retrieved_at": null,
+      "retrieved_at": "2026-07-25T06:48:50.524410Z",
       "revision_or_release": "1.0.0",
       "selection_filter": [
         "COCO/val.json",

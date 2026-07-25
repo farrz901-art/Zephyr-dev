@@ -11,8 +11,13 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     build_acquisition_plan,
     default_runtime_root,
     load_data01_registry,
+    rotate_runtime_registry_snapshot,
     verify_huggingface_upstream,
     write_runtime_registry_snapshot,
+)
+from zephyr_ingest.testing.kernel_p_phase6_doclaynet_acquisition import (
+    bootstrap_doclaynet_checksum_candidate_v1,
+    observe_doclaynet_upstream_v1,
 )
 
 
@@ -47,9 +52,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="Copy the validated registry to the external runtime registry directory.",
     )
     parser.add_argument(
+        "--rotate-runtime-registry-from-sha256",
+        metavar="SHA256",
+        help=(
+            "Atomically replace a drifted external runtime registry only when its current SHA256 "
+            "matches this expected value; preserve the old bytes in registry/history."
+        ),
+    )
+    parser.add_argument(
         "--acquire",
         metavar="DATASET_ID",
         help="Acquire one authorized checksum-pinned dataset selection.",
+    )
+    parser.add_argument(
+        "--observe-doclaynet",
+        action="store_true",
+        help="Observe the current first-party DocLayNet multipart object identity without writing.",
+    )
+    parser.add_argument(
+        "--bootstrap-doclaynet-checksum",
+        action="store_true",
+        help=(
+            "Download the pinned DocLayNet multipart object into quarantine and compute a "
+            "locally reproducible checksum candidate."
+        ),
+    )
+    parser.add_argument(
+        "--doclaynet-download-workers",
+        type=int,
+        default=8,
+        help="Bounded worker count for DocLayNet checksum bootstrap (1-32; default: 8).",
     )
     parser.add_argument(
         "--runtime-root",
@@ -99,8 +131,20 @@ def main(argv: list[str] | None = None) -> int:
                     "expected_size_bytes": sum(item.size for item in files),
                     "file_manifest_sha256": dataset.file_manifest_sha256,
                 }
+        if args.write_runtime_registry and args.rotate_runtime_registry_from_sha256:
+            raise Data01ValidationError(
+                "--write-runtime-registry and --rotate-runtime-registry-from-sha256 are exclusive"
+            )
         runtime_registry_path: str | None = None
-        if args.write_runtime_registry:
+        if isinstance(args.rotate_runtime_registry_from_sha256, str):
+            runtime_registry_path = str(
+                rotate_runtime_registry_snapshot(
+                    registry_path,
+                    runtime_root=_runtime_root(args),
+                    expected_existing_sha256=args.rotate_runtime_registry_from_sha256,
+                )
+            )
+        elif args.write_runtime_registry:
             runtime_registry_path = str(
                 write_runtime_registry_snapshot(
                     registry_path,
@@ -117,6 +161,25 @@ def main(argv: list[str] | None = None) -> int:
                     acknowledge_restricted_research=args.acknowledge_restricted_research,
                 )
             )
+        doclaynet_observation: dict[str, object] | None = None
+        if args.observe_doclaynet:
+            doclaynet = registry.by_id("doclaynet")
+            doclaynet_observation = observe_doclaynet_upstream_v1(doclaynet).to_payload()
+        doclaynet_checksum_candidate: dict[str, object] | None = None
+        if args.bootstrap_doclaynet_checksum:
+            doclaynet = registry.by_id("doclaynet")
+            candidate = bootstrap_doclaynet_checksum_candidate_v1(
+                doclaynet,
+                runtime_root=_runtime_root(args),
+                max_workers=args.doclaynet_download_workers,
+            )
+            doclaynet_checksum_candidate = {
+                "archive_path": str(candidate.archive_path),
+                "archive_sha256": candidate.archive_sha256,
+                "archive_size": candidate.archive_size,
+                "manifest_path": str(candidate.manifest_path),
+                "recomputed_source_etag": candidate.recomputed_source_etag,
+            }
     except Data01ValidationError as exc:
         print(f"DATA01 validation failed: {exc}")
         return 2
@@ -126,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
         "upstream_verification": upstream_results,
         "runtime_registry_path": runtime_registry_path,
         "acquired_path": acquired_path,
+        "doclaynet_observation": doclaynet_observation,
+        "doclaynet_checksum_candidate": doclaynet_checksum_candidate,
     }
     if args.json:
         print(json.dumps(output, ensure_ascii=True, indent=2, sort_keys=True))
@@ -146,8 +211,16 @@ def main(argv: list[str] | None = None) -> int:
                 sort_keys=True,
             )
         )
-        print("network_used: " + str(bool(args.verify_upstream or args.acquire)).lower())
-        external_runtime_written = bool(runtime_registry_path or acquired_path)
+        network_used = bool(
+            args.verify_upstream
+            or args.acquire
+            or args.observe_doclaynet
+            or args.bootstrap_doclaynet_checksum
+        )
+        print("network_used: " + str(network_used).lower())
+        external_runtime_written = bool(
+            runtime_registry_path or acquired_path or doclaynet_checksum_candidate
+        )
         print("external_runtime_written: " + str(external_runtime_written).lower())
         print("dataset_acquisition_complete_claimed: false")
         print("benchmark_quality_authority_claimed: false")

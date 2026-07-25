@@ -31,6 +31,17 @@ DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 DATA01_EXTERNAL_RUNTIME_ROOT: Final[str] = r"E:\Zephyr_Runtime\benchmarks"
 DATA01_RUNTIME_ROOT_ENV: Final[str] = "ZEPHYR_BENCHMARK_ROOT"
 DOCLAYNET_SELECTOR_ADAPTER_VERSION: Final[str] = "data01-doclaynet-selector-v1"
+DOCLAYNET_CORE_ARCHIVE_URL_V1: Final[str] = (
+    "https://codait-cos-dax.s3.us.cloud-object-storage.appdomain.cloud/"
+    "dax-doclaynet/1.0.0/DocLayNet_core.zip"
+)
+DOCLAYNET_CORE_ARCHIVE_NAME_V1: Final[str] = "DocLayNet_core.zip"
+DOCLAYNET_CORE_ARCHIVE_SIZE_V1: Final[int] = 30_012_083_650
+DOCLAYNET_CORE_SOURCE_ETAG_V1: Final[str] = "52242220284e12538949c5b06eb2777c-448"
+DOCLAYNET_RELEASE_V1: Final[str] = "1.0.0"
+DOCLAYNET_SOURCE_URL_V1: Final[str] = (
+    "https://github.com/DS4SD/DocLayNet/tree/66947398f04d050fed84e89e5509828f2ee17ecf"
+)
 
 _REQUIRED_DATASET_IDS: Final[frozenset[str]] = frozenset(
     {"omnidocbench", "doclaynet", "pubtables1m", "cord-v2"}
@@ -113,10 +124,6 @@ _REQUIRED_NONCLAIMS: Final[tuple[str, ...]] = (
     "release_thresholds_not_defined",
     "production_readiness_not_claimed",
     "Phase6_complete_not_claimed",
-)
-_DOCLAYNET_ACQUISITION_INTEGRATION_BLOCKER: Final[str] = (
-    "validation/test selector is source-defined but not integrated into direct-archive "
-    "extraction/acquisition closure"
 )
 
 
@@ -281,7 +288,10 @@ _DATASET_LEGAL_POLICIES: Final[Mapping[str, _DatasetLegalPolicy]] = MappingProxy
             license_notice=(
                 "The official repository identifies DocLayNet as CDLA-Permissive-1.0; DATA01 "
                 "selects validation/test only. The official 1.0.0 archive does not publish a "
-                "trusted SHA256 in the reviewed sources, so download remains fail-closed."
+                "SHA256 in the reviewed first-party sources. DATA01 pins a locally reproduced "
+                "SHA256 only after exact size and the pre-existing 448-part source ETag topology "
+                "match; this is source-bound acquisition evidence, not an independently published "
+                "checksum."
             ),
             redistribution_allowed=True,
             commercial_use_allowed=True,
@@ -526,6 +536,37 @@ def _validate_dataset_legal_policy(dataset: DatasetEntry) -> None:
         raise Data01ValidationError(
             f"{dataset.dataset_id} must remain {policy.required_acquisition_status}"
         )
+
+
+def validate_doclaynet_source_binding_v1(dataset: DatasetEntry) -> None:
+    source = dataset.manifest_source
+    limits = source.archive_limits
+    if dataset.dataset_id != "doclaynet":
+        raise Data01ValidationError("DocLayNet source binding received the wrong dataset")
+    if (
+        dataset.source_url != DOCLAYNET_SOURCE_URL_V1
+        or dataset.revision_or_release != DOCLAYNET_RELEASE_V1
+        or dataset.expected_file_count != 1
+        or dataset.expected_size_bytes != DOCLAYNET_CORE_ARCHIVE_SIZE_V1
+        or dataset.external_relative_path != "doclaynet/1.0.0"
+        or dataset.splits != ("validation", "test")
+        or dataset.selection_filter
+        != (
+            "COCO/val.json",
+            "COCO/test.json",
+            "PNG files referenced by validation/test annotations",
+        )
+        or source.kind != "direct_archive"
+        or source.archive_url != DOCLAYNET_CORE_ARCHIVE_URL_V1
+        or source.archive_name != DOCLAYNET_CORE_ARCHIVE_NAME_V1
+        or source.source_etag != DOCLAYNET_CORE_SOURCE_ETAG_V1
+        or limits is None
+        or limits.max_member_count != 250_000
+        or limits.max_member_bytes != 1_073_741_824
+        or limits.max_total_uncompressed_bytes != 85_899_345_920
+        or limits.max_compression_ratio != 40.0
+    ):
+        raise Data01ValidationError("doclaynet source binding drifted")
 
 
 def _validate_huggingface_source_binding(dataset: DatasetEntry) -> None:
@@ -848,11 +889,13 @@ def _parse_dataset(value: object, *, label: str) -> DatasetEntry:
     )
     _validate_dataset_legal_policy(dataset)
     _validate_huggingface_source_binding(dataset)
+    if (
+        dataset.dataset_id == "doclaynet"
+        and dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION
+    ):
+        raise Data01ValidationError("doclaynet selector adapter version drifted")
     if dataset.dataset_id == "doclaynet":
-        if dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION:
-            raise Data01ValidationError("doclaynet selector adapter version drifted")
-        if _DOCLAYNET_ACQUISITION_INTEGRATION_BLOCKER not in dataset.preflight_blockers:
-            raise Data01ValidationError("doclaynet must retain its acquisition-integration blocker")
+        validate_doclaynet_source_binding_v1(dataset)
     return dataset
 
 
@@ -1030,6 +1073,8 @@ def assert_acquisition_authorized(
         and dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION
     ):
         raise Data01ValidationError("doclaynet selector adapter version drifted")
+    if dataset.dataset_id == "doclaynet":
+        validate_doclaynet_source_binding_v1(dataset)
     if (
         dataset.manifest_source.kind == "direct_archive"
         and dataset.manifest_source.archive_sha256 is None
@@ -1038,12 +1083,30 @@ def assert_acquisition_authorized(
         if not blockers:
             blockers = "trusted direct-archive SHA256 is missing"
         raise Data01ValidationError(f"{dataset.dataset_id} acquisition is blocked: {blockers}")
-    if dataset.dataset_id == "doclaynet":
-        raise Data01ValidationError(
-            f"{dataset.dataset_id} acquisition is blocked: "
-            f"{_DOCLAYNET_ACQUISITION_INTEGRATION_BLOCKER}"
+    if dataset.manifest_source.kind == "direct_archive":
+        source = dataset.manifest_source
+        if (
+            source.archive_name is None
+            or source.archive_sha256 is None
+            or dataset.expected_size_bytes is None
+        ):
+            raise Data01ValidationError(
+                f"{dataset.dataset_id} direct-archive identity is incomplete"
+            )
+        validate_declared_file_manifest(
+            dataset,
+            (
+                RemoteFile(
+                    path=source.archive_name,
+                    size=dataset.expected_size_bytes,
+                    sha256=source.archive_sha256,
+                ),
+            ),
         )
     if dataset.acquisition_status == "preflight_ready":
+        if dataset.preflight_blockers:
+            blockers = "; ".join(dataset.preflight_blockers)
+            raise Data01ValidationError(f"{dataset.dataset_id} acquisition is blocked: {blockers}")
         return
     if dataset.acquisition_status == "restricted_manual_ack_required":
         if acknowledge_restricted_research:
@@ -1730,6 +1793,16 @@ def acquire_dataset(
     acknowledge_restricted_research: bool = False,
     timeout_seconds: float = 300.0,
 ) -> Path:
+    if dataset.dataset_id == "doclaynet":
+        from zephyr_ingest.testing.kernel_p_phase6_doclaynet_acquisition import (
+            acquire_doclaynet_selected_dataset_v1,
+        )
+
+        return acquire_doclaynet_selected_dataset_v1(
+            dataset,
+            runtime_root=runtime_root,
+            timeout_seconds=timeout_seconds,
+        ).destination
     if dataset.manifest_source.kind == "huggingface_revision":
         return acquire_huggingface_dataset(
             dataset,
@@ -1792,6 +1865,83 @@ def write_runtime_registry_snapshot(
     return target
 
 
+def rotate_runtime_registry_snapshot(
+    registry_path: Path,
+    *,
+    runtime_root: Path,
+    expected_existing_sha256: str,
+) -> Path:
+    if _SHA256_RE.fullmatch(expected_existing_sha256) is None:
+        raise Data01ValidationError("expected runtime registry SHA256 must be lowercase SHA256")
+    registry = load_data01_registry(registry_path)
+    _validate_external_runtime_root(runtime_root)
+    if _is_link_like(runtime_root):
+        raise Data01ValidationError("DATA01 runtime root must not be a symlink or junction")
+    target_dir = runtime_root / "registry"
+    if _is_link_like(target_dir) or not target_dir.is_dir():
+        raise Data01ValidationError("runtime DATA01 registry directory must be a regular directory")
+    target = target_dir / "kernel_p_phase6_data01.json"
+    if _is_link_like(target) or not target.is_file():
+        raise Data01ValidationError("runtime DATA01 registry snapshot must be a regular file")
+    if _is_link_like(registry_path):
+        raise Data01ValidationError("repository DATA01 registry must not be a symlink or junction")
+    try:
+        source_bytes = registry_path.read_bytes()
+        existing_bytes = target.read_bytes()
+    except OSError as exc:
+        raise Data01ValidationError("DATA01 registry rotation input cannot be read") from exc
+    existing_sha256 = hashlib.sha256(existing_bytes).hexdigest()
+    if existing_sha256 != expected_existing_sha256:
+        raise Data01ValidationError(f"runtime DATA01 registry SHA256 drifted: {existing_sha256}")
+    if existing_bytes == source_bytes:
+        return target
+
+    history_dir = target_dir / "history"
+    history_dir.mkdir(exist_ok=True)
+    if _is_link_like(history_dir) or not history_dir.is_dir():
+        raise Data01ValidationError("runtime DATA01 registry history must be a regular directory")
+    history = history_dir / f"kernel_p_phase6_data01.{existing_sha256}.json"
+    if history.exists() or _is_link_like(history):
+        if (
+            _is_link_like(history)
+            or not history.is_file()
+            or history.read_bytes() != existing_bytes
+        ):
+            raise Data01ValidationError("runtime DATA01 registry history entry drifted")
+    else:
+        history_staging = history.with_suffix(".json.tmp")
+        if history_staging.exists() or _is_link_like(history_staging):
+            raise Data01ValidationError("stale runtime DATA01 history staging file exists")
+        try:
+            with history_staging.open("xb") as stream:
+                stream.write(existing_bytes)
+                stream.flush()
+                os.fsync(stream.fileno())
+            history_staging.replace(history)
+        except Exception:
+            history_staging.unlink(missing_ok=True)
+            raise
+
+    staging = target.with_suffix(".json.rotate.tmp")
+    if staging.exists() or _is_link_like(staging):
+        raise Data01ValidationError("stale runtime DATA01 rotation staging file exists")
+    try:
+        if _is_link_like(target) or target.read_bytes() != existing_bytes:
+            raise Data01ValidationError("runtime DATA01 registry changed during rotation")
+        with staging.open("xb") as stream:
+            stream.write(source_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+        staging.replace(target)
+    except Exception:
+        staging.unlink(missing_ok=True)
+        raise
+    loaded = load_data01_registry(target)
+    if loaded != registry:
+        raise Data01ValidationError("rotated runtime DATA01 registry failed round-trip validation")
+    return target
+
+
 __all__ = [
     "ArchiveInspection",
     "ArchiveLimits",
@@ -1799,7 +1949,13 @@ __all__ = [
     "DATA01_EXTERNAL_RUNTIME_ROOT",
     "DATA01_GATE_ID",
     "DATA01_RUNTIME_ROOT_ENV",
+    "DOCLAYNET_CORE_ARCHIVE_NAME_V1",
+    "DOCLAYNET_CORE_ARCHIVE_SIZE_V1",
+    "DOCLAYNET_CORE_ARCHIVE_URL_V1",
+    "DOCLAYNET_CORE_SOURCE_ETAG_V1",
+    "DOCLAYNET_RELEASE_V1",
     "DOCLAYNET_SELECTOR_ADAPTER_VERSION",
+    "DOCLAYNET_SOURCE_URL_V1",
     "Data01ValidationError",
     "DatasetEntry",
     "DatasetRegistry",
@@ -1819,8 +1975,10 @@ __all__ = [
     "inspect_archive_safely",
     "load_data01_registry",
     "remote_manifest_sha256",
+    "rotate_runtime_registry_snapshot",
     "validate_acquired_files",
     "validate_declared_file_manifest",
+    "validate_doclaynet_source_binding_v1",
     "verify_huggingface_upstream",
     "write_runtime_registry_snapshot",
 ]
