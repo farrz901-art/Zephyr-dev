@@ -205,8 +205,19 @@ def test_omnidocbench_terms_upstream_verifier_binds_bytes_and_metadata(
     payload["terms_source_sha256"] = terms_sha256
     decision_path = tmp_path / "terms.json"
     decision_path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+    decision_bytes = decision_path.read_bytes()
     monkeypatch.setattr(data01, "OMNIDOCBENCH_TERMS_SOURCE_SHA256", terms_sha256)
     requested: list[str] = []
+    decision_reads = 0
+    original_read_bytes = Path.read_bytes
+
+    def counted_read_bytes(path: Path) -> bytes:
+        nonlocal decision_reads
+        if path == decision_path:
+            decision_reads += 1
+            if decision_reads > 1:
+                raise AssertionError("full terms verifier reread its decision file")
+        return original_read_bytes(path)
 
     def fake_read_url_bytes(url: str, *, max_bytes: int, timeout_seconds: float) -> bytes:
         assert max_bytes > 0
@@ -223,6 +234,7 @@ def test_omnidocbench_terms_upstream_verifier_binds_bytes_and_metadata(
         ).encode()
 
     monkeypatch.setattr(data01, "_read_url_bytes", fake_read_url_bytes)
+    monkeypatch.setattr(Path, "read_bytes", counted_read_bytes)
 
     result = verify_omnidocbench_terms_upstream_v1(
         decision_path=decision_path,
@@ -230,7 +242,9 @@ def test_omnidocbench_terms_upstream_verifier_binds_bytes_and_metadata(
     )
 
     assert requested == [OMNIDOCBENCH_TERMS_SOURCE_URL, OMNIDOCBENCH_METADATA_API_URL]
+    assert decision_reads == 1
     assert result["terms_source_sha256"] == terms_sha256
+    assert result["terms_decision_sha256"] == hashlib.sha256(decision_bytes).hexdigest()
     assert result["metadata_api_card_data_status"] == "absent_at_pinned_revision"
     assert result["machine_readable_license_id"] is None
     assert result["operator_acknowledgement_recorded"] is False
@@ -1127,6 +1141,33 @@ def test_doclaynet_missing_or_drifted_checksum_remains_blocked_before_network(
         acquire_dataset(checksum_missing, runtime_root=tmp_path)
     with pytest.raises(Data01ValidationError, match="file manifest drift"):
         acquire_dataset(falsely_checksum_ready, runtime_root=tmp_path)
+
+
+def test_acquire_dataset_rejects_restricted_terms_before_doclaynet_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dispatch_calls = 0
+
+    def forbidden_dispatch(*_: object, **__: object) -> None:
+        nonlocal dispatch_calls
+        dispatch_calls += 1
+        raise AssertionError("invalid restricted terms reached DocLayNet dispatch")
+
+    monkeypatch.setattr(
+        acquisition,
+        "acquire_doclaynet_selected_dataset_v1",
+        forbidden_dispatch,
+    )
+
+    with pytest.raises(Data01ValidationError, match="valid only for omnidocbench"):
+        acquire_dataset(
+            load_data01_registry().by_id("doclaynet"),
+            runtime_root=tmp_path,
+            restricted_terms_decision_sha256="0" * 64,
+        )
+
+    assert dispatch_calls == 0
 
 
 @pytest.mark.parametrize(

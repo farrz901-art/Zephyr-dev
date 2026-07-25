@@ -1,12 +1,12 @@
 # Kernel-P-Phase6 DATA01 OmniDocBench Terms Decision
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01-HF01
+goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01-HF02
 phase: Kernel-P-Phase6
-name: OmniDocBench Terms Authorization Evidence Integrity Hotfix
+name: OmniDocBench Terms Dispatch And Snapshot Consistency Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: f47a81cdc66908421d9e19d767861bc87efd7525
+baseline_sha: dbb7b12769f40329d82bdb594e0b2caf2375bae7
 accepted_sha: pending_review
 record_only: false
 ---
@@ -81,10 +81,13 @@ license grant.
 - Every exported acquisition, authorization, planning, and manifest API carries the exact decision
   SHA256. A bare boolean cannot authorize restricted acquisition or create acknowledgement
   evidence.
+- The generic acquisition dispatcher validates the restricted-terms argument before selecting any
+  dataset-specific acquisition implementation. Non-Omni terms input cannot be silently discarded
+  by the DocLayNet branch.
 - The acquisition manifest persists the validated SHA supplied by the caller; it does not infer an
   acknowledgement and populate a hash after receiving a boolean.
-- Decision parsing, trust-root validation, and SHA256 calculation operate on one file-byte
-  snapshot.
+- Decision parsing, trust-root validation, upstream verification, and the reported decision SHA256
+  operate on one file-byte snapshot.
 - Future restricted acquisition manifests use
   `kernel_p_phase6_data01_acquisition_v3` and include
   `restricted_terms_decision_sha256`.
@@ -132,8 +135,10 @@ public_source_artifacts_blocked: PASS
 operator_acknowledgement_still_required: PASS
 operator_acknowledgement_bound_to_current_decision_SHA: PASS
 bare_boolean_authorization_removed_from_exported_APIs: PASS
+generic_dispatch_validates_terms_before_specialized_dispatch: PASS
+non_Omni_terms_argument_not_silently_ignored: PASS
 manifest_records_caller_supplied_validated_decision_SHA: PASS
-decision_validation_and_hash_use_one_file_snapshot: PASS
+full_upstream_verifier_uses_one_decision_file_snapshot: PASS
 metadata_cardData_presence_bound_to_pinned_revision: PASS
 missing_cardData_not_silently_conflated_with_license_value: PASS
 operator_acknowledgement_not_falsely_recorded: PASS
@@ -161,8 +166,9 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-An independent source review must verify the TERMS01-HF01 implementation, the absence of the former
-boolean authorization bypass, and its conservative legal boundary before record acceptance.
+An independent source review must verify the TERMS01-HF02 implementation, generic dispatch
+short-circuit behavior, complete-verifier snapshot consistency, and the conservative legal boundary
+before record acceptance.
 
 After acceptance, `Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01` may perform controlled
 external-runtime acquisition only when an authorized operator explicitly acknowledges the pinned

@@ -1302,16 +1302,27 @@ def validate_declared_file_manifest(dataset: DatasetEntry, files: Sequence[Remot
         raise Data01ValidationError(f"{dataset.dataset_id} file manifest drift: {actual_sha}")
 
 
+def _validate_restricted_terms_target(
+    dataset: DatasetEntry,
+    *,
+    restricted_terms_decision_sha256: str | None = None,
+) -> None:
+    if restricted_terms_decision_sha256 is not None and dataset.dataset_id != "omnidocbench":
+        raise Data01ValidationError(
+            "restricted terms acknowledgement is valid only for omnidocbench"
+        )
+
+
 def assert_acquisition_authorized(
     dataset: DatasetEntry,
     *,
     restricted_terms_decision_sha256: str | None = None,
 ) -> None:
     _validate_dataset_legal_policy(dataset)
-    if restricted_terms_decision_sha256 is not None and dataset.dataset_id != "omnidocbench":
-        raise Data01ValidationError(
-            "restricted terms acknowledgement is valid only for omnidocbench"
-        )
+    _validate_restricted_terms_target(
+        dataset,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
     if (
         dataset.dataset_id == "doclaynet"
         and dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION
@@ -1392,7 +1403,7 @@ def verify_omnidocbench_terms_upstream_v1(
     decision_path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
     timeout_seconds: float = 60.0,
 ) -> dict[str, object]:
-    decision = load_omnidocbench_terms_decision_v1(decision_path)
+    decision, decision_bytes = _load_omnidocbench_terms_decision_with_bytes_v1(decision_path)
     terms_bytes = _read_url_bytes(
         decision.terms_source_url,
         max_bytes=256_000,
@@ -1465,7 +1476,7 @@ def verify_omnidocbench_terms_upstream_v1(
         "repository_id": decision.repository_id,
         "revision": decision.revision,
         "terms_source_sha256": terms_sha256,
-        "terms_decision_sha256": omnidocbench_terms_decision_sha256_v1(decision_path),
+        "terms_decision_sha256": hashlib.sha256(decision_bytes).hexdigest(),
         "metadata_api_card_data_status": metadata_api_card_data_status,
         "machine_readable_license_id": machine_readable_license_id,
         "decision": decision.decision,
@@ -2151,6 +2162,10 @@ def acquire_dataset(
     restricted_terms_decision_sha256: str | None = None,
     timeout_seconds: float = 300.0,
 ) -> Path:
+    _validate_restricted_terms_target(
+        dataset,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
     if dataset.dataset_id == "doclaynet":
         from zephyr_ingest.testing.kernel_p_phase6_doclaynet_acquisition import (
             acquire_doclaynet_selected_dataset_v1,
