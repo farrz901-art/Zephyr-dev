@@ -30,6 +30,7 @@ DATA01_DEFAULT_REGISTRY_PATH: Final[Path] = (
 DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 DATA01_EXTERNAL_RUNTIME_ROOT: Final[str] = r"E:\Zephyr_Runtime\benchmarks"
 DATA01_RUNTIME_ROOT_ENV: Final[str] = "ZEPHYR_BENCHMARK_ROOT"
+DOCLAYNET_SELECTOR_ADAPTER_VERSION: Final[str] = "data01-doclaynet-selector-v1"
 
 _REQUIRED_DATASET_IDS: Final[frozenset[str]] = frozenset(
     {"omnidocbench", "doclaynet", "pubtables1m", "cord-v2"}
@@ -112,6 +113,10 @@ _REQUIRED_NONCLAIMS: Final[tuple[str, ...]] = (
     "release_thresholds_not_defined",
     "production_readiness_not_claimed",
     "Phase6_complete_not_claimed",
+)
+_DOCLAYNET_ACQUISITION_INTEGRATION_BLOCKER: Final[str] = (
+    "validation/test selector is source-defined but not integrated into direct-archive "
+    "extraction/acquisition closure"
 )
 
 
@@ -843,6 +848,11 @@ def _parse_dataset(value: object, *, label: str) -> DatasetEntry:
     )
     _validate_dataset_legal_policy(dataset)
     _validate_huggingface_source_binding(dataset)
+    if dataset.dataset_id == "doclaynet":
+        if dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION:
+            raise Data01ValidationError("doclaynet selector adapter version drifted")
+        if _DOCLAYNET_ACQUISITION_INTEGRATION_BLOCKER not in dataset.preflight_blockers:
+            raise Data01ValidationError("doclaynet must retain its acquisition-integration blocker")
     return dataset
 
 
@@ -1016,6 +1026,11 @@ def assert_acquisition_authorized(
 ) -> None:
     _validate_dataset_legal_policy(dataset)
     if (
+        dataset.dataset_id == "doclaynet"
+        and dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION
+    ):
+        raise Data01ValidationError("doclaynet selector adapter version drifted")
+    if (
         dataset.manifest_source.kind == "direct_archive"
         and dataset.manifest_source.archive_sha256 is None
     ):
@@ -1023,6 +1038,11 @@ def assert_acquisition_authorized(
         if not blockers:
             blockers = "trusted direct-archive SHA256 is missing"
         raise Data01ValidationError(f"{dataset.dataset_id} acquisition is blocked: {blockers}")
+    if dataset.dataset_id == "doclaynet":
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} acquisition is blocked: "
+            f"{_DOCLAYNET_ACQUISITION_INTEGRATION_BLOCKER}"
+        )
     if dataset.acquisition_status == "preflight_ready":
         return
     if dataset.acquisition_status == "restricted_manual_ack_required":
@@ -1779,6 +1799,7 @@ __all__ = [
     "DATA01_EXTERNAL_RUNTIME_ROOT",
     "DATA01_GATE_ID",
     "DATA01_RUNTIME_ROOT_ENV",
+    "DOCLAYNET_SELECTOR_ADAPTER_VERSION",
     "Data01ValidationError",
     "DatasetEntry",
     "DatasetRegistry",

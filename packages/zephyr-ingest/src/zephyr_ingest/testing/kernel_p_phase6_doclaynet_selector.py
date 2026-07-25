@@ -9,11 +9,11 @@ from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
+    DOCLAYNET_SELECTOR_ADAPTER_VERSION,
     Data01ValidationError,
     hash_file,
 )
 
-DOCLAYNET_SELECTOR_ADAPTER_VERSION: Final[str] = "data01-doclaynet-selector-v1"
 DOCLAYNET_SELECTION_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_doclaynet_selection_v1"
 DOCLAYNET_SOURCE_RELEASE: Final[str] = "1.0.0"
 
@@ -439,11 +439,11 @@ def write_doclaynet_selection_manifest_v1(
         with staging.open("xb") as stream:
             stream.write(content)
             stream.flush()
+        load_and_validate_doclaynet_selection_manifest_v1(staging, source_root=source)
         staging.replace(candidate)
     except Exception:
         staging.unlink(missing_ok=True)
         raise
-    load_and_validate_doclaynet_selection_manifest_v1(candidate, source_root=source)
     return candidate
 
 
@@ -452,16 +452,19 @@ def load_and_validate_doclaynet_selection_manifest_v1(
     *,
     source_root: Path,
 ) -> DocLayNetSelection:
-    payload, _ = _read_json_object(
+    payload, raw = _read_json_object(
         path,
         label="DocLayNet selection manifest",
         max_bytes=_MAX_SELECTION_MANIFEST_BYTES,
     )
     selection = build_doclaynet_validation_test_selection_v1(source_root)
-    if payload != selection.to_payload():
+    expected_payload = selection.to_payload()
+    if payload != expected_payload:
         raise Data01ValidationError(
             "DocLayNet selection manifest does not match current source truth"
         )
+    if raw != _canonical_json_bytes(expected_payload):
+        raise Data01ValidationError("DocLayNet selection manifest is not canonical JSON")
     digest = payload.get("canonical_selection_sha256")
     if not isinstance(digest, str) or _SHA256_RE.fullmatch(digest) is None:
         raise Data01ValidationError("DocLayNet selection manifest has an invalid canonical digest")

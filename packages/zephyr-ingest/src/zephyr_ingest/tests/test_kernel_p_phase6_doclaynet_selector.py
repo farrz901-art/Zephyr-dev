@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+from zephyr_ingest.testing import kernel_p_phase6_doclaynet_selector as selector
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
+    DATA01_DEFAULT_REGISTRY_PATH,
     Data01ValidationError,
     assert_acquisition_authorized,
     load_data01_registry,
@@ -176,6 +179,46 @@ def test_selection_manifest_rejects_drift_and_source_tree_writes(tmp_path: Path)
         )
 
 
+def test_selection_manifest_loader_rejects_noncanonical_json(tmp_path: Path) -> None:
+    root = _doclaynet_fixture(tmp_path)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    target = write_doclaynet_selection_manifest_v1(
+        root,
+        target=evidence / "doclaynet_selection.json",
+    )
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    target.write_text(json.dumps(payload, indent=7), encoding="utf-8")
+
+    with pytest.raises(Data01ValidationError, match="not canonical JSON"):
+        load_and_validate_doclaynet_selection_manifest_v1(target, source_root=root)
+
+
+def test_selection_manifest_validation_failure_does_not_promote(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _doclaynet_fixture(tmp_path)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    target = evidence / "doclaynet_selection.json"
+
+    def fail_validation(_: Path, *, source_root: Path) -> None:
+        del source_root
+        raise Data01ValidationError("simulated staging validation failure")
+
+    monkeypatch.setattr(
+        selector,
+        "load_and_validate_doclaynet_selection_manifest_v1",
+        fail_validation,
+    )
+    with pytest.raises(Data01ValidationError, match="staging validation failure"):
+        write_doclaynet_selection_manifest_v1(root, target=target)
+
+    assert not target.exists()
+    assert not (evidence / ".doclaynet_selection.json.tmp").exists()
+
+
 @pytest.mark.parametrize(
     "filename",
     [
@@ -314,8 +357,56 @@ def test_registry_records_selector_completion_but_keeps_checksum_gate_closed() -
     assert doclaynet.adapter_version == DOCLAYNET_SELECTOR_ADAPTER_VERSION
     assert doclaynet.preflight_blockers == (
         "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources",
+        (
+            "validation/test selector is source-defined but not integrated into "
+            "direct-archive extraction/acquisition closure"
+        ),
     )
     assert doclaynet.acquisition_status == "blocked_missing_upstream_checksum"
     assert doclaynet.manifest_source.archive_sha256 is None
     with pytest.raises(Data01ValidationError, match="acquisition is blocked"):
         assert_acquisition_authorized(doclaynet)
+
+
+def test_registry_rejects_doclaynet_adapter_or_integration_blocker_drift(
+    tmp_path: Path,
+) -> None:
+    def fresh_payload() -> dict[str, object]:
+        return cast(
+            "dict[str, object]",
+            json.loads(DATA01_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8")),
+        )
+
+    adapter_drift = fresh_payload()
+    datasets = cast("list[dict[str, object]]", adapter_drift["datasets"])
+    doclaynet = next(item for item in datasets if item["dataset_id"] == "doclaynet")
+    doclaynet["adapter_version"] = "data01-doclaynet-noop-v0"
+    adapter_path = tmp_path / "adapter-drift.json"
+    adapter_path.write_text(json.dumps(adapter_drift), encoding="utf-8")
+    with pytest.raises(Data01ValidationError, match="adapter version drifted"):
+        load_data01_registry(adapter_path)
+
+    blocker_drift = fresh_payload()
+    datasets = cast("list[dict[str, object]]", blocker_drift["datasets"])
+    doclaynet = next(item for item in datasets if item["dataset_id"] == "doclaynet")
+    doclaynet["preflight_blockers"] = [
+        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources"
+    ]
+    blocker_path = tmp_path / "blocker-drift.json"
+    blocker_path.write_text(json.dumps(blocker_drift), encoding="utf-8")
+    with pytest.raises(Data01ValidationError, match="acquisition-integration blocker"):
+        load_data01_registry(blocker_path)
+
+
+def test_runtime_guard_rejects_forged_doclaynet_adapter_and_ready_state() -> None:
+    doclaynet = load_data01_registry().by_id("doclaynet")
+    forged = replace(
+        doclaynet,
+        acquisition_status="preflight_ready",
+        adapter_version="data01-doclaynet-noop-v0",
+        preflight_blockers=(),
+        manifest_source=replace(doclaynet.manifest_source, archive_sha256="0" * 64),
+    )
+
+    with pytest.raises(Data01ValidationError, match="adapter version drifted"):
+        assert_acquisition_authorized(forged)

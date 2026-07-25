@@ -120,7 +120,8 @@
       },
       "pii_or_sensitive_data_policy": "external runtime plane only; preserve official split; publish aggregate metrics, never source pages",
       "preflight_blockers": [
-        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources"
+        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources",
+        "validation/test selector is source-defined but not integrated into direct-archive extraction/acquisition closure"
       ],
       "prohibited_uses": [
         "training on validation or test pages",

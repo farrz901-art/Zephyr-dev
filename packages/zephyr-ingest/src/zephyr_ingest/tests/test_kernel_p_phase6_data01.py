@@ -727,7 +727,14 @@ def test_doclaynet_acquisition_remains_blocked_before_network(
         acquisition_status="preflight_ready",
         preflight_blockers=(),
     )
-    for dataset in (doclaynet, falsely_ready):
+    falsely_checksum_ready = replace(
+        falsely_ready,
+        manifest_source=replace(
+            falsely_ready.manifest_source,
+            archive_sha256="0" * 64,
+        ),
+    )
+    for dataset in (doclaynet, falsely_ready, falsely_checksum_ready):
         with pytest.raises(Data01ValidationError, match="acquisition is blocked"):
             acquire_dataset(dataset, runtime_root=tmp_path)
 
