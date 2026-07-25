@@ -9,6 +9,7 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +25,9 @@ DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01"
 DATA01_REGISTRY_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_registry_v1"
 DATA01_FILE_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_files_v1"
 DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_acquisition_v3"
+DATA01_ACQUIRED_VERIFICATION_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_data01_acquired_verification_v1"
+)
 DATA01_DEFAULT_REGISTRY_PATH: Final[Path] = (
     Path(__file__).resolve().parents[5] / "benchmarks" / "registry" / "kernel_p_phase6_data01.json"
 )
@@ -154,6 +158,8 @@ _WINDOWS_RESERVED_NAMES: Final[frozenset[str]] = frozenset(
 _MAX_REGISTRY_BYTES: Final[int] = 2 * 1024 * 1024
 _MAX_REMOTE_METADATA_BYTES: Final[int] = 32 * 1024 * 1024
 _COPY_CHUNK_BYTES: Final[int] = 1024 * 1024
+_DOWNLOAD_MAX_ATTEMPTS: Final[int] = 4
+_DOWNLOAD_RETRY_DELAYS_SECONDS: Final[tuple[float, ...]] = (1.0, 2.0, 4.0)
 _REQUIRED_NONCLAIMS: Final[tuple[str, ...]] = (
     "dataset_acquisition_complete_not_claimed",
     "benchmark_quality_authority_not_claimed",
@@ -166,6 +172,10 @@ _REQUIRED_NONCLAIMS: Final[tuple[str, ...]] = (
 
 class Data01ValidationError(ValueError):
     """Raised when DATA01 registry, acquisition, or archive facts are invalid."""
+
+
+class _RetryableDownloadError(Exception):
+    """Internal signal for a bounded transient DATA01 download retry."""
 
 
 def _is_link_like(path: Path) -> bool:
@@ -451,8 +461,16 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 
 def _read_bounded_file_bytes(path: Path, *, label: str, max_bytes: int) -> bytes:
+    if _is_link_like(path):
+        raise Data01ValidationError(f"{label} must not be a symlink or junction: {path}")
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as stream:
+            file_stat = os.fstat(stream.fileno())
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise Data01ValidationError(f"{label} must be a regular file: {path}")
+            if file_stat.st_size > max_bytes:
+                raise Data01ValidationError(f"{label} exceeds {max_bytes} bytes")
+            raw = stream.read(max_bytes + 1)
     except OSError as exc:
         raise Data01ValidationError(f"{label} cannot be read: {path}") from exc
     if len(raw) > max_bytes:
@@ -1805,6 +1823,144 @@ def validate_acquired_files(
             raise Data01ValidationError(f"acquired file hash/size drift: {item.path}")
 
 
+def _load_acquired_file_manifest(
+    path: Path,
+    *,
+    dataset: DatasetEntry,
+) -> tuple[RemoteFile, ...]:
+    payload = _load_json_object(
+        path,
+        label="DATA01 acquired file manifest",
+        max_bytes=_MAX_REGISTRY_BYTES,
+    )
+    _expect_exact_keys(
+        payload,
+        expected={
+            "schema_version",
+            "dataset_id",
+            "revision_or_release",
+            "file_manifest_sha256",
+            "files",
+        },
+        label="DATA01 acquired file manifest",
+    )
+    raw_files = payload["files"]
+    if not isinstance(raw_files, list):
+        raise Data01ValidationError("DATA01 acquired file manifest.files must be an array")
+    files: list[RemoteFile] = []
+    for index, raw_file in enumerate(cast("list[object]", raw_files)):
+        item = _expect_mapping(
+            raw_file,
+            label=f"DATA01 acquired file manifest.files[{index}]",
+        )
+        _expect_exact_keys(
+            item,
+            expected={"path", "size", "sha256"},
+            label=f"DATA01 acquired file manifest.files[{index}]",
+        )
+        relative_path = _safe_relative_path(
+            _expect_str(
+                item["path"],
+                label=f"DATA01 acquired file manifest.files[{index}].path",
+            ),
+            label=f"DATA01 acquired file manifest.files[{index}].path",
+        )
+        sha256 = _expect_str(
+            item["sha256"],
+            label=f"DATA01 acquired file manifest.files[{index}].sha256",
+        )
+        _validate_sha256(
+            sha256,
+            label=f"DATA01 acquired file manifest.files[{index}].sha256",
+            required=True,
+        )
+        files.append(
+            RemoteFile(
+                path=relative_path,
+                size=_expect_int(
+                    item["size"],
+                    label=f"DATA01 acquired file manifest.files[{index}].size",
+                    minimum=1,
+                ),
+                sha256=sha256,
+            )
+        )
+    parsed = tuple(files)
+    expected = build_file_manifest_payload(dataset, parsed)
+    if payload != expected:
+        raise Data01ValidationError(
+            "DATA01 acquired file manifest drifted from the pinned registry"
+        )
+    return parsed
+
+
+def verify_acquired_dataset_v1(
+    dataset: DatasetEntry,
+    *,
+    runtime_root: Path,
+    restricted_terms_decision_sha256: str | None = None,
+) -> dict[str, object]:
+    """Revalidate a promoted DATA01 dataset without network access."""
+
+    assert_acquisition_authorized(
+        dataset,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
+    destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
+    if _is_link_like(destination) or not destination.is_dir():
+        raise Data01ValidationError(
+            f"DATA01 acquired dataset is missing or not a regular directory: {destination}"
+        )
+    file_manifest_path = destination / "file_manifest.json"
+    acquisition_manifest_path = destination / "acquisition_manifest.json"
+    files = _load_acquired_file_manifest(file_manifest_path, dataset=dataset)
+    acquisition = _load_json_object(
+        acquisition_manifest_path,
+        label="DATA01 acquired acquisition manifest",
+        max_bytes=_MAX_REGISTRY_BYTES,
+    )
+    retrieved_at = _validate_iso_timestamp(
+        acquisition.get("retrieved_at"),
+        label="DATA01 acquired acquisition manifest.retrieved_at",
+    )
+    expected_acquisition = build_acquisition_manifest_payload(
+        dataset,
+        files,
+        retrieved_at=datetime.fromisoformat(retrieved_at.replace("Z", "+00:00")),
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
+    _expect_exact_keys(
+        acquisition,
+        expected=set(expected_acquisition),
+        label="DATA01 acquired acquisition manifest",
+    )
+    if acquisition != expected_acquisition:
+        raise Data01ValidationError(
+            "DATA01 acquired acquisition manifest drifted from registry or legal policy"
+        )
+    validate_acquired_files(
+        destination,
+        files,
+        allowed_control_files=frozenset({"acquisition_manifest.json", "file_manifest.json"}),
+    )
+    _, file_manifest_control_sha256 = hash_file(file_manifest_path)
+    _, acquisition_manifest_sha256 = hash_file(acquisition_manifest_path)
+    return {
+        "schema_version": DATA01_ACQUIRED_VERIFICATION_SCHEMA_VERSION,
+        "dataset_id": dataset.dataset_id,
+        "revision_or_release": dataset.revision_or_release,
+        "destination": str(destination),
+        "file_count": len(files),
+        "size_bytes": sum(item.size for item in files),
+        "file_manifest_sha256": remote_manifest_sha256(files),
+        "file_manifest_control_sha256": file_manifest_control_sha256,
+        "acquisition_manifest_sha256": acquisition_manifest_sha256,
+        "restricted_terms_decision_sha256": restricted_terms_decision_sha256,
+        "public_artifact_allowed": dataset.public_artifact_allowed,
+        "quality_authority_claimed": False,
+    }
+
+
 def default_runtime_root() -> Path:
     configured = os.environ.get(DATA01_RUNTIME_ROOT_ENV)
     if configured:
@@ -1931,7 +2087,7 @@ def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def _download_remote_file(
+def _download_remote_file_once(
     *,
     url: str,
     target: Path,
@@ -1964,10 +2120,61 @@ def _download_remote_file(
                     stream.write(chunk)
     except Data01ValidationError:
         raise
-    except (OSError, ValueError, urllib.error.URLError) as exc:
-        raise Data01ValidationError(f"DATA01 download failed: {expected.path}") from exc
-    if size != expected.size or digest.hexdigest() != expected.sha256:
+    except urllib.error.HTTPError as exc:
+        if exc.code in {408, 425, 429} or 500 <= exc.code <= 599:
+            raise _RetryableDownloadError(
+                f"retryable HTTP status {exc.code}: {expected.path}"
+            ) from exc
+        raise Data01ValidationError(
+            f"DATA01 download returned HTTP status {exc.code}: {expected.path}"
+        ) from exc
+    except (OSError, urllib.error.URLError) as exc:
+        raise _RetryableDownloadError(f"transient download failure: {expected.path}") from exc
+    except ValueError as exc:
+        raise Data01ValidationError(f"invalid download response: {expected.path}") from exc
+    if size != expected.size:
+        raise _RetryableDownloadError(f"truncated download: {expected.path}")
+    if digest.hexdigest() != expected.sha256:
         raise Data01ValidationError(f"downloaded file hash/size drift: {expected.path}")
+
+
+def _download_remote_file(
+    *,
+    url: str,
+    target: Path,
+    expected: RemoteFile,
+    timeout_seconds: float,
+) -> None:
+    for attempt in range(1, _DOWNLOAD_MAX_ATTEMPTS + 1):
+        try:
+            _download_remote_file_once(
+                url=url,
+                target=target,
+                expected=expected,
+                timeout_seconds=timeout_seconds,
+            )
+            return
+        except _RetryableDownloadError as exc:
+            try:
+                target.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                raise Data01ValidationError(
+                    f"cannot remove partial DATA01 download: {expected.path}"
+                ) from cleanup_exc
+            if attempt == _DOWNLOAD_MAX_ATTEMPTS:
+                raise Data01ValidationError(
+                    f"DATA01 download failed after {attempt} attempts: {expected.path}"
+                ) from exc
+            time.sleep(_DOWNLOAD_RETRY_DELAYS_SECONDS[attempt - 1])
+        except Data01ValidationError:
+            try:
+                target.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                raise Data01ValidationError(
+                    f"cannot remove invalid DATA01 download: {expected.path}"
+                ) from cleanup_exc
+            raise
+    raise AssertionError("unreachable DATA01 download retry state")
 
 
 def _validate_external_runtime_root(runtime_root: Path) -> None:
@@ -2318,6 +2525,7 @@ def rotate_runtime_registry_snapshot(
 __all__ = [
     "ArchiveInspection",
     "ArchiveLimits",
+    "DATA01_ACQUIRED_VERIFICATION_SCHEMA_VERSION",
     "DATA01_DEFAULT_REGISTRY_PATH",
     "DATA01_EXTERNAL_RUNTIME_ROOT",
     "DATA01_GATE_ID",
@@ -2369,6 +2577,7 @@ __all__ = [
     "validate_declared_file_manifest",
     "validate_doclaynet_source_binding_v1",
     "validate_omnidocbench_terms_acknowledgement_v1",
+    "verify_acquired_dataset_v1",
     "verify_huggingface_upstream",
     "verify_omnidocbench_terms_upstream_v1",
     "write_runtime_registry_snapshot",

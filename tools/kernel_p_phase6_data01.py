@@ -13,6 +13,7 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     load_data01_registry,
     rotate_runtime_registry_snapshot,
     validate_omnidocbench_terms_acknowledgement_v1,
+    verify_acquired_dataset_v1,
     verify_huggingface_upstream,
     verify_omnidocbench_terms_upstream_v1,
     write_runtime_registry_snapshot,
@@ -76,6 +77,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Acquire one authorized checksum-pinned dataset selection.",
     )
     action.add_argument(
+        "--verify-acquired",
+        metavar="DATASET_ID",
+        help="Revalidate one promoted external-runtime dataset without network access.",
+    )
+    action.add_argument(
         "--observe-doclaynet",
         action="store_true",
         help="Observe the current first-party DocLayNet multipart object identity without writing.",
@@ -125,9 +131,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         restricted_terms_decision_sha256: str | None = None
         if isinstance(args.acknowledge_restricted_research, str):
-            if args.acquire != "omnidocbench":
+            if args.acquire != "omnidocbench" and args.verify_acquired != "omnidocbench":
                 raise Data01ValidationError(
-                    "OmniDocBench terms acknowledgement is valid only with --acquire omnidocbench"
+                    "OmniDocBench terms acknowledgement is valid only with "
+                    "--acquire omnidocbench or --verify-acquired omnidocbench"
                 )
             validate_omnidocbench_terms_acknowledgement_v1(args.acknowledge_restricted_research)
             restricted_terms_decision_sha256 = args.acknowledge_restricted_research
@@ -182,6 +189,14 @@ def main(argv: list[str] | None = None) -> int:
                     restricted_terms_decision_sha256=restricted_terms_decision_sha256,
                 )
             )
+        acquired_verification: dict[str, object] | None = None
+        if isinstance(args.verify_acquired, str):
+            dataset = registry.by_id(args.verify_acquired)
+            acquired_verification = verify_acquired_dataset_v1(
+                dataset,
+                runtime_root=_runtime_root(args),
+                restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+            )
         doclaynet_observation: dict[str, object] | None = None
         if args.observe_doclaynet:
             doclaynet = registry.by_id("doclaynet")
@@ -211,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         "omnidocbench_terms_verification": omnidocbench_terms_verification,
         "runtime_registry_path": runtime_registry_path,
         "acquired_path": acquired_path,
+        "acquired_verification": acquired_verification,
         "doclaynet_observation": doclaynet_observation,
         "doclaynet_checksum_candidate": doclaynet_checksum_candidate,
     }

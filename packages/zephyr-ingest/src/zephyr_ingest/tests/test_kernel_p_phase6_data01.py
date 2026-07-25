@@ -13,7 +13,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from time import perf_counter
 from types import ModuleType
-from typing import cast
+from typing import Protocol, cast
 
 import pytest
 
@@ -52,6 +52,7 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     validate_acquired_files,
     validate_declared_file_manifest,
     validate_omnidocbench_terms_acknowledgement_v1,
+    verify_acquired_dataset_v1,
     verify_omnidocbench_terms_upstream_v1,
     write_runtime_registry_snapshot,
 )
@@ -64,6 +65,21 @@ _SMALL_LIMITS = ArchiveLimits(
     max_total_uncompressed_bytes=4096,
     max_compression_ratio=20,
 )
+
+
+class _BoundedFileReader(Protocol):
+    def __call__(self, path: Path, *, label: str, max_bytes: int) -> bytes: ...
+
+
+class _RemoteFileDownloader(Protocol):
+    def __call__(
+        self,
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None: ...
 
 
 def _remote_file(path: str, content: bytes) -> RemoteFile:
@@ -111,6 +127,7 @@ def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
         "bootstrap_doclaynet_checksum_candidate_v1",
         "observe_doclaynet_upstream_v1",
         "rotate_runtime_registry_snapshot",
+        "verify_acquired_dataset_v1",
         "verify_huggingface_upstream",
         "verify_omnidocbench_terms_upstream_v1",
         "write_runtime_registry_snapshot",
@@ -124,6 +141,7 @@ def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
         ["--check", "--acquire", "doclaynet"],
         ["--check", "--verify-upstream"],
         ["--check", "--verify-omnidocbench-terms"],
+        ["--check", "--verify-acquired", "omnidocbench"],
         ["--verify-upstream", "--verify-omnidocbench-terms"],
         ["--acquire", "doclaynet", "--bootstrap-doclaynet-checksum"],
         ["--write-runtime-registry", "--observe-doclaynet"],
@@ -209,15 +227,18 @@ def test_omnidocbench_terms_upstream_verifier_binds_bytes_and_metadata(
     monkeypatch.setattr(data01, "OMNIDOCBENCH_TERMS_SOURCE_SHA256", terms_sha256)
     requested: list[str] = []
     decision_reads = 0
-    original_read_bytes = Path.read_bytes
+    original_read_bounded = cast(
+        "_BoundedFileReader",
+        getattr(data01, "_read_bounded_file_bytes"),
+    )
 
-    def counted_read_bytes(path: Path) -> bytes:
+    def counted_read_bounded(path: Path, *, label: str, max_bytes: int) -> bytes:
         nonlocal decision_reads
         if path == decision_path:
             decision_reads += 1
             if decision_reads > 1:
                 raise AssertionError("full terms verifier reread its decision file")
-        return original_read_bytes(path)
+        return original_read_bounded(path, label=label, max_bytes=max_bytes)
 
     def fake_read_url_bytes(url: str, *, max_bytes: int, timeout_seconds: float) -> bytes:
         assert max_bytes > 0
@@ -234,7 +255,7 @@ def test_omnidocbench_terms_upstream_verifier_binds_bytes_and_metadata(
         ).encode()
 
     monkeypatch.setattr(data01, "_read_url_bytes", fake_read_url_bytes)
-    monkeypatch.setattr(Path, "read_bytes", counted_read_bytes)
+    monkeypatch.setattr(data01, "_read_bounded_file_bytes", counted_read_bounded)
 
     result = verify_omnidocbench_terms_upstream_v1(
         decision_path=decision_path,
@@ -347,18 +368,21 @@ def test_omnidocbench_terms_hash_validates_the_same_file_snapshot(
     decision_path = tmp_path / "terms.json"
     decision_bytes = OMNIDOCBENCH_TERMS_DECISION_PATH.read_bytes()
     decision_path.write_bytes(decision_bytes)
-    original_read_bytes = Path.read_bytes
+    original_read_bounded = cast(
+        "_BoundedFileReader",
+        getattr(data01, "_read_bounded_file_bytes"),
+    )
     decision_reads = 0
 
-    def counted_read_bytes(path: Path) -> bytes:
+    def counted_read_bounded(path: Path, *, label: str, max_bytes: int) -> bytes:
         nonlocal decision_reads
         if path == decision_path:
             decision_reads += 1
             if decision_reads > 1:
                 raise AssertionError("terms decision was read more than once")
-        return original_read_bytes(path)
+        return original_read_bounded(path, label=label, max_bytes=max_bytes)
 
-    monkeypatch.setattr(Path, "read_bytes", counted_read_bytes)
+    monkeypatch.setattr(data01, "_read_bounded_file_bytes", counted_read_bounded)
 
     assert (
         omnidocbench_terms_decision_sha256_v1(decision_path)
@@ -417,6 +441,63 @@ def test_data01_cli_terms_acknowledgement_is_acquisition_bound(
         "restricted_terms_decision_sha256": current_sha256,
     }
     assert output["acquired_path"] == str(tmp_path / "omnidocbench" / OMNIDOCBENCH_REVISION)
+
+
+def test_data01_cli_offline_verification_binds_restricted_terms(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli = _load_data01_cli()
+    current_sha256 = omnidocbench_terms_decision_sha256_v1()
+    captured: dict[str, object] = {}
+
+    def fake_verify_acquired(
+        dataset: DatasetEntry,
+        *,
+        runtime_root: Path,
+        restricted_terms_decision_sha256: str | None,
+    ) -> dict[str, object]:
+        captured.update(
+            dataset_id=dataset.dataset_id,
+            runtime_root=runtime_root,
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+        )
+        return {
+            "schema_version": "kernel_p_phase6_data01_acquired_verification_v1",
+            "dataset_id": dataset.dataset_id,
+            "quality_authority_claimed": False,
+        }
+
+    monkeypatch.setattr(cli, "verify_acquired_dataset_v1", fake_verify_acquired)
+    main = cast("Callable[[list[str] | None], int]", getattr(cli, "main"))
+
+    assert (
+        main(
+            [
+                "--verify-acquired",
+                "omnidocbench",
+                "--runtime-root",
+                str(tmp_path),
+                "--acknowledge-restricted-research",
+                current_sha256,
+                "--json",
+            ]
+        )
+        == 0
+    )
+    output = cast("dict[str, object]", json.loads(capsys.readouterr().out))
+    assert captured == {
+        "dataset_id": "omnidocbench",
+        "runtime_root": tmp_path,
+        "restricted_terms_decision_sha256": current_sha256,
+    }
+    assert output["acquired_path"] is None
+    assert output["acquired_verification"] == {
+        "schema_version": "kernel_p_phase6_data01_acquired_verification_v1",
+        "dataset_id": "omnidocbench",
+        "quality_authority_claimed": False,
+    }
 
 
 def test_registry_covers_mandatory_initial_corpora_and_external_plane() -> None:
@@ -1007,6 +1088,183 @@ def test_external_registry_writer_rejects_repository_local_runtime_root(tmp_path
         write_runtime_registry_snapshot(DATA01_DEFAULT_REGISTRY_PATH, runtime_root=tmp_path)
 
 
+def test_remote_download_retries_transient_failures_and_removes_partial_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    expected = _remote_file("images/page.png", content)
+    target = tmp_path / "page.png"
+    retryable_error = cast(
+        "type[Exception]",
+        getattr(data01, "_RetryableDownloadError"),
+    )
+    attempts = 0
+    delays: list[float] = []
+
+    def flaky_download_once(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        del url, timeout_seconds
+        nonlocal attempts
+        attempts += 1
+        assert expected.path == "images/page.png"
+        assert not target.exists()
+        if attempts < 3:
+            target.write_bytes(b"partial")
+            raise retryable_error("connection reset")
+        target.write_bytes(content)
+
+    def record_delay(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr(data01, "_download_remote_file_once", flaky_download_once)
+    monkeypatch.setattr(data01.time, "sleep", record_delay)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    download(
+        url="https://example.test/page.png",
+        target=target,
+        expected=expected,
+        timeout_seconds=5,
+    )
+
+    assert attempts == 3
+    assert delays == [1.0, 2.0]
+    assert target.read_bytes() == content
+
+
+def test_remote_download_retry_exhaustion_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = _remote_file("images/page.png", b"complete")
+    target = tmp_path / "page.png"
+    retryable_error = cast(
+        "type[Exception]",
+        getattr(data01, "_RetryableDownloadError"),
+    )
+    attempts = 0
+    delays: list[float] = []
+
+    def always_fail(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        del url, expected, timeout_seconds
+        nonlocal attempts
+        attempts += 1
+        target.write_bytes(b"partial")
+        raise retryable_error("connection reset")
+
+    def record_delay(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr(data01, "_download_remote_file_once", always_fail)
+    monkeypatch.setattr(data01.time, "sleep", record_delay)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="failed after 4 attempts"):
+        download(
+            url="https://example.test/page.png",
+            target=target,
+            expected=expected,
+            timeout_seconds=5,
+        )
+
+    assert attempts == 4
+    assert delays == [1.0, 2.0, 4.0]
+    assert not target.exists()
+
+
+def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    expected = _remote_file("images/page.png", content)
+    target = tmp_path / "page.png"
+    responses = (content[:4], content)
+    response_index = 0
+    delays: list[float] = []
+
+    class FakeResponse:
+        def __init__(self, payload: bytes) -> None:
+            self._stream = io.BytesIO(payload)
+            self.headers = {"Content-Length": str(expected.size)}
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "https://example.test/page.png"
+
+        def read(self, size: int) -> bytes:
+            return self._stream.read(size)
+
+    def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        del request
+        nonlocal response_index
+        assert timeout == 5
+        response = FakeResponse(responses[response_index])
+        response_index += 1
+        return response
+
+    def record_delay(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr(data01.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(data01.time, "sleep", record_delay)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    download(
+        url="https://example.test/page.png",
+        target=target,
+        expected=expected,
+        timeout_seconds=5,
+    )
+
+    assert response_index == 2
+    assert delays == [1.0]
+    assert target.read_bytes() == content
+
+    target.unlink()
+    corrupt = b"corrupt!"
+    assert len(corrupt) == expected.size
+
+    def corrupt_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        del request
+        assert timeout == 5
+        return FakeResponse(corrupt)
+
+    monkeypatch.setattr(data01.urllib.request, "urlopen", corrupt_urlopen)
+    with pytest.raises(Data01ValidationError, match="hash/size drift"):
+        download(
+            url="https://example.test/page.png",
+            target=target,
+            expected=expected,
+            timeout_seconds=5,
+        )
+    assert delays == [1.0]
+    assert not target.exists()
+
+
 def test_huggingface_acquisition_writes_validated_atomic_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1111,6 +1369,148 @@ def test_huggingface_acquisition_failure_never_promotes_partial_output(
     destination = tmp_path / "cord" / "v2" / "failure-test"
     assert not destination.exists()
     assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
+
+
+def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b'{"dataset":"omnidocbench","truth":[]}'
+    remote_file = _remote_file("OmniDocBench.json", content)
+    dataset = replace(
+        load_data01_registry().by_id("omnidocbench"),
+        expected_file_count=1,
+        expected_size_bytes=remote_file.size,
+        file_manifest_sha256=remote_manifest_sha256((remote_file,)),
+        external_relative_path=f"omnidocbench/{OMNIDOCBENCH_REVISION}-test",
+    )
+    terms_sha256 = omnidocbench_terms_decision_sha256_v1()
+
+    def allow_test_runtime_root(runtime_root: Path) -> None:
+        assert runtime_root == tmp_path
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        assert timeout_seconds == 300
+        return (remote_file,)
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+
+    def fake_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        del url, timeout_seconds
+        assert expected == remote_file
+        target.write_bytes(content)
+
+    monkeypatch.setattr(data01, "_download_remote_file", fake_download)
+
+    destination = acquire_huggingface_dataset(
+        dataset,
+        runtime_root=tmp_path,
+        restricted_terms_decision_sha256=terms_sha256,
+    )
+    verification = verify_acquired_dataset_v1(
+        dataset,
+        runtime_root=tmp_path,
+        restricted_terms_decision_sha256=terms_sha256,
+    )
+
+    acquisition = cast(
+        "dict[str, object]",
+        json.loads((destination / "acquisition_manifest.json").read_text(encoding="utf-8")),
+    )
+    assert acquisition["restricted_terms_acknowledged"] is True
+    assert acquisition["restricted_terms_decision_sha256"] == terms_sha256
+    assert acquisition["commercial_use_allowed"] is False
+    assert acquisition["redistribution_allowed"] is False
+    assert acquisition["public_artifact_allowed"] is False
+    assert verification == {
+        "schema_version": "kernel_p_phase6_data01_acquired_verification_v1",
+        "dataset_id": "omnidocbench",
+        "revision_or_release": OMNIDOCBENCH_REVISION,
+        "destination": str(destination),
+        "file_count": 1,
+        "size_bytes": remote_file.size,
+        "file_manifest_sha256": remote_manifest_sha256((remote_file,)),
+        "file_manifest_control_sha256": hashlib.sha256(
+            (destination / "file_manifest.json").read_bytes()
+        ).hexdigest(),
+        "acquisition_manifest_sha256": hashlib.sha256(
+            (destination / "acquisition_manifest.json").read_bytes()
+        ).hexdigest(),
+        "restricted_terms_decision_sha256": terms_sha256,
+        "public_artifact_allowed": False,
+        "quality_authority_claimed": False,
+    }
+
+
+def test_omnidocbench_offline_verification_rejects_truth_or_policy_tamper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"truth"
+    remote_file = _remote_file("OmniDocBench.json", content)
+    dataset = replace(
+        load_data01_registry().by_id("omnidocbench"),
+        expected_file_count=1,
+        expected_size_bytes=remote_file.size,
+        file_manifest_sha256=remote_manifest_sha256((remote_file,)),
+        external_relative_path=f"omnidocbench/{OMNIDOCBENCH_REVISION}-tamper-test",
+    )
+    terms_sha256 = omnidocbench_terms_decision_sha256_v1()
+
+    def allow_test_runtime_root(runtime_root: Path) -> None:
+        assert runtime_root == tmp_path
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    destination = tmp_path / dataset.external_relative_path
+    destination.mkdir(parents=True)
+    (destination / remote_file.path).write_bytes(content)
+    (destination / "file_manifest.json").write_text(
+        json.dumps(
+            build_file_manifest_payload(dataset, (remote_file,)),
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    acquisition = build_acquisition_manifest_payload(
+        dataset,
+        (remote_file,),
+        retrieved_at=datetime(2026, 7, 25, tzinfo=UTC),
+        restricted_terms_decision_sha256=terms_sha256,
+    )
+    acquisition["public_artifact_allowed"] = True
+    (destination / "acquisition_manifest.json").write_text(
+        json.dumps(acquisition, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(Data01ValidationError, match="legal policy"):
+        verify_acquired_dataset_v1(
+            dataset,
+            runtime_root=tmp_path,
+            restricted_terms_decision_sha256=terms_sha256,
+        )
+
+    acquisition["public_artifact_allowed"] = False
+    (destination / "acquisition_manifest.json").write_text(
+        json.dumps(acquisition, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    (destination / remote_file.path).write_bytes(b"other")
+    with pytest.raises(Data01ValidationError, match="hash/size drift"):
+        verify_acquired_dataset_v1(
+            dataset,
+            runtime_root=tmp_path,
+            restricted_terms_decision_sha256=terms_sha256,
+        )
 
 
 def test_doclaynet_missing_or_drifted_checksum_remains_blocked_before_network(
