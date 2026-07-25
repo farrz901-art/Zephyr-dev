@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-DOCLAYNET-SELECTOR01-HF01
 phase: Kernel-P-Phase6
 name: DocLayNet Selector Review Hotfix 01
 mode: Review_Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 67f3c2e7db60a81596cdbbfad6abccc291a40c05
-accepted_sha: pending_review
+accepted_sha: 00bb8ec39ee4beb7b09d8a5b4c09d07c0237d7e5
 record_only: false
 implementation_result: independent_source_review_findings_repaired_fail_closed_boundaries_preserved
 ---
