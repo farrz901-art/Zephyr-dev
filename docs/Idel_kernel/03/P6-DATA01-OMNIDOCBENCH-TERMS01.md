@@ -1,12 +1,12 @@
 # Kernel-P-Phase6 DATA01 OmniDocBench Terms Decision
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01
+goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01-HF01
 phase: Kernel-P-Phase6
-name: OmniDocBench Research-Only Terms Decision
-mode: Dataset_Terms_And_License_Governance_Gate
+name: OmniDocBench Terms Authorization Evidence Integrity Hotfix
+mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 07bdf8f362ca16539724b9abfba5ee481a72d614
+baseline_sha: f47a81cdc66908421d9e19d767861bc87efd7525
 accepted_sha: pending_review
 record_only: false
 ---
@@ -40,6 +40,7 @@ metadata_api:
   url: https://huggingface.co/api/datasets/opendatalab/OmniDocBench/revision/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec
   repository_match: true
   revision_match: true
+  cardData_status: absent_at_pinned_revision
   machine_readable_license_id: null
 selected_manifest:
   file_count: 1652
@@ -77,12 +78,23 @@ license grant.
 - Restricted acquisition authorization now validates that OmniDocBench registry facts still match
   the checked-in terms decision before an explicit operator acknowledgement of that decision's
   exact SHA256 can authorize network acquisition.
+- Every exported acquisition, authorization, planning, and manifest API carries the exact decision
+  SHA256. A bare boolean cannot authorize restricted acquisition or create acknowledgement
+  evidence.
+- The acquisition manifest persists the validated SHA supplied by the caller; it does not infer an
+  acknowledgement and populate a hash after receiving a boolean.
+- Decision parsing, trust-root validation, and SHA256 calculation operate on one file-byte
+  snapshot.
 - Future restricted acquisition manifests use
   `kernel_p_phase6_data01_acquisition_v3` and include
   `restricted_terms_decision_sha256`.
 - `--verify-omnidocbench-terms` performs a read-only network verification of the pinned README
   bytes, required restriction phrases, repository ID, revision, and machine-readable license
   absence.
+- The metadata verifier binds `cardData` presence to the pinned revision. The official response
+  currently omits `cardData`, and the exact README has no dataset-card front matter; that absence is
+  recorded explicitly rather than silently converted into a license value. A future presence-state
+  change requires renewed legal review.
 - The verification action is mutually exclusive with every other DATA01 action. It records neither
   an acknowledgement nor an acquisition.
 
@@ -92,7 +104,8 @@ The real read-only verification returned:
 
 ```yaml
 terms_source_sha256: 9ac999a6615ae74009c997c4ddc8a72c52423c2b0384235b4126bdc213576e81
-terms_decision_sha256: 46eb63da0ecc835cadeca9f43b30e76b681d29527405cc6a0f3e0455325be36d
+terms_decision_sha256: 82824f2cc4782d56bc953e8bcd5defdec7a1d3933b06a00f09f92ad56f8c341e
+metadata_api_card_data_status: absent_at_pinned_revision
 machine_readable_license_id: null
 decision: restricted_internal_research
 operator_acknowledgement_recorded: false
@@ -118,6 +131,11 @@ redistribution_blocked: PASS
 public_source_artifacts_blocked: PASS
 operator_acknowledgement_still_required: PASS
 operator_acknowledgement_bound_to_current_decision_SHA: PASS
+bare_boolean_authorization_removed_from_exported_APIs: PASS
+manifest_records_caller_supplied_validated_decision_SHA: PASS
+decision_validation_and_hash_use_one_file_snapshot: PASS
+metadata_cardData_presence_bound_to_pinned_revision: PASS
+missing_cardData_not_silently_conflated_with_license_value: PASS
 operator_acknowledgement_not_falsely_recorded: PASS
 restricted_acquisition_binds_terms_decision_SHA: PASS
 CLI_terms_verification_read_only: PASS
@@ -143,8 +161,8 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-An independent source review must verify the TERMS01 implementation and its conservative legal
-boundary before record acceptance.
+An independent source review must verify the TERMS01-HF01 implementation, the absence of the former
+boolean authorization bypass, and its conservative legal boundary before record acceptance.
 
 After acceptance, `Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01` may perform controlled
 external-runtime acquisition only when an authorized operator explicitly acknowledges the pinned

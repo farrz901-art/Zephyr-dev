@@ -6,6 +6,7 @@
   "gate_id": "Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01",
   "internal_research_use_allowed": true,
   "machine_readable_license_id": null,
+  "metadata_api_card_data_status": "absent_at_pinned_revision",
   "metadata_api_url": "https://huggingface.co/api/datasets/opendatalab/OmniDocBench/revision/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
   "nonclaims": [
     "operator_terms_acknowledgement_not_recorded",

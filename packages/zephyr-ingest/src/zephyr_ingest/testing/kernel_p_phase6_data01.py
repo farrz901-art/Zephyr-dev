@@ -49,6 +49,7 @@ OMNIDOCBENCH_TERMS_SOURCE_SHA256: Final[str] = (
 OMNIDOCBENCH_METADATA_API_URL: Final[str] = (
     "https://huggingface.co/api/datasets/opendatalab/OmniDocBench/revision/" + OMNIDOCBENCH_REVISION
 )
+OMNIDOCBENCH_METADATA_CARD_DATA_STATUS: Final[str] = "absent_at_pinned_revision"
 OMNIDOCBENCH_EFFECTIVE_LICENSE_ID: Final[str] = "LicenseRef-OmniDocBench-Research-Only-2026"
 OMNIDOCBENCH_REQUIRED_NOTICE_FRAGMENTS: Final[tuple[str, ...]] = (
     "research purposes only",
@@ -261,6 +262,7 @@ class OmniDocBenchTermsDecision:
     terms_source_url: str
     terms_source_sha256: str
     metadata_api_url: str
+    metadata_api_card_data_status: str
     machine_readable_license_id: str | None
     effective_license_id: str
     decision: str
@@ -448,13 +450,17 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
-def _load_json_object(path: Path, *, label: str, max_bytes: int) -> dict[str, object]:
+def _read_bounded_file_bytes(path: Path, *, label: str, max_bytes: int) -> bytes:
     try:
         raw = path.read_bytes()
     except OSError as exc:
         raise Data01ValidationError(f"{label} cannot be read: {path}") from exc
     if len(raw) > max_bytes:
         raise Data01ValidationError(f"{label} exceeds {max_bytes} bytes")
+    return raw
+
+
+def _decode_json_object(raw: bytes, *, label: str) -> dict[str, object]:
     try:
         value = cast(
             "object",
@@ -463,6 +469,11 @@ def _load_json_object(path: Path, *, label: str, max_bytes: int) -> dict[str, ob
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise Data01ValidationError(f"{label} is not strict UTF-8 JSON") from exc
     return _expect_mapping(value, label=label)
+
+
+def _load_json_object(path: Path, *, label: str, max_bytes: int) -> dict[str, object]:
+    raw = _read_bounded_file_bytes(path, label=label, max_bytes=max_bytes)
+    return _decode_json_object(raw, label=label)
 
 
 def _expect_mapping(value: object, *, label: str) -> dict[str, object]:
@@ -653,23 +664,24 @@ def _validate_huggingface_source_binding(dataset: DatasetEntry) -> None:
         )
 
 
-def _validate_sha256(value: str | None, *, label: str, required: bool) -> None:
+def _validate_sha256(value: object, *, label: str, required: bool) -> None:
     if value is None:
         if required:
             raise Data01ValidationError(f"{label} is required")
         return
-    if _SHA256_RE.fullmatch(value) is None:
+    if not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None:
         raise Data01ValidationError(f"{label} must be lowercase SHA256")
 
 
-def load_omnidocbench_terms_decision_v1(
+def _load_omnidocbench_terms_decision_with_bytes_v1(
     path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
-) -> OmniDocBenchTermsDecision:
-    payload = _load_json_object(
+) -> tuple[OmniDocBenchTermsDecision, bytes]:
+    raw = _read_bounded_file_bytes(
         path,
         label="OmniDocBench terms decision",
         max_bytes=_MAX_REGISTRY_BYTES,
     )
+    payload = _decode_json_object(raw, label="OmniDocBench terms decision")
     _expect_exact_keys(
         payload,
         expected={
@@ -681,6 +693,7 @@ def load_omnidocbench_terms_decision_v1(
             "terms_source_url",
             "terms_source_sha256",
             "metadata_api_url",
+            "metadata_api_card_data_status",
             "machine_readable_license_id",
             "effective_license_id",
             "decision",
@@ -705,6 +718,10 @@ def load_omnidocbench_terms_decision_v1(
             payload["terms_source_sha256"], label="terms.terms_source_sha256"
         ),
         metadata_api_url=_expect_str(payload["metadata_api_url"], label="terms.metadata_api_url"),
+        metadata_api_card_data_status=_expect_str(
+            payload["metadata_api_card_data_status"],
+            label="terms.metadata_api_card_data_status",
+        ),
         machine_readable_license_id=_expect_optional_str(
             payload["machine_readable_license_id"],
             label="terms.machine_readable_license_id",
@@ -754,6 +771,7 @@ def load_omnidocbench_terms_decision_v1(
         decision.terms_source_url,
         decision.terms_source_sha256,
         decision.metadata_api_url,
+        decision.metadata_api_card_data_status,
         decision.machine_readable_license_id,
         decision.effective_license_id,
         decision.decision,
@@ -774,6 +792,7 @@ def load_omnidocbench_terms_decision_v1(
         OMNIDOCBENCH_TERMS_SOURCE_URL,
         OMNIDOCBENCH_TERMS_SOURCE_SHA256,
         OMNIDOCBENCH_METADATA_API_URL,
+        OMNIDOCBENCH_METADATA_CARD_DATA_STATUS,
         None,
         OMNIDOCBENCH_EFFECTIVE_LICENSE_ID,
         "restricted_internal_research",
@@ -787,31 +806,40 @@ def load_omnidocbench_terms_decision_v1(
     )
     if actual != expected:
         raise Data01ValidationError("OmniDocBench terms decision drifted from the trust root")
+    return decision, raw
+
+
+def load_omnidocbench_terms_decision_v1(
+    path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
+) -> OmniDocBenchTermsDecision:
+    decision, _ = _load_omnidocbench_terms_decision_with_bytes_v1(path)
     return decision
 
 
 def omnidocbench_terms_decision_sha256_v1(
     path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
 ) -> str:
-    load_omnidocbench_terms_decision_v1(path)
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    _, raw = _load_omnidocbench_terms_decision_with_bytes_v1(path)
+    return hashlib.sha256(raw).hexdigest()
 
 
 def validate_omnidocbench_terms_acknowledgement_v1(
     terms_decision_sha256: str,
     *,
     decision_path: Path = OMNIDOCBENCH_TERMS_DECISION_PATH,
-) -> None:
+) -> OmniDocBenchTermsDecision:
     _validate_sha256(
         terms_decision_sha256,
         label="OmniDocBench acknowledged terms decision SHA256",
         required=True,
     )
-    expected_sha256 = omnidocbench_terms_decision_sha256_v1(decision_path)
+    decision, raw = _load_omnidocbench_terms_decision_with_bytes_v1(decision_path)
+    expected_sha256 = hashlib.sha256(raw).hexdigest()
     if terms_decision_sha256 != expected_sha256:
         raise Data01ValidationError(
             "OmniDocBench acknowledgement does not match the current terms decision"
         )
+    return decision
 
 
 def _parse_archive_limits(value: object, *, label: str) -> ArchiveLimits | None:
@@ -1275,9 +1303,15 @@ def validate_declared_file_manifest(dataset: DatasetEntry, files: Sequence[Remot
 
 
 def assert_acquisition_authorized(
-    dataset: DatasetEntry, *, acknowledge_restricted_research: bool = False
+    dataset: DatasetEntry,
+    *,
+    restricted_terms_decision_sha256: str | None = None,
 ) -> None:
     _validate_dataset_legal_policy(dataset)
+    if restricted_terms_decision_sha256 is not None and dataset.dataset_id != "omnidocbench":
+        raise Data01ValidationError(
+            "restricted terms acknowledgement is valid only for omnidocbench"
+        )
     if (
         dataset.dataset_id == "doclaynet"
         and dataset.adapter_version != DOCLAYNET_SELECTOR_ADAPTER_VERSION
@@ -1319,12 +1353,8 @@ def assert_acquisition_authorized(
             raise Data01ValidationError(f"{dataset.dataset_id} acquisition is blocked: {blockers}")
         return
     if dataset.acquisition_status == "restricted_manual_ack_required":
-        if acknowledge_restricted_research:
-            if dataset.dataset_id != "omnidocbench":
-                raise Data01ValidationError(
-                    f"{dataset.dataset_id} has no source-bound restricted terms decision"
-                )
-            terms = load_omnidocbench_terms_decision_v1()
+        if restricted_terms_decision_sha256 is not None:
+            terms = validate_omnidocbench_terms_acknowledgement_v1(restricted_terms_decision_sha256)
             if (
                 dataset.repository_id != terms.repository_id
                 or dataset.revision_or_release != terms.revision
@@ -1406,10 +1436,19 @@ def verify_omnidocbench_terms_upstream_v1(
         raise Data01ValidationError("OmniDocBench metadata repository drifted")
     if _expect_str(metadata.get("sha"), label="OmniDocBench metadata.sha") != decision.revision:
         raise Data01ValidationError("OmniDocBench metadata revision drifted")
-    card_data_value = metadata.get("cardData")
+    metadata_api_card_data_status = (
+        "present_at_pinned_revision" if "cardData" in metadata else "absent_at_pinned_revision"
+    )
+    if metadata_api_card_data_status != decision.metadata_api_card_data_status:
+        raise Data01ValidationError(
+            "OmniDocBench metadata.cardData presence changed; legal review is required"
+        )
     machine_readable_license_id: str | None = None
-    if card_data_value is not None:
-        card_data = _expect_mapping(card_data_value, label="OmniDocBench metadata.cardData")
+    if "cardData" in metadata:
+        card_data = _expect_mapping(
+            metadata["cardData"],
+            label="OmniDocBench metadata.cardData",
+        )
         raw_license = card_data.get("license")
         if raw_license is not None:
             machine_readable_license_id = _expect_str(
@@ -1427,6 +1466,7 @@ def verify_omnidocbench_terms_upstream_v1(
         "revision": decision.revision,
         "terms_source_sha256": terms_sha256,
         "terms_decision_sha256": omnidocbench_terms_decision_sha256_v1(decision_path),
+        "metadata_api_card_data_status": metadata_api_card_data_status,
         "machine_readable_license_id": machine_readable_license_id,
         "decision": decision.decision,
         "operator_acknowledgement_recorded": False,
@@ -1766,7 +1806,9 @@ def default_runtime_root() -> Path:
 
 
 def build_acquisition_plan(
-    registry: DatasetRegistry, *, acknowledge_restricted_research: bool = False
+    registry: DatasetRegistry,
+    *,
+    restricted_terms_decision_sha256: str | None = None,
 ) -> dict[str, object]:
     datasets: list[dict[str, object]] = []
     for dataset in registry.datasets:
@@ -1775,7 +1817,11 @@ def build_acquisition_plan(
         try:
             assert_acquisition_authorized(
                 dataset,
-                acknowledge_restricted_research=acknowledge_restricted_research,
+                restricted_terms_decision_sha256=(
+                    restricted_terms_decision_sha256
+                    if dataset.dataset_id == "omnidocbench"
+                    else None
+                ),
             )
         except Data01ValidationError as exc:
             authorized = False
@@ -1824,23 +1870,18 @@ def build_acquisition_manifest_payload(
     files: Sequence[RemoteFile],
     *,
     retrieved_at: datetime,
-    acknowledge_restricted_research: bool = False,
+    restricted_terms_decision_sha256: str | None = None,
 ) -> dict[str, object]:
     if retrieved_at.tzinfo is None:
         raise Data01ValidationError("retrieved_at must be timezone-aware")
     assert_acquisition_authorized(
         dataset,
-        acknowledge_restricted_research=acknowledge_restricted_research,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
     )
     validate_declared_file_manifest(dataset, files)
     restricted_terms_acknowledged = (
         dataset.license_decision == "restricted_internal_research"
-        and acknowledge_restricted_research
-    )
-    restricted_terms_decision_sha256 = (
-        omnidocbench_terms_decision_sha256_v1()
-        if restricted_terms_acknowledged and dataset.dataset_id == "omnidocbench"
-        else None
+        and restricted_terms_decision_sha256 is not None
     )
     return {
         "schema_version": DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION,
@@ -1956,14 +1997,14 @@ def acquire_huggingface_dataset(
     dataset: DatasetEntry,
     *,
     runtime_root: Path,
-    acknowledge_restricted_research: bool = False,
+    restricted_terms_decision_sha256: str | None = None,
     timeout_seconds: float = 300.0,
 ) -> Path:
     """Download one authorized pinned HF selection into the external runtime plane."""
 
     assert_acquisition_authorized(
         dataset,
-        acknowledge_restricted_research=acknowledge_restricted_research,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
     )
     source = dataset.manifest_source
     if source.kind != "huggingface_revision" or source.download_base_url is None:
@@ -2007,7 +2048,7 @@ def acquire_huggingface_dataset(
             dataset,
             files,
             retrieved_at=datetime.now(UTC),
-            acknowledge_restricted_research=acknowledge_restricted_research,
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
         )
         (staging / "file_manifest.json").write_bytes(_canonical_json_bytes(file_manifest))
         (staging / "acquisition_manifest.json").write_bytes(
@@ -2029,14 +2070,14 @@ def acquire_direct_archive_dataset(
     dataset: DatasetEntry,
     *,
     runtime_root: Path,
-    acknowledge_restricted_research: bool = False,
+    restricted_terms_decision_sha256: str | None = None,
     timeout_seconds: float = 300.0,
 ) -> Path:
     """Download one authorized direct archive with a pre-pinned SHA256."""
 
     assert_acquisition_authorized(
         dataset,
-        acknowledge_restricted_research=acknowledge_restricted_research,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
     )
     source = dataset.manifest_source
     if (
@@ -2087,7 +2128,7 @@ def acquire_direct_archive_dataset(
                     dataset,
                     (expected,),
                     retrieved_at=datetime.now(UTC),
-                    acknowledge_restricted_research=acknowledge_restricted_research,
+                    restricted_terms_decision_sha256=restricted_terms_decision_sha256,
                 )
             )
         )
@@ -2107,7 +2148,7 @@ def acquire_dataset(
     dataset: DatasetEntry,
     *,
     runtime_root: Path,
-    acknowledge_restricted_research: bool = False,
+    restricted_terms_decision_sha256: str | None = None,
     timeout_seconds: float = 300.0,
 ) -> Path:
     if dataset.dataset_id == "doclaynet":
@@ -2124,13 +2165,13 @@ def acquire_dataset(
         return acquire_huggingface_dataset(
             dataset,
             runtime_root=runtime_root,
-            acknowledge_restricted_research=acknowledge_restricted_research,
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
             timeout_seconds=timeout_seconds,
         )
     return acquire_direct_archive_dataset(
         dataset,
         runtime_root=runtime_root,
-        acknowledge_restricted_research=acknowledge_restricted_research,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
         timeout_seconds=timeout_seconds,
     )
 
@@ -2275,6 +2316,7 @@ __all__ = [
     "DOCLAYNET_SOURCE_URL_V1",
     "OMNIDOCBENCH_EFFECTIVE_LICENSE_ID",
     "OMNIDOCBENCH_METADATA_API_URL",
+    "OMNIDOCBENCH_METADATA_CARD_DATA_STATUS",
     "OMNIDOCBENCH_REPOSITORY_ID",
     "OMNIDOCBENCH_REQUIRED_NOTICE_FRAGMENTS",
     "OMNIDOCBENCH_REVISION",

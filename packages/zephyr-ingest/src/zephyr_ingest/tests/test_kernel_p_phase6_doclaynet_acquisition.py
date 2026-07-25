@@ -187,9 +187,9 @@ def _allow_synthetic_doclaynet_dataset(
 def _allow_synthetic_acquisition(
     dataset: DatasetEntry,
     *,
-    acknowledge_restricted_research: bool = False,
+    restricted_terms_decision_sha256: str | None = None,
 ) -> None:
-    del dataset, acknowledge_restricted_research
+    del dataset, restricted_terms_decision_sha256
 
 
 def _allow_synthetic_source_binding(dataset: DatasetEntry) -> None:

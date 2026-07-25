@@ -123,19 +123,19 @@ def _runtime_root(args: argparse.Namespace) -> Path:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        acknowledge_restricted_research = False
+        restricted_terms_decision_sha256: str | None = None
         if isinstance(args.acknowledge_restricted_research, str):
             if args.acquire != "omnidocbench":
                 raise Data01ValidationError(
                     "OmniDocBench terms acknowledgement is valid only with --acquire omnidocbench"
                 )
             validate_omnidocbench_terms_acknowledgement_v1(args.acknowledge_restricted_research)
-            acknowledge_restricted_research = True
+            restricted_terms_decision_sha256 = args.acknowledge_restricted_research
         registry_path = args.registry.resolve()
         registry = load_data01_registry(registry_path)
         plan = build_acquisition_plan(
             registry,
-            acknowledge_restricted_research=acknowledge_restricted_research,
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
         )
         upstream_results: dict[str, object] = {}
         omnidocbench_terms_verification: dict[str, object] | None = None
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
                 acquire_dataset(
                     dataset,
                     runtime_root=_runtime_root(args),
-                    acknowledge_restricted_research=acknowledge_restricted_research,
+                    restricted_terms_decision_sha256=restricted_terms_decision_sha256,
                 )
             )
         doclaynet_observation: dict[str, object] | None = None
