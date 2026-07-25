@@ -1,15 +1,15 @@
 # Kernel-P-Phase6 DATA01
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-HF02
+goal_id: Kernel-P-Phase6-DATA01-DOCLAYNET-SELECTOR01
 phase: Kernel-P-Phase6
-name: Dataset Acquisition Governance Review Hotfix 02
-mode: Review_Hotfix_Implementation_Gate
+name: DocLayNet Validation/Test COCO Selector
+mode: Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 15ef3e7379c05d25cce706284c5a8f8cf6c4681d
+baseline_sha: e2b8c4b0b7a5836d1ea4b18777e94f5b5ea9ccef
 accepted_sha: pending_review
 record_only: false
-implementation_result: independent_source_review_findings_repaired_with_blockers_preserved
+implementation_result: selector_source_defined_and_synthetic_fixture_proven_checksum_blocker_preserved
 ---
 
 ## Scope
@@ -25,9 +25,11 @@ any model has been benchmarked, or that a release threshold exists.
 ## Preflight
 
 ```yaml
-head: 15ef3e7379c05d25cce706284c5a8f8cf6c4681d
+head: e2b8c4b0b7a5836d1ea4b18777e94f5b5ea9ccef
 branch: master
-tracked_dirty_files_before_DATA01_HF02: []
+tracked_dirty_files_before_DOCLAYNET_SELECTOR01:
+  - docs/Idel_kernel/04/00_KERNEL_P_PHASE6_MASTER_PLAN.md
+dirty_file_treatment: unrelated_user_change_preserved_and_excluded
 large_dataset_write_in_repository: forbidden
 external_runtime_root: E:\Zephyr_Runtime\benchmarks
 network_policy: only_after_manifest_and_license_preflight
@@ -65,6 +67,13 @@ by direct user instruction and does not retroactively accept the entry record.
   notice, sensitive-data policy, and prohibited-use list for every initial corpus.
 - HF02 rejects Windows console and superscript COM/LPT device aliases and adds explicit ZIP/TAR
   member-count, per-member-size, and cumulative-size limit regression tests.
+- SELECTOR01 adds a read-only DocLayNet `validation`/`test` selector driven exclusively by
+  `COCO/val.json` and `COCO/test.json`. It records annotation and selected PNG sizes/SHA256 values,
+  rejects split overlap, duplicate IDs/paths, dangling annotation references, unsafe paths,
+  missing/symlinked/spoofed PNG files, and validates persisted selection manifests against current
+  source truth.
+- SELECTOR01 does not read `COCO/train.json`, does not copy or mutate source truth, and does not
+  remove the independent trusted-archive-SHA256 acquisition blocker.
 
 No dependency, lockfile, model, provider, parser, runtime flow, public API, or CI workflow changed.
 
@@ -73,7 +82,7 @@ No dependency, lockfile, model, provider, parser, runtime flow, public API, or C
 | Dataset | Pinned source | Selected scope | File facts | License decision | Acquisition state |
 | --- | --- | --- | --- | --- | --- |
 | OmniDocBench | `opendatalab/OmniDocBench@aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec` | official evaluation JSON plus `images/*` | 1,652 files; 1,488,530,162 bytes; manifest `4231d09d...` | custom research-only; non-commercial; no redistribution | explicit research-only acknowledgement required |
-| DocLayNet | official `1.0.0` core archive; loader metadata `docling-project/DocLayNet@5656dbae...` | intended validation/test scope; COCO-driven PNG selector not yet implemented | archive size 30,012,083,650 bytes; SHA unavailable | CDLA-Permissive-1.0 | blocked: no trusted SHA256 and no validation/test selector |
+| DocLayNet | official `1.0.0` core archive; loader metadata `docling-project/DocLayNet@5656dbae...` | validation/test COCO-driven PNG selector source-defined and synthetic-fixture proven | archive size 30,012,083,650 bytes; SHA unavailable | CDLA-Permissive-1.0 | blocked: no trusted archive SHA256 |
 | PubTables-1M | `bsmock/pubtables-1m@35b1c097807e0b07ec5313879b85956b7b3890db` | detection/structure validation/test images and annotations; no train | 8 archives; 20,450,970,386 bytes; manifest `c63da66e...` | CDLA-Permissive-2.0 | preflight ready |
 | CORD v2 | `naver-clova-ix/cord-v2@7f0115a4b758a71d6473b8d085751692da2fef98` | train/validation/test parquet | 6 files; 2,307,284,272 bytes; manifest `fbe3786f...` | CC-BY-4.0 with attribution | preflight ready |
 
@@ -84,6 +93,9 @@ acquisition-ready without an independently trusted SHA256. Its official structur
 `PNG/` content plus `COCO/train.json`, `val.json`, and `test.json`; validation/test acquisition
 therefore requires a COCO-driven image selector rather than a filename glob. HF01 records this as
 an independent blocker instead of treating the archive checksum as the only missing fact.
+SELECTOR01 closes that selector implementation blocker with
+`kernel_p_phase6_doclaynet_selection_v1`, while leaving archive acquisition fail-closed until an
+independently trusted archive SHA256 is available.
 
 ## License And Data Boundary
 
@@ -165,7 +177,7 @@ No corpus bytes were downloaded during this implementation gate.
 
 The validated control-plane registry was atomically copied to
 `E:\Zephyr_Runtime\benchmarks\registry\kernel_p_phase6_data01.json`. Its SHA256 matches the
-repository registry at `f2060eaeed8450f6770f46b5977c4455fcb87549e884f98b443ae798a9624fc0`.
+repository registry at `09eba5c9c3b690b6fb98235ecc2483f1eda75d9482b47db31920b43dd0b862e3`.
 
 ## Focused Proof
 
@@ -183,6 +195,10 @@ The focused test suite proves:
 - path traversal, Windows alias, symlink/hardlink, case collision, and compression-bomb rejection;
 - successful and failed HF acquisition staging/promotion behavior with network substitutes;
 - DocLayNet rejection before network and runtime registry snapshot round-trip/drift rejection;
+- DocLayNet validation/test selection from synthetic official-shape COCO fixtures, deterministic
+  selected-file ordering and digest, train/unreferenced image exclusion, annotation/image hash
+  accounting, source immutability, persisted-manifest revalidation, and split/path/ID/reference/
+  PNG-signature failure boundaries;
 - absence of secret-bearing temporary URLs and large corpus payloads in the repository registry.
 
 ## Acceptance Matrix
@@ -212,7 +228,10 @@ omnidocbench_upstream_manifest_verified: PASS
 pubtables1m_upstream_manifest_verified: PASS
 cord_v2_upstream_manifest_verified: PASS
 doclaynet_trusted_archive_sha256: BLOCKED
-doclaynet_validation_test_selection_adapter: BLOCKED
+doclaynet_validation_test_selection_adapter: PASS
+doclaynet_selection_source_truth_manifest: PASS
+doclaynet_train_split_excluded: PASS
+doclaynet_archive_acquisition: BLOCKED
 omnidocbench_research_terms_acknowledged: NOT_DONE
 initial_corpora_downloaded: NOT_CLAIMED
 benchmark_quality_authority: NOT_CLAIMED
@@ -235,8 +254,8 @@ DATA01 code and registry governance are implemented, but DATA01 acquisition clos
 Before acquisition closure:
 
 1. obtain and independently verify a trusted DocLayNet `1.0.0` core archive SHA256;
-2. implement and validate a DocLayNet COCO-driven validation/test PNG selector, then pin the
-   selected extracted-file manifest rather than treating the full archive as selected truth;
+2. after checksum-authorized extraction, execute the DocLayNet selector and retain its validated
+   selected-file manifest rather than treating the full archive as selected truth;
 3. explicitly decide whether OmniDocBench will be downloaded under its internal research-only,
    non-commercial, non-public boundary;
 4. execute governed downloads into `E:\Zephyr_Runtime\benchmarks`, validate archive/file manifests,

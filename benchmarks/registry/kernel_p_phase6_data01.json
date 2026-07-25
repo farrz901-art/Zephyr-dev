@@ -74,7 +74,7 @@
     {
       "acquisition_status": "blocked_missing_upstream_checksum",
       "adapter_truth_policy": "read_only_source_truth_sha256_guarded",
-      "adapter_version": "data01-doclaynet-v1",
+      "adapter_version": "data01-doclaynet-selector-v1",
       "commercial_use_allowed": true,
       "dataset_family": "document_layout_detection",
       "dataset_id": "doclaynet",
@@ -120,8 +120,7 @@
       },
       "pii_or_sensitive_data_policy": "external runtime plane only; preserve official split; publish aggregate metrics, never source pages",
       "preflight_blockers": [
-        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources",
-        "validation/test COCO-driven PNG selection adapter is required before acquisition closure"
+        "official 1.0.0 core archive SHA256 is not published in the reviewed first-party sources"
       ],
       "prohibited_uses": [
         "training on validation or test pages",

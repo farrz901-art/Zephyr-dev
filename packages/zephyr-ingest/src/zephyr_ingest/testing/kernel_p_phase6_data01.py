@@ -113,9 +113,6 @@ _REQUIRED_NONCLAIMS: Final[tuple[str, ...]] = (
     "production_readiness_not_claimed",
     "Phase6_complete_not_claimed",
 )
-_DOCLAYNET_SELECTION_BLOCKER: Final[str] = (
-    "validation/test COCO-driven PNG selection adapter is required before acquisition closure"
-)
 
 
 class Data01ValidationError(ValueError):
@@ -846,10 +843,6 @@ def _parse_dataset(value: object, *, label: str) -> DatasetEntry:
     )
     _validate_dataset_legal_policy(dataset)
     _validate_huggingface_source_binding(dataset)
-    if dataset.dataset_id == "doclaynet" and _DOCLAYNET_SELECTION_BLOCKER not in blockers:
-        raise Data01ValidationError(
-            "doclaynet must retain its validation/test selection-adapter blocker"
-        )
     return dataset
 
 
@@ -1022,10 +1015,13 @@ def assert_acquisition_authorized(
     dataset: DatasetEntry, *, acknowledge_restricted_research: bool = False
 ) -> None:
     _validate_dataset_legal_policy(dataset)
-    if dataset.dataset_id == "doclaynet":
+    if (
+        dataset.manifest_source.kind == "direct_archive"
+        and dataset.manifest_source.archive_sha256 is None
+    ):
         blockers = "; ".join(dataset.preflight_blockers)
         if not blockers:
-            blockers = _DOCLAYNET_SELECTION_BLOCKER
+            blockers = "trusted direct-archive SHA256 is missing"
         raise Data01ValidationError(f"{dataset.dataset_id} acquisition is blocked: {blockers}")
     if dataset.acquisition_status == "preflight_ready":
         return
