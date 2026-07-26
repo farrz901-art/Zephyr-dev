@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-MIG01-TRUST-INVENTORY-RECONCILIATION01
 phase: Kernel-P-Phase6
 name: MIG01 Trust Inventory Reconciliation
 mode: Record_And_Source_Truth_Reconciliation
-status: implemented_pending_review
+status: accepted
 baseline_sha: fe316862aad697e1a7618b6fe83d353a53ee603c
-accepted_sha: pending_review
+accepted_sha: db2b24cf175dcf81e7544995f8752a987159d70f
 record_only: false
 ---
 
@@ -64,12 +64,13 @@ status_counts:
 
 ## Verification
 
-Required verification:
+Accepted verification:
 
-- MIG01 focused tests pass.
-- The MIG01 inventory CLI reports the accepted count, digest, and status counts.
-- Repository static checks pass.
-- Repository tests pass.
+- Independent source review found no source defect requiring a hotfix.
+- MIG01 focused tests passed with 317 passed and 2 skipped.
+- The MIG01 inventory CLI reported the accepted count, digest, and status counts.
+- Repository static checks passed through `make check`.
+- Repository tests passed through `make test` with 8228 passed and 25 skipped.
 - The reconciliation record itself adds no deprecated route-namespace reference.
 - The unrelated pre-existing edit to the Phase6 master plan remains unmodified and unstaged.
 
@@ -92,5 +93,4 @@ benchmark_authority: NOT_CLAIMED
 
 ## Next Boundary
 
-An independent source review must confirm the reconciliation before record acceptance. DATA01 final
-closeout remains a later gate.
+The trust-inventory reconciliation is accepted. DATA01 final closeout remains a later gate.
