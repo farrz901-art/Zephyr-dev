@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-CORDV2-ACQUISITION01
 phase: Kernel-P-Phase6
 name: CORD v2 Controlled Acquisition
 mode: Dataset_Acquisition_And_Offline_Verification_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: ac9f46a5481c340d79d7ac0cda60cd09fcc648b9
-accepted_sha: pending_review
+accepted_sha: c6e6690f882b8ad3c3080acd742680e377ccb92f
 record_only: false
 ---
 
@@ -223,8 +223,7 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-This record remains `implemented_pending_review`. The next step is an independent source review of
-CORD trusted authority binding, exact selection, failure cleanup, control-manifest integrity,
-offline verification, attribution, sensitive-data handling, and nonclaim boundaries. Record
-acceptance may follow only after that review. DATA01 final closeout additionally requires the
+This gate is accepted after independent source review confirmed CORD trusted authority binding,
+exact selection, failure cleanup, control-manifest integrity, offline verification, attribution,
+sensitive-data handling, and nonclaim boundaries. DATA01 final closeout additionally requires the
 separate MIG01 trust-inventory reconciliation.
