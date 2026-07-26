@@ -22,6 +22,7 @@ from zephyr_ingest.testing import kernel_p_phase6_doclaynet_acquisition as acqui
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
     DATA01_EXTERNAL_RUNTIME_ROOT,
+    OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH,
     OMNIDOCBENCH_EFFECTIVE_LICENSE_ID,
     OMNIDOCBENCH_METADATA_API_URL,
     OMNIDOCBENCH_METADATA_CARD_DATA_STATUS,
@@ -42,6 +43,7 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     build_acquisition_plan,
     build_file_manifest_payload,
     build_huggingface_file_manifest,
+    build_omnidocbench_acquisition_receipt_payload_v1,
     extract_archive_safely,
     inspect_archive_safely,
     load_data01_registry,
@@ -84,6 +86,35 @@ class _RemoteFileDownloader(Protocol):
 
 def _remote_file(path: str, content: bytes) -> RemoteFile:
     return RemoteFile(path=path, size=len(content), sha256=hashlib.sha256(content).hexdigest())
+
+
+def _write_omnidocbench_acquisition_receipt(
+    path: Path,
+    *,
+    dataset: DatasetEntry,
+    files: tuple[RemoteFile, ...],
+    destination: Path,
+    terms_sha256: str,
+) -> Path:
+    file_manifest_bytes = (destination / "file_manifest.json").read_bytes()
+    acquisition_manifest_bytes = (destination / "acquisition_manifest.json").read_bytes()
+    acquisition = cast(
+        "dict[str, object]",
+        json.loads(acquisition_manifest_bytes),
+    )
+    receipt = build_omnidocbench_acquisition_receipt_payload_v1(
+        dataset,
+        files,
+        retrieved_at=cast("str", acquisition["retrieved_at"]),
+        file_manifest_bytes=file_manifest_bytes,
+        acquisition_manifest_bytes=acquisition_manifest_bytes,
+        restricted_terms_decision_sha256=terms_sha256,
+    )
+    path.write_text(
+        json.dumps(receipt, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 def _write_zip(path: Path, entries: dict[str, bytes]) -> None:
@@ -1071,7 +1102,11 @@ def test_safe_tar_extraction_preserves_only_regular_files(tmp_path: Path) -> Non
 
 
 def test_registry_control_plane_contains_no_large_data_or_secret_url() -> None:
-    registry_bytes = DATA01_DEFAULT_REGISTRY_PATH.read_bytes()
+    registry_files = (
+        DATA01_DEFAULT_REGISTRY_PATH,
+        OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH,
+    )
+    registry_bytes = b"\n".join(path.read_bytes() for path in registry_files)
     registry_text = registry_bytes.decode("utf-8").casefold()
 
     assert len(registry_bytes) < 100_000
@@ -1414,6 +1449,14 @@ def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms
         runtime_root=tmp_path,
         restricted_terms_decision_sha256=terms_sha256,
     )
+    receipt_path = _write_omnidocbench_acquisition_receipt(
+        tmp_path / "omnidocbench_acquisition_receipt.json",
+        dataset=dataset,
+        files=(remote_file,),
+        destination=destination,
+        terms_sha256=terms_sha256,
+    )
+    monkeypatch.setattr(data01, "OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH", receipt_path)
     verification = verify_acquired_dataset_v1(
         dataset,
         runtime_root=tmp_path,
@@ -1430,7 +1473,7 @@ def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms
     assert acquisition["redistribution_allowed"] is False
     assert acquisition["public_artifact_allowed"] is False
     assert verification == {
-        "schema_version": "kernel_p_phase6_data01_acquired_verification_v1",
+        "schema_version": "kernel_p_phase6_data01_acquired_verification_v2",
         "dataset_id": "omnidocbench",
         "revision_or_release": OMNIDOCBENCH_REVISION,
         "destination": str(destination),
@@ -1443,6 +1486,8 @@ def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms
         "acquisition_manifest_sha256": hashlib.sha256(
             (destination / "acquisition_manifest.json").read_bytes()
         ).hexdigest(),
+        "acquisition_receipt_sha256": hashlib.sha256(receipt_path.read_bytes()).hexdigest(),
+        "control_snapshot_consistent": True,
         "restricted_terms_decision_sha256": terms_sha256,
         "public_artifact_allowed": False,
         "quality_authority_claimed": False,
@@ -1504,6 +1549,14 @@ def test_omnidocbench_offline_verification_rejects_truth_or_policy_tamper(
         json.dumps(acquisition, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    receipt_path = _write_omnidocbench_acquisition_receipt(
+        tmp_path / "omnidocbench_acquisition_receipt.json",
+        dataset=dataset,
+        files=(remote_file,),
+        destination=destination,
+        terms_sha256=terms_sha256,
+    )
+    monkeypatch.setattr(data01, "OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH", receipt_path)
     (destination / remote_file.path).write_bytes(b"other")
     with pytest.raises(Data01ValidationError, match="hash/size drift"):
         verify_acquired_dataset_v1(
@@ -1511,6 +1564,158 @@ def test_omnidocbench_offline_verification_rejects_truth_or_policy_tamper(
             runtime_root=tmp_path,
             restricted_terms_decision_sha256=terms_sha256,
         )
+
+
+def test_omnidocbench_receipt_rejects_retrieved_at_tamper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"truth"
+    remote_file = _remote_file("OmniDocBench.json", content)
+    dataset = replace(
+        load_data01_registry().by_id("omnidocbench"),
+        expected_file_count=1,
+        expected_size_bytes=remote_file.size,
+        file_manifest_sha256=remote_manifest_sha256((remote_file,)),
+        external_relative_path=f"omnidocbench/{OMNIDOCBENCH_REVISION}-receipt-test",
+    )
+    terms_sha256 = omnidocbench_terms_decision_sha256_v1()
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    destination = tmp_path / dataset.external_relative_path
+    destination.mkdir(parents=True)
+    (destination / remote_file.path).write_bytes(content)
+    (destination / "file_manifest.json").write_text(
+        json.dumps(
+            build_file_manifest_payload(dataset, (remote_file,)),
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    acquisition_payload = build_acquisition_manifest_payload(
+        dataset,
+        (remote_file,),
+        retrieved_at=datetime(2026, 7, 25, tzinfo=UTC),
+        restricted_terms_decision_sha256=terms_sha256,
+    )
+    acquisition_path = destination / "acquisition_manifest.json"
+    acquisition_path.write_text(
+        json.dumps(acquisition_payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    receipt_path = _write_omnidocbench_acquisition_receipt(
+        tmp_path / "omnidocbench_acquisition_receipt.json",
+        dataset=dataset,
+        files=(remote_file,),
+        destination=destination,
+        terms_sha256=terms_sha256,
+    )
+    monkeypatch.setattr(data01, "OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH", receipt_path)
+
+    acquisition_payload["retrieved_at"] = "2037-01-01T00:00:00Z"
+    acquisition_path.write_text(
+        json.dumps(acquisition_payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(Data01ValidationError, match="acquisition receipt drifted"):
+        verify_acquired_dataset_v1(
+            dataset,
+            runtime_root=tmp_path,
+            restricted_terms_decision_sha256=terms_sha256,
+        )
+
+
+def test_omnidocbench_verifier_detects_control_manifest_change_during_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"truth"
+    remote_file = _remote_file("OmniDocBench.json", content)
+    dataset = replace(
+        load_data01_registry().by_id("omnidocbench"),
+        expected_file_count=1,
+        expected_size_bytes=remote_file.size,
+        file_manifest_sha256=remote_manifest_sha256((remote_file,)),
+        external_relative_path=f"omnidocbench/{OMNIDOCBENCH_REVISION}-snapshot-test",
+    )
+    terms_sha256 = omnidocbench_terms_decision_sha256_v1()
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    destination = tmp_path / dataset.external_relative_path
+    destination.mkdir(parents=True)
+    (destination / remote_file.path).write_bytes(content)
+    (destination / "file_manifest.json").write_text(
+        json.dumps(
+            build_file_manifest_payload(dataset, (remote_file,)),
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    acquisition_path = destination / "acquisition_manifest.json"
+    acquisition_path.write_text(
+        json.dumps(
+            build_acquisition_manifest_payload(
+                dataset,
+                (remote_file,),
+                retrieved_at=datetime(2026, 7, 25, tzinfo=UTC),
+                restricted_terms_decision_sha256=terms_sha256,
+            ),
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    receipt_path = _write_omnidocbench_acquisition_receipt(
+        tmp_path / "omnidocbench_acquisition_receipt.json",
+        dataset=dataset,
+        files=(remote_file,),
+        destination=destination,
+        terms_sha256=terms_sha256,
+    )
+    monkeypatch.setattr(data01, "OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH", receipt_path)
+    original_validate = data01.validate_acquired_files
+
+    def validate_then_mutate(
+        root: Path,
+        files: tuple[RemoteFile, ...],
+        *,
+        allowed_control_files: frozenset[str] = frozenset(),
+    ) -> None:
+        original_validate(
+            root,
+            files,
+            allowed_control_files=allowed_control_files,
+        )
+        acquisition_path.write_bytes(acquisition_path.read_bytes() + b" ")
+
+    monkeypatch.setattr(data01, "validate_acquired_files", validate_then_mutate)
+    with pytest.raises(Data01ValidationError, match="control manifest changed"):
+        verify_acquired_dataset_v1(
+            dataset,
+            runtime_root=tmp_path,
+            restricted_terms_decision_sha256=terms_sha256,
+        )
+
+
+def test_hash_file_rejects_declared_size_drift_before_hashing(tmp_path: Path) -> None:
+    path = tmp_path / "oversized.bin"
+    path.write_bytes(b"too-large")
+
+    with pytest.raises(Data01ValidationError, match="acquired file size drift"):
+        data01.hash_file(path, expected_size=1)
 
 
 def test_doclaynet_missing_or_drifted_checksum_remains_blocked_before_network(

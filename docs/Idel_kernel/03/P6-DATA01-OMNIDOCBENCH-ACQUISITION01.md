@@ -1,12 +1,12 @@
-# Kernel-P-Phase6 DATA01 OmniDocBench Controlled Acquisition
+# Kernel-P-Phase6 DATA01 OmniDocBench Acquisition Verification HF01
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01
+goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01-HF01
 phase: Kernel-P-Phase6
-name: OmniDocBench Controlled External-Runtime Acquisition
-mode: Dataset_Acquisition_And_Immutable_Manifest_Gate
+name: OmniDocBench Immutable Receipt And Snapshot Verification Hotfix
+mode: Dataset_Acquisition_Immutable_Receipt_Hotfix
 status: implemented_pending_review
-baseline_sha: 602a930f6533cb061faf1ce118498af7725f4792
+baseline_sha: 46903e4ba7d9a720a721e065d61fa55aa2c64ff6
 accepted_sha: pending_review
 record_only: false
 ---
@@ -76,6 +76,24 @@ The new offline verifier:
 - recomputes SHA256 for every selected file;
 - reports control-manifest hashes without claiming benchmark quality authority.
 
+HF01 hardens the verifier against self-consistent control-plane tampering and unstable reads:
+
+- a repository-owned acquisition receipt binds the original acquisition timestamp, immutable
+  revision, selected corpus aggregate hash, both exact control-manifest byte hashes, terms-decision
+  SHA256, and non-public legal policy;
+- the production verifier always uses the fixed repository receipt path; callers cannot inject an
+  alternate trust anchor;
+- control manifests are parsed and hashed from the same bounded byte snapshot;
+- both control manifests and the receipt are re-read after corpus validation and must remain
+  byte-identical for the duration of verification;
+- every corpus file is opened with path/handle identity checks and its declared size is checked
+  before bulk hashing;
+- hashing reads no more than the declared size plus one byte and rejects size, identity, or file
+  metadata drift.
+
+The receipt contains hashes and acquisition policy only. It contains no corpus page, annotation,
+selected-file path list, secret, signed URL, or restricted source payload.
+
 The CLI exposes this verifier through:
 
 ```text
@@ -99,6 +117,10 @@ control_files:
   acquisition_manifest.json:
     bytes: 2351
     sha256: c6c4a9ca02743eef2bda35cf0d9a2a36edc0322e556772116f688bb2de821a89
+repository_control_plane:
+  acquisition_receipt:
+    path: benchmarks/registry/kernel_p_phase6_omnidocbench_acquisition_receipt.json
+    sha256: 5774b4b2f68da50aaaef64a61b13a05605588014944bc8488edafcdd688147d8
 ```
 
 The first network run encountered a transient image download failure. It promoted no destination
@@ -113,27 +135,32 @@ written into the repository.
 The promoted destination was revalidated in a separate no-network command after acquisition:
 
 ```yaml
-schema_version: kernel_p_phase6_data01_acquired_verification_v1
+schema_version: kernel_p_phase6_data01_acquired_verification_v2
 dataset_id: omnidocbench
 revision_or_release: aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec
 file_count: 1652
 size_bytes: 1488530162
 file_manifest_sha256: 4231d09d30226f7669cf1ea3e6a4eed5416f19bfdf0952e41eb84c1ffa105b00
+file_manifest_control_sha256: d3445674f994e0bd15fd0e65d843e0224724bc1e2729ff59b4325c55b2ee56ef
+acquisition_manifest_sha256: c6c4a9ca02743eef2bda35cf0d9a2a36edc0322e556772116f688bb2de821a89
+acquisition_receipt_sha256: 5774b4b2f68da50aaaef64a61b13a05605588014944bc8488edafcdd688147d8
+control_snapshot_consistent: true
 restricted_terms_decision_sha256: 82824f2cc4782d56bc953e8bcd5defdec7a1d3933b06a00f09f92ad56f8c341e
 public_artifact_allowed: false
 quality_authority_claimed: false
 ```
 
 The verifier recomputed all selected file hashes from the promoted destination rather than relying
-on the acquisition process return value.
+on the acquisition process return value. The run was offline and read the fixed repository receipt
+as its acquisition trust anchor.
 
 ## Test And Check Evidence
 
 ```yaml
 focused_pytest:
   path: packages/zephyr-ingest/src/zephyr_ingest/tests/test_kernel_p_phase6_data01.py
-  result: 81_passed_2_skipped
-focused_DATA01_and_DocLayNet_regression: 101_passed_3_skipped
+  result: 84_passed_2_skipped
+focused_DATA01_and_DocLayNet_regression: 124_passed_4_skipped
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
@@ -145,8 +172,9 @@ offline_promoted_dataset_revalidation: PASS
 
 Focused tests cover restricted-terms propagation, acquisition manifest policy, atomic no-promotion
 on failure, bounded transient retry, retry exhaustion cleanup, offline full-manifest verification,
-truth-file tamper rejection, legal-policy tamper rejection, CLI action isolation, and read-only
-verification dispatch.
+truth-file tamper rejection, legal-policy tamper rejection, acquisition timestamp tamper rejection,
+control-manifest mutation during verification, declared-size rejection before bulk hashing, CLI
+action isolation, and read-only verification dispatch.
 
 Repository-wide gates were also executed:
 
@@ -197,6 +225,11 @@ transient_download_retry_bounded: PASS
 retry_exhaustion_fails_closed: PASS
 offline_revalidation_available: PASS
 offline_promoted_dataset_revalidation_passed: PASS
+repository_acquisition_receipt_bound: PASS
+caller_supplied_trust_anchor_forbidden: PASS
+retrieved_at_tamper_rejected: PASS
+control_manifest_snapshot_consistent: PASS
+oversized_file_rejected_before_bulk_hash: PASS
 restricted_source_artifacts_not_in_repository: PASS
 commercial_use_not_claimed: PASS
 redistribution_not_claimed: PASS
@@ -217,8 +250,9 @@ production_readiness_not_claimed: PASS
 
 ## Next Boundary
 
-An independent source review must verify the retry classification, partial-file cleanup, bounded
-manifest reader, offline verifier, real external-runtime manifests, terms-decision binding, and
+An independent HF01 source review must verify the fixed receipt trust boundary, same-snapshot
+control parsing and hashing, post-validation snapshot checks, path/handle identity checks,
+declared-size bounded hashing, real external-runtime verification, terms-decision binding, and
 non-public policy before record acceptance.
 
 After acceptance, DATA01 should continue with the remaining required initial corpora and immutable

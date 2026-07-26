@@ -26,7 +26,7 @@ DATA01_REGISTRY_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_registry_v1
 DATA01_FILE_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_files_v1"
 DATA01_ACQUISITION_MANIFEST_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_acquisition_v3"
 DATA01_ACQUIRED_VERIFICATION_SCHEMA_VERSION: Final[str] = (
-    "kernel_p_phase6_data01_acquired_verification_v1"
+    "kernel_p_phase6_data01_acquired_verification_v2"
 )
 DATA01_DEFAULT_REGISTRY_PATH: Final[Path] = (
     Path(__file__).resolve().parents[5] / "benchmarks" / "registry" / "kernel_p_phase6_data01.json"
@@ -40,6 +40,16 @@ OMNIDOCBENCH_TERMS_DECISION_PATH: Final[Path] = (
     / "benchmarks"
     / "registry"
     / "kernel_p_phase6_omnidocbench_terms.json"
+)
+OMNIDOCBENCH_ACQUISITION_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01"
+OMNIDOCBENCH_ACQUISITION_RECEIPT_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_omnidocbench_acquisition_receipt_v1"
+)
+OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[5]
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_omnidocbench_acquisition_receipt.json"
 )
 OMNIDOCBENCH_REPOSITORY_ID: Final[str] = "opendatalab/OmniDocBench"
 OMNIDOCBENCH_REVISION: Final[str] = "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec"
@@ -460,17 +470,44 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
+def _assert_open_file_path_identity(
+    path: Path,
+    *,
+    opened_stat: os.stat_result,
+    label: str,
+) -> None:
+    try:
+        path_stat = path.lstat()
+    except OSError as exc:
+        raise Data01ValidationError(f"{label} path identity cannot be inspected: {path}") from exc
+    if (
+        _is_link_like(path)
+        or not stat.S_ISREG(path_stat.st_mode)
+        or not os.path.samestat(path_stat, opened_stat)
+    ):
+        raise Data01ValidationError(f"{label} path identity drifted: {path}")
+
+
+def _stable_stat_facts(value: os.stat_result) -> tuple[int, int, int, int]:
+    return (value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_ino)
+
+
 def _read_bounded_file_bytes(path: Path, *, label: str, max_bytes: int) -> bytes:
     if _is_link_like(path):
         raise Data01ValidationError(f"{label} must not be a symlink or junction: {path}")
     try:
         with path.open("rb") as stream:
-            file_stat = os.fstat(stream.fileno())
-            if not stat.S_ISREG(file_stat.st_mode):
+            opened_stat = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_stat.st_mode):
                 raise Data01ValidationError(f"{label} must be a regular file: {path}")
-            if file_stat.st_size > max_bytes:
+            _assert_open_file_path_identity(path, opened_stat=opened_stat, label=label)
+            if opened_stat.st_size > max_bytes:
                 raise Data01ValidationError(f"{label} exceeds {max_bytes} bytes")
             raw = stream.read(max_bytes + 1)
+            final_stat = os.fstat(stream.fileno())
+            if _stable_stat_facts(final_stat) != _stable_stat_facts(opened_stat):
+                raise Data01ValidationError(f"{label} changed while being read: {path}")
+            _assert_open_file_path_identity(path, opened_stat=final_stat, label=label)
     except OSError as exc:
         raise Data01ValidationError(f"{label} cannot be read: {path}") from exc
     if len(raw) > max_bytes:
@@ -858,6 +895,78 @@ def validate_omnidocbench_terms_acknowledgement_v1(
             "OmniDocBench acknowledgement does not match the current terms decision"
         )
     return decision
+
+
+def build_omnidocbench_acquisition_receipt_payload_v1(
+    dataset: DatasetEntry,
+    files: Sequence[RemoteFile],
+    *,
+    retrieved_at: str,
+    file_manifest_bytes: bytes,
+    acquisition_manifest_bytes: bytes,
+    restricted_terms_decision_sha256: str,
+) -> dict[str, object]:
+    if dataset.dataset_id != "omnidocbench":
+        raise Data01ValidationError("OmniDocBench acquisition receipt has the wrong dataset")
+    assert_acquisition_authorized(
+        dataset,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
+    validate_declared_file_manifest(dataset, files)
+    canonical_retrieved_at = _validate_iso_timestamp(
+        retrieved_at,
+        label="OmniDocBench acquisition receipt.retrieved_at",
+    )
+    return {
+        "schema_version": OMNIDOCBENCH_ACQUISITION_RECEIPT_SCHEMA_VERSION,
+        "gate_id": OMNIDOCBENCH_ACQUISITION_GATE_ID,
+        "dataset_id": dataset.dataset_id,
+        "revision_or_release": dataset.revision_or_release,
+        "external_relative_path": dataset.external_relative_path,
+        "retrieved_at": canonical_retrieved_at,
+        "file_count": len(files),
+        "size_bytes": sum(item.size for item in files),
+        "file_manifest_sha256": remote_manifest_sha256(files),
+        "file_manifest_control_sha256": hashlib.sha256(file_manifest_bytes).hexdigest(),
+        "acquisition_manifest_sha256": hashlib.sha256(acquisition_manifest_bytes).hexdigest(),
+        "restricted_terms_decision_sha256": restricted_terms_decision_sha256,
+        "commercial_use_allowed": dataset.commercial_use_allowed,
+        "redistribution_allowed": dataset.redistribution_allowed,
+        "public_artifact_allowed": dataset.public_artifact_allowed,
+        "quality_authority_claimed": False,
+    }
+
+
+def _load_omnidocbench_acquisition_receipt_v1(path: Path) -> tuple[dict[str, object], bytes]:
+    raw = _read_bounded_file_bytes(
+        path,
+        label="OmniDocBench acquisition receipt",
+        max_bytes=_MAX_REGISTRY_BYTES,
+    )
+    payload = _decode_json_object(raw, label="OmniDocBench acquisition receipt")
+    _expect_exact_keys(
+        payload,
+        expected={
+            "schema_version",
+            "gate_id",
+            "dataset_id",
+            "revision_or_release",
+            "external_relative_path",
+            "retrieved_at",
+            "file_count",
+            "size_bytes",
+            "file_manifest_sha256",
+            "file_manifest_control_sha256",
+            "acquisition_manifest_sha256",
+            "restricted_terms_decision_sha256",
+            "commercial_use_allowed",
+            "redistribution_allowed",
+            "public_artifact_allowed",
+            "quality_authority_claimed",
+        },
+        label="OmniDocBench acquisition receipt",
+    )
+    return payload, raw
 
 
 def _parse_archive_limits(value: object, *, label: str) -> ArchiveLimits | None:
@@ -1764,18 +1873,48 @@ def extract_archive_safely(
     return inspection
 
 
-def hash_file(path: Path) -> tuple[int, str]:
-    if _is_link_like(path) or not path.is_file():
+def hash_file(path: Path, *, expected_size: int | None = None) -> tuple[int, str]:
+    if expected_size is not None and expected_size < 0:
+        raise Data01ValidationError("expected acquired file size must be non-negative")
+    if _is_link_like(path):
         raise Data01ValidationError(f"expected a regular acquired file: {path.name}")
     digest = hashlib.sha256()
     size = 0
     try:
         with path.open("rb") as stream:
-            while chunk := stream.read(_COPY_CHUNK_BYTES):
+            opened_stat = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_stat.st_mode):
+                raise Data01ValidationError(f"expected a regular acquired file: {path.name}")
+            _assert_open_file_path_identity(
+                path,
+                opened_stat=opened_stat,
+                label="acquired file",
+            )
+            if expected_size is not None and opened_stat.st_size != expected_size:
+                raise Data01ValidationError(f"acquired file size drift: {path.name}")
+            while True:
+                read_size = _COPY_CHUNK_BYTES
+                if expected_size is not None:
+                    read_size = min(read_size, expected_size - size + 1)
+                chunk = stream.read(read_size)
+                if not chunk:
+                    break
                 size += len(chunk)
+                if expected_size is not None and size > expected_size:
+                    raise Data01ValidationError(f"acquired file size drift: {path.name}")
                 digest.update(chunk)
+            final_stat = os.fstat(stream.fileno())
+            if _stable_stat_facts(final_stat) != _stable_stat_facts(opened_stat):
+                raise Data01ValidationError(f"acquired file changed while hashing: {path.name}")
+            _assert_open_file_path_identity(
+                path,
+                opened_stat=final_stat,
+                label="acquired file",
+            )
     except OSError as exc:
         raise Data01ValidationError(f"cannot hash acquired file: {path.name}") from exc
+    if expected_size is not None and size != expected_size:
+        raise Data01ValidationError(f"acquired file size drift: {path.name}")
     return size, digest.hexdigest()
 
 
@@ -1818,7 +1957,10 @@ def validate_acquired_files(
         )
     for item in files:
         path = root.joinpath(*PurePosixPath(item.path).parts)
-        size, sha256 = hash_file(path)
+        try:
+            size, sha256 = hash_file(path, expected_size=item.size)
+        except Data01ValidationError as exc:
+            raise Data01ValidationError(f"acquired file hash/size drift: {item.path}") from exc
         if size != item.size or sha256 != item.sha256:
             raise Data01ValidationError(f"acquired file hash/size drift: {item.path}")
 
@@ -1827,12 +1969,13 @@ def _load_acquired_file_manifest(
     path: Path,
     *,
     dataset: DatasetEntry,
-) -> tuple[RemoteFile, ...]:
-    payload = _load_json_object(
+) -> tuple[tuple[RemoteFile, ...], bytes]:
+    raw = _read_bounded_file_bytes(
         path,
         label="DATA01 acquired file manifest",
         max_bytes=_MAX_REGISTRY_BYTES,
     )
+    payload = _decode_json_object(raw, label="DATA01 acquired file manifest")
     _expect_exact_keys(
         payload,
         expected={
@@ -1891,7 +2034,7 @@ def _load_acquired_file_manifest(
         raise Data01ValidationError(
             "DATA01 acquired file manifest drifted from the pinned registry"
         )
-    return parsed
+    return parsed, raw
 
 
 def verify_acquired_dataset_v1(
@@ -1913,11 +2056,18 @@ def verify_acquired_dataset_v1(
         )
     file_manifest_path = destination / "file_manifest.json"
     acquisition_manifest_path = destination / "acquisition_manifest.json"
-    files = _load_acquired_file_manifest(file_manifest_path, dataset=dataset)
-    acquisition = _load_json_object(
+    files, file_manifest_bytes = _load_acquired_file_manifest(
+        file_manifest_path,
+        dataset=dataset,
+    )
+    acquisition_manifest_bytes = _read_bounded_file_bytes(
         acquisition_manifest_path,
         label="DATA01 acquired acquisition manifest",
         max_bytes=_MAX_REGISTRY_BYTES,
+    )
+    acquisition = _decode_json_object(
+        acquisition_manifest_bytes,
+        label="DATA01 acquired acquisition manifest",
     )
     retrieved_at = _validate_iso_timestamp(
         acquisition.get("retrieved_at"),
@@ -1938,13 +2088,67 @@ def verify_acquired_dataset_v1(
         raise Data01ValidationError(
             "DATA01 acquired acquisition manifest drifted from registry or legal policy"
         )
+
+    acquisition_receipt_bytes: bytes | None = None
+    if dataset.dataset_id == "omnidocbench":
+        if restricted_terms_decision_sha256 is None:
+            raise Data01ValidationError(
+                "OmniDocBench verification requires the restricted terms decision SHA256"
+            )
+        resolved_receipt_path = OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH
+        receipt, acquisition_receipt_bytes = _load_omnidocbench_acquisition_receipt_v1(
+            resolved_receipt_path
+        )
+        expected_receipt = build_omnidocbench_acquisition_receipt_payload_v1(
+            dataset,
+            files,
+            retrieved_at=retrieved_at,
+            file_manifest_bytes=file_manifest_bytes,
+            acquisition_manifest_bytes=acquisition_manifest_bytes,
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+        )
+        if receipt != expected_receipt:
+            raise Data01ValidationError(
+                "OmniDocBench acquisition receipt drifted from the promoted corpus"
+            )
     validate_acquired_files(
         destination,
         files,
         allowed_control_files=frozenset({"acquisition_manifest.json", "file_manifest.json"}),
     )
-    _, file_manifest_control_sha256 = hash_file(file_manifest_path)
-    _, acquisition_manifest_sha256 = hash_file(acquisition_manifest_path)
+    if (
+        _read_bounded_file_bytes(
+            file_manifest_path,
+            label="DATA01 acquired file manifest",
+            max_bytes=_MAX_REGISTRY_BYTES,
+        )
+        != file_manifest_bytes
+        or _read_bounded_file_bytes(
+            acquisition_manifest_path,
+            label="DATA01 acquired acquisition manifest",
+            max_bytes=_MAX_REGISTRY_BYTES,
+        )
+        != acquisition_manifest_bytes
+    ):
+        raise Data01ValidationError("DATA01 control manifest changed during verification")
+    if acquisition_receipt_bytes is not None:
+        current_receipt_bytes = _read_bounded_file_bytes(
+            OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH,
+            label="OmniDocBench acquisition receipt",
+            max_bytes=_MAX_REGISTRY_BYTES,
+        )
+        if current_receipt_bytes != acquisition_receipt_bytes:
+            raise Data01ValidationError(
+                "OmniDocBench acquisition receipt changed during verification"
+            )
+
+    file_manifest_control_sha256 = hashlib.sha256(file_manifest_bytes).hexdigest()
+    acquisition_manifest_sha256 = hashlib.sha256(acquisition_manifest_bytes).hexdigest()
+    acquisition_receipt_sha256 = (
+        hashlib.sha256(acquisition_receipt_bytes).hexdigest()
+        if acquisition_receipt_bytes is not None
+        else None
+    )
     return {
         "schema_version": DATA01_ACQUIRED_VERIFICATION_SCHEMA_VERSION,
         "dataset_id": dataset.dataset_id,
@@ -1955,6 +2159,8 @@ def verify_acquired_dataset_v1(
         "file_manifest_sha256": remote_manifest_sha256(files),
         "file_manifest_control_sha256": file_manifest_control_sha256,
         "acquisition_manifest_sha256": acquisition_manifest_sha256,
+        "acquisition_receipt_sha256": acquisition_receipt_sha256,
+        "control_snapshot_consistent": True,
         "restricted_terms_decision_sha256": restricted_terms_decision_sha256,
         "public_artifact_allowed": dataset.public_artifact_allowed,
         "quality_authority_claimed": False,
@@ -2538,6 +2744,9 @@ __all__ = [
     "DOCLAYNET_SELECTOR_ADAPTER_VERSION",
     "DOCLAYNET_SOURCE_URL_V1",
     "OMNIDOCBENCH_EFFECTIVE_LICENSE_ID",
+    "OMNIDOCBENCH_ACQUISITION_GATE_ID",
+    "OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH",
+    "OMNIDOCBENCH_ACQUISITION_RECEIPT_SCHEMA_VERSION",
     "OMNIDOCBENCH_METADATA_API_URL",
     "OMNIDOCBENCH_METADATA_CARD_DATA_STATUS",
     "OMNIDOCBENCH_REPOSITORY_ID",
@@ -2563,6 +2772,7 @@ __all__ = [
     "build_acquisition_plan",
     "build_file_manifest_payload",
     "build_huggingface_file_manifest",
+    "build_omnidocbench_acquisition_receipt_payload_v1",
     "default_runtime_root",
     "extract_archive_safely",
     "hash_file",

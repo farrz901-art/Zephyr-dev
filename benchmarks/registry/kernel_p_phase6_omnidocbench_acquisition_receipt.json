@@ -1,0 +1,18 @@
+{
+  "acquisition_manifest_sha256": "c6c4a9ca02743eef2bda35cf0d9a2a36edc0322e556772116f688bb2de821a89",
+  "commercial_use_allowed": false,
+  "dataset_id": "omnidocbench",
+  "external_relative_path": "omnidocbench/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+  "file_count": 1652,
+  "file_manifest_control_sha256": "d3445674f994e0bd15fd0e65d843e0224724bc1e2729ff59b4325c55b2ee56ef",
+  "file_manifest_sha256": "4231d09d30226f7669cf1ea3e6a4eed5416f19bfdf0952e41eb84c1ffa105b00",
+  "gate_id": "Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01",
+  "public_artifact_allowed": false,
+  "quality_authority_claimed": false,
+  "redistribution_allowed": false,
+  "restricted_terms_decision_sha256": "82824f2cc4782d56bc953e8bcd5defdec7a1d3933b06a00f09f92ad56f8c341e",
+  "retrieved_at": "2026-07-25T14:49:36.189178Z",
+  "revision_or_release": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+  "schema_version": "kernel_p_phase6_omnidocbench_acquisition_receipt_v1",
+  "size_bytes": 1488530162
+}
