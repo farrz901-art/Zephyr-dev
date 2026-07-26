@@ -125,6 +125,10 @@ class _ResumableStagingInspector(Protocol):
     ) -> object: ...
 
 
+class _AcquisitionLockPath(Protocol):
+    def __call__(self, *, parent: Path, dataset_id: str) -> Path: ...
+
+
 def _remote_file(path: str, content: bytes) -> RemoteFile:
     return RemoteFile(path=path, size=len(content), sha256=hashlib.sha256(content).hexdigest())
 
@@ -1940,7 +1944,7 @@ def test_control_file_writer_copy_on_write_contains_mid_write_hardlink(
     assert tuple(tmp_path.glob(".file_manifest.json.data01-write-*")) == ()
 
 
-def test_control_file_writer_rejects_target_replacement_before_promotion(
+def test_control_file_writer_rejects_target_replacement_observed_before_promotion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     control = tmp_path / "file_manifest.json"
@@ -2077,6 +2081,112 @@ def test_huggingface_acquisition_failure_never_promotes_partial_output(
     assert not destination.exists()
     staging_paths = tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
     assert staging_paths == ()
+    assert not (destination.parent / ".cord-v2.acquisition.lock").exists()
+
+
+def test_huggingface_acquisition_rejects_concurrent_writer_for_same_dataset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    remote_file = _remote_file("data/selected.bin", content)
+    dataset = _pubtables_resume_dataset(
+        (remote_file,),
+        external_relative_path="pubtables1m/concurrent-writer",
+    )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
+    nested_rejected = False
+    verify_calls = 0
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        nonlocal nested_rejected, verify_calls
+        assert received == dataset
+        del timeout_seconds
+        verify_calls += 1
+        with pytest.raises(Data01ValidationError, match="acquisition lock already exists"):
+            acquire_huggingface_dataset(
+                dataset,
+                runtime_root=tmp_path,
+            )
+        nested_rejected = True
+        return (remote_file,)
+
+    def complete_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+        preserve_partial: bool = False,
+    ) -> None:
+        del url, timeout_seconds
+        assert expected == remote_file
+        assert preserve_partial is True
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01, "_download_remote_file", complete_download)
+
+    destination = acquire_huggingface_dataset(
+        dataset,
+        runtime_root=tmp_path,
+    )
+
+    assert nested_rejected is True
+    assert verify_calls == 1
+    assert (destination / remote_file.path).read_bytes() == content
+    assert not (destination.parent / ".pubtables1m.acquisition.lock").exists()
+
+
+def test_huggingface_acquisition_stale_lock_fails_closed_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    remote_file = _remote_file("data/selected.bin", content)
+    dataset = _pubtables_resume_dataset(
+        (remote_file,),
+        external_relative_path="pubtables1m/stale-lock",
+    )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
+    parent = tmp_path / "pubtables1m"
+    parent.mkdir()
+    lock_path_for = cast(
+        "_AcquisitionLockPath",
+        getattr(data01, "_dataset_acquisition_lock_path"),
+    )
+    lock_path = lock_path_for(
+        parent=parent,
+        dataset_id=dataset.dataset_id,
+    )
+    lock_path.write_bytes(b"stale-lock")
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        raise AssertionError("stale acquisition lock must fail before network")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="stale lock recovery is required"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+        )
+
+    assert network_called is False
+    assert lock_path.read_bytes() == b"stale-lock"
 
 
 def test_huggingface_acquisition_rejects_insufficient_capacity_before_network(
@@ -2637,7 +2747,7 @@ def test_pubtables_resume_capacity_accounts_for_copy_on_write_overhead(
     def exact_remaining_capacity(_: object) -> _DiskUsage:
         nonlocal capacity_checks
         capacity_checks += 1
-        return _DiskUsage(total=headroom + 100, used=0, free=headroom + 100)
+        return _DiskUsage(total=headroom + 120, used=0, free=headroom + 120)
 
     def complete_download(
         *,
@@ -2667,7 +2777,7 @@ def test_pubtables_resume_capacity_accounts_for_copy_on_write_overhead(
     assert (destination / remote_file.path).read_bytes() == content
 
 
-def test_pubtables_resume_rejects_insufficient_copy_on_write_capacity_before_network(
+def test_pubtables_resume_rejects_insufficient_retry_capacity_before_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     content = b"x" * 100
@@ -2684,25 +2794,39 @@ def test_pubtables_resume_rejects_insufficient_copy_on_write_capacity_before_net
         "int",
         getattr(data01, "_MIN_ACQUISITION_FREE_HEADROOM_BYTES"),
     )
-    network_called = False
+    metadata_called = False
+    download_called = False
 
     def allow_test_runtime_root(_: Path) -> None:
         return
 
     def insufficient_capacity(_: object) -> _DiskUsage:
-        return _DiskUsage(total=headroom + 99, used=0, free=headroom + 99)
+        return _DiskUsage(total=headroom + 119, used=0, free=headroom + 119)
 
-    def unexpected_verify(
-        received: DatasetEntry, *, timeout_seconds: float
-    ) -> tuple[RemoteFile, ...]:
-        nonlocal network_called
-        del received, timeout_seconds
-        network_called = True
-        raise AssertionError("network must not be reached")
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        nonlocal metadata_called
+        assert received == dataset
+        del timeout_seconds
+        metadata_called = True
+        return (remote_file,)
+
+    def unexpected_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+        preserve_partial: bool = False,
+    ) -> None:
+        nonlocal download_called
+        del url, target, expected, timeout_seconds, preserve_partial
+        download_called = True
+        raise AssertionError("retry-unsafe capacity must fail before archive download")
 
     monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
     monkeypatch.setattr(data01.shutil, "disk_usage", insufficient_capacity)
-    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01, "_download_remote_file", unexpected_download)
 
     with pytest.raises(Data01ValidationError, match="insufficient free space"):
         acquire_huggingface_dataset(
@@ -2711,7 +2835,66 @@ def test_pubtables_resume_rejects_insufficient_copy_on_write_capacity_before_net
             resume_acquisition=True,
         )
 
-    assert network_called is False
+    assert metadata_called is True
+    assert download_called is False
+
+
+def test_initial_pubtables_capacity_reserves_largest_file_for_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"x" * 100
+    remote_file = _remote_file("data/selected.bin", content)
+    dataset = _pubtables_resume_dataset(
+        (remote_file,),
+        external_relative_path="pubtables1m/initial-retry-capacity",
+    )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
+    headroom = cast(
+        "int",
+        getattr(data01, "_MIN_ACQUISITION_FREE_HEADROOM_BYTES"),
+    )
+    capacity_checks = 0
+    download_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        del timeout_seconds
+        return (remote_file,)
+
+    def insufficient_retry_reserve(_: object) -> _DiskUsage:
+        nonlocal capacity_checks
+        capacity_checks += 1
+        return _DiskUsage(total=headroom + 199, used=0, free=headroom + 199)
+
+    def unexpected_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+        preserve_partial: bool = False,
+    ) -> None:
+        nonlocal download_called
+        del url, target, expected, timeout_seconds, preserve_partial
+        download_called = True
+        raise AssertionError("initial retry reserve must fail before archive download")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01.shutil, "disk_usage", insufficient_retry_reserve)
+    monkeypatch.setattr(data01, "_download_remote_file", unexpected_download)
+
+    with pytest.raises(Data01ValidationError, match="insufficient free space"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+        )
+
+    assert capacity_checks == 2
+    assert download_called is False
 
 
 def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms(

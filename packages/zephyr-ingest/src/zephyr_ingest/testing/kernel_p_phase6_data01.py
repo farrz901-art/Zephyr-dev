@@ -14,7 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -285,7 +286,7 @@ class DatasetRegistry:
 @dataclass(frozen=True, slots=True)
 class _ResumableStagingFacts:
     staged_data_bytes: int
-    mutation_overhead_bytes: int
+    largest_partial_bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -2520,6 +2521,101 @@ def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def _dataset_acquisition_lock_path(*, parent: Path, dataset_id: str) -> Path:
+    return parent / f".{dataset_id}.acquisition.lock"
+
+
+@contextmanager
+def _exclusive_dataset_acquisition_lock(
+    *,
+    parent: Path,
+    dataset_id: str,
+) -> Iterator[None]:
+    lock_path = _dataset_acquisition_lock_path(
+        parent=parent,
+        dataset_id=dataset_id,
+    )
+    flags = os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(lock_path, flags, 0o600)
+    except FileExistsError as exc:
+        raise Data01ValidationError(
+            f"DATA01 acquisition lock already exists for {dataset_id}; "
+            "another acquisition is active or stale lock recovery is required"
+        ) from exc
+    except OSError as exc:
+        raise Data01ValidationError(
+            f"DATA01 acquisition lock cannot be created for {dataset_id}"
+        ) from exc
+    stream: BinaryIO | None = None
+    lock_stat: os.stat_result | None = None
+    try:
+        stream = cast("BinaryIO", os.fdopen(descriptor, "w+b"))
+        lock_stat = os.fstat(stream.fileno())
+        if not stat.S_ISREG(lock_stat.st_mode):
+            raise Data01ValidationError(
+                f"DATA01 acquisition lock must be a regular file for {dataset_id}"
+            )
+        _assert_open_file_path_identity(
+            lock_path,
+            opened_stat=lock_stat,
+            label="DATA01 acquisition lock",
+        )
+        stream.write(
+            _canonical_json_bytes(
+                {
+                    "schema_version": "kernel_p_phase6_data01_acquisition_lock_v1",
+                    "dataset_id": dataset_id,
+                    "pid": os.getpid(),
+                }
+            )
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+        lock_stat = os.fstat(stream.fileno())
+        _assert_open_file_path_identity(
+            lock_path,
+            opened_stat=lock_stat,
+            label="DATA01 acquisition lock",
+        )
+    except Exception:
+        if stream is None:
+            os.close(descriptor)
+        else:
+            stream.close()
+        with suppress(OSError):
+            lock_path.unlink(missing_ok=True)
+        raise
+
+    try:
+        yield
+    finally:
+        cleanup_error: Data01ValidationError | None = None
+        try:
+            final_stat = os.fstat(stream.fileno())
+            if _stable_stat_facts(final_stat) != _stable_stat_facts(lock_stat):
+                raise Data01ValidationError(
+                    f"DATA01 acquisition lock changed while held for {dataset_id}"
+                )
+            _assert_open_file_path_identity(
+                lock_path,
+                opened_stat=final_stat,
+                label="DATA01 acquisition lock",
+            )
+        except Data01ValidationError as exc:
+            cleanup_error = exc
+        finally:
+            stream.close()
+        if cleanup_error is not None:
+            raise cleanup_error
+        try:
+            lock_path.unlink()
+        except OSError as exc:
+            raise Data01ValidationError(
+                f"DATA01 acquisition lock cannot be released for {dataset_id}"
+            ) from exc
+
+
 def _open_atomic_mutation_file(target: Path) -> tuple[Path, BinaryIO]:
     try:
         descriptor, raw_path = tempfile.mkstemp(
@@ -2904,7 +3000,7 @@ def _required_acquisition_free_bytes(
     dataset: DatasetEntry,
     *,
     staged_data_bytes: int = 0,
-    mutation_overhead_bytes: int = 0,
+    copy_on_write_reserve_bytes: int = 0,
 ) -> int:
     if dataset.expected_size_bytes is None:
         raise Data01ValidationError(
@@ -2914,16 +3010,16 @@ def _required_acquisition_free_bytes(
         raise Data01ValidationError(
             f"{dataset.dataset_id} resumable staging size exceeds the declared corpus size"
         )
-    if mutation_overhead_bytes < 0 or mutation_overhead_bytes > staged_data_bytes:
+    if copy_on_write_reserve_bytes < 0 or copy_on_write_reserve_bytes > dataset.expected_size_bytes:
         raise Data01ValidationError(
-            f"{dataset.dataset_id} mutation overhead exceeds resumable staging bytes"
+            f"{dataset.dataset_id} copy-on-write reserve exceeds the declared corpus size"
         )
     proportional_headroom = dataset.expected_size_bytes // 20
     headroom = max(
         _MIN_ACQUISITION_FREE_HEADROOM_BYTES,
         min(_MAX_ACQUISITION_FREE_HEADROOM_BYTES, proportional_headroom),
     )
-    return dataset.expected_size_bytes - staged_data_bytes + mutation_overhead_bytes + headroom
+    return dataset.expected_size_bytes - staged_data_bytes + copy_on_write_reserve_bytes + headroom
 
 
 def _assert_acquisition_capacity(
@@ -2931,7 +3027,7 @@ def _assert_acquisition_capacity(
     parent: Path,
     dataset: DatasetEntry,
     staged_data_bytes: int = 0,
-    mutation_overhead_bytes: int = 0,
+    copy_on_write_reserve_bytes: int = 0,
 ) -> None:
     try:
         free_bytes = shutil.disk_usage(parent).free
@@ -2940,7 +3036,7 @@ def _assert_acquisition_capacity(
     required_bytes = _required_acquisition_free_bytes(
         dataset,
         staged_data_bytes=staged_data_bytes,
-        mutation_overhead_bytes=mutation_overhead_bytes,
+        copy_on_write_reserve_bytes=copy_on_write_reserve_bytes,
     )
     if free_bytes < required_bytes:
         raise Data01ValidationError(
@@ -3018,7 +3114,7 @@ def _inspect_resumable_acquisition_staging(
     pending_directories = [staging]
     observed_nodes = 0
     staged_data_bytes = 0
-    mutation_overhead_bytes = 0
+    largest_partial_bytes = 0
     while pending_directories:
         current_directory = pending_directories.pop()
         try:
@@ -3077,8 +3173,8 @@ def _inspect_resumable_acquisition_staging(
                             f"DATA01 resumable staging file exceeds declared size: {relative}"
                         )
                     if expected_size is None or entry_stat.st_size < expected_size:
-                        mutation_overhead_bytes = max(
-                            mutation_overhead_bytes,
+                        largest_partial_bytes = max(
+                            largest_partial_bytes,
                             entry_stat.st_size,
                         )
                     staged_data_bytes += entry_stat.st_size
@@ -3104,7 +3200,7 @@ def _inspect_resumable_acquisition_staging(
         raise Data01ValidationError("DATA01 resumable staging identity drifted")
     return _ResumableStagingFacts(
         staged_data_bytes=staged_data_bytes,
-        mutation_overhead_bytes=mutation_overhead_bytes,
+        largest_partial_bytes=largest_partial_bytes,
     )
 
 
@@ -3170,11 +3266,39 @@ def acquire_huggingface_dataset(
     if resumable:
         _validate_pubtables_resumable_authority(dataset)
     destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with _exclusive_dataset_acquisition_lock(
+        parent=destination.parent,
+        dataset_id=dataset.dataset_id,
+    ):
+        return _acquire_huggingface_dataset_locked(
+            dataset=dataset,
+            source=source,
+            destination=destination,
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+            timeout_seconds=timeout_seconds,
+            resume_acquisition=resume_acquisition,
+            resumable=resumable,
+        )
+
+
+def _acquire_huggingface_dataset_locked(
+    *,
+    dataset: DatasetEntry,
+    source: ManifestSource,
+    destination: Path,
+    restricted_terms_decision_sha256: str | None,
+    timeout_seconds: float,
+    resume_acquisition: bool,
+    resumable: bool,
+) -> Path:
+    download_base_url = source.download_base_url
+    if download_base_url is None:
+        raise AssertionError("validated Hugging Face source lacks a download base URL")
     if destination.exists() or _is_link_like(destination):
         raise Data01ValidationError(
             f"DATA01 destination already exists; verify or remove it explicitly: {destination}"
         )
-    destination.parent.mkdir(parents=True, exist_ok=True)
     staging_candidates = _find_acquisition_staging(
         parent=destination.parent,
         dataset_id=dataset.dataset_id,
@@ -3194,7 +3318,7 @@ def acquire_huggingface_dataset(
         )
     staging_facts = _ResumableStagingFacts(
         staged_data_bytes=0,
-        mutation_overhead_bytes=0,
+        largest_partial_bytes=0,
     )
     if resume_acquisition:
         staging_facts = _validate_resumable_acquisition_staging_before_network(
@@ -3205,9 +3329,10 @@ def acquire_huggingface_dataset(
         parent=destination.parent,
         dataset=dataset,
         staged_data_bytes=staging_facts.staged_data_bytes,
-        mutation_overhead_bytes=staging_facts.mutation_overhead_bytes,
+        copy_on_write_reserve_bytes=staging_facts.largest_partial_bytes,
     )
     files = verify_huggingface_upstream(dataset, timeout_seconds=timeout_seconds)
+    staging: Path | None = None
     if resume_acquisition:
         staging = staging_candidates[0]
         expected_total_size = dataset.expected_size_bytes
@@ -3220,13 +3345,17 @@ def acquire_huggingface_dataset(
             files,
             expected_total_size=expected_total_size,
         )
+    if resumable:
         _assert_acquisition_capacity(
             parent=destination.parent,
             dataset=dataset,
             staged_data_bytes=staging_facts.staged_data_bytes,
-            mutation_overhead_bytes=staging_facts.mutation_overhead_bytes,
+            copy_on_write_reserve_bytes=max(
+                (file.size for file in files),
+                default=0,
+            ),
         )
-    else:
+    if staging is None:
         staging = Path(
             tempfile.mkdtemp(prefix=f".{dataset.dataset_id}.data01-", dir=destination.parent)
         )
@@ -3236,7 +3365,7 @@ def acquire_huggingface_dataset(
             target = staging.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             remote_path = urllib.parse.quote(expected.path, safe="/")
-            url = f"{source.download_base_url.rstrip('/')}/{remote_path}?download=true"
+            url = f"{download_base_url.rstrip('/')}/{remote_path}?download=true"
             if resumable:
                 _download_remote_file(
                     url=url,

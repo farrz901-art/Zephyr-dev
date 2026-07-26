@@ -1,12 +1,12 @@
-# Kernel-P-Phase6 DATA01 PubTables-1M Copy-On-Write Mutation Safety Hotfix
+# Kernel-P-Phase6 DATA01 PubTables-1M Single-Writer And Retry Capacity Hotfix
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF03
+goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF04
 phase: Kernel-P-Phase6
-name: PubTables-1M Copy-On-Write Mutation Safety Hotfix
-mode: Dataset_Acquisition_Copy_On_Write_Mutation_Safety_Hotfix
+name: PubTables-1M Single-Writer And Retry Capacity Hotfix
+mode: Dataset_Acquisition_Single_Writer_And_Retry_Capacity_Hotfix
 status: implemented_pending_review
-baseline_sha: c81ead02071ed576eda8c8621fffa6827a3409a0
+baseline_sha: 19aa9d5041ce68ac2b45040bb76ea73203c2877b
 accepted_sha: pending_review
 record_only: false
 ---
@@ -60,7 +60,11 @@ file_manifest_sha256: c63da66e283840c210353da0c735e6cb032f6b90dc343ee34d2af3a931
 The DATA01 Hugging Face acquisition path was hardened for large external-runtime assets:
 
 - a capacity preflight requires the declared corpus bytes plus bounded free-space headroom before
-  metadata fetch or download;
+  metadata fetch, then reserves the remaining declared bytes, one largest expected-file
+  copy-on-write retry envelope, and the same headroom before download;
+- a per-dataset exclusive acquisition lock serializes cooperative Zephyr writers from the final
+  destination check through staging validation, transfer, control writes, and final promotion;
+- an existing or stale acquisition lock fails closed and requires explicit operator recovery;
 - an interrupted acquisition remains in one hidden staging directory and is never promoted;
 - a normal retry fails closed when stale staging exists;
 - resume requires the explicit `--resume-acquisition` flag and exactly one validated staging tree;
@@ -153,8 +157,9 @@ are treated as immutable source inodes. New bytes are written to a private same-
 file, validated through its open handle, flushed to disk, and promoted with `os.replace()` only
 after the target path still names the expected source inode with the expected size and modification
 time. A concurrently added hardlink to that source inode is safe: the external alias keeps the old
-bytes, while promotion replaces only the controlled staging path. A concurrent target replacement
-is rejected rather than overwritten.
+bytes, while promotion replaces only the controlled staging path. A target replacement observed
+before promotion is rejected. This helper-level check is not an atomic compare-and-swap guarantee
+against an arbitrary external process changing the path between the check and `os.replace()`.
 
 The resumable scanner now uses the stat returned from the opened, identity-validated file for all
 file-size, corpus-total, and copy-on-write capacity calculations. Required free space is:
@@ -181,6 +186,41 @@ mutation file left by abrupt process termination. Such a leftover is an unexpect
 and fails closed on explicit resume. The accepted boundary is containment of pre-existing and
 mid-operation hardlinks to controlled target paths under the bounded local acquisition operator
 model.
+
+## HF04 Single-Writer And Capacity Closure
+
+The independent HF03 source review reproduced two remaining public-acquisition gaps:
+
+1. target validation and `os.replace()` are separate filesystem operations, so another cooperative
+   acquisition could replace the controlled target between them;
+2. capacity was checked before transfer attempts, but a truncated attempt could grow a partial and
+   leave insufficient space for the next copy-on-write retry.
+
+HF04 closes the cooperative writer race at the public Hugging Face acquisition boundary. A
+same-dataset lock is created with exclusive file creation before the destination check and held
+through staging discovery, upstream metadata validation, every transfer attempt, control-manifest
+writes, and final directory promotion. A concurrent Zephyr acquisition for the same dataset is
+rejected before metadata or download access. The lock is outside staging, is never promoted or
+registered as corpus evidence, is removed after normal success or handled failure, and an existing
+or stale lock fails closed for explicit operator recovery.
+
+This is deliberately a cooperative single-writer contract, not a filesystem transaction or an
+atomic compare-and-swap claim against arbitrary noncooperative same-user mutation. Direct archive
+acquisition is also outside this PubTables/Hugging Face lock scope.
+
+After exact pinned metadata is available, HF04 requires free capacity for:
+
+```text
+remaining declared corpus bytes
++ largest expected file copy-on-write retry envelope
++ bounded acquisition headroom
+```
+
+The reserve applies to initial and resumed acquisition. It remains sufficient when a truncated
+attempt grows a partial because the next attempt can retain that complete partial as immutable
+input while creating one full-size mutation file. Focused tests prove concurrent same-dataset
+acquisition rejection, stale-lock fail-closed behavior, lock cleanup, initial-acquisition retry
+reservation, and resumed retry reservation after partial growth.
 
 ## Archive Safety
 
@@ -277,8 +317,8 @@ network.
 ## Test And Check Evidence
 
 ```yaml
-focused_DATA01_pytest: 125_passed_4_skipped
-focused_DATA01_DocLayNet_regression: 165_passed_6_skipped
+focused_DATA01_pytest: 128_passed_4_skipped
+focused_DATA01_DocLayNet_regression: 168_passed_6_skipped
 upstream_pinned_manifest_verification: PASS
 real_external_runtime_acquisition: PASS_INHERITED_UNCHANGED
 offline_full_corpus_revalidation: PASS
@@ -301,7 +341,7 @@ make_check:
     expected_legacy_reference_path_count: 742
     observed_legacy_reference_path_count: 743
 make_test:
-  passed: 8220
+  passed: 8223
   skipped: 25
   failed: 3
   failure_root: same_MIG01_742_to_743_trust_inventory_drift
@@ -313,7 +353,7 @@ inherited_original_gate_baseline_reproduction:
 The three repository-test failures are the MIG01 inventory unit check, its CLI check, and its
 report check. A clean detached worktree at the original acquisition baseline reproduced the same
 count failure before the original PubTables acquisition gate; it remains inherited evidence and
-was not reclassified by HF03. The temporary worktree was then removed. The unrelated
+was not reclassified by HF04. The temporary worktree was then removed. The unrelated
 existing edit in
 `docs/Idel_kernel/04/00_KERNEL_P_PHASE6_MASTER_PLAN.md` was preserved and is not part of this gate.
 Updating the MIG01 trust inventory is a separate reconciliation gate; the acquisition gate does
@@ -332,6 +372,8 @@ upstream_size_matches: PASS
 upstream_manifest_hash_matches: PASS
 capacity_preflight: PASS
 resume_capacity_includes_copy_on_write_overhead: PASS
+initial_capacity_includes_retry_copy_on_write_reserve: PASS
+progressive_partial_retry_capacity_reserved: PASS
 external_runtime_plane_only: PASS
 archive_extraction_absent: PASS
 archive_safety_inspection: PASS
@@ -352,7 +394,11 @@ partial_target_is_read_only: PASS
 copy_on_write_partial_mutation: PASS
 mid_transfer_target_hardlink_contained: PASS
 mid_write_control_hardlink_contained: PASS
-concurrent_target_replacement_rejected: PASS
+target_replacement_observed_before_promotion_rejected: PASS
+same_dataset_concurrent_acquisition_rejected: PASS
+stale_acquisition_lock_fails_closed: PASS
+acquisition_lock_cleanup_on_success_and_handled_failure: PASS
+arbitrary_external_path_atomic_compare_and_swap: NOT_CLAIMED
 current_opened_stat_used_for_staging_bounds: PASS
 download_path_identity_validation: PASS
 interrupted_control_manifest_recovery: PASS
@@ -384,9 +430,9 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-This record remains `implemented_pending_review`. The next step is an independent HF03 source review
-of copy-on-write mutation containment, promotion-time target identity, current-stat staging bounds,
-capacity accounting, acquisition authority, exact selection, resume, archive safety, and
-offline-verification boundaries. Record
+This record remains `implemented_pending_review`. The next step is an independent HF04 source review
+of cooperative acquisition-lock ownership and cleanup, stale-lock behavior, retry capacity under
+partial growth, copy-on-write mutation containment, acquisition authority, exact selection, resume,
+archive safety, and offline-verification boundaries. Record
 acceptance may follow only after that review. CORD-v2 acquisition and DATA01 final closeout remain
 separate gates before later Phase6 benchmark execution gates.
