@@ -5,9 +5,10 @@ import io
 import json
 import stat
 import tarfile
+import urllib.request
 import zipfile
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -61,6 +62,14 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
 
+
+@dataclass(frozen=True)
+class _DiskUsage:
+    total: int
+    used: int
+    free: int
+
+
 _SMALL_LIMITS = ArchiveLimits(
     max_member_count=10,
     max_member_bytes=1024,
@@ -71,6 +80,10 @@ _SMALL_LIMITS = ArchiveLimits(
 
 class _BoundedFileReader(Protocol):
     def __call__(self, path: Path, *, label: str, max_bytes: int) -> bytes: ...
+
+
+class _SafeRelativePath(Protocol):
+    def __call__(self, value: str, *, label: str) -> str: ...
 
 
 class _RemoteFileDownloader(Protocol):
@@ -86,6 +99,10 @@ class _RemoteFileDownloader(Protocol):
 
 def _remote_file(path: str, content: bytes) -> RemoteFile:
     return RemoteFile(path=path, size=len(content), sha256=hashlib.sha256(content).hexdigest())
+
+
+def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
+    return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode()
 
 
 def _write_omnidocbench_acquisition_receipt(
@@ -110,7 +127,7 @@ def _write_omnidocbench_acquisition_receipt(
         acquisition_manifest_bytes=acquisition_manifest_bytes,
         restricted_terms_decision_sha256=terms_sha256,
     )
-    path.write_bytes(data01._canonical_json_bytes(receipt))
+    path.write_bytes(_canonical_json_bytes(receipt))
     return path
 
 
@@ -165,6 +182,7 @@ def test_data01_cli_check_is_read_only_and_action_modes_are_exclusive(
 
     assert main(["--check", "--json"]) == 0
     assert action_calls == 0
+    assert main(["--resume-acquisition", "--json"]) == 2
     for conflicting_args in (
         ["--check", "--acquire", "doclaynet"],
         ["--check", "--verify-upstream"],
@@ -433,11 +451,13 @@ def test_data01_cli_terms_acknowledgement_is_acquisition_bound(
         *,
         runtime_root: Path,
         restricted_terms_decision_sha256: str | None,
+        resume_acquisition: bool,
     ) -> Path:
         captured.update(
             dataset_id=dataset.dataset_id,
             runtime_root=runtime_root,
             restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+            resume_acquisition=resume_acquisition,
         )
         return runtime_root / dataset.external_relative_path
 
@@ -467,6 +487,7 @@ def test_data01_cli_terms_acknowledgement_is_acquisition_bound(
         "dataset_id": "omnidocbench",
         "runtime_root": tmp_path,
         "restricted_terms_decision_sha256": current_sha256,
+        "resume_acquisition": False,
     }
     assert output["acquired_path"] == str(tmp_path / "omnidocbench" / OMNIDOCBENCH_REVISION)
 
@@ -575,6 +596,34 @@ def test_registry_preserves_license_and_source_preflight_boundaries() -> None:
     assert cord.license_id == "CC-BY-4.0"
     assert cord.splits == ("train", "validation", "test")
     assert pubtables.acquisition_status == cord.acquisition_status == "preflight_ready"
+
+
+def test_pubtables_selection_is_exactly_the_pinned_validation_and_test_archives() -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+
+    assert dataset.manifest_source.include_patterns == (
+        "PubTables-1M-Detection_Annotations_Test.tar.gz",
+        "PubTables-1M-Detection_Annotations_Val.tar.gz",
+        "PubTables-1M-Detection_Images_Test.tar.gz",
+        "PubTables-1M-Detection_Images_Val.tar.gz",
+        "PubTables-1M-Structure_Annotations_Test.tar.gz",
+        "PubTables-1M-Structure_Annotations_Val.tar.gz",
+        "PubTables-1M-Structure_Images_Test.tar.gz",
+        "PubTables-1M-Structure_Images_Val.tar.gz",
+    )
+    assert dataset.manifest_source.exclude_patterns == ("*Train*",)
+    assert dataset.splits == ("validation", "test")
+    assert dataset.expected_file_count == 8
+    assert dataset.expected_size_bytes == 20_450_970_386
+    assert dataset.file_manifest_sha256 == (
+        "c63da66e283840c210353da0c735e6cb032f6b90dc343ee34d2af3a931a6bdef"
+    )
+    archive_limits = dataset.manifest_source.archive_limits
+    assert archive_limits is not None
+    assert archive_limits.max_compression_ratio == 32
+    assert archive_limits.max_member_bytes == 256 * 1024 * 1024
+    assert archive_limits.max_member_count == 1_100_000
+    assert archive_limits.max_total_uncompressed_bytes == 40 * 1024 * 1024 * 1024
 
 
 def test_registry_rejects_legal_policy_and_nonclaim_drift(tmp_path: Path) -> None:
@@ -923,7 +972,10 @@ def test_acquired_file_validation_does_not_descend_into_unexpected_directory(
     unexpected = root / "unexpected"
     unexpected.mkdir()
     (unexpected / "must-not-be-inspected.txt").write_text("extra", encoding="utf-8")
-    original_safe_relative_path = data01._safe_relative_path
+    original_safe_relative_path = cast(
+        "_SafeRelativePath",
+        getattr(data01, "_safe_relative_path"),
+    )
 
     def reject_unbounded_descent(value: str, *, label: str) -> str:
         if value.startswith("unexpected/"):
@@ -1142,7 +1194,7 @@ def test_external_registry_writer_rejects_repository_local_runtime_root(tmp_path
         write_runtime_registry_snapshot(DATA01_DEFAULT_REGISTRY_PATH, runtime_root=tmp_path)
 
 
-def test_remote_download_retries_transient_failures_and_removes_partial_file(
+def test_remote_download_retries_transient_failures_without_discarding_partial_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     content = b"complete"
@@ -1166,7 +1218,7 @@ def test_remote_download_retries_transient_failures_and_removes_partial_file(
         nonlocal attempts
         attempts += 1
         assert expected.path == "images/page.png"
-        assert not target.exists()
+        assert target.exists() is (attempts > 1)
         if attempts < 3:
             target.write_bytes(b"partial")
             raise retryable_error("connection reset")
@@ -1239,7 +1291,7 @@ def test_remote_download_retry_exhaustion_fails_closed(
 
     assert attempts == 4
     assert delays == [1.0, 2.0, 4.0]
-    assert not target.exists()
+    assert target.read_bytes() == b"partial"
 
 
 def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
@@ -1248,14 +1300,17 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
     content = b"complete"
     expected = _remote_file("images/page.png", content)
     target = tmp_path / "page.png"
-    responses = (content[:4], content)
+    responses = (content[:4], content[4:])
     response_index = 0
     delays: list[float] = []
 
     class FakeResponse:
-        def __init__(self, payload: bytes) -> None:
+        def __init__(self, payload: bytes, *, start: int) -> None:
             self._stream = io.BytesIO(payload)
-            self.headers = {"Content-Length": str(expected.size)}
+            self.status = 200 if start == 0 else 206
+            self.headers = {"Content-Length": str(expected.size - start)}
+            if start:
+                self.headers["Content-Range"] = f"bytes {start}-{expected.size - 1}/{expected.size}"
 
         def __enter__(self) -> FakeResponse:
             return self
@@ -1266,14 +1321,22 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
         def geturl(self) -> str:
             return "https://example.test/page.png"
 
+        def getcode(self) -> int:
+            return self.status
+
         def read(self, size: int) -> bytes:
             return self._stream.read(size)
 
     def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
-        del request
         nonlocal response_index
         assert timeout == 5
-        response = FakeResponse(responses[response_index])
+        request_range = cast(urllib.request.Request, request).get_header("Range")
+        start = (
+            0
+            if request_range is None
+            else int(request_range.removeprefix("bytes=").removesuffix("-"))
+        )
+        response = FakeResponse(responses[response_index], start=start)
         response_index += 1
         return response
 
@@ -1305,7 +1368,7 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
     def corrupt_urlopen(request: object, *, timeout: float) -> FakeResponse:
         del request
         assert timeout == 5
-        return FakeResponse(corrupt)
+        return FakeResponse(corrupt, start=0)
 
     monkeypatch.setattr(data01.urllib.request, "urlopen", corrupt_urlopen)
     with pytest.raises(Data01ValidationError, match="hash/size drift"):
@@ -1422,7 +1485,169 @@ def test_huggingface_acquisition_failure_never_promotes_partial_output(
 
     destination = tmp_path / "cord" / "v2" / "failure-test"
     assert not destination.exists()
-    assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
+    staging_paths = tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
+    assert len(staging_paths) == 1
+    assert (staging_paths[0] / first.path).read_bytes() == b"a"
+    assert not (staging_paths[0] / second.path).exists()
+
+
+def test_huggingface_acquisition_rejects_insufficient_capacity_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = replace(
+        load_data01_registry().by_id("pubtables1m"),
+        external_relative_path="pubtables1m/capacity-test",
+    )
+    expected_size_bytes = dataset.expected_size_bytes
+    assert expected_size_bytes is not None
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        return ()
+
+    def insufficient_disk_usage(_: object) -> _DiskUsage:
+        return _DiskUsage(
+            total=expected_size_bytes,
+            used=0,
+            free=expected_size_bytes,
+        )
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+    monkeypatch.setattr(data01.shutil, "disk_usage", insufficient_disk_usage)
+
+    with pytest.raises(Data01ValidationError, match="insufficient free space"):
+        acquire_huggingface_dataset(dataset, runtime_root=tmp_path)
+
+    assert network_called is False
+    assert not (tmp_path / "pubtables1m" / "capacity-test").exists()
+    assert not tuple((tmp_path / "pubtables1m").glob(".pubtables1m.data01-*"))
+
+
+def test_huggingface_acquisition_rejects_stale_staging_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = replace(
+        load_data01_registry().by_id("pubtables1m"),
+        external_relative_path="pubtables1m/stale-test",
+    )
+    parent = tmp_path / "pubtables1m"
+    stale = parent / ".pubtables1m.data01-interrupted"
+    stale.mkdir(parents=True)
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        return ()
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="stale DATA01 acquisition staging"):
+        acquire_huggingface_dataset(dataset, runtime_root=tmp_path)
+
+    assert network_called is False
+    assert stale.is_dir()
+    assert not (parent / "stale-test").exists()
+
+
+def test_huggingface_acquisition_explicitly_resumes_one_validated_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first_content = b"complete-a"
+    second_content = b"complete-b"
+    first = _remote_file("data/a.parquet", first_content)
+    second = _remote_file("data/b.parquet", second_content)
+    files = (first, second)
+    dataset = replace(
+        load_data01_registry().by_id("cord-v2"),
+        expected_file_count=2,
+        expected_size_bytes=sum(item.size for item in files),
+        file_manifest_sha256=remote_manifest_sha256(files),
+        external_relative_path="cord/v2/resume-test",
+    )
+    parent = tmp_path / "cord" / "v2"
+    staging = parent / ".cord-v2.data01-interrupted"
+    (staging / "data").mkdir(parents=True)
+    (staging / first.path).write_bytes(first_content)
+    (staging / second.path).write_bytes(second_content[:4])
+    network_calls = 0
+
+    class FakeResponse:
+        status = 206
+        headers = {
+            "Content-Length": str(len(second_content) - 4),
+            "Content-Range": f"bytes 4-{len(second_content) - 1}/{len(second_content)}",
+        }
+
+        def __init__(self) -> None:
+            self._stream = io.BytesIO(second_content[4:])
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "https://example.test/data/b.parquet"
+
+        def getcode(self) -> int:
+            return self.status
+
+        def read(self, size: int) -> bytes:
+            return self._stream.read(size)
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        assert timeout_seconds == 5
+        return files
+
+    def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        nonlocal network_calls
+        network_calls += 1
+        assert timeout == 5
+        typed_request = cast(urllib.request.Request, request)
+        assert typed_request.get_header("Range") == "bytes=4-"
+        assert typed_request.full_url.endswith("data/b.parquet?download=true")
+        return FakeResponse()
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01.urllib.request, "urlopen", fake_urlopen)
+
+    destination = acquire_huggingface_dataset(
+        dataset,
+        runtime_root=tmp_path,
+        timeout_seconds=5,
+        resume_acquisition=True,
+    )
+
+    assert network_calls == 1
+    assert destination == tmp_path / "cord" / "v2" / "resume-test"
+    assert (destination / first.path).read_bytes() == first_content
+    assert (destination / second.path).read_bytes() == second_content
+    assert (destination / "file_manifest.json").is_file()
+    assert (destination / "acquisition_manifest.json").is_file()
+    assert not staging.exists()
 
 
 def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms(
@@ -1679,7 +1904,11 @@ def test_omnidocbench_receipt_rejects_equal_but_wrong_json_types(
     )
 
     with pytest.raises(Data01ValidationError, match=error):
-        data01._load_omnidocbench_acquisition_receipt_v1(path)
+        receipt_loader = cast(
+            "Callable[[Path], tuple[dict[str, object], bytes]]",
+            getattr(data01, "_load_omnidocbench_acquisition_receipt_v1"),
+        )
+        receipt_loader(path)
 
 
 def test_omnidocbench_receipt_requires_canonical_json_bytes(tmp_path: Path) -> None:
@@ -1691,7 +1920,11 @@ def test_omnidocbench_receipt_requires_canonical_json_bytes(tmp_path: Path) -> N
     )
 
     with pytest.raises(Data01ValidationError, match="canonical JSON bytes"):
-        data01._load_omnidocbench_acquisition_receipt_v1(path)
+        receipt_loader = cast(
+            "Callable[[Path], tuple[dict[str, object], bytes]]",
+            getattr(data01, "_load_omnidocbench_acquisition_receipt_v1"),
+        )
+        receipt_loader(path)
 
 
 def test_omnidocbench_verifier_detects_control_manifest_change_during_verification(

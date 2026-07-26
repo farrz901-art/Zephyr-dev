@@ -76,6 +76,14 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DATASET_ID",
         help="Acquire one authorized checksum-pinned dataset selection.",
     )
+    parser.add_argument(
+        "--resume-acquisition",
+        action="store_true",
+        help=(
+            "Explicitly resume exactly one validated Hugging Face acquisition staging directory; "
+            "valid only with --acquire."
+        ),
+    )
     action.add_argument(
         "--verify-acquired",
         metavar="DATASET_ID",
@@ -129,6 +137,8 @@ def _runtime_root(args: argparse.Namespace) -> Path:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.resume_acquisition and not isinstance(args.acquire, str):
+            raise Data01ValidationError("--resume-acquisition requires --acquire DATASET_ID")
         restricted_terms_decision_sha256: str | None = None
         if isinstance(args.acknowledge_restricted_research, str):
             if args.acquire != "omnidocbench" and args.verify_acquired != "omnidocbench":
@@ -187,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                     dataset,
                     runtime_root=_runtime_root(args),
                     restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+                    resume_acquisition=args.resume_acquisition,
                 )
             )
         acquired_verification: dict[str, object] | None = None
