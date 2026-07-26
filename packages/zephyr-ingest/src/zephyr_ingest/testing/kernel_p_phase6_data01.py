@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
-from typing import Final, cast
+from typing import Final, NoReturn, cast
 
 DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01"
 DATA01_REGISTRY_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_registry_v1"
@@ -966,7 +966,90 @@ def _load_omnidocbench_acquisition_receipt_v1(path: Path) -> tuple[dict[str, obj
         },
         label="OmniDocBench acquisition receipt",
     )
-    return payload, raw
+    validated: dict[str, object] = {
+        "schema_version": _expect_str(
+            payload["schema_version"],
+            label="OmniDocBench acquisition receipt.schema_version",
+        ),
+        "gate_id": _expect_str(
+            payload["gate_id"],
+            label="OmniDocBench acquisition receipt.gate_id",
+        ),
+        "dataset_id": _expect_str(
+            payload["dataset_id"],
+            label="OmniDocBench acquisition receipt.dataset_id",
+        ),
+        "revision_or_release": _expect_str(
+            payload["revision_or_release"],
+            label="OmniDocBench acquisition receipt.revision_or_release",
+        ),
+        "external_relative_path": _expect_str(
+            payload["external_relative_path"],
+            label="OmniDocBench acquisition receipt.external_relative_path",
+        ),
+        "retrieved_at": _validate_iso_timestamp(
+            payload["retrieved_at"],
+            label="OmniDocBench acquisition receipt.retrieved_at",
+        ),
+        "file_count": _expect_int(
+            payload["file_count"],
+            label="OmniDocBench acquisition receipt.file_count",
+            minimum=1,
+        ),
+        "size_bytes": _expect_int(
+            payload["size_bytes"],
+            label="OmniDocBench acquisition receipt.size_bytes",
+            minimum=1,
+        ),
+        "file_manifest_sha256": _expect_str(
+            payload["file_manifest_sha256"],
+            label="OmniDocBench acquisition receipt.file_manifest_sha256",
+        ),
+        "file_manifest_control_sha256": _expect_str(
+            payload["file_manifest_control_sha256"],
+            label="OmniDocBench acquisition receipt.file_manifest_control_sha256",
+        ),
+        "acquisition_manifest_sha256": _expect_str(
+            payload["acquisition_manifest_sha256"],
+            label="OmniDocBench acquisition receipt.acquisition_manifest_sha256",
+        ),
+        "restricted_terms_decision_sha256": _expect_str(
+            payload["restricted_terms_decision_sha256"],
+            label="OmniDocBench acquisition receipt.restricted_terms_decision_sha256",
+        ),
+        "commercial_use_allowed": _expect_bool(
+            payload["commercial_use_allowed"],
+            label="OmniDocBench acquisition receipt.commercial_use_allowed",
+        ),
+        "redistribution_allowed": _expect_bool(
+            payload["redistribution_allowed"],
+            label="OmniDocBench acquisition receipt.redistribution_allowed",
+        ),
+        "public_artifact_allowed": _expect_bool(
+            payload["public_artifact_allowed"],
+            label="OmniDocBench acquisition receipt.public_artifact_allowed",
+        ),
+        "quality_authority_claimed": _expect_bool(
+            payload["quality_authority_claimed"],
+            label="OmniDocBench acquisition receipt.quality_authority_claimed",
+        ),
+    }
+    for key in (
+        "file_manifest_sha256",
+        "file_manifest_control_sha256",
+        "acquisition_manifest_sha256",
+        "restricted_terms_decision_sha256",
+    ):
+        _validate_sha256(
+            validated[key],
+            label=f"OmniDocBench acquisition receipt.{key}",
+            required=True,
+        )
+    if raw != _canonical_json_bytes(validated):
+        raise Data01ValidationError(
+            "OmniDocBench acquisition receipt must use canonical JSON bytes"
+        )
+    return validated, raw
 
 
 def _parse_archive_limits(value: object, *, label: str) -> ArchiveLimits | None:
@@ -1918,42 +2001,140 @@ def hash_file(path: Path, *, expected_size: int | None = None) -> tuple[int, str
     return size, digest.hexdigest()
 
 
+def _manifest_parent_directories(
+    paths: Sequence[str],
+    *,
+    label: str,
+) -> dict[str, str]:
+    directories: dict[str, str] = {}
+    for relative_path in paths:
+        parts = PurePosixPath(relative_path).parts
+        for stop in range(1, len(parts)):
+            directory = PurePosixPath(*parts[:stop]).as_posix()
+            key = directory.casefold()
+            previous = directories.setdefault(key, directory)
+            if previous != directory:
+                raise Data01ValidationError(
+                    f"{label} contains case-colliding directories: {previous!r}, {directory!r}"
+                )
+    return directories
+
+
+def _file_set_mismatch(*, missing: Sequence[str], unexpected: Sequence[str]) -> NoReturn:
+    raise Data01ValidationError(
+        f"acquired file set mismatch; missing={sorted(missing)!r}, "
+        f"unexpected={sorted(unexpected)!r}"
+    )
+
+
 def validate_acquired_files(
     root: Path,
     files: Sequence[RemoteFile],
     *,
     allowed_control_files: frozenset[str] = frozenset(),
 ) -> None:
-    if _is_link_like(root) or not root.is_dir():
+    try:
+        invalid_root = _is_link_like(root) or not root.is_dir()
+    except OSError as exc:
+        raise Data01ValidationError("acquired dataset root cannot be inspected") from exc
+    if invalid_root:
         raise Data01ValidationError("acquired dataset root must be a regular directory")
     expected = {item.path.casefold(): item for item in files}
     if len(expected) != len(files):
         raise Data01ValidationError("acquisition manifest contains duplicate paths")
+    controls = {
+        _safe_relative_path(control_path, label="allowed control path"): control_path
+        for control_path in allowed_control_files
+    }
+    if set(controls) != set(allowed_control_files):
+        raise Data01ValidationError("allowed control paths must use canonical relative paths")
+    control_keys = {path.casefold(): path for path in controls}
+    if len(control_keys) != len(controls):
+        raise Data01ValidationError("allowed control paths contain case-colliding paths")
+    if set(expected) & set(control_keys):
+        raise Data01ValidationError("acquired data paths overlap allowed control paths")
+    expected_directories = _manifest_parent_directories(
+        tuple(item.path for item in files),
+        label="acquisition manifest",
+    )
+    control_directories = _manifest_parent_directories(
+        tuple(controls),
+        label="allowed control paths",
+    )
+    for key, control_directory in control_directories.items():
+        previous = expected_directories.setdefault(key, control_directory)
+        if previous != control_directory:
+            raise Data01ValidationError(
+                "acquisition manifest and allowed controls contain case-colliding directories"
+            )
+    if set(expected) & set(expected_directories):
+        raise Data01ValidationError("acquisition manifest overlaps file and directory paths")
+
+    max_nodes = len(expected) + len(controls) + len(expected_directories)
     actual: dict[str, str] = {}
-    seen_actual: dict[str, str] = {}
-    for path in root.rglob("*"):
-        if path.is_dir() and not _is_link_like(path):
-            continue
-        relative = path.relative_to(root).as_posix()
-        safe_relative = _safe_relative_path(relative, label="acquired path")
-        if _is_link_like(path):
+    seen_nodes: dict[str, str] = {}
+    pending_directories = [root]
+    observed_nodes = 0
+    while pending_directories:
+        current_directory = pending_directories.pop()
+        try:
+            with os.scandir(current_directory) as entries:
+                for entry in entries:
+                    observed_nodes += 1
+                    entry_path = Path(entry.path)
+                    relative = entry_path.relative_to(root).as_posix()
+                    safe_relative = _safe_relative_path(relative, label="acquired path")
+                    path_key = safe_relative.casefold()
+                    previous = seen_nodes.setdefault(path_key, safe_relative)
+                    if previous != safe_relative:
+                        raise Data01ValidationError(
+                            f"acquired dataset contains a case-colliding path: {safe_relative}"
+                        )
+                    if _is_link_like(entry_path):
+                        raise Data01ValidationError(
+                            f"acquired dataset contains a symlink or junction: {safe_relative}"
+                        )
+                    entry_stat = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(entry_stat.st_mode):
+                        if path_key not in expected_directories:
+                            _file_set_mismatch(
+                                missing=(),
+                                unexpected=(f"{safe_relative}/",),
+                            )
+                        if observed_nodes > max_nodes:
+                            raise Data01ValidationError(
+                                "acquired dataset tree exceeds its manifest-derived node limit"
+                            )
+                        pending_directories.append(entry_path)
+                        continue
+                    if not stat.S_ISREG(entry_stat.st_mode):
+                        raise Data01ValidationError(
+                            f"acquired dataset contains a non-regular file: {safe_relative}"
+                        )
+                    if safe_relative in controls:
+                        if observed_nodes > max_nodes:
+                            raise Data01ValidationError(
+                                "acquired dataset tree exceeds its manifest-derived node limit"
+                            )
+                        continue
+                    if path_key not in expected:
+                        _file_set_mismatch(
+                            missing=(),
+                            unexpected=(safe_relative,),
+                        )
+                    if observed_nodes > max_nodes:
+                        raise Data01ValidationError(
+                            "acquired dataset tree exceeds its manifest-derived node limit"
+                        )
+                    actual[path_key] = safe_relative
+        except OSError as exc:
             raise Data01ValidationError(
-                f"acquired dataset contains a symlink or junction: {safe_relative}"
-            )
-        path_key = safe_relative.casefold()
-        if path_key in seen_actual:
-            raise Data01ValidationError(
-                f"acquired dataset contains a case-colliding path: {safe_relative}"
-            )
-        seen_actual[path_key] = safe_relative
-        if safe_relative in allowed_control_files:
-            continue
-        actual[path_key] = safe_relative
+                f"acquired dataset directory cannot be inspected: {current_directory}"
+            ) from exc
     if set(actual) != set(expected):
-        missing = sorted(set(expected) - set(actual))
-        unexpected = sorted(set(actual) - set(expected))
-        raise Data01ValidationError(
-            f"acquired file set mismatch; missing={missing!r}, unexpected={unexpected!r}"
+        _file_set_mismatch(
+            missing=tuple(item.path for key, item in expected.items() if key not in actual),
+            unexpected=(),
         )
     for item in files:
         path = root.joinpath(*PurePosixPath(item.path).parts)

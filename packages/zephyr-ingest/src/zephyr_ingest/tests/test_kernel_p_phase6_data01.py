@@ -110,10 +110,7 @@ def _write_omnidocbench_acquisition_receipt(
         acquisition_manifest_bytes=acquisition_manifest_bytes,
         restricted_terms_decision_sha256=terms_sha256,
     )
-    path.write_text(
-        json.dumps(receipt, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    path.write_bytes(data01._canonical_json_bytes(receipt))
     return path
 
 
@@ -916,6 +913,28 @@ def test_acquired_file_validation_rejects_case_colliding_files(tmp_path: Path) -
         validate_acquired_files(root, (_remote_file("Truth.json", b"truth"),))
 
 
+def test_acquired_file_validation_does_not_descend_into_unexpected_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "dataset"
+    root.mkdir()
+    (root / "truth.json").write_bytes(b"truth")
+    unexpected = root / "unexpected"
+    unexpected.mkdir()
+    (unexpected / "must-not-be-inspected.txt").write_text("extra", encoding="utf-8")
+    original_safe_relative_path = data01._safe_relative_path
+
+    def reject_unbounded_descent(value: str, *, label: str) -> str:
+        if value.startswith("unexpected/"):
+            raise AssertionError("validator descended into an unexpected directory")
+        return original_safe_relative_path(value, label=label)
+
+    monkeypatch.setattr(data01, "_safe_relative_path", reject_unbounded_descent)
+    with pytest.raises(Data01ValidationError, match=r"file set mismatch.*unexpected/"):
+        validate_acquired_files(root, (_remote_file("truth.json", b"truth"),))
+
+
 def test_validate_declared_file_manifest_rejects_count_size_and_digest_drift() -> None:
     original = load_data01_registry().by_id("cord-v2")
     file = _remote_file("data/test.parquet", b"test")
@@ -1629,6 +1648,50 @@ def test_omnidocbench_receipt_rejects_retrieved_at_tamper(
             runtime_root=tmp_path,
             restricted_terms_decision_sha256=terms_sha256,
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "drifted_value", "error"),
+    [
+        ("commercial_use_allowed", 0, "must be a boolean"),
+        ("redistribution_allowed", 0, "must be a boolean"),
+        ("public_artifact_allowed", 0, "must be a boolean"),
+        ("quality_authority_claimed", 0, "must be a boolean"),
+        ("file_count", 1652.0, "must be an integer"),
+        ("size_bytes", 1488530162.0, "must be an integer"),
+    ],
+)
+def test_omnidocbench_receipt_rejects_equal_but_wrong_json_types(
+    tmp_path: Path,
+    field: str,
+    drifted_value: object,
+    error: str,
+) -> None:
+    payload = cast(
+        "dict[str, object]",
+        json.loads(OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH.read_text(encoding="utf-8")),
+    )
+    payload[field] = drifted_value
+    path = tmp_path / "receipt.json"
+    path.write_text(
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(Data01ValidationError, match=error):
+        data01._load_omnidocbench_acquisition_receipt_v1(path)
+
+
+def test_omnidocbench_receipt_requires_canonical_json_bytes(tmp_path: Path) -> None:
+    payload = json.loads(OMNIDOCBENCH_ACQUISITION_RECEIPT_PATH.read_text(encoding="utf-8"))
+    path = tmp_path / "receipt.json"
+    path.write_text(
+        json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(Data01ValidationError, match="canonical JSON bytes"):
+        data01._load_omnidocbench_acquisition_receipt_v1(path)
 
 
 def test_omnidocbench_verifier_detects_control_manifest_change_during_verification(

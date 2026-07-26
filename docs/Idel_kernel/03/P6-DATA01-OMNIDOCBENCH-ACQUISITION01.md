@@ -1,12 +1,12 @@
-# Kernel-P-Phase6 DATA01 OmniDocBench Acquisition Verification HF01
+# Kernel-P-Phase6 DATA01 OmniDocBench Acquisition Verification HF02
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01-HF01
+goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01-HF02
 phase: Kernel-P-Phase6
-name: OmniDocBench Immutable Receipt And Snapshot Verification Hotfix
-mode: Dataset_Acquisition_Immutable_Receipt_Hotfix
+name: OmniDocBench Strict Receipt And Bounded Tree Verification Hotfix
+mode: Dataset_Acquisition_Strict_Receipt_And_Bounded_Tree_Hotfix
 status: implemented_pending_review
-baseline_sha: 46903e4ba7d9a720a721e065d61fa55aa2c64ff6
+baseline_sha: 7b839302f10de839559adc238ed5e16d6d81a385
 accepted_sha: pending_review
 record_only: false
 ---
@@ -22,6 +22,10 @@ for later independent revalidation.
 This gate establishes corpus acquisition evidence only. It does not establish benchmark quality
 authority, thresholds, parser/model quality, release authority, Phase6 completion, or production
 readiness.
+
+HF02 closes the independent HF01 source-review findings. It makes the repository receipt a strict
+typed and canonical JSON contract and makes external dataset tree inspection stream-bounded and
+manifest-directed instead of recursively enumerating arbitrary unexpected subtrees.
 
 ## Pinned Source And Terms
 
@@ -94,6 +98,20 @@ HF01 hardens the verifier against self-consistent control-plane tampering and un
 The receipt contains hashes and acquisition policy only. It contains no corpus page, annotation,
 selected-file path list, secret, signed URL, or restricted source payload.
 
+HF02 adds the following fail-closed invariants:
+
+- every receipt string, integer, boolean, timestamp, and SHA256 field is validated with exact JSON
+  type semantics before semantic comparison;
+- Python-equivalent but JSON-invalid substitutions such as `false` to `0` and integer counts to
+  equal-valued floats are rejected;
+- receipt bytes must equal the repository canonical JSON encoding, including stable key order,
+  indentation, and LF termination;
+- acquired tree inspection uses streaming `os.scandir` rather than recursive `rglob`;
+- only parent directories derived from registered data and allowed control paths may be entered;
+- an unexpected file or directory fails immediately without descending into that subtree;
+- observed nodes cannot exceed the exact manifest-derived file, control, and directory bound;
+- inaccessible directories and non-regular nodes fail through `Data01ValidationError`.
+
 The CLI exposes this verifier through:
 
 ```text
@@ -159,11 +177,12 @@ as its acquisition trust anchor.
 ```yaml
 focused_pytest:
   path: packages/zephyr-ingest/src/zephyr_ingest/tests/test_kernel_p_phase6_data01.py
-  result: 84_passed_2_skipped
-focused_DATA01_and_DocLayNet_regression: 124_passed_4_skipped
+  result: 92_passed_2_skipped
+focused_DATA01_and_DocLayNet_regression: 132_passed_4_skipped
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
+mypy_focused: PASS
 upstream_terms_verification: PASS
 upstream_file_manifest_verification: PASS
 real_external_runtime_acquisition: PASS
@@ -173,8 +192,9 @@ offline_promoted_dataset_revalidation: PASS
 Focused tests cover restricted-terms propagation, acquisition manifest policy, atomic no-promotion
 on failure, bounded transient retry, retry exhaustion cleanup, offline full-manifest verification,
 truth-file tamper rejection, legal-policy tamper rejection, acquisition timestamp tamper rejection,
-control-manifest mutation during verification, declared-size rejection before bulk hashing, CLI
-action isolation, and read-only verification dispatch.
+control-manifest mutation during verification, declared-size rejection before bulk hashing,
+wrong-but-Python-equal receipt type rejection, noncanonical receipt rejection, fail-fast unexpected
+directory rejection without descent, CLI action isolation, and read-only verification dispatch.
 
 Repository-wide gates were also executed:
 
@@ -230,6 +250,11 @@ caller_supplied_trust_anchor_forbidden: PASS
 retrieved_at_tamper_rejected: PASS
 control_manifest_snapshot_consistent: PASS
 oversized_file_rejected_before_bulk_hash: PASS
+receipt_JSON_types_strict: PASS
+receipt_canonical_bytes_required: PASS
+unexpected_directory_fail_fast: PASS
+unexpected_subtree_not_traversed: PASS
+manifest_derived_tree_node_bound: PASS
 restricted_source_artifacts_not_in_repository: PASS
 commercial_use_not_claimed: PASS
 redistribution_not_claimed: PASS
@@ -250,10 +275,10 @@ production_readiness_not_claimed: PASS
 
 ## Next Boundary
 
-An independent HF01 source review must verify the fixed receipt trust boundary, same-snapshot
-control parsing and hashing, post-validation snapshot checks, path/handle identity checks,
-declared-size bounded hashing, real external-runtime verification, terms-decision binding, and
-non-public policy before record acceptance.
+An independent HF02 source review must verify strict receipt field types, canonical receipt bytes,
+the manifest-derived directory allowlist and node bound, fail-fast unexpected-subtree handling,
+same-snapshot control parsing and hashing, real external-runtime verification, terms-decision
+binding, and non-public policy before record acceptance.
 
 After acceptance, DATA01 should continue with the remaining required initial corpora and immutable
 adapter/corpus evidence. Benchmark quality authority remains a later
