@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-OMNIDOCBENCH-ACQUISITION01-HF02
 phase: Kernel-P-Phase6
 name: OmniDocBench Strict Receipt And Bounded Tree Verification Hotfix
 mode: Dataset_Acquisition_Strict_Receipt_And_Bounded_Tree_Hotfix
-status: implemented_pending_review
+status: accepted
 baseline_sha: 7b839302f10de839559adc238ed5e16d6d81a385
-accepted_sha: pending_review
+accepted_sha: d174783b3c47b821161fce02cbd7d76c99ff5d4c
 record_only: false
 ---
 
