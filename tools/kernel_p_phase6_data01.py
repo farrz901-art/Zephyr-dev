@@ -80,8 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--resume-acquisition",
         action="store_true",
         help=(
-            "Explicitly resume exactly one validated Hugging Face acquisition staging directory; "
-            "valid only with --acquire."
+            "Explicitly resume exactly one validated PubTables-1M acquisition staging directory; "
+            "valid only with --acquire pubtables1m."
         ),
     )
     action.add_argument(

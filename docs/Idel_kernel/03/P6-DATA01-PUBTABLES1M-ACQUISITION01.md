@@ -1,12 +1,12 @@
-# Kernel-P-Phase6 DATA01 PubTables-1M Validation/Test Acquisition
+# Kernel-P-Phase6 DATA01 PubTables-1M Acquisition Resume Safety Hotfix
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01
+goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF01
 phase: Kernel-P-Phase6
-name: PubTables-1M Validation/Test Acquisition
-mode: Dataset_Acquisition_Implementation_Gate
+name: PubTables-1M Acquisition Resume Safety Hotfix
+mode: Dataset_Acquisition_Resume_Safety_Hotfix
 status: implemented_pending_review
-baseline_sha: 0cfdbd2cf474c83c14e3c15c4eabe781127b24ee
+baseline_sha: e52bbb169ad42651573f7e03f8362f1870f953ae
 accepted_sha: pending_review
 record_only: false
 ---
@@ -64,19 +64,45 @@ The DATA01 Hugging Face acquisition path was hardened for large external-runtime
 - an interrupted acquisition remains in one hidden staging directory and is never promoted;
 - a normal retry fails closed when stale staging exists;
 - resume requires the explicit `--resume-acquisition` flag and exactly one validated staging tree;
-- the staging validator rejects links, junctions, case collisions, unexpected paths, non-regular
-  files, manifest-derived node-bound violations, and oversized partial files;
+- before any upstream metadata request, the staging validator uses the pinned exact PubTables
+  selection to reject links, junctions, case collisions, unexpected paths, non-regular files,
+  manifest-derived node-bound violations, and corpus-total size violations;
+- after the pinned upstream manifest is fetched, a second validation applies exact per-file size
+  bounds before any archive transfer;
+- resume capacity is calculated from the declared corpus bytes still missing after locally
+  validated staged bytes, plus the same bounded free-space headroom;
 - completed staged files are hash-validated without network transfer;
 - partial files resume through a strict HTTPS `Range` request;
-- resumed responses must be `206` and expose the exact expected `Content-Range` and remaining
-  `Content-Length`;
+- resumed responses must be `206` and expose the exact expected `Content-Range`; a
+  `Content-Length`, when present, must equal the exact remaining bytes;
+- one stable open file handle owns partial hashing, append, flush, final size, file identity, and
+  path identity validation, so the target path is not reopened between inspection and write;
 - transient failures preserve verified partial bytes, while invalid complete or oversized files
   are removed and rejected;
+- interrupted `file_manifest.json` and `acquisition_manifest.json` writes are accepted only as
+  bounded regular control files and are regenerated through stable handles before promotion;
 - the full final file hash and size are verified before archive inspection;
 - all files and control manifests validate before atomic directory promotion.
 
-Generic resume remains unavailable for non-Hugging-Face acquisition adapters. It does not silently
-change the DocLayNet or direct-archive acquisition behavior.
+Persistent partial retention and explicit resume are authorized only for `pubtables1m`. CORD v2
+and OmniDocBench retain their accepted pre-resume behavior: retry attempts discard partial files,
+and failed acquisitions remove the unpromoted staging directory. DocLayNet and direct-archive
+behavior also remain unchanged.
+
+## HF01 Safety Closure
+
+The independent source review of the original acquisition implementation blocked acceptance on
+five implementation gaps:
+
+1. a partial file was hashed through one path open and later appended through a second path open;
+2. exact staging validation happened after the upstream metadata request;
+3. an interruption after writing either control manifest could not be resumed;
+4. resume capacity was calculated as if no valid partial bytes existed;
+5. generic Hugging Face retry behavior had silently changed the accepted CORD/OmniDocBench cleanup
+   contract.
+
+HF01 closes those gaps without reacquiring or mutating the promoted external PubTables corpus. The
+repository remains the control plane; corpus archives remain in the external runtime plane.
 
 ## Archive Safety
 
@@ -134,7 +160,8 @@ again created no final destination and retained inspectable staging.
 
 After the bounded archive-policy correction, a second explicit resume:
 
-- validated the one staging tree before network access;
+- structurally validated the one staging tree before network access and exactly revalidated it
+  against pinned upstream metadata before transfer;
 - re-used and revalidated complete files;
 - completed the remaining selected archive;
 - validated all eight files and all archives;
@@ -171,8 +198,8 @@ network.
 ## Test And Check Evidence
 
 ```yaml
-focused_DATA01_pytest: 96_passed_2_skipped
-focused_DATA01_DocLayNet_regression: 136_passed_4_skipped
+focused_DATA01_pytest: 110_passed_4_skipped
+focused_DATA01_DocLayNet_regression: 150_passed_6_skipped
 upstream_pinned_manifest_verification: PASS
 real_external_runtime_acquisition: PASS
 offline_full_corpus_revalidation: PASS
@@ -182,6 +209,7 @@ pyright_repository: PASS
 mypy_focused: PASS
 make_tidy: PASS_NO_ADDITIONAL_CHANGES
 check_tools: PASS
+pre_commit_changed_files: PASS
 make_check:
   status: FAIL_BASELINE_MIG01_TRUST_INVENTORY_DRIFT_ONLY
   passing_components:
@@ -194,8 +222,8 @@ make_check:
     expected_legacy_reference_path_count: 742
     observed_legacy_reference_path_count: 743
 make_test:
-  passed: 8191
-  skipped: 23
+  passed: 8205
+  skipped: 25
   failed: 3
   failure_root: same_MIG01_742_to_743_trust_inventory_drift
 baseline_detached_worktree_reproduction:
@@ -222,13 +250,21 @@ upstream_file_count_matches: PASS
 upstream_size_matches: PASS
 upstream_manifest_hash_matches: PASS
 capacity_preflight: PASS
+resume_capacity_uses_remaining_bytes: PASS
 external_runtime_plane_only: PASS
 archive_extraction_absent: PASS
 archive_safety_inspection: PASS
 stale_staging_fails_closed_by_default: PASS
 explicit_resume_required: PASS
+resume_scoped_to_pubtables1m: PASS
+pre_network_staging_envelope_validation: PASS
+post_metadata_exact_staging_validation: PASS
 resumable_staging_validated: PASS
 strict_range_resume: PASS
+single_stable_download_handle: PASS
+download_path_identity_validation: PASS
+interrupted_control_manifest_recovery: PASS
+cord_omnidocbench_cleanup_contract_preserved: PASS
 partial_promotion_forbidden: PASS
 atomic_final_promotion: PASS
 offline_revalidation: PASS

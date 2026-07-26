@@ -172,6 +172,10 @@ _DOWNLOAD_MAX_ATTEMPTS: Final[int] = 4
 _DOWNLOAD_RETRY_DELAYS_SECONDS: Final[tuple[float, ...]] = (1.0, 2.0, 4.0)
 _MIN_ACQUISITION_FREE_HEADROOM_BYTES: Final[int] = 64 * 1024 * 1024
 _MAX_ACQUISITION_FREE_HEADROOM_BYTES: Final[int] = 1024 * 1024 * 1024
+_ACQUISITION_CONTROL_FILES: Final[frozenset[str]] = frozenset(
+    {"acquisition_manifest.json", "file_manifest.json"}
+)
+_RESUMABLE_HUGGINGFACE_DATASET_IDS: Final[frozenset[str]] = frozenset({"pubtables1m"})
 _REQUIRED_NONCLAIMS: Final[tuple[str, ...]] = (
     "dataset_acquisition_complete_not_claimed",
     "benchmark_quality_authority_not_claimed",
@@ -2480,6 +2484,72 @@ def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def _write_control_file_bytes(path: Path, payload: bytes) -> None:
+    target_exists = path.exists() or _is_link_like(path)
+    if target_exists and _is_link_like(path):
+        raise Data01ValidationError(f"DATA01 control file must not be a link: {path.name}")
+    try:
+        mode = "r+b" if target_exists else "x+b"
+        with path.open(mode) as stream:
+            opened_stat = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_stat.st_mode):
+                raise Data01ValidationError(
+                    f"DATA01 control file must be a regular file: {path.name}"
+                )
+            _assert_open_file_path_identity(
+                path,
+                opened_stat=opened_stat,
+                label="DATA01 control file",
+            )
+            stream.seek(0)
+            stream.truncate()
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+            final_stat = os.fstat(stream.fileno())
+            if final_stat.st_size != len(payload) or not os.path.samestat(opened_stat, final_stat):
+                raise Data01ValidationError(
+                    f"DATA01 control file handle identity drifted: {path.name}"
+                )
+            _assert_open_file_path_identity(
+                path,
+                opened_stat=final_stat,
+                label="DATA01 control file",
+            )
+    except Data01ValidationError:
+        raise
+    except OSError as exc:
+        raise Data01ValidationError(f"DATA01 control file cannot be written: {path.name}") from exc
+
+
+def _download_staging_root(*, target: Path, expected: RemoteFile) -> tuple[Path, tuple[str, ...]]:
+    normalized = _safe_relative_path(expected.path, label="DATA01 download path")
+    parts = PurePosixPath(normalized).parts
+    staging = target
+    for _ in parts:
+        staging = staging.parent
+    if staging.joinpath(*parts) != target:
+        raise Data01ValidationError(f"DATA01 download target drifted: {expected.path}")
+    return staging, parts
+
+
+def _assert_download_path_components(*, staging: Path, parts: Sequence[str]) -> None:
+    current = staging
+    try:
+        if _is_link_like(current) or not current.is_dir():
+            raise Data01ValidationError("DATA01 download staging must be a regular directory")
+        for part in parts[:-1]:
+            current /= part
+            if _is_link_like(current) or not current.is_dir():
+                raise Data01ValidationError(
+                    f"DATA01 download parent is not a regular directory: {current}"
+                )
+    except Data01ValidationError:
+        raise
+    except OSError as exc:
+        raise Data01ValidationError("DATA01 download path cannot be inspected") from exc
+
+
 def _download_remote_file_once(
     *,
     url: str,
@@ -2487,60 +2557,79 @@ def _download_remote_file_once(
     expected: RemoteFile,
     timeout_seconds: float,
 ) -> None:
+    staging, parts = _download_staging_root(target=target, expected=expected)
+    _assert_download_path_components(staging=staging, parts=parts)
     digest = hashlib.sha256()
     size = 0
-    if target.exists() or _is_link_like(target):
-        if _is_link_like(target) or not target.is_file():
-            raise Data01ValidationError(
-                f"partial DATA01 download is not a regular file: {expected.path}"
-            )
-        try:
-            with target.open("rb") as existing:
-                while chunk := existing.read(_COPY_CHUNK_BYTES):
-                    size += len(chunk)
-                    if size > expected.size:
-                        raise _InvalidDownloadedFileError(
-                            f"partial DATA01 download exceeds declared size: {expected.path}"
-                        )
-                    digest.update(chunk)
-        except Data01ValidationError:
-            raise
-        except OSError as exc:
-            raise Data01ValidationError(
-                f"partial DATA01 download cannot be inspected: {expected.path}"
-            ) from exc
-        if size == expected.size:
-            if digest.hexdigest() != expected.sha256:
-                raise _InvalidDownloadedFileError(
-                    f"downloaded file hash/size drift: {expected.path}"
-                )
-            return
-
-    headers = {"User-Agent": "Zephyr-DATA01/1"}
-    if size:
-        headers["Range"] = f"bytes={size}-"
-    request = urllib.request.Request(url, headers=headers)
+    target_exists = target.exists() or _is_link_like(target)
+    if target_exists and _is_link_like(target):
+        raise Data01ValidationError(
+            f"partial DATA01 download is not a regular file: {expected.path}"
+        )
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
-            resolved_url = cast("str", response.geturl())
-            if urllib.parse.urlsplit(resolved_url).scheme != "https":
+        mode = "r+b" if target_exists else "x+b"
+        with target.open(mode) as stream:
+            opened_stat = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_stat.st_mode):
                 raise Data01ValidationError(
-                    f"DATA01 download redirected to a non-HTTPS URL: {expected.path}"
+                    f"partial DATA01 download is not a regular file: {expected.path}"
                 )
-            remaining_size = expected.size - size
-            content_length = response.headers.get("Content-Length")
-            if content_length is not None and int(content_length) != remaining_size:
-                raise Data01ValidationError(
-                    f"upstream Content-Length drift for {expected.path}: {content_length}"
-                )
-            if size:
-                status = response.getcode()
-                expected_content_range = f"bytes {size}-{expected.size - 1}/{expected.size}"
-                if status != 206 or response.headers.get("Content-Range") != expected_content_range:
-                    raise Data01ValidationError(
-                        f"upstream rejected strict range resume for {expected.path}"
+            _assert_open_file_path_identity(
+                target,
+                opened_stat=opened_stat,
+                label="partial DATA01 download",
+            )
+            while chunk := stream.read(_COPY_CHUNK_BYTES):
+                size += len(chunk)
+                if size > expected.size:
+                    raise _InvalidDownloadedFileError(
+                        f"partial DATA01 download exceeds declared size: {expected.path}"
                     )
-            with target.open("ab" if target.exists() else "xb") as stream:
+                digest.update(chunk)
+            inspected_stat = os.fstat(stream.fileno())
+            if _stable_stat_facts(inspected_stat) != _stable_stat_facts(opened_stat):
+                raise Data01ValidationError(
+                    f"partial DATA01 download changed while hashing: {expected.path}"
+                )
+            _assert_open_file_path_identity(
+                target,
+                opened_stat=inspected_stat,
+                label="partial DATA01 download",
+            )
+            if size == expected.size:
+                if digest.hexdigest() != expected.sha256:
+                    raise _InvalidDownloadedFileError(
+                        f"downloaded file hash/size drift: {expected.path}"
+                    )
+                return
+
+            headers = {"User-Agent": "Zephyr-DATA01/1"}
+            if size:
+                headers["Range"] = f"bytes={size}-"
+            request = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+                resolved_url = cast("str", response.geturl())
+                if urllib.parse.urlsplit(resolved_url).scheme != "https":
+                    raise Data01ValidationError(
+                        f"DATA01 download redirected to a non-HTTPS URL: {expected.path}"
+                    )
+                remaining_size = expected.size - size
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None and int(content_length) != remaining_size:
+                    raise Data01ValidationError(
+                        f"upstream Content-Length drift for {expected.path}: {content_length}"
+                    )
+                if size:
+                    status = response.getcode()
+                    expected_content_range = f"bytes {size}-{expected.size - 1}/{expected.size}"
+                    if (
+                        status != 206
+                        or response.headers.get("Content-Range") != expected_content_range
+                    ):
+                        raise Data01ValidationError(
+                            f"upstream rejected strict range resume for {expected.path}"
+                        )
+                stream.seek(0, os.SEEK_END)
                 while chunk := response.read(_COPY_CHUNK_BYTES):
                     size += len(chunk)
                     if size > expected.size:
@@ -2549,6 +2638,19 @@ def _download_remote_file_once(
                         )
                     digest.update(chunk)
                     stream.write(chunk)
+            stream.flush()
+            os.fsync(stream.fileno())
+            final_stat = os.fstat(stream.fileno())
+            if final_stat.st_size != size or not os.path.samestat(opened_stat, final_stat):
+                raise Data01ValidationError(
+                    f"partial DATA01 download handle identity drifted: {expected.path}"
+                )
+            _assert_open_file_path_identity(
+                target,
+                opened_stat=final_stat,
+                label="partial DATA01 download",
+            )
+            _assert_download_path_components(staging=staging, parts=parts)
     except Data01ValidationError:
         raise
     except urllib.error.HTTPError as exc:
@@ -2575,6 +2677,7 @@ def _download_remote_file(
     target: Path,
     expected: RemoteFile,
     timeout_seconds: float,
+    preserve_partial: bool = False,
 ) -> None:
     for attempt in range(1, _DOWNLOAD_MAX_ATTEMPTS + 1):
         try:
@@ -2586,22 +2689,30 @@ def _download_remote_file(
             )
             return
         except _RetryableDownloadError as exc:
+            if not preserve_partial:
+                _remove_partial_download(target=target, expected=expected)
             if attempt == _DOWNLOAD_MAX_ATTEMPTS:
                 raise Data01ValidationError(
                     f"DATA01 download failed after {attempt} attempts: {expected.path}"
                 ) from exc
             time.sleep(_DOWNLOAD_RETRY_DELAYS_SECONDS[attempt - 1])
         except _InvalidDownloadedFileError:
-            try:
-                target.unlink(missing_ok=True)
-            except OSError as cleanup_exc:
-                raise Data01ValidationError(
-                    f"cannot remove invalid DATA01 download: {expected.path}"
-                ) from cleanup_exc
+            _remove_partial_download(target=target, expected=expected)
             raise
         except Data01ValidationError:
+            if not preserve_partial:
+                _remove_partial_download(target=target, expected=expected)
             raise
     raise AssertionError("unreachable DATA01 download retry state")
+
+
+def _remove_partial_download(*, target: Path, expected: RemoteFile) -> None:
+    try:
+        target.unlink(missing_ok=True)
+    except OSError as exc:
+        raise Data01ValidationError(
+            f"cannot remove invalid DATA01 download: {expected.path}"
+        ) from exc
 
 
 def _validate_external_runtime_root(runtime_root: Path) -> None:
@@ -2638,25 +2749,41 @@ def _resolve_dataset_destination(*, runtime_root: Path, dataset: DatasetEntry) -
     return resolved_destination
 
 
-def _required_acquisition_free_bytes(dataset: DatasetEntry) -> int:
+def _required_acquisition_free_bytes(
+    dataset: DatasetEntry,
+    *,
+    staged_data_bytes: int = 0,
+) -> int:
     if dataset.expected_size_bytes is None:
         raise Data01ValidationError(
             f"{dataset.dataset_id} has no declared size for acquisition capacity planning"
+        )
+    if staged_data_bytes < 0 or staged_data_bytes > dataset.expected_size_bytes:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} resumable staging size exceeds the declared corpus size"
         )
     proportional_headroom = dataset.expected_size_bytes // 20
     headroom = max(
         _MIN_ACQUISITION_FREE_HEADROOM_BYTES,
         min(_MAX_ACQUISITION_FREE_HEADROOM_BYTES, proportional_headroom),
     )
-    return dataset.expected_size_bytes + headroom
+    return dataset.expected_size_bytes - staged_data_bytes + headroom
 
 
-def _assert_acquisition_capacity(*, parent: Path, dataset: DatasetEntry) -> None:
+def _assert_acquisition_capacity(
+    *,
+    parent: Path,
+    dataset: DatasetEntry,
+    staged_data_bytes: int = 0,
+) -> None:
     try:
         free_bytes = shutil.disk_usage(parent).free
     except OSError as exc:
         raise Data01ValidationError("DATA01 acquisition disk capacity cannot be inspected") from exc
-    required_bytes = _required_acquisition_free_bytes(dataset)
+    required_bytes = _required_acquisition_free_bytes(
+        dataset,
+        staged_data_bytes=staged_data_bytes,
+    )
     if free_bytes < required_bytes:
         raise Data01ValidationError(
             f"insufficient free space for {dataset.dataset_id} acquisition: "
@@ -2671,23 +2798,64 @@ def _find_acquisition_staging(*, parent: Path, dataset_id: str) -> tuple[Path, .
         raise Data01ValidationError("DATA01 acquisition staging paths cannot be inspected") from exc
 
 
-def _validate_resumable_acquisition_staging(staging: Path, files: Sequence[RemoteFile]) -> None:
+def _resumable_selection_paths(dataset: DatasetEntry) -> tuple[str, ...]:
+    if dataset.dataset_id not in _RESUMABLE_HUGGINGFACE_DATASET_IDS:
+        raise Data01ValidationError(f"DATA01 resume is not authorized for {dataset.dataset_id}")
+    paths: list[str] = []
+    for pattern in dataset.manifest_source.include_patterns:
+        if any(character in pattern for character in "*?["):
+            raise Data01ValidationError(f"{dataset.dataset_id} resume requires exact include paths")
+        paths.append(
+            _safe_relative_path(
+                pattern,
+                label=f"{dataset.dataset_id} resumable selection path",
+            )
+        )
+    if dataset.expected_file_count is None or len(paths) != dataset.expected_file_count:
+        raise Data01ValidationError(f"{dataset.dataset_id} resumable selection count drifted")
+    path_keys = {path.casefold() for path in paths}
+    if len(path_keys) != len(paths):
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} resumable selection contains case collisions"
+        )
+    return tuple(paths)
+
+
+def _inspect_resumable_acquisition_staging(
+    staging: Path,
+    *,
+    expected_files: Mapping[str, int | None],
+    expected_total_size: int,
+) -> int:
     try:
         invalid_root = _is_link_like(staging) or not staging.is_dir()
+        root_stat = staging.lstat()
     except OSError as exc:
         raise Data01ValidationError("DATA01 resumable staging cannot be inspected") from exc
-    if invalid_root:
+    if invalid_root or not stat.S_ISDIR(root_stat.st_mode):
         raise Data01ValidationError("DATA01 resumable staging must be a regular directory")
 
-    expected = {item.path.casefold(): item for item in files}
+    expected: dict[str, tuple[str, int | None]] = {}
+    for raw_path, expected_size in expected_files.items():
+        path = _safe_relative_path(raw_path, label="resumable acquisition manifest path")
+        path_key = path.casefold()
+        previous = expected.setdefault(path_key, (path, expected_size))
+        if previous != (path, expected_size):
+            raise Data01ValidationError(
+                f"resumable acquisition manifest contains a case collision: {path}"
+            )
+    controls = {path.casefold(): path for path in _ACQUISITION_CONTROL_FILES}
+    if set(expected) & set(controls):
+        raise Data01ValidationError("resumable acquisition data paths overlap control paths")
     expected_directories = _manifest_parent_directories(
-        tuple(item.path for item in files),
+        tuple(path for path, _ in expected.values()) + tuple(_ACQUISITION_CONTROL_FILES),
         label="resumable acquisition manifest",
     )
-    max_nodes = len(expected) + len(expected_directories)
+    max_nodes = len(expected) + len(controls) + len(expected_directories)
     seen_nodes: set[str] = set()
     pending_directories = [staging]
     observed_nodes = 0
+    staged_data_bytes = 0
     while pending_directories:
         current_directory = pending_directories.pop()
         try:
@@ -2722,13 +2890,29 @@ def _validate_resumable_acquisition_staging(staging: Path, files: Sequence[Remot
                             )
                         pending_directories.append(entry_path)
                         continue
-                    if not stat.S_ISREG(entry_stat.st_mode) or path_key not in expected:
+                    if not stat.S_ISREG(entry_stat.st_mode):
+                        raise Data01ValidationError(
+                            f"DATA01 resumable staging contains a non-regular file: {relative}"
+                        )
+                    if path_key in controls:
+                        if entry_stat.st_size > _MAX_REGISTRY_BYTES:
+                            raise Data01ValidationError(
+                                f"DATA01 resumable control file is oversized: {relative}"
+                            )
+                        continue
+                    if path_key not in expected:
                         raise Data01ValidationError(
                             f"DATA01 resumable staging contains an unexpected file: {relative}"
                         )
-                    if entry_stat.st_size > expected[path_key].size:
+                    expected_size = expected[path_key][1]
+                    if expected_size is not None and entry_stat.st_size > expected_size:
                         raise Data01ValidationError(
                             f"DATA01 resumable staging file exceeds declared size: {relative}"
+                        )
+                    staged_data_bytes += entry_stat.st_size
+                    if staged_data_bytes > expected_total_size:
+                        raise Data01ValidationError(
+                            "DATA01 resumable staging exceeds the declared corpus size"
                         )
         except Data01ValidationError:
             raise
@@ -2736,6 +2920,46 @@ def _validate_resumable_acquisition_staging(staging: Path, files: Sequence[Remot
             raise Data01ValidationError(
                 f"DATA01 resumable staging directory cannot be inspected: {current_directory}"
             ) from exc
+    try:
+        final_root_stat = staging.lstat()
+    except OSError as exc:
+        raise Data01ValidationError("DATA01 resumable staging cannot be re-inspected") from exc
+    if (
+        _is_link_like(staging)
+        or not stat.S_ISDIR(final_root_stat.st_mode)
+        or not os.path.samestat(root_stat, final_root_stat)
+    ):
+        raise Data01ValidationError("DATA01 resumable staging identity drifted")
+    return staged_data_bytes
+
+
+def _validate_resumable_acquisition_staging_before_network(
+    staging: Path,
+    dataset: DatasetEntry,
+) -> int:
+    expected_size = dataset.expected_size_bytes
+    if expected_size is None:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} has no declared size for resumable staging"
+        )
+    return _inspect_resumable_acquisition_staging(
+        staging,
+        expected_files=dict.fromkeys(_resumable_selection_paths(dataset)),
+        expected_total_size=expected_size,
+    )
+
+
+def _validate_resumable_acquisition_staging(
+    staging: Path,
+    files: Sequence[RemoteFile],
+    *,
+    expected_total_size: int,
+) -> int:
+    return _inspect_resumable_acquisition_staging(
+        staging,
+        expected_files={item.path: item.size for item in files},
+        expected_total_size=expected_total_size,
+    )
 
 
 def acquire_huggingface_dataset(
@@ -2757,6 +2981,9 @@ def acquire_huggingface_dataset(
         raise Data01ValidationError(
             f"{dataset.dataset_id} has no authorized pinned Hugging Face acquisition path"
         )
+    resumable = dataset.dataset_id in _RESUMABLE_HUGGINGFACE_DATASET_IDS
+    if resume_acquisition and not resumable:
+        raise Data01ValidationError(f"DATA01 resume is not authorized for {dataset.dataset_id}")
     destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
     if destination.exists() or _is_link_like(destination):
         raise Data01ValidationError(
@@ -2768,59 +2995,111 @@ def acquire_huggingface_dataset(
         dataset_id=dataset.dataset_id,
     )
     if staging_candidates and not resume_acquisition:
-        raise Data01ValidationError(
-            f"stale DATA01 acquisition staging exists for {dataset.dataset_id}; "
+        recovery = (
             "inspect it and use explicit resume or remove it before retrying"
+            if resumable
+            else "remove it before retrying"
+        )
+        raise Data01ValidationError(
+            f"stale DATA01 acquisition staging exists for {dataset.dataset_id}; {recovery}"
         )
     if resume_acquisition and len(staging_candidates) != 1:
         raise Data01ValidationError(
             f"resume requires exactly one DATA01 staging directory for {dataset.dataset_id}"
         )
-    _assert_acquisition_capacity(parent=destination.parent, dataset=dataset)
+    staged_data_bytes = 0
+    if resume_acquisition:
+        staged_data_bytes = _validate_resumable_acquisition_staging_before_network(
+            staging_candidates[0],
+            dataset,
+        )
+    _assert_acquisition_capacity(
+        parent=destination.parent,
+        dataset=dataset,
+        staged_data_bytes=staged_data_bytes,
+    )
     files = verify_huggingface_upstream(dataset, timeout_seconds=timeout_seconds)
     if resume_acquisition:
         staging = staging_candidates[0]
-        _validate_resumable_acquisition_staging(staging, files)
+        expected_total_size = dataset.expected_size_bytes
+        if expected_total_size is None:
+            raise Data01ValidationError(
+                f"{dataset.dataset_id} has no declared size for resumable staging"
+            )
+        staged_data_bytes = _validate_resumable_acquisition_staging(
+            staging,
+            files,
+            expected_total_size=expected_total_size,
+        )
+        _assert_acquisition_capacity(
+            parent=destination.parent,
+            dataset=dataset,
+            staged_data_bytes=staged_data_bytes,
+        )
     else:
         staging = Path(
             tempfile.mkdtemp(prefix=f".{dataset.dataset_id}.data01-", dir=destination.parent)
         )
-    for expected in files:
-        relative = PurePosixPath(expected.path)
-        target = staging.joinpath(*relative.parts)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        remote_path = urllib.parse.quote(expected.path, safe="/")
-        url = f"{source.download_base_url.rstrip('/')}/{remote_path}?download=true"
-        _download_remote_file(
-            url=url,
-            target=target,
-            expected=expected,
-            timeout_seconds=timeout_seconds,
-        )
-        if source.archive_limits is not None and (
-            expected.path.endswith(".zip")
-            or expected.path.endswith(".tar")
-            or expected.path.endswith(".tar.gz")
-            or expected.path.endswith(".tgz")
-        ):
-            inspect_archive_safely(target, limits=source.archive_limits)
+    try:
+        for expected in files:
+            relative = PurePosixPath(expected.path)
+            target = staging.joinpath(*relative.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            remote_path = urllib.parse.quote(expected.path, safe="/")
+            url = f"{source.download_base_url.rstrip('/')}/{remote_path}?download=true"
+            if resumable:
+                _download_remote_file(
+                    url=url,
+                    target=target,
+                    expected=expected,
+                    timeout_seconds=timeout_seconds,
+                    preserve_partial=True,
+                )
+            else:
+                _download_remote_file(
+                    url=url,
+                    target=target,
+                    expected=expected,
+                    timeout_seconds=timeout_seconds,
+                )
+            if source.archive_limits is not None and (
+                expected.path.endswith(".zip")
+                or expected.path.endswith(".tar")
+                or expected.path.endswith(".tar.gz")
+                or expected.path.endswith(".tgz")
+            ):
+                inspect_archive_safely(target, limits=source.archive_limits)
 
-    validate_acquired_files(staging, files)
-    file_manifest = build_file_manifest_payload(dataset, files)
-    acquisition_manifest = build_acquisition_manifest_payload(
-        dataset,
-        files,
-        retrieved_at=datetime.now(UTC),
-        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
-    )
-    (staging / "file_manifest.json").write_bytes(_canonical_json_bytes(file_manifest))
-    (staging / "acquisition_manifest.json").write_bytes(_canonical_json_bytes(acquisition_manifest))
-    validate_acquired_files(
-        staging,
-        files,
-        allowed_control_files=frozenset({"acquisition_manifest.json", "file_manifest.json"}),
-    )
-    staging.replace(destination)
+        validate_acquired_files(
+            staging,
+            files,
+            allowed_control_files=_ACQUISITION_CONTROL_FILES,
+        )
+        file_manifest = build_file_manifest_payload(dataset, files)
+        acquisition_manifest = build_acquisition_manifest_payload(
+            dataset,
+            files,
+            retrieved_at=datetime.now(UTC),
+            restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+        )
+        _write_control_file_bytes(
+            staging / "file_manifest.json",
+            _canonical_json_bytes(file_manifest),
+        )
+        _write_control_file_bytes(
+            staging / "acquisition_manifest.json",
+            _canonical_json_bytes(acquisition_manifest),
+        )
+        validate_acquired_files(
+            staging,
+            files,
+            allowed_control_files=_ACQUISITION_CONTROL_FILES,
+        )
+        staging.replace(destination)
+    except Exception:
+        if not resumable:
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
     return destination
 
 
@@ -2917,7 +3196,7 @@ def acquire_dataset(
     if dataset.dataset_id == "doclaynet":
         if resume_acquisition:
             raise Data01ValidationError(
-                "generic DATA01 resume is supported only for Hugging Face acquisitions"
+                "DATA01 resume is authorized only for the PubTables-1M acquisition"
             )
         from zephyr_ingest.testing.kernel_p_phase6_doclaynet_acquisition import (
             acquire_doclaynet_selected_dataset_v1,
@@ -2938,7 +3217,7 @@ def acquire_dataset(
         )
     if resume_acquisition:
         raise Data01ValidationError(
-            "generic DATA01 resume is supported only for Hugging Face acquisitions"
+            "DATA01 resume is authorized only for the PubTables-1M acquisition"
         )
     return acquire_direct_archive_dataset(
         dataset,

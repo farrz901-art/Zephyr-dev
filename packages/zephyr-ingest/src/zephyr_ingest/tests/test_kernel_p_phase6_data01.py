@@ -14,7 +14,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from time import perf_counter
 from types import ModuleType
-from typing import Protocol, cast
+from typing import IO, Protocol, cast
 
 import pytest
 
@@ -94,11 +94,32 @@ class _RemoteFileDownloader(Protocol):
         target: Path,
         expected: RemoteFile,
         timeout_seconds: float,
+        preserve_partial: bool = False,
     ) -> None: ...
 
 
 def _remote_file(path: str, content: bytes) -> RemoteFile:
     return RemoteFile(path=path, size=len(content), sha256=hashlib.sha256(content).hexdigest())
+
+
+def _pubtables_resume_dataset(
+    files: tuple[RemoteFile, ...],
+    *,
+    external_relative_path: str,
+) -> DatasetEntry:
+    base = load_data01_registry().by_id("pubtables1m")
+    return replace(
+        base,
+        expected_file_count=len(files),
+        expected_size_bytes=sum(item.size for item in files),
+        file_manifest_sha256=remote_manifest_sha256(files),
+        external_relative_path=external_relative_path,
+        manifest_source=replace(
+            base.manifest_source,
+            include_patterns=tuple(item.path for item in files),
+            exclude_patterns=(),
+        ),
+    )
 
 
 def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
@@ -1194,12 +1215,13 @@ def test_external_registry_writer_rejects_repository_local_runtime_root(tmp_path
         write_runtime_registry_snapshot(DATA01_DEFAULT_REGISTRY_PATH, runtime_root=tmp_path)
 
 
-def test_remote_download_retries_transient_failures_without_discarding_partial_file(
+def test_remote_download_retries_transient_failures_with_default_partial_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     content = b"complete"
     expected = _remote_file("images/page.png", content)
-    target = tmp_path / "page.png"
+    target = tmp_path / expected.path
+    target.parent.mkdir()
     retryable_error = cast(
         "type[Exception]",
         getattr(data01, "_RetryableDownloadError"),
@@ -1218,7 +1240,7 @@ def test_remote_download_retries_transient_failures_without_discarding_partial_f
         nonlocal attempts
         attempts += 1
         assert expected.path == "images/page.png"
-        assert target.exists() is (attempts > 1)
+        assert not target.exists()
         if attempts < 3:
             target.write_bytes(b"partial")
             raise retryable_error("connection reset")
@@ -1250,7 +1272,8 @@ def test_remote_download_retry_exhaustion_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     expected = _remote_file("images/page.png", b"complete")
-    target = tmp_path / "page.png"
+    target = tmp_path / expected.path
+    target.parent.mkdir()
     retryable_error = cast(
         "type[Exception]",
         getattr(data01, "_RetryableDownloadError"),
@@ -1291,6 +1314,54 @@ def test_remote_download_retry_exhaustion_fails_closed(
 
     assert attempts == 4
     assert delays == [1.0, 2.0, 4.0]
+    assert not target.exists()
+
+
+def test_remote_download_preserves_partial_only_when_explicitly_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = _remote_file("images/page.png", b"complete")
+    target = tmp_path / expected.path
+    target.parent.mkdir()
+    retryable_error = cast(
+        "type[Exception]",
+        getattr(data01, "_RetryableDownloadError"),
+    )
+    attempts = 0
+
+    def always_fail(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        del url, expected, timeout_seconds
+        nonlocal attempts
+        attempts += 1
+        target.write_bytes(b"partial")
+        raise retryable_error("connection reset")
+
+    def no_delay(seconds: float) -> None:
+        del seconds
+
+    monkeypatch.setattr(data01, "_download_remote_file_once", always_fail)
+    monkeypatch.setattr(data01.time, "sleep", no_delay)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="failed after 4 attempts"):
+        download(
+            url="https://example.test/page.png",
+            target=target,
+            expected=expected,
+            timeout_seconds=5,
+            preserve_partial=True,
+        )
+
+    assert attempts == 4
     assert target.read_bytes() == b"partial"
 
 
@@ -1299,7 +1370,8 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
 ) -> None:
     content = b"complete"
     expected = _remote_file("images/page.png", content)
-    target = tmp_path / "page.png"
+    target = tmp_path / expected.path
+    target.parent.mkdir()
     responses = (content[:4], content[4:])
     response_index = 0
     delays: list[float] = []
@@ -1355,6 +1427,7 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
         target=target,
         expected=expected,
         timeout_seconds=5,
+        preserve_partial=True,
     )
 
     assert response_index == 2
@@ -1380,6 +1453,174 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
         )
     assert delays == [1.0]
     assert not target.exists()
+
+
+def test_remote_download_hashes_and_appends_through_one_stable_handle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    expected = _remote_file("page.png", content)
+    target = tmp_path / expected.path
+    target.write_bytes(content[:4])
+    target_open_calls = 0
+    path_type = type(target)
+    original_open = path_type.open
+
+    class FakeResponse:
+        headers = {
+            "Content-Length": str(len(content) - 4),
+            "Content-Range": f"bytes 4-{len(content) - 1}/{len(content)}",
+        }
+
+        def __init__(self) -> None:
+            self._stream = io.BytesIO(content[4:])
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "https://example.test/page.png"
+
+        def getcode(self) -> int:
+            return 206
+
+        def read(self, size: int) -> bytes:
+            return self._stream.read(size)
+
+    def counting_open(self: Path, mode: str = "r") -> IO[bytes]:
+        nonlocal target_open_calls
+        if self == target:
+            target_open_calls += 1
+        return cast("IO[bytes]", original_open(self, mode))
+
+    def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        del request
+        assert timeout == 5
+        return FakeResponse()
+
+    monkeypatch.setattr(path_type, "open", counting_open)
+    monkeypatch.setattr(data01.urllib.request, "urlopen", fake_urlopen)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    download(
+        url="https://example.test/page.png",
+        target=target,
+        expected=expected,
+        timeout_seconds=5,
+        preserve_partial=True,
+    )
+
+    assert target_open_calls == 1
+    assert target.read_bytes() == content
+
+
+@pytest.mark.parametrize(
+    ("status", "content_range"),
+    [
+        (200, None),
+        (206, None),
+        (206, "bytes 3-7/8"),
+        (206, "bytes 4-6/8"),
+    ],
+)
+def test_remote_download_rejects_non_exact_range_responses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    content_range: str | None,
+) -> None:
+    content = b"complete"
+    expected = _remote_file("page.png", content)
+    target = tmp_path / expected.path
+    target.write_bytes(content[:4])
+
+    class FakeResponse:
+        def __init__(self) -> None:
+            self.headers = {"Content-Length": "4"}
+            if content_range is not None:
+                self.headers["Content-Range"] = content_range
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "https://example.test/page.png"
+
+        def getcode(self) -> int:
+            return status
+
+        def read(self, size: int) -> bytes:
+            del size
+            return b""
+
+    def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        del request
+        assert timeout == 5
+        return FakeResponse()
+
+    monkeypatch.setattr(data01.urllib.request, "urlopen", fake_urlopen)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="strict range resume"):
+        download(
+            url="https://example.test/page.png",
+            target=target,
+            expected=expected,
+            timeout_seconds=5,
+            preserve_partial=True,
+        )
+
+    assert target.read_bytes() == content[:4]
+
+
+def test_remote_download_rejects_symlink_target_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = _remote_file("page.png", b"complete")
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+    target = tmp_path / expected.path
+    try:
+        target.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+    network_called = False
+
+    def unexpected_urlopen(request: object, *, timeout: float) -> object:
+        nonlocal network_called
+        del request, timeout
+        network_called = True
+        raise AssertionError("network must not be reached")
+
+    monkeypatch.setattr(data01.urllib.request, "urlopen", unexpected_urlopen)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="not a regular file"):
+        download(
+            url="https://example.test/page.png",
+            target=target,
+            expected=expected,
+            timeout_seconds=5,
+            preserve_partial=True,
+        )
+
+    assert network_called is False
+    assert outside.read_bytes() == b"outside"
 
 
 def test_huggingface_acquisition_writes_validated_atomic_artifacts(
@@ -1486,9 +1727,7 @@ def test_huggingface_acquisition_failure_never_promotes_partial_output(
     destination = tmp_path / "cord" / "v2" / "failure-test"
     assert not destination.exists()
     staging_paths = tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
-    assert len(staging_paths) == 1
-    assert (staging_paths[0] / first.path).read_bytes() == b"a"
-    assert not (staging_paths[0] / second.path).exists()
+    assert staging_paths == ()
 
 
 def test_huggingface_acquisition_rejects_insufficient_capacity_before_network(
@@ -1566,6 +1805,205 @@ def test_huggingface_acquisition_rejects_stale_staging_before_network(
     assert not (parent / "stale-test").exists()
 
 
+@pytest.mark.parametrize("staging_count", [0, 2])
+def test_pubtables_resume_requires_exactly_one_staging_before_network(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    staging_count: int,
+) -> None:
+    dataset = replace(
+        load_data01_registry().by_id("pubtables1m"),
+        external_relative_path=f"pubtables1m/staging-count-{staging_count}",
+    )
+    parent = tmp_path / "pubtables1m"
+    parent.mkdir(parents=True)
+    for index in range(staging_count):
+        (parent / f".pubtables1m.data01-{index}").mkdir()
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        return ()
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="exactly one DATA01 staging"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
+
+
+def test_pubtables_resume_rejects_unexpected_staging_path_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = replace(
+        load_data01_registry().by_id("pubtables1m"),
+        external_relative_path="pubtables1m/unexpected-staging",
+    )
+    staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
+    staging.mkdir(parents=True)
+    (staging / "unexpected.bin").write_bytes(b"unexpected")
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        return ()
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="unexpected file"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
+
+
+def test_pubtables_resume_rejects_staging_symlink_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = replace(
+        load_data01_registry().by_id("pubtables1m"),
+        external_relative_path="pubtables1m/link-staging",
+    )
+    staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
+    staging.mkdir(parents=True)
+    selected_path = dataset.manifest_source.include_patterns[0]
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+    target = staging / selected_path
+    try:
+        target.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        return ()
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="symlink or junction"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
+    assert outside.read_bytes() == b"outside"
+
+
+def test_non_pubtables_huggingface_resume_is_rejected_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = replace(
+        load_data01_registry().by_id("cord-v2"),
+        external_relative_path="cord/v2/resume-not-authorized",
+    )
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        return ()
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="resume is not authorized for cord-v2"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
+
+
+def test_pubtables_acquisition_failure_retains_only_hidden_resumable_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    remote_file = _remote_file("data/selected.bin", content)
+    files = (remote_file,)
+    dataset = _pubtables_resume_dataset(
+        files,
+        external_relative_path="pubtables1m/interrupted-initial",
+    )
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        del timeout_seconds
+        return files
+
+    def interrupted_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+        preserve_partial: bool = False,
+    ) -> None:
+        del url, expected, timeout_seconds
+        assert preserve_partial is True
+        target.write_bytes(content[:4])
+        raise Data01ValidationError("simulated PubTables interruption")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01, "_download_remote_file", interrupted_download)
+
+    with pytest.raises(Data01ValidationError, match="simulated PubTables"):
+        acquire_huggingface_dataset(dataset, runtime_root=tmp_path)
+
+    destination = tmp_path / dataset.external_relative_path
+    assert not destination.exists()
+    staging_paths = tuple(destination.parent.glob(".pubtables1m.data01-*"))
+    assert len(staging_paths) == 1
+    assert (staging_paths[0] / remote_file.path).read_bytes() == content[:4]
+
+
 def test_huggingface_acquisition_explicitly_resumes_one_validated_staging(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1574,15 +2012,12 @@ def test_huggingface_acquisition_explicitly_resumes_one_validated_staging(
     first = _remote_file("data/a.parquet", first_content)
     second = _remote_file("data/b.parquet", second_content)
     files = (first, second)
-    dataset = replace(
-        load_data01_registry().by_id("cord-v2"),
-        expected_file_count=2,
-        expected_size_bytes=sum(item.size for item in files),
-        file_manifest_sha256=remote_manifest_sha256(files),
-        external_relative_path="cord/v2/resume-test",
+    dataset = _pubtables_resume_dataset(
+        files,
+        external_relative_path="pubtables1m/resume-test",
     )
-    parent = tmp_path / "cord" / "v2"
-    staging = parent / ".cord-v2.data01-interrupted"
+    parent = tmp_path / "pubtables1m"
+    staging = parent / ".pubtables1m.data01-interrupted"
     (staging / "data").mkdir(parents=True)
     (staging / first.path).write_bytes(first_content)
     (staging / second.path).write_bytes(second_content[:4])
@@ -1642,12 +2077,120 @@ def test_huggingface_acquisition_explicitly_resumes_one_validated_staging(
     )
 
     assert network_calls == 1
-    assert destination == tmp_path / "cord" / "v2" / "resume-test"
+    assert destination == tmp_path / "pubtables1m" / "resume-test"
     assert (destination / first.path).read_bytes() == first_content
     assert (destination / second.path).read_bytes() == second_content
     assert (destination / "file_manifest.json").is_file()
     assert (destination / "acquisition_manifest.json").is_file()
     assert not staging.exists()
+
+
+def test_pubtables_resume_recovers_interrupted_control_manifest_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    remote_file = _remote_file("data/selected.bin", content)
+    files = (remote_file,)
+    dataset = _pubtables_resume_dataset(
+        files,
+        external_relative_path="pubtables1m/control-recovery",
+    )
+    staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
+    (staging / "data").mkdir(parents=True)
+    (staging / remote_file.path).write_bytes(content)
+    (staging / "file_manifest.json").write_bytes(b"interrupted file manifest")
+    (staging / "acquisition_manifest.json").write_bytes(b"interrupted acquisition manifest")
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        del timeout_seconds
+        return files
+
+    def unexpected_urlopen(request: object, *, timeout: float) -> object:
+        del request, timeout
+        raise AssertionError("complete staged files must not contact the download endpoint")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01.urllib.request, "urlopen", unexpected_urlopen)
+
+    destination = acquire_huggingface_dataset(
+        dataset,
+        runtime_root=tmp_path,
+        resume_acquisition=True,
+    )
+
+    assert (
+        json.loads((destination / "file_manifest.json").read_bytes())["dataset_id"] == "pubtables1m"
+    )
+    assert (
+        json.loads((destination / "acquisition_manifest.json").read_bytes())["dataset_id"]
+        == "pubtables1m"
+    )
+    assert not staging.exists()
+
+
+def test_pubtables_resume_capacity_uses_only_remaining_corpus_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"x" * 100
+    remote_file = _remote_file("data/selected.bin", content)
+    files = (remote_file,)
+    dataset = _pubtables_resume_dataset(
+        files,
+        external_relative_path="pubtables1m/remaining-capacity",
+    )
+    staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
+    (staging / "data").mkdir(parents=True)
+    (staging / remote_file.path).write_bytes(content[:80])
+    headroom = cast(
+        "int",
+        getattr(data01, "_MIN_ACQUISITION_FREE_HEADROOM_BYTES"),
+    )
+    capacity_checks = 0
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        del timeout_seconds
+        return files
+
+    def exact_remaining_capacity(_: object) -> _DiskUsage:
+        nonlocal capacity_checks
+        capacity_checks += 1
+        return _DiskUsage(total=headroom + 20, used=0, free=headroom + 20)
+
+    def complete_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+        preserve_partial: bool = False,
+    ) -> None:
+        del url, timeout_seconds
+        assert expected == remote_file
+        assert preserve_partial is True
+        target.write_bytes(content)
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01.shutil, "disk_usage", exact_remaining_capacity)
+    monkeypatch.setattr(data01, "_download_remote_file", complete_download)
+
+    destination = acquire_huggingface_dataset(
+        dataset,
+        runtime_root=tmp_path,
+        resume_acquisition=True,
+    )
+
+    assert capacity_checks == 2
+    assert (destination / remote_file.path).read_bytes() == content
 
 
 def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms(
@@ -1736,6 +2279,55 @@ def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms
         "public_artifact_allowed": False,
         "quality_authority_claimed": False,
     }
+
+
+def test_omnidocbench_download_failure_preserves_pre_resume_cleanup_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"truth"
+    remote_file = _remote_file("OmniDocBench.json", content)
+    dataset = replace(
+        load_data01_registry().by_id("omnidocbench"),
+        expected_file_count=1,
+        expected_size_bytes=remote_file.size,
+        file_manifest_sha256=remote_manifest_sha256((remote_file,)),
+        external_relative_path=f"omnidocbench/{OMNIDOCBENCH_REVISION}-failure-test",
+    )
+    terms_sha256 = omnidocbench_terms_decision_sha256_v1()
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def fake_verify(received: DatasetEntry, *, timeout_seconds: float) -> tuple[RemoteFile, ...]:
+        assert received == dataset
+        del timeout_seconds
+        return (remote_file,)
+
+    def fail_download(
+        *,
+        url: str,
+        target: Path,
+        expected: RemoteFile,
+        timeout_seconds: float,
+    ) -> None:
+        del url, expected, timeout_seconds
+        target.write_bytes(b"partial")
+        raise Data01ValidationError("simulated OmniDocBench transfer failure")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", fake_verify)
+    monkeypatch.setattr(data01, "_download_remote_file", fail_download)
+
+    with pytest.raises(Data01ValidationError, match="simulated OmniDocBench"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            restricted_terms_decision_sha256=terms_sha256,
+        )
+
+    destination = tmp_path / dataset.external_relative_path
+    assert not destination.exists()
+    assert not tuple(destination.parent.glob(".omnidocbench.data01-*"))
 
 
 def test_omnidocbench_offline_verification_rejects_truth_or_policy_tamper(
