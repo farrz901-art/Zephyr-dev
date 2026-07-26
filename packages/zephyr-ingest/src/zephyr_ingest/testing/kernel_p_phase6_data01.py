@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
-from typing import Final, NoReturn, cast
+from typing import BinaryIO, Final, NoReturn, cast
 
 DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-DATA01"
 DATA01_REGISTRY_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_data01_registry_v1"
@@ -283,6 +283,12 @@ class DatasetRegistry:
 
 
 @dataclass(frozen=True, slots=True)
+class _ResumableStagingFacts:
+    staged_data_bytes: int
+    mutation_overhead_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class OmniDocBenchTermsDecision:
     schema_version: str
     gate_id: str
@@ -505,7 +511,7 @@ def _assert_single_link_file(value: os.stat_result, *, label: str, path: Path) -
         raise Data01ValidationError(f"{label} must not be a hardlink: {path}")
 
 
-def _assert_single_link_regular_path(path: Path, *, label: str) -> None:
+def _assert_single_link_regular_path(path: Path, *, label: str) -> os.stat_result:
     try:
         with path.open("rb") as stream:
             opened_stat = os.fstat(stream.fileno())
@@ -516,6 +522,7 @@ def _assert_single_link_regular_path(path: Path, *, label: str) -> None:
                 opened_stat=opened_stat,
                 label=label,
             )
+            return opened_stat
     except Data01ValidationError:
         raise
     except OSError as exc:
@@ -2513,41 +2520,140 @@ def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def _open_atomic_mutation_file(target: Path) -> tuple[Path, BinaryIO]:
+    try:
+        descriptor, raw_path = tempfile.mkstemp(
+            prefix=f".{target.name}.data01-write-",
+            dir=target.parent,
+        )
+    except OSError as exc:
+        raise Data01ValidationError(
+            f"DATA01 mutation file cannot be created: {target.name}"
+        ) from exc
+    work_path = Path(raw_path)
+    stream: BinaryIO | None = None
+    try:
+        stream = cast("BinaryIO", os.fdopen(descriptor, "w+b"))
+        opened_stat = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened_stat.st_mode):
+            raise Data01ValidationError(
+                f"DATA01 mutation file must be a regular file: {target.name}"
+            )
+        _assert_open_file_path_identity(
+            work_path,
+            opened_stat=opened_stat,
+            label="DATA01 mutation file",
+        )
+        return work_path, stream
+    except Exception:
+        if stream is None:
+            os.close(descriptor)
+        else:
+            stream.close()
+        work_path.unlink(missing_ok=True)
+        raise
+
+
+def _assert_mutation_target_unchanged(
+    target: Path,
+    *,
+    expected_stat: os.stat_result | None,
+) -> None:
+    target_exists = target.exists() or _is_link_like(target)
+    if expected_stat is None:
+        if target_exists:
+            raise Data01ValidationError(
+                f"DATA01 mutation target appeared before promotion: {target.name}"
+            )
+        return
+    try:
+        target_stat = target.lstat()
+    except OSError as exc:
+        raise Data01ValidationError(
+            f"DATA01 mutation target cannot be re-inspected: {target.name}"
+        ) from exc
+    if (
+        _is_link_like(target)
+        or not stat.S_ISREG(target_stat.st_mode)
+        or not os.path.samestat(target_stat, expected_stat)
+        or target_stat.st_size != expected_stat.st_size
+        or target_stat.st_mtime_ns != expected_stat.st_mtime_ns
+    ):
+        raise Data01ValidationError(
+            f"DATA01 mutation target changed before promotion: {target.name}"
+        )
+
+
+def _promote_atomic_mutation_file(
+    *,
+    work_path: Path,
+    stream: BinaryIO,
+    target: Path,
+    expected_size: int,
+    expected_target_stat: os.stat_result | None,
+) -> None:
+    stream.flush()
+    os.fsync(stream.fileno())
+    final_stat = os.fstat(stream.fileno())
+    if final_stat.st_size != expected_size:
+        raise Data01ValidationError(f"DATA01 mutation file size drifted: {target.name}")
+    _assert_open_file_path_identity(
+        work_path,
+        opened_stat=final_stat,
+        label="DATA01 mutation file",
+    )
+    stream.close()
+    _assert_mutation_target_unchanged(
+        target,
+        expected_stat=expected_target_stat,
+    )
+    work_path.replace(target)
+    promoted_stat = _assert_single_link_regular_path(
+        target,
+        label="DATA01 promoted mutation file",
+    )
+    if promoted_stat.st_size != expected_size:
+        raise Data01ValidationError(f"DATA01 promoted file size drifted: {target.name}")
+
+
+def _cleanup_atomic_mutation_file(work_path: Path, stream: BinaryIO) -> None:
+    try:
+        if not stream.closed:
+            stream.close()
+        work_path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise Data01ValidationError(
+            f"DATA01 mutation file cannot be cleaned up: {work_path.name}"
+        ) from exc
+
+
 def _write_control_file_bytes(path: Path, payload: bytes) -> None:
     target_exists = path.exists() or _is_link_like(path)
     if target_exists and _is_link_like(path):
         raise Data01ValidationError(f"DATA01 control file must not be a link: {path.name}")
+    expected_target_stat = (
+        _assert_single_link_regular_path(
+            path,
+            label="DATA01 control file",
+        )
+        if target_exists
+        else None
+    )
+    work_path, stream = _open_atomic_mutation_file(path)
     try:
-        mode = "r+b" if target_exists else "x+b"
-        with path.open(mode) as stream:
-            opened_stat = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened_stat.st_mode):
-                raise Data01ValidationError(
-                    f"DATA01 control file must be a regular file: {path.name}"
-                )
-            _assert_open_file_path_identity(
-                path,
-                opened_stat=opened_stat,
-                label="DATA01 control file",
-            )
-            stream.seek(0)
-            stream.truncate()
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-            final_stat = os.fstat(stream.fileno())
-            if final_stat.st_size != len(payload) or not os.path.samestat(opened_stat, final_stat):
-                raise Data01ValidationError(
-                    f"DATA01 control file handle identity drifted: {path.name}"
-                )
-            _assert_open_file_path_identity(
-                path,
-                opened_stat=final_stat,
-                label="DATA01 control file",
-            )
+        stream.write(payload)
+        _promote_atomic_mutation_file(
+            work_path=work_path,
+            stream=stream,
+            target=path,
+            expected_size=len(payload),
+            expected_target_stat=expected_target_stat,
+        )
     except Data01ValidationError:
+        _cleanup_atomic_mutation_file(work_path, stream)
         raise
     except OSError as exc:
+        _cleanup_atomic_mutation_file(work_path, stream)
         raise Data01ValidationError(f"DATA01 control file cannot be written: {path.name}") from exc
 
 
@@ -2590,52 +2696,70 @@ def _download_remote_file_once(
     _assert_download_path_components(staging=staging, parts=parts)
     digest = hashlib.sha256()
     size = 0
+    work_path: Path | None = None
+    work_stream: BinaryIO | None = None
+    expected_target_stat: os.stat_result | None = None
     target_exists = target.exists() or _is_link_like(target)
     if target_exists and _is_link_like(target):
         raise Data01ValidationError(
             f"partial DATA01 download is not a regular file: {expected.path}"
         )
     try:
-        mode = "r+b" if target_exists else "x+b"
-        with target.open(mode) as stream:
-            opened_stat = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened_stat.st_mode):
-                raise Data01ValidationError(
-                    f"partial DATA01 download is not a regular file: {expected.path}"
+        if target_exists:
+            with target.open("rb") as source_stream:
+                opened_stat = os.fstat(source_stream.fileno())
+                if not stat.S_ISREG(opened_stat.st_mode):
+                    raise Data01ValidationError(
+                        f"partial DATA01 download is not a regular file: {expected.path}"
+                    )
+                _assert_open_file_path_identity(
+                    target,
+                    opened_stat=opened_stat,
+                    label="partial DATA01 download",
                 )
-            _assert_open_file_path_identity(
-                target,
-                opened_stat=opened_stat,
-                label="partial DATA01 download",
-            )
-            while chunk := stream.read(_COPY_CHUNK_BYTES):
-                size += len(chunk)
-                if size > expected.size:
+                if opened_stat.st_size > expected.size:
                     raise _InvalidDownloadedFileError(
                         f"partial DATA01 download exceeds declared size: {expected.path}"
                     )
-                digest.update(chunk)
-            inspected_stat = os.fstat(stream.fileno())
-            if _stable_stat_facts(inspected_stat) != _stable_stat_facts(opened_stat):
-                raise Data01ValidationError(
-                    f"partial DATA01 download changed while hashing: {expected.path}"
-                )
-            _assert_open_file_path_identity(
-                target,
-                opened_stat=inspected_stat,
-                label="partial DATA01 download",
-            )
-            if size == expected.size:
-                if digest.hexdigest() != expected.sha256:
-                    raise _InvalidDownloadedFileError(
-                        f"downloaded file hash/size drift: {expected.path}"
+                if opened_stat.st_size < expected.size:
+                    work_path, work_stream = _open_atomic_mutation_file(target)
+                while chunk := source_stream.read(_COPY_CHUNK_BYTES):
+                    size += len(chunk)
+                    if size > expected.size:
+                        raise _InvalidDownloadedFileError(
+                            f"partial DATA01 download exceeds declared size: {expected.path}"
+                        )
+                    digest.update(chunk)
+                    if work_stream is not None:
+                        work_stream.write(chunk)
+                inspected_stat = os.fstat(source_stream.fileno())
+                if _stable_stat_facts(inspected_stat) != _stable_stat_facts(opened_stat):
+                    raise Data01ValidationError(
+                        f"partial DATA01 download changed while hashing: {expected.path}"
                     )
-                return
+                _assert_open_file_path_identity(
+                    target,
+                    opened_stat=inspected_stat,
+                    label="partial DATA01 download",
+                )
+                expected_target_stat = inspected_stat
+                if size == expected.size:
+                    if digest.hexdigest() != expected.sha256:
+                        raise _InvalidDownloadedFileError(
+                            f"downloaded file hash/size drift: {expected.path}"
+                        )
+                    return
+        else:
+            work_path, work_stream = _open_atomic_mutation_file(target)
 
-            headers = {"User-Agent": "Zephyr-DATA01/1"}
-            if size:
-                headers["Range"] = f"bytes={size}-"
-            request = urllib.request.Request(url, headers=headers)
+        if work_path is None or work_stream is None:
+            raise AssertionError("DATA01 partial mutation file was not initialized")
+
+        headers = {"User-Agent": "Zephyr-DATA01/1"}
+        if size:
+            headers["Range"] = f"bytes={size}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
                 resolved_url = cast("str", response.geturl())
                 if urllib.parse.urlsplit(resolved_url).scheme != "https":
@@ -2658,7 +2782,6 @@ def _download_remote_file_once(
                         raise Data01ValidationError(
                             f"upstream rejected strict range resume for {expected.path}"
                         )
-                stream.seek(0, os.SEEK_END)
                 while chunk := response.read(_COPY_CHUNK_BYTES):
                     size += len(chunk)
                     if size > expected.size:
@@ -2666,20 +2789,16 @@ def _download_remote_file_once(
                             f"upstream payload exceeds declared size: {expected.path}"
                         )
                     digest.update(chunk)
-                    stream.write(chunk)
-            stream.flush()
-            os.fsync(stream.fileno())
-            final_stat = os.fstat(stream.fileno())
-            if final_stat.st_size != size or not os.path.samestat(opened_stat, final_stat):
-                raise Data01ValidationError(
-                    f"partial DATA01 download handle identity drifted: {expected.path}"
-                )
-            _assert_open_file_path_identity(
-                target,
-                opened_stat=final_stat,
-                label="partial DATA01 download",
+                    work_stream.write(chunk)
+        finally:
+            _promote_atomic_mutation_file(
+                work_path=work_path,
+                stream=work_stream,
+                target=target,
+                expected_size=size,
+                expected_target_stat=expected_target_stat,
             )
-            _assert_download_path_components(staging=staging, parts=parts)
+        _assert_download_path_components(staging=staging, parts=parts)
     except Data01ValidationError:
         raise
     except urllib.error.HTTPError as exc:
@@ -2694,6 +2813,9 @@ def _download_remote_file_once(
         raise _RetryableDownloadError(f"transient download failure: {expected.path}") from exc
     except ValueError as exc:
         raise Data01ValidationError(f"invalid download response: {expected.path}") from exc
+    finally:
+        if work_path is not None and work_stream is not None:
+            _cleanup_atomic_mutation_file(work_path, work_stream)
     if size != expected.size:
         raise _RetryableDownloadError(f"truncated download: {expected.path}")
     if digest.hexdigest() != expected.sha256:
@@ -2782,6 +2904,7 @@ def _required_acquisition_free_bytes(
     dataset: DatasetEntry,
     *,
     staged_data_bytes: int = 0,
+    mutation_overhead_bytes: int = 0,
 ) -> int:
     if dataset.expected_size_bytes is None:
         raise Data01ValidationError(
@@ -2791,12 +2914,16 @@ def _required_acquisition_free_bytes(
         raise Data01ValidationError(
             f"{dataset.dataset_id} resumable staging size exceeds the declared corpus size"
         )
+    if mutation_overhead_bytes < 0 or mutation_overhead_bytes > staged_data_bytes:
+        raise Data01ValidationError(
+            f"{dataset.dataset_id} mutation overhead exceeds resumable staging bytes"
+        )
     proportional_headroom = dataset.expected_size_bytes // 20
     headroom = max(
         _MIN_ACQUISITION_FREE_HEADROOM_BYTES,
         min(_MAX_ACQUISITION_FREE_HEADROOM_BYTES, proportional_headroom),
     )
-    return dataset.expected_size_bytes - staged_data_bytes + headroom
+    return dataset.expected_size_bytes - staged_data_bytes + mutation_overhead_bytes + headroom
 
 
 def _assert_acquisition_capacity(
@@ -2804,6 +2931,7 @@ def _assert_acquisition_capacity(
     parent: Path,
     dataset: DatasetEntry,
     staged_data_bytes: int = 0,
+    mutation_overhead_bytes: int = 0,
 ) -> None:
     try:
         free_bytes = shutil.disk_usage(parent).free
@@ -2812,6 +2940,7 @@ def _assert_acquisition_capacity(
     required_bytes = _required_acquisition_free_bytes(
         dataset,
         staged_data_bytes=staged_data_bytes,
+        mutation_overhead_bytes=mutation_overhead_bytes,
     )
     if free_bytes < required_bytes:
         raise Data01ValidationError(
@@ -2859,7 +2988,7 @@ def _inspect_resumable_acquisition_staging(
     *,
     expected_files: Mapping[str, int | None],
     expected_total_size: int,
-) -> int:
+) -> _ResumableStagingFacts:
     try:
         invalid_root = _is_link_like(staging) or not staging.is_dir()
         root_stat = staging.lstat()
@@ -2889,6 +3018,7 @@ def _inspect_resumable_acquisition_staging(
     pending_directories = [staging]
     observed_nodes = 0
     staged_data_bytes = 0
+    mutation_overhead_bytes = 0
     while pending_directories:
         current_directory = pending_directories.pop()
         try:
@@ -2927,7 +3057,7 @@ def _inspect_resumable_acquisition_staging(
                         raise Data01ValidationError(
                             f"DATA01 resumable staging contains a non-regular file: {relative}"
                         )
-                    _assert_single_link_regular_path(
+                    entry_stat = _assert_single_link_regular_path(
                         entry_path,
                         label="DATA01 resumable staging file",
                     )
@@ -2945,6 +3075,11 @@ def _inspect_resumable_acquisition_staging(
                     if expected_size is not None and entry_stat.st_size > expected_size:
                         raise Data01ValidationError(
                             f"DATA01 resumable staging file exceeds declared size: {relative}"
+                        )
+                    if expected_size is None or entry_stat.st_size < expected_size:
+                        mutation_overhead_bytes = max(
+                            mutation_overhead_bytes,
+                            entry_stat.st_size,
                         )
                     staged_data_bytes += entry_stat.st_size
                     if staged_data_bytes > expected_total_size:
@@ -2967,13 +3102,16 @@ def _inspect_resumable_acquisition_staging(
         or not os.path.samestat(root_stat, final_root_stat)
     ):
         raise Data01ValidationError("DATA01 resumable staging identity drifted")
-    return staged_data_bytes
+    return _ResumableStagingFacts(
+        staged_data_bytes=staged_data_bytes,
+        mutation_overhead_bytes=mutation_overhead_bytes,
+    )
 
 
 def _validate_resumable_acquisition_staging_before_network(
     staging: Path,
     dataset: DatasetEntry,
-) -> int:
+) -> _ResumableStagingFacts:
     expected_size = dataset.expected_size_bytes
     if expected_size is None:
         raise Data01ValidationError(
@@ -2991,7 +3129,7 @@ def _validate_resumable_acquisition_staging(
     files: Sequence[RemoteFile],
     *,
     expected_total_size: int,
-) -> int:
+) -> _ResumableStagingFacts:
     return _inspect_resumable_acquisition_staging(
         staging,
         expected_files={item.path: item.size for item in files},
@@ -3054,16 +3192,20 @@ def acquire_huggingface_dataset(
         raise Data01ValidationError(
             f"resume requires exactly one DATA01 staging directory for {dataset.dataset_id}"
         )
-    staged_data_bytes = 0
+    staging_facts = _ResumableStagingFacts(
+        staged_data_bytes=0,
+        mutation_overhead_bytes=0,
+    )
     if resume_acquisition:
-        staged_data_bytes = _validate_resumable_acquisition_staging_before_network(
+        staging_facts = _validate_resumable_acquisition_staging_before_network(
             staging_candidates[0],
             dataset,
         )
     _assert_acquisition_capacity(
         parent=destination.parent,
         dataset=dataset,
-        staged_data_bytes=staged_data_bytes,
+        staged_data_bytes=staging_facts.staged_data_bytes,
+        mutation_overhead_bytes=staging_facts.mutation_overhead_bytes,
     )
     files = verify_huggingface_upstream(dataset, timeout_seconds=timeout_seconds)
     if resume_acquisition:
@@ -3073,7 +3215,7 @@ def acquire_huggingface_dataset(
             raise Data01ValidationError(
                 f"{dataset.dataset_id} has no declared size for resumable staging"
             )
-        staged_data_bytes = _validate_resumable_acquisition_staging(
+        staging_facts = _validate_resumable_acquisition_staging(
             staging,
             files,
             expected_total_size=expected_total_size,
@@ -3081,7 +3223,8 @@ def acquire_huggingface_dataset(
         _assert_acquisition_capacity(
             parent=destination.parent,
             dataset=dataset,
-            staged_data_bytes=staged_data_bytes,
+            staged_data_bytes=staging_facts.staged_data_bytes,
+            mutation_overhead_bytes=staging_facts.mutation_overhead_bytes,
         )
     else:
         staging = Path(

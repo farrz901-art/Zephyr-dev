@@ -111,6 +111,20 @@ class _ResumableSelectionPaths(Protocol):
     def __call__(self, dataset: DatasetEntry) -> tuple[str, ...]: ...
 
 
+class _SingleLinkPathValidator(Protocol):
+    def __call__(self, path: Path, *, label: str) -> os.stat_result: ...
+
+
+class _ResumableStagingInspector(Protocol):
+    def __call__(
+        self,
+        staging: Path,
+        *,
+        expected_files: Mapping[str, int | None],
+        expected_total_size: int,
+    ) -> object: ...
+
+
 def _remote_file(path: str, content: bytes) -> RemoteFile:
     return RemoteFile(path=path, size=len(content), sha256=hashlib.sha256(content).hexdigest())
 
@@ -1608,14 +1622,14 @@ def test_remote_download_retries_truncated_transfer_but_not_hash_drift(
     assert not target.exists()
 
 
-def test_remote_download_hashes_and_appends_through_one_stable_handle(
+def test_remote_download_uses_copy_on_write_for_partial_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     content = b"complete"
     expected = _remote_file("page.png", content)
     target = tmp_path / expected.path
     target.write_bytes(content[:4])
-    target_open_calls = 0
+    target_open_modes: list[str] = []
     path_type = type(target)
     original_open = path_type.open
 
@@ -1644,9 +1658,8 @@ def test_remote_download_hashes_and_appends_through_one_stable_handle(
             return self._stream.read(size)
 
     def counting_open(self: Path, mode: str = "r") -> IO[bytes]:
-        nonlocal target_open_calls
         if self == target:
-            target_open_calls += 1
+            target_open_modes.append(mode)
         return cast("IO[bytes]", original_open(self, mode))
 
     def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
@@ -1669,8 +1682,74 @@ def test_remote_download_hashes_and_appends_through_one_stable_handle(
         preserve_partial=True,
     )
 
-    assert target_open_calls == 1
+    assert target_open_modes == ["rb", "rb"]
     assert target.read_bytes() == content
+    assert tuple(tmp_path.glob(".page.png.data01-write-*")) == ()
+
+
+def test_remote_download_copy_on_write_contains_mid_transfer_hardlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"complete"
+    partial = content[:4]
+    expected = _remote_file("page.png", content)
+    target = tmp_path / expected.path
+    target.write_bytes(partial)
+    outside_alias = tmp_path / "outside-alias.bin"
+
+    class FakeResponse:
+        headers = {
+            "Content-Length": str(len(content) - len(partial)),
+            "Content-Range": (f"bytes {len(partial)}-{len(content) - 1}/{len(content)}"),
+        }
+
+        def __init__(self) -> None:
+            self._stream = io.BytesIO(content[len(partial) :])
+            self._linked = False
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "https://example.test/page.png"
+
+        def getcode(self) -> int:
+            return 206
+
+        def read(self, size: int) -> bytes:
+            if not self._linked:
+                _create_hardlink_or_skip(source=target, link=outside_alias)
+                self._linked = True
+            return self._stream.read(size)
+
+    def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        typed_request = cast(urllib.request.Request, request)
+        assert typed_request.get_header("Range") == f"bytes={len(partial)}-"
+        assert timeout == 5
+        return FakeResponse()
+
+    monkeypatch.setattr(data01.urllib.request, "urlopen", fake_urlopen)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    download(
+        url="https://example.test/page.png",
+        target=target,
+        expected=expected,
+        timeout_seconds=5,
+        preserve_partial=True,
+    )
+
+    assert target.read_bytes() == content
+    assert outside_alias.read_bytes() == partial
+    assert target.stat().st_nlink == 1
+    assert outside_alias.stat().st_nlink == 1
+    assert tuple(tmp_path.glob(".page.png.data01-write-*")) == ()
 
 
 @pytest.mark.parametrize(
@@ -1825,6 +1904,72 @@ def test_control_file_writer_rejects_hardlink_before_truncation(tmp_path: Path) 
         write_control(control, b"replacement")
 
     assert outside.read_bytes() == b"outside-control"
+
+
+def test_control_file_writer_copy_on_write_contains_mid_write_hardlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    control = tmp_path / "file_manifest.json"
+    original_payload = b"old-control"
+    replacement = b'{"schema_version":"replacement"}\n'
+    control.write_bytes(original_payload)
+    outside_alias = tmp_path / "outside-control.json"
+    original_fsync = data01.os.fsync
+    linked = False
+
+    def link_during_fsync(descriptor: int) -> None:
+        nonlocal linked
+        if not linked:
+            _create_hardlink_or_skip(source=control, link=outside_alias)
+            linked = True
+        original_fsync(descriptor)
+
+    monkeypatch.setattr(data01.os, "fsync", link_during_fsync)
+    write_control = cast(
+        "_ControlFileWriter",
+        getattr(data01, "_write_control_file_bytes"),
+    )
+
+    write_control(control, replacement)
+
+    assert linked is True
+    assert control.read_bytes() == replacement
+    assert outside_alias.read_bytes() == original_payload
+    assert control.stat().st_nlink == 1
+    assert outside_alias.stat().st_nlink == 1
+    assert tuple(tmp_path.glob(".file_manifest.json.data01-write-*")) == ()
+
+
+def test_control_file_writer_rejects_target_replacement_before_promotion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    control = tmp_path / "file_manifest.json"
+    control.write_bytes(b"old-control")
+    concurrent_payload = b"concurrent-owner"
+    original_fsync = data01.os.fsync
+    replaced = False
+
+    def replace_during_fsync(descriptor: int) -> None:
+        nonlocal replaced
+        if not replaced:
+            replacement = tmp_path / "concurrent.json"
+            replacement.write_bytes(concurrent_payload)
+            replacement.replace(control)
+            replaced = True
+        original_fsync(descriptor)
+
+    monkeypatch.setattr(data01.os, "fsync", replace_during_fsync)
+    write_control = cast(
+        "_ControlFileWriter",
+        getattr(data01, "_write_control_file_bytes"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="changed before promotion"):
+        write_control(control, b"writer-payload")
+
+    assert replaced is True
+    assert control.read_bytes() == concurrent_payload
+    assert tuple(tmp_path.glob(".file_manifest.json.data01-write-*")) == ()
 
 
 def test_huggingface_acquisition_writes_validated_atomic_artifacts(
@@ -2214,6 +2359,42 @@ def test_pubtables_resume_rejects_staging_control_hardlink_before_network(
     assert outside.read_bytes() == b"outside-control"
 
 
+def test_resumable_staging_uses_current_opened_stat_for_declared_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staging = tmp_path / ".pubtables1m.data01-interrupted"
+    target = staging / "data" / "selected.bin"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"x")
+    original_validate = cast(
+        "_SingleLinkPathValidator",
+        getattr(data01, "_assert_single_link_regular_path"),
+    )
+    changed = False
+
+    def grow_before_open(path: Path, *, label: str) -> os.stat_result:
+        nonlocal changed
+        if path == target and not changed:
+            target.write_bytes(b"oversized")
+            changed = True
+        return original_validate(path, label=label)
+
+    monkeypatch.setattr(data01, "_assert_single_link_regular_path", grow_before_open)
+    inspect_staging = cast(
+        "_ResumableStagingInspector",
+        getattr(data01, "_inspect_resumable_acquisition_staging"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="exceeds declared size"):
+        inspect_staging(
+            staging,
+            expected_files={"data/selected.bin": 1},
+            expected_total_size=1,
+        )
+
+    assert changed is True
+
+
 def test_non_pubtables_huggingface_resume_is_rejected_before_network(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2425,7 +2606,7 @@ def test_pubtables_resume_recovers_interrupted_control_manifest_write(
     assert not staging.exists()
 
 
-def test_pubtables_resume_capacity_uses_only_remaining_corpus_bytes(
+def test_pubtables_resume_capacity_accounts_for_copy_on_write_overhead(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     content = b"x" * 100
@@ -2456,7 +2637,7 @@ def test_pubtables_resume_capacity_uses_only_remaining_corpus_bytes(
     def exact_remaining_capacity(_: object) -> _DiskUsage:
         nonlocal capacity_checks
         capacity_checks += 1
-        return _DiskUsage(total=headroom + 20, used=0, free=headroom + 20)
+        return _DiskUsage(total=headroom + 100, used=0, free=headroom + 100)
 
     def complete_download(
         *,
@@ -2484,6 +2665,53 @@ def test_pubtables_resume_capacity_uses_only_remaining_corpus_bytes(
 
     assert capacity_checks == 2
     assert (destination / remote_file.path).read_bytes() == content
+
+
+def test_pubtables_resume_rejects_insufficient_copy_on_write_capacity_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"x" * 100
+    remote_file = _remote_file("data/selected.bin", content)
+    dataset = _pubtables_resume_dataset(
+        (remote_file,),
+        external_relative_path="pubtables1m/insufficient-mutation-capacity",
+    )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
+    staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
+    (staging / "data").mkdir(parents=True)
+    (staging / remote_file.path).write_bytes(content[:80])
+    headroom = cast(
+        "int",
+        getattr(data01, "_MIN_ACQUISITION_FREE_HEADROOM_BYTES"),
+    )
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def insufficient_capacity(_: object) -> _DiskUsage:
+        return _DiskUsage(total=headroom + 99, used=0, free=headroom + 99)
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        raise AssertionError("network must not be reached")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01.shutil, "disk_usage", insufficient_capacity)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="insufficient free space"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
 
 
 def test_omnidocbench_acquisition_and_offline_verification_bind_restricted_terms(

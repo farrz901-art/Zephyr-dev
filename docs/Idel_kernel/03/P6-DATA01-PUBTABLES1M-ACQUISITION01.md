@@ -1,12 +1,12 @@
-# Kernel-P-Phase6 DATA01 PubTables-1M Acquisition Authority And Hardlink Safety Hotfix
+# Kernel-P-Phase6 DATA01 PubTables-1M Copy-On-Write Mutation Safety Hotfix
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF02
+goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF03
 phase: Kernel-P-Phase6
-name: PubTables-1M Acquisition Authority And Hardlink Safety Hotfix
-mode: Dataset_Acquisition_Authority_Hardlink_Safety_Hotfix
+name: PubTables-1M Copy-On-Write Mutation Safety Hotfix
+mode: Dataset_Acquisition_Copy_On_Write_Mutation_Safety_Hotfix
 status: implemented_pending_review
-baseline_sha: 4fec7981944d150d823124e0a5de740a0240cf93
+baseline_sha: c81ead02071ed576eda8c8621fffa6827a3409a0
 accepted_sha: pending_review
 record_only: false
 ---
@@ -70,19 +70,23 @@ The DATA01 Hugging Face acquisition path was hardened for large external-runtime
 - after the pinned upstream manifest is fetched, a second validation applies exact per-file size
   bounds before any archive transfer;
 - resume capacity is calculated from the declared corpus bytes still missing after locally
-  validated staged bytes, plus the same bounded free-space headroom;
+  validated staged bytes, the maximum copy-on-write duplication required for one partial file,
+  and the same bounded free-space headroom;
 - completed staged files are hash-validated without network transfer;
 - partial files resume through a strict HTTPS `Range` request;
 - resumed responses must be `206` and expose the exact expected `Content-Range`; a
   `Content-Length`, when present, must equal the exact remaining bytes;
-- one stable open file handle owns partial hashing, append, flush, final size, file identity, and
-  path identity validation, so the target path is not reopened between inspection and write;
+- an existing partial target is opened read-only and copied into a new same-directory mutation
+  inode; network bytes are appended only to that mutation inode, which is flushed, revalidated,
+  and atomically promoted after the original target path is rechecked;
+- a hardlink created to the original target during transfer remains bound to the unchanged old
+  partial bytes and is detached from the promoted target by atomic replacement;
 - transient failures preserve bounded staged partial bytes; the whole file is accepted only after
   final full-file SHA256 and size validation, while invalid complete or oversized files are removed
   and rejected;
 - interrupted `file_manifest.json` and `acquisition_manifest.json` writes are accepted only as
-  bounded, single-link regular control files and are regenerated through stable handles before
-  promotion;
+  bounded, single-link regular control files and are regenerated through same-directory
+  copy-on-write mutation files before promotion;
 - the full final file hash and size are verified before archive inspection;
 - all files and control manifests validate before atomic directory promotion.
 
@@ -119,9 +123,9 @@ The independent HF01 source review found three additional authority and containm
 
 HF02 closes these gaps as follows:
 
-- every staged, acquired, control, and partial-download file is checked through an open handle and
-  must have exactly one filesystem link; hardlinked data and control files are rejected before
-  network access, append, truncation, or promotion;
+- every staged, acquired, control, and partial-download file is checked through an open handle;
+  pre-existing hardlinked data, control, and partial-download targets are rejected before network
+  access or mutation;
 - PubTables resumable acquisition is authorized only when the complete immutable `DatasetEntry`
   equals the trusted `pubtables1m` entry loaded from the checked-in DATA01 registry;
 - exported acquisition authorization revalidates pinned Hugging Face repository, commit, API, source,
@@ -133,6 +137,50 @@ Focused tests prove that hardlinked data, control, and download targets fail clo
 the external alias target, forged PubTables acquisition facts fail before network access, and an
 include path excluded by policy cannot enter resumable staging authority. These checks do not mutate
 or reacquire the promoted PubTables corpus.
+
+## HF03 Safety Closure
+
+The independent HF02 source review reproduced two mutation-lifecycle gaps:
+
+1. a hardlink created to an already validated partial target during network transfer caused the old
+   in-place append implementation to mutate the external alias before its final hardlink check
+   rejected the operation;
+2. resumable staging inspected a file through an open handle but continued applying declared-size
+   and capacity checks to an earlier `DirEntry.stat()` snapshot.
+
+HF03 removes in-place mutation from partial downloads and control-manifest writes. Existing targets
+are treated as immutable source inodes. New bytes are written to a private same-directory mutation
+file, validated through its open handle, flushed to disk, and promoted with `os.replace()` only
+after the target path still names the expected source inode with the expected size and modification
+time. A concurrently added hardlink to that source inode is safe: the external alias keeps the old
+bytes, while promotion replaces only the controlled staging path. A concurrent target replacement
+is rejected rather than overwritten.
+
+The resumable scanner now uses the stat returned from the opened, identity-validated file for all
+file-size, corpus-total, and copy-on-write capacity calculations. Required free space is:
+
+```text
+remaining declared corpus bytes
++ largest partial-file copy-on-write duplication
++ bounded acquisition headroom
+```
+
+Before pinned per-file metadata is available, every staged data file is conservatively treated as
+potentially partial. After metadata validation, already complete files do not contribute mutation
+overhead.
+
+Focused behavior tests create a target hardlink during transfer and a control-file hardlink during
+flush. In both cases the controlled path receives the new bytes and the external alias retains the
+exact old bytes. Additional tests reject concurrent target replacement, prove current opened stat
+use after an injected stale directory snapshot, and reject insufficient copy-on-write capacity
+before network access.
+
+This hotfix does not claim protection against a hostile same-user process discovering and linking a
+random mutation-file name while that private file is being written, nor automatic recovery of a
+mutation file left by abrupt process termination. Such a leftover is an unexpected staging entry
+and fails closed on explicit resume. The accepted boundary is containment of pre-existing and
+mid-operation hardlinks to controlled target paths under the bounded local acquisition operator
+model.
 
 ## Archive Safety
 
@@ -229,10 +277,10 @@ network.
 ## Test And Check Evidence
 
 ```yaml
-focused_DATA01_pytest: 120_passed_4_skipped
-focused_DATA01_DocLayNet_regression: 160_passed_6_skipped
+focused_DATA01_pytest: 125_passed_4_skipped
+focused_DATA01_DocLayNet_regression: 165_passed_6_skipped
 upstream_pinned_manifest_verification: PASS
-real_external_runtime_acquisition: PASS
+real_external_runtime_acquisition: PASS_INHERITED_UNCHANGED
 offline_full_corpus_revalidation: PASS
 ruff_check: PASS
 ruff_format_check: PASS
@@ -253,7 +301,7 @@ make_check:
     expected_legacy_reference_path_count: 742
     observed_legacy_reference_path_count: 743
 make_test:
-  passed: 8215
+  passed: 8220
   skipped: 25
   failed: 3
   failure_root: same_MIG01_742_to_743_trust_inventory_drift
@@ -264,8 +312,8 @@ inherited_original_gate_baseline_reproduction:
 
 The three repository-test failures are the MIG01 inventory unit check, its CLI check, and its
 report check. A clean detached worktree at the original acquisition baseline reproduced the same
-count failure before the original PubTables acquisition gate; it is inherited evidence, not a
-detached reproduction at the HF02 baseline. The temporary worktree was then removed. The unrelated
+count failure before the original PubTables acquisition gate; it remains inherited evidence and
+was not reclassified by HF03. The temporary worktree was then removed. The unrelated
 existing edit in
 `docs/Idel_kernel/04/00_KERNEL_P_PHASE6_MASTER_PLAN.md` was preserved and is not part of this gate.
 Updating the MIG01 trust inventory is a separate reconciliation gate; the acquisition gate does
@@ -283,7 +331,7 @@ upstream_file_count_matches: PASS
 upstream_size_matches: PASS
 upstream_manifest_hash_matches: PASS
 capacity_preflight: PASS
-resume_capacity_uses_remaining_bytes: PASS
+resume_capacity_includes_copy_on_write_overhead: PASS
 external_runtime_plane_only: PASS
 archive_extraction_absent: PASS
 archive_safety_inspection: PASS
@@ -300,7 +348,12 @@ trusted_pubtables_registry_authority_bound: PASS
 huggingface_source_binding_revalidated: PASS
 include_exclude_selection_consistent: PASS
 strict_range_resume: PASS
-single_stable_download_handle: PASS
+partial_target_is_read_only: PASS
+copy_on_write_partial_mutation: PASS
+mid_transfer_target_hardlink_contained: PASS
+mid_write_control_hardlink_contained: PASS
+concurrent_target_replacement_rejected: PASS
+current_opened_stat_used_for_staging_bounds: PASS
 download_path_identity_validation: PASS
 interrupted_control_manifest_recovery: PASS
 cord_omnidocbench_cleanup_contract_preserved: PASS
@@ -331,8 +384,9 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-This record remains `implemented_pending_review`. The next step is an independent HF02 source review
-of the acquisition, hardlink containment, registry authority, exact selection, resume,
-archive-safety, and offline-verification boundaries. Record
+This record remains `implemented_pending_review`. The next step is an independent HF03 source review
+of copy-on-write mutation containment, promotion-time target identity, current-stat staging bounds,
+capacity accounting, acquisition authority, exact selection, resume, archive safety, and
+offline-verification boundaries. Record
 acceptance may follow only after that review. CORD-v2 acquisition and DATA01 final closeout remain
 separate gates before later Phase6 benchmark execution gates.
