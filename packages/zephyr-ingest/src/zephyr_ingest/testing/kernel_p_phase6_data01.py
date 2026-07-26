@@ -2277,6 +2277,8 @@ def verify_acquired_dataset_v1(
         dataset,
         restricted_terms_decision_sha256=restricted_terms_decision_sha256,
     )
+    if dataset.dataset_id == "cord-v2":
+        _validate_cord_acquisition_authority(dataset)
     destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
     if _is_link_like(destination) or not destination.is_dir():
         raise Data01ValidationError(
@@ -3241,6 +3243,14 @@ def _validate_pubtables_resumable_authority(dataset: DatasetEntry) -> None:
         )
 
 
+def _validate_cord_acquisition_authority(dataset: DatasetEntry) -> None:
+    trusted = load_data01_registry().by_id("cord-v2")
+    if dataset != trusted:
+        raise Data01ValidationError(
+            "CORD v2 acquisition facts drifted from the trusted DATA01 registry"
+        )
+
+
 def acquire_huggingface_dataset(
     dataset: DatasetEntry,
     *,
@@ -3265,6 +3275,8 @@ def acquire_huggingface_dataset(
         raise Data01ValidationError(f"DATA01 resume is not authorized for {dataset.dataset_id}")
     if resumable:
         _validate_pubtables_resumable_authority(dataset)
+    elif dataset.dataset_id == "cord-v2":
+        _validate_cord_acquisition_authority(dataset)
     destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with _exclusive_dataset_acquisition_lock(

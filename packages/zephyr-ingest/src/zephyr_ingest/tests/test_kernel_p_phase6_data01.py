@@ -150,6 +150,16 @@ def _allow_synthetic_pubtables_authority(
     monkeypatch.setattr(data01, "_validate_pubtables_resumable_authority", validate)
 
 
+def _allow_synthetic_cord_authority(
+    monkeypatch: pytest.MonkeyPatch,
+    dataset: DatasetEntry,
+) -> None:
+    def validate(received: DatasetEntry) -> None:
+        assert received == dataset
+
+    monkeypatch.setattr(data01, "_validate_cord_acquisition_authority", validate)
+
+
 def _pubtables_resume_dataset(
     files: tuple[RemoteFile, ...],
     *,
@@ -763,6 +773,10 @@ def test_registry_pins_revisions_urls_and_file_manifest_facts() -> None:
     assert registry.by_id("pubtables1m").expected_size_bytes == 20_450_970_386
     assert registry.by_id("cord-v2").expected_file_count == 6
     assert registry.by_id("cord-v2").expected_size_bytes == 2_307_284_272
+    assert (
+        registry.by_id("cord-v2").file_manifest_sha256
+        == "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78"
+    )
 
 
 def test_acquisition_authorization_fails_closed() -> None:
@@ -859,6 +873,67 @@ def test_pubtables_forged_acquisition_facts_are_rejected_before_network(
         acquire_huggingface_dataset(forged, runtime_root=tmp_path)
 
     assert network_called is False
+
+
+def test_cord_acquisition_authority_is_the_exact_trusted_registry_entry() -> None:
+    dataset = load_data01_registry().by_id("cord-v2")
+    validate = cast(
+        "_DatasetValidator",
+        getattr(data01, "_validate_cord_acquisition_authority"),
+    )
+
+    validate(dataset)
+    with pytest.raises(Data01ValidationError, match="trusted DATA01 registry"):
+        validate(
+            replace(
+                dataset,
+                external_relative_path="cord/v2/forged-destination",
+            )
+        )
+
+
+def test_cord_forged_acquisition_and_verification_facts_fail_before_io(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = load_data01_registry().by_id("cord-v2")
+    forged = replace(
+        dataset,
+        revision_or_release="0" * 40,
+        source_url="https://huggingface.co/datasets/naver-clova-ix/cord-v2/tree/" + "0" * 40,
+        expected_file_count=1,
+        expected_size_bytes=1,
+        file_manifest_sha256="0" * 64,
+        external_relative_path="cord/v2/forged",
+        manifest_source=replace(
+            dataset.manifest_source,
+            api_url=(
+                "https://huggingface.co/api/datasets/naver-clova-ix/cord-v2/revision/" + "0" * 40
+            ),
+            download_base_url=(
+                "https://huggingface.co/datasets/naver-clova-ix/cord-v2/resolve/" + "0" * 40
+            ),
+            include_patterns=("data/forged.parquet",),
+        ),
+    )
+    network_called = False
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        raise AssertionError("forged CORD facts must fail before network")
+
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="trusted DATA01 registry"):
+        acquire_huggingface_dataset(forged, runtime_root=tmp_path)
+    with pytest.raises(Data01ValidationError, match="trusted DATA01 registry"):
+        verify_acquired_dataset_v1(forged, runtime_root=tmp_path)
+
+    assert network_called is False
+    assert tuple(tmp_path.iterdir()) == ()
 
 
 def test_pubtables_resumable_selection_applies_include_and_exclude_rules(
@@ -1988,6 +2063,7 @@ def test_huggingface_acquisition_writes_validated_atomic_artifacts(
         file_manifest_sha256=remote_manifest_sha256((remote_file,)),
         external_relative_path="cord/v2/acquisition-test",
     )
+    _allow_synthetic_cord_authority(monkeypatch, dataset)
 
     def allow_test_runtime_root(runtime_root: Path) -> None:
         assert runtime_root == tmp_path
@@ -2020,6 +2096,10 @@ def test_huggingface_acquisition_writes_validated_atomic_artifacts(
         runtime_root=tmp_path,
         timeout_seconds=5,
     )
+    verification = verify_acquired_dataset_v1(
+        dataset,
+        runtime_root=tmp_path,
+    )
 
     validate_acquired_files(
         destination,
@@ -2033,7 +2113,12 @@ def test_huggingface_acquisition_writes_validated_atomic_artifacts(
     assert acquisition["license_decision"] == "allowed"
     assert acquisition["restricted_terms_acknowledged"] is False
     assert acquisition["restricted_terms_decision_sha256"] is None
+    assert verification["dataset_id"] == "cord-v2"
+    assert verification["file_count"] == 1
+    assert verification["size_bytes"] == remote_file.size
+    assert verification["control_snapshot_consistent"] is True
     assert not tuple(destination.parent.glob(f".{dataset.dataset_id}.data01-*"))
+    assert not (destination.parent / ".cord-v2.acquisition.lock").exists()
 
 
 def test_huggingface_acquisition_failure_never_promotes_partial_output(
@@ -2049,6 +2134,7 @@ def test_huggingface_acquisition_failure_never_promotes_partial_output(
         file_manifest_sha256=remote_manifest_sha256(files),
         external_relative_path="cord/v2/failure-test",
     )
+    _allow_synthetic_cord_authority(monkeypatch, dataset)
 
     def allow_test_runtime_root(_: Path) -> None:
         return
