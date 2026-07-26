@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF04
 phase: Kernel-P-Phase6
 name: PubTables-1M Single-Writer And Retry Capacity Hotfix
 mode: Dataset_Acquisition_Single_Writer_And_Retry_Capacity_Hotfix
-status: implemented_pending_review
+status: accepted
 baseline_sha: 19aa9d5041ce68ac2b45040bb76ea73203c2877b
-accepted_sha: pending_review
+accepted_sha: 6c238afb5ee2ab7c2888fb3abed94de81f2e9094
 record_only: false
 ---
 
@@ -430,9 +430,8 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-This record remains `implemented_pending_review`. The next step is an independent HF04 source review
-of cooperative acquisition-lock ownership and cleanup, stale-lock behavior, retry capacity under
-partial growth, copy-on-write mutation containment, acquisition authority, exact selection, resume,
-archive safety, and offline-verification boundaries. Record
-acceptance may follow only after that review. CORD-v2 acquisition and DATA01 final closeout remain
-separate gates before later Phase6 benchmark execution gates.
+HF04 is accepted after independent source review confirmed the cooperative acquisition-lock
+ownership and cleanup, stale-lock behavior, retry capacity under partial growth, copy-on-write
+mutation containment, acquisition authority, exact selection, resume, archive safety, and
+offline-verification boundaries. CORD-v2 acquisition and DATA01 final closeout remain separate
+gates before later Phase6 benchmark execution gates.
