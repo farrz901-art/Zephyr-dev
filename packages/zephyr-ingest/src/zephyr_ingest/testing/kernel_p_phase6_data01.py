@@ -496,10 +496,34 @@ def _assert_open_file_path_identity(
         or not os.path.samestat(path_stat, opened_stat)
     ):
         raise Data01ValidationError(f"{label} path identity drifted: {path}")
+    _assert_single_link_file(opened_stat, label=label, path=path)
+    _assert_single_link_file(path_stat, label=label, path=path)
 
 
-def _stable_stat_facts(value: os.stat_result) -> tuple[int, int, int, int]:
-    return (value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_ino)
+def _assert_single_link_file(value: os.stat_result, *, label: str, path: Path) -> None:
+    if value.st_nlink != 1:
+        raise Data01ValidationError(f"{label} must not be a hardlink: {path}")
+
+
+def _assert_single_link_regular_path(path: Path, *, label: str) -> None:
+    try:
+        with path.open("rb") as stream:
+            opened_stat = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_stat.st_mode):
+                raise Data01ValidationError(f"{label} must be a regular file: {path}")
+            _assert_open_file_path_identity(
+                path,
+                opened_stat=opened_stat,
+                label=label,
+            )
+    except Data01ValidationError:
+        raise
+    except OSError as exc:
+        raise Data01ValidationError(f"{label} cannot be inspected: {path}") from exc
+
+
+def _stable_stat_facts(value: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_ino, value.st_nlink)
 
 
 def _read_bounded_file_bytes(path: Path, *, label: str, max_bytes: int) -> bytes:
@@ -1539,6 +1563,7 @@ def assert_acquisition_authorized(
     restricted_terms_decision_sha256: str | None = None,
 ) -> None:
     _validate_dataset_legal_policy(dataset)
+    _validate_huggingface_source_binding(dataset)
     _validate_restricted_terms_target(
         dataset,
         restricted_terms_decision_sha256=restricted_terms_decision_sha256,
@@ -2121,6 +2146,10 @@ def validate_acquired_files(
                         raise Data01ValidationError(
                             f"acquired dataset contains a non-regular file: {safe_relative}"
                         )
+                    _assert_single_link_regular_path(
+                        entry_path,
+                        label="acquired dataset file",
+                    )
                     if safe_relative in controls:
                         if observed_nodes > max_nodes:
                             raise Data01ValidationError(
@@ -2801,16 +2830,20 @@ def _find_acquisition_staging(*, parent: Path, dataset_id: str) -> tuple[Path, .
 def _resumable_selection_paths(dataset: DatasetEntry) -> tuple[str, ...]:
     if dataset.dataset_id not in _RESUMABLE_HUGGINGFACE_DATASET_IDS:
         raise Data01ValidationError(f"DATA01 resume is not authorized for {dataset.dataset_id}")
+    _validate_pubtables_resumable_authority(dataset)
     paths: list[str] = []
     for pattern in dataset.manifest_source.include_patterns:
         if any(character in pattern for character in "*?["):
             raise Data01ValidationError(f"{dataset.dataset_id} resume requires exact include paths")
-        paths.append(
-            _safe_relative_path(
-                pattern,
-                label=f"{dataset.dataset_id} resumable selection path",
-            )
+        path = _safe_relative_path(
+            pattern,
+            label=f"{dataset.dataset_id} resumable selection path",
         )
+        if not _matches_selection(path, dataset.manifest_source):
+            raise Data01ValidationError(
+                f"{dataset.dataset_id} resumable include/exclude selection conflicts: {path}"
+            )
+        paths.append(path)
     if dataset.expected_file_count is None or len(paths) != dataset.expected_file_count:
         raise Data01ValidationError(f"{dataset.dataset_id} resumable selection count drifted")
     path_keys = {path.casefold() for path in paths}
@@ -2894,6 +2927,10 @@ def _inspect_resumable_acquisition_staging(
                         raise Data01ValidationError(
                             f"DATA01 resumable staging contains a non-regular file: {relative}"
                         )
+                    _assert_single_link_regular_path(
+                        entry_path,
+                        label="DATA01 resumable staging file",
+                    )
                     if path_key in controls:
                         if entry_stat.st_size > _MAX_REGISTRY_BYTES:
                             raise Data01ValidationError(
@@ -2962,6 +2999,14 @@ def _validate_resumable_acquisition_staging(
     )
 
 
+def _validate_pubtables_resumable_authority(dataset: DatasetEntry) -> None:
+    trusted = load_data01_registry().by_id("pubtables1m")
+    if dataset != trusted:
+        raise Data01ValidationError(
+            "PubTables-1M resumable acquisition facts drifted from the trusted DATA01 registry"
+        )
+
+
 def acquire_huggingface_dataset(
     dataset: DatasetEntry,
     *,
@@ -2984,6 +3029,8 @@ def acquire_huggingface_dataset(
     resumable = dataset.dataset_id in _RESUMABLE_HUGGINGFACE_DATASET_IDS
     if resume_acquisition and not resumable:
         raise Data01ValidationError(f"DATA01 resume is not authorized for {dataset.dataset_id}")
+    if resumable:
+        _validate_pubtables_resumable_authority(dataset)
     destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
     if destination.exists() or _is_link_like(destination):
         raise Data01ValidationError(

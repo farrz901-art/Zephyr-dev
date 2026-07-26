@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import stat
 import tarfile
 import urllib.request
@@ -98,8 +99,37 @@ class _RemoteFileDownloader(Protocol):
     ) -> None: ...
 
 
+class _ControlFileWriter(Protocol):
+    def __call__(self, path: Path, payload: bytes) -> None: ...
+
+
+class _DatasetValidator(Protocol):
+    def __call__(self, dataset: DatasetEntry) -> None: ...
+
+
+class _ResumableSelectionPaths(Protocol):
+    def __call__(self, dataset: DatasetEntry) -> tuple[str, ...]: ...
+
+
 def _remote_file(path: str, content: bytes) -> RemoteFile:
     return RemoteFile(path=path, size=len(content), sha256=hashlib.sha256(content).hexdigest())
+
+
+def _create_hardlink_or_skip(*, source: Path, link: Path) -> None:
+    try:
+        os.link(source, link)
+    except OSError as exc:
+        pytest.skip(f"hardlink creation is unavailable: {exc}")
+
+
+def _allow_synthetic_pubtables_authority(
+    monkeypatch: pytest.MonkeyPatch,
+    dataset: DatasetEntry,
+) -> None:
+    def validate(received: DatasetEntry) -> None:
+        assert received == dataset
+
+    monkeypatch.setattr(data01, "_validate_pubtables_resumable_authority", validate)
 
 
 def _pubtables_resume_dataset(
@@ -748,6 +778,95 @@ def test_acquisition_authorization_fails_closed() -> None:
     assert_acquisition_authorized(registry.by_id("doclaynet"))
 
 
+def test_acquisition_authorization_revalidates_huggingface_source_binding() -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+    forged = replace(
+        dataset,
+        manifest_source=replace(
+            dataset.manifest_source,
+            api_url="https://example.test/api/forged",
+        ),
+    )
+
+    with pytest.raises(Data01ValidationError, match="source URLs are not bound"):
+        assert_acquisition_authorized(forged)
+
+
+def test_pubtables_resumable_authority_is_the_exact_trusted_registry_entry() -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+    validate = cast(
+        "_DatasetValidator",
+        getattr(data01, "_validate_pubtables_resumable_authority"),
+    )
+
+    validate(dataset)
+    with pytest.raises(Data01ValidationError, match="trusted DATA01 registry"):
+        validate(
+            replace(
+                dataset,
+                external_relative_path="pubtables1m/forged-destination",
+            )
+        )
+
+
+def test_pubtables_forged_acquisition_facts_are_rejected_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+    forged = replace(
+        dataset,
+        expected_file_count=1,
+        expected_size_bytes=1,
+        file_manifest_sha256="0" * 64,
+        external_relative_path="pubtables1m/forged",
+        manifest_source=replace(
+            dataset.manifest_source,
+            include_patterns=("forged.bin",),
+            exclude_patterns=(),
+        ),
+    )
+    network_called = False
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        raise AssertionError("network must not be reached")
+
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="trusted DATA01 registry"):
+        acquire_huggingface_dataset(forged, runtime_root=tmp_path)
+
+    assert network_called is False
+
+
+def test_pubtables_resumable_selection_applies_include_and_exclude_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+    selected_path = dataset.manifest_source.include_patterns[0]
+    conflicted = replace(
+        dataset,
+        expected_file_count=1,
+        manifest_source=replace(
+            dataset.manifest_source,
+            include_patterns=(selected_path,),
+            exclude_patterns=(selected_path,),
+        ),
+    )
+    _allow_synthetic_pubtables_authority(monkeypatch, conflicted)
+    selection_paths = cast(
+        "_ResumableSelectionPaths",
+        getattr(data01, "_resumable_selection_paths"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="include/exclude selection conflicts"):
+        selection_paths(conflicted)
+
+
 def test_acquisition_plan_does_not_claim_download_or_quality() -> None:
     plan = build_acquisition_plan(load_data01_registry())
     datasets = cast("list[dict[str, object]]", plan["datasets"])
@@ -969,6 +1088,40 @@ def test_acquired_file_validation_rejects_control_symlink(tmp_path: Path) -> Non
             (_remote_file("truth.json", b"truth"),),
             allowed_control_files=frozenset({"acquisition_manifest.json"}),
         )
+
+
+def test_acquired_file_validation_rejects_data_hardlink(tmp_path: Path) -> None:
+    root = tmp_path / "dataset"
+    root.mkdir()
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"truth")
+    _create_hardlink_or_skip(source=outside, link=root / "truth.json")
+
+    with pytest.raises(Data01ValidationError, match="must not be a hardlink"):
+        validate_acquired_files(root, (_remote_file("truth.json", b"truth"),))
+
+    assert outside.read_bytes() == b"truth"
+
+
+def test_acquired_file_validation_rejects_control_hardlink(tmp_path: Path) -> None:
+    root = tmp_path / "dataset"
+    root.mkdir()
+    (root / "truth.json").write_bytes(b"truth")
+    outside = tmp_path / "outside.json"
+    outside.write_bytes(b"outside-control")
+    _create_hardlink_or_skip(
+        source=outside,
+        link=root / "acquisition_manifest.json",
+    )
+
+    with pytest.raises(Data01ValidationError, match="must not be a hardlink"):
+        validate_acquired_files(
+            root,
+            (_remote_file("truth.json", b"truth"),),
+            allowed_control_files=frozenset({"acquisition_manifest.json"}),
+        )
+
+    assert outside.read_bytes() == b"outside-control"
 
 
 def test_acquired_file_validation_rejects_case_colliding_files(tmp_path: Path) -> None:
@@ -1623,6 +1776,57 @@ def test_remote_download_rejects_symlink_target_before_network(
     assert outside.read_bytes() == b"outside"
 
 
+def test_remote_download_rejects_hardlink_target_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = _remote_file("page.png", b"complete")
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+    target = tmp_path / expected.path
+    _create_hardlink_or_skip(source=outside, link=target)
+    network_called = False
+
+    def unexpected_urlopen(request: object, *, timeout: float) -> object:
+        nonlocal network_called
+        del request, timeout
+        network_called = True
+        raise AssertionError("network must not be reached")
+
+    monkeypatch.setattr(data01.urllib.request, "urlopen", unexpected_urlopen)
+    download = cast(
+        "_RemoteFileDownloader",
+        getattr(data01, "_download_remote_file"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="must not be a hardlink"):
+        download(
+            url="https://example.test/page.png",
+            target=target,
+            expected=expected,
+            timeout_seconds=5,
+            preserve_partial=True,
+        )
+
+    assert network_called is False
+    assert outside.read_bytes() == b"outside"
+
+
+def test_control_file_writer_rejects_hardlink_before_truncation(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.json"
+    outside.write_bytes(b"outside-control")
+    control = tmp_path / "file_manifest.json"
+    _create_hardlink_or_skip(source=outside, link=control)
+    write_control = cast(
+        "_ControlFileWriter",
+        getattr(data01, "_write_control_file_bytes"),
+    )
+
+    with pytest.raises(Data01ValidationError, match="must not be a hardlink"):
+        write_control(control, b"replacement")
+
+    assert outside.read_bytes() == b"outside-control"
+
+
 def test_huggingface_acquisition_writes_validated_atomic_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1737,6 +1941,7 @@ def test_huggingface_acquisition_rejects_insufficient_capacity_before_network(
         load_data01_registry().by_id("pubtables1m"),
         external_relative_path="pubtables1m/capacity-test",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     expected_size_bytes = dataset.expected_size_bytes
     assert expected_size_bytes is not None
     network_called = False
@@ -1778,6 +1983,7 @@ def test_huggingface_acquisition_rejects_stale_staging_before_network(
         load_data01_registry().by_id("pubtables1m"),
         external_relative_path="pubtables1m/stale-test",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     parent = tmp_path / "pubtables1m"
     stale = parent / ".pubtables1m.data01-interrupted"
     stale.mkdir(parents=True)
@@ -1815,6 +2021,7 @@ def test_pubtables_resume_requires_exactly_one_staging_before_network(
         load_data01_registry().by_id("pubtables1m"),
         external_relative_path=f"pubtables1m/staging-count-{staging_count}",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     parent = tmp_path / "pubtables1m"
     parent.mkdir(parents=True)
     for index in range(staging_count):
@@ -1852,6 +2059,7 @@ def test_pubtables_resume_rejects_unexpected_staging_path_before_network(
         load_data01_registry().by_id("pubtables1m"),
         external_relative_path="pubtables1m/unexpected-staging",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
     staging.mkdir(parents=True)
     (staging / "unexpected.bin").write_bytes(b"unexpected")
@@ -1888,6 +2096,7 @@ def test_pubtables_resume_rejects_staging_symlink_before_network(
         load_data01_registry().by_id("pubtables1m"),
         external_relative_path="pubtables1m/link-staging",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
     staging.mkdir(parents=True)
     selected_path = dataset.manifest_source.include_patterns[0]
@@ -1923,6 +2132,86 @@ def test_pubtables_resume_rejects_staging_symlink_before_network(
 
     assert network_called is False
     assert outside.read_bytes() == b"outside"
+
+
+def test_pubtables_resume_rejects_staging_data_hardlink_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+    destination = tmp_path / dataset.external_relative_path
+    staging = destination.parent / ".pubtables1m.data01-interrupted"
+    staging.mkdir(parents=True)
+    selected_path = dataset.manifest_source.include_patterns[0]
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside-data")
+    target = staging / selected_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _create_hardlink_or_skip(source=outside, link=target)
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        raise AssertionError("network must not be reached")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="must not be a hardlink"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
+    assert outside.read_bytes() == b"outside-data"
+
+
+def test_pubtables_resume_rejects_staging_control_hardlink_before_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = load_data01_registry().by_id("pubtables1m")
+    destination = tmp_path / dataset.external_relative_path
+    staging = destination.parent / ".pubtables1m.data01-interrupted"
+    staging.mkdir(parents=True)
+    outside = tmp_path / "outside-control.json"
+    outside.write_bytes(b"outside-control")
+    _create_hardlink_or_skip(
+        source=outside,
+        link=staging / "file_manifest.json",
+    )
+    network_called = False
+
+    def allow_test_runtime_root(_: Path) -> None:
+        return
+
+    def unexpected_verify(
+        received: DatasetEntry, *, timeout_seconds: float
+    ) -> tuple[RemoteFile, ...]:
+        nonlocal network_called
+        del received, timeout_seconds
+        network_called = True
+        raise AssertionError("network must not be reached")
+
+    monkeypatch.setattr(data01, "_validate_external_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(data01, "verify_huggingface_upstream", unexpected_verify)
+
+    with pytest.raises(Data01ValidationError, match="must not be a hardlink"):
+        acquire_huggingface_dataset(
+            dataset,
+            runtime_root=tmp_path,
+            resume_acquisition=True,
+        )
+
+    assert network_called is False
+    assert outside.read_bytes() == b"outside-control"
 
 
 def test_non_pubtables_huggingface_resume_is_rejected_before_network(
@@ -1968,6 +2257,7 @@ def test_pubtables_acquisition_failure_retains_only_hidden_resumable_staging(
         files,
         external_relative_path="pubtables1m/interrupted-initial",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
 
     def allow_test_runtime_root(_: Path) -> None:
         return
@@ -2016,6 +2306,7 @@ def test_huggingface_acquisition_explicitly_resumes_one_validated_staging(
         files,
         external_relative_path="pubtables1m/resume-test",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     parent = tmp_path / "pubtables1m"
     staging = parent / ".pubtables1m.data01-interrupted"
     (staging / "data").mkdir(parents=True)
@@ -2095,6 +2386,7 @@ def test_pubtables_resume_recovers_interrupted_control_manifest_write(
         files,
         external_relative_path="pubtables1m/control-recovery",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
     (staging / "data").mkdir(parents=True)
     (staging / remote_file.path).write_bytes(content)
@@ -2143,6 +2435,7 @@ def test_pubtables_resume_capacity_uses_only_remaining_corpus_bytes(
         files,
         external_relative_path="pubtables1m/remaining-capacity",
     )
+    _allow_synthetic_pubtables_authority(monkeypatch, dataset)
     staging = tmp_path / "pubtables1m" / ".pubtables1m.data01-interrupted"
     (staging / "data").mkdir(parents=True)
     (staging / remote_file.path).write_bytes(content[:80])

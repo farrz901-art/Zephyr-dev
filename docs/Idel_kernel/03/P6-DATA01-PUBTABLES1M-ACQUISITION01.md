@@ -1,12 +1,12 @@
-# Kernel-P-Phase6 DATA01 PubTables-1M Acquisition Resume Safety Hotfix
+# Kernel-P-Phase6 DATA01 PubTables-1M Acquisition Authority And Hardlink Safety Hotfix
 
 ---
-goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF01
+goal_id: Kernel-P-Phase6-DATA01-PUBTABLES1M-ACQUISITION01-HF02
 phase: Kernel-P-Phase6
-name: PubTables-1M Acquisition Resume Safety Hotfix
-mode: Dataset_Acquisition_Resume_Safety_Hotfix
+name: PubTables-1M Acquisition Authority And Hardlink Safety Hotfix
+mode: Dataset_Acquisition_Authority_Hardlink_Safety_Hotfix
 status: implemented_pending_review
-baseline_sha: e52bbb169ad42651573f7e03f8362f1870f953ae
+baseline_sha: 4fec7981944d150d823124e0a5de740a0240cf93
 accepted_sha: pending_review
 record_only: false
 ---
@@ -77,10 +77,12 @@ The DATA01 Hugging Face acquisition path was hardened for large external-runtime
   `Content-Length`, when present, must equal the exact remaining bytes;
 - one stable open file handle owns partial hashing, append, flush, final size, file identity, and
   path identity validation, so the target path is not reopened between inspection and write;
-- transient failures preserve verified partial bytes, while invalid complete or oversized files
-  are removed and rejected;
+- transient failures preserve bounded staged partial bytes; the whole file is accepted only after
+  final full-file SHA256 and size validation, while invalid complete or oversized files are removed
+  and rejected;
 - interrupted `file_manifest.json` and `acquisition_manifest.json` writes are accepted only as
-  bounded regular control files and are regenerated through stable handles before promotion;
+  bounded, single-link regular control files and are regenerated through stable handles before
+  promotion;
 - the full final file hash and size are verified before archive inspection;
 - all files and control manifests validate before atomic directory promotion.
 
@@ -103,6 +105,34 @@ five implementation gaps:
 
 HF01 closes those gaps without reacquiring or mutating the promoted external PubTables corpus. The
 repository remains the control plane; corpus archives remain in the external runtime plane.
+
+## HF02 Safety Closure
+
+The independent HF01 source review found three additional authority and containment gaps:
+
+1. Windows hardlinks were regular files and therefore could pass the link/junction-only staging
+   checks, allowing a staging control or data path to alias an external file;
+2. exported acquisition helpers revalidated legal policy but did not always revalidate Hugging Face
+   source binding, while resumable PubTables authorization relied on `dataset_id` alone;
+3. the pre-network exact resumable selection did not apply the same exclude rules as upstream
+   manifest selection.
+
+HF02 closes these gaps as follows:
+
+- every staged, acquired, control, and partial-download file is checked through an open handle and
+  must have exactly one filesystem link; hardlinked data and control files are rejected before
+  network access, append, truncation, or promotion;
+- PubTables resumable acquisition is authorized only when the complete immutable `DatasetEntry`
+  equals the trusted `pubtables1m` entry loaded from the checked-in DATA01 registry;
+- exported acquisition authorization revalidates pinned Hugging Face repository, commit, API, source,
+  and download URL binding;
+- exact resumable paths are normalized and evaluated through the same include-and-exclude matcher as
+  the upstream manifest.
+
+Focused tests prove that hardlinked data, control, and download targets fail closed without changing
+the external alias target, forged PubTables acquisition facts fail before network access, and an
+include path excluded by policy cannot enter resumable staging authority. These checks do not mutate
+or reacquire the promoted PubTables corpus.
 
 ## Archive Safety
 
@@ -153,8 +183,9 @@ was written into the repository.
 The first transfer was interrupted after a multi-gigabyte partial download. It created no final
 destination. The partial file was retained only in hidden staging.
 
-After explicit-resume hardening, the resumed request continued from the exact verified byte offset
-instead of restarting the large object. The first resumed validation then rejected the official
+After explicit-resume hardening, the resumed request continued from the exact locally observed byte
+offset instead of restarting the large object; the completed file was accepted only after its final
+full-file SHA256 matched source truth. The first resumed validation then rejected the official
 structure annotation archive because the old compression-ratio limit was below source reality. It
 again created no final destination and retained inspectable staging.
 
@@ -198,8 +229,8 @@ network.
 ## Test And Check Evidence
 
 ```yaml
-focused_DATA01_pytest: 110_passed_4_skipped
-focused_DATA01_DocLayNet_regression: 150_passed_6_skipped
+focused_DATA01_pytest: 120_passed_4_skipped
+focused_DATA01_DocLayNet_regression: 160_passed_6_skipped
 upstream_pinned_manifest_verification: PASS
 real_external_runtime_acquisition: PASS
 offline_full_corpus_revalidation: PASS
@@ -222,18 +253,20 @@ make_check:
     expected_legacy_reference_path_count: 742
     observed_legacy_reference_path_count: 743
 make_test:
-  passed: 8205
+  passed: 8215
   skipped: 25
   failed: 3
   failure_root: same_MIG01_742_to_743_trust_inventory_drift
-baseline_detached_worktree_reproduction:
+inherited_original_gate_baseline_reproduction:
   sha: 0cfdbd2cf474c83c14e3c15c4eabe781127b24ee
   result: same_MIG01_742_to_743_failure_before_this_gate
 ```
 
 The three repository-test failures are the MIG01 inventory unit check, its CLI check, and its
-report check. A clean detached worktree at the exact baseline reproduced the same count failure
-before this gate. The temporary worktree was then removed. The unrelated existing edit in
+report check. A clean detached worktree at the original acquisition baseline reproduced the same
+count failure before the original PubTables acquisition gate; it is inherited evidence, not a
+detached reproduction at the HF02 baseline. The temporary worktree was then removed. The unrelated
+existing edit in
 `docs/Idel_kernel/04/00_KERNEL_P_PHASE6_MASTER_PLAN.md` was preserved and is not part of this gate.
 Updating the MIG01 trust inventory is a separate reconciliation gate; the acquisition gate does
 not silently rewrite that authority.
@@ -260,6 +293,12 @@ resume_scoped_to_pubtables1m: PASS
 pre_network_staging_envelope_validation: PASS
 post_metadata_exact_staging_validation: PASS
 resumable_staging_validated: PASS
+hardlinked_data_rejected_before_network: PASS
+hardlinked_control_rejected_before_write: PASS
+hardlinked_download_target_rejected_before_network: PASS
+trusted_pubtables_registry_authority_bound: PASS
+huggingface_source_binding_revalidated: PASS
+include_exclude_selection_consistent: PASS
 strict_range_resume: PASS
 single_stable_download_handle: PASS
 download_path_identity_validation: PASS
@@ -292,7 +331,8 @@ production_readiness: NOT_CLAIMED
 
 ## Next Boundary
 
-This record remains `implemented_pending_review`. The next step is an independent source review of
-the acquisition, resume, archive-safety, registry, and offline-verification boundaries. Record
+This record remains `implemented_pending_review`. The next step is an independent HF02 source review
+of the acquisition, hardlink containment, registry authority, exact selection, resume,
+archive-safety, and offline-verification boundaries. Record
 acceptance may follow only after that review. CORD-v2 acquisition and DATA01 final closeout remain
 separate gates before later Phase6 benchmark execution gates.
