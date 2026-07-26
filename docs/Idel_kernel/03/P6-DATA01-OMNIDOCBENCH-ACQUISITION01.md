@@ -219,8 +219,8 @@ make_test:
 ```
 
 The MIG01 expected hash was last accepted before later checked-in Phase6 entry/DATA01 records
-changed legacy-governance document content. The ACQUISITION01 implementation and record add no
-`p6k`, `p45`, or `P4.5` legacy reference. The unrelated pre-existing local edit in
+changed legacy-governance document content. The ACQUISITION01 implementation and record introduce
+no deprecated route-namespace reference. The unrelated pre-existing local edit in
 `00_KERNEL_P_PHASE6_MASTER_PLAN.md` was preserved and not staged. Updating the MIG01 trust root is a
 separate reconciliation gate, not part of this acquisition.
 

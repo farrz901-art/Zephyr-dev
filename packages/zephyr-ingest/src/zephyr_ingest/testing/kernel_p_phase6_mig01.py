@@ -51,7 +51,7 @@ EXPECTED_STATUS_COUNTS: Final[dict[LegacyAssetStatus, int]] = {
 }
 EXPECTED_LEGACY_REFERENCE_PATH_COUNT: Final[int] = 742
 EXPECTED_LEGACY_REFERENCE_INVENTORY_SHA256: Final[str] = (
-    "8b42400f9289f8a4ade19dfbc46b4643c2a10eab3cebd0ef8569337c701dbaf2"
+    "ae65b9d2daecfa7d84ae489389c51c70725b6e89021571e2de4619daaead0d8a"
 )
 EXPECTED_LEGACY_REFERENCE_STATUS_COUNTS: Final[dict[LegacyReferenceStatus, int]] = {
     "route_governance": 19,

@@ -257,7 +257,7 @@ source_truth_scope:
   - staged
   - untracked_nonignored
 legacy_reference_path_count: 742
-legacy_reference_inventory_sha256: 8b42400f9289f8a4ade19dfbc46b4643c2a10eab3cebd0ef8569337c701dbaf2
+legacy_reference_inventory_sha256: ae65b9d2daecfa7d84ae489389c51c70725b6e89021571e2de4619daaead0d8a
 classification:
   route_governance: 19
   historical_dependency: 524
@@ -679,7 +679,7 @@ inventory_cli:
   legacy_paths: 483
   legacy_path_blocking_debt: 0
   legacy_reference_paths: 742
-  legacy_reference_inventory_sha256: 8b42400f9289f8a4ade19dfbc46b4643c2a10eab3cebd0ef8569337c701dbaf2
+  legacy_reference_inventory_sha256: ae65b9d2daecfa7d84ae489389c51c70725b6e89021571e2de4619daaead0d8a
   legacy_reference_status_counts:
     route_governance: 19
     historical_dependency: 524
