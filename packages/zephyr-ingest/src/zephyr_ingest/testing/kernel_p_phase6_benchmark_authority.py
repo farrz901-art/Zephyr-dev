@@ -12,7 +12,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from threading import Lock
 from typing import Final, Literal, cast
-from weakref import WeakValueDictionary
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
@@ -48,11 +47,14 @@ P6_G04A_RUN_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_run_manifes
 P6_G04A_QUALITY_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_quality_report_v1"
 P6_G04A_COMPARISON_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_comparison_report_v1"
 P6_G04A_RELEASE_DECISION_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_release_decision_v1"
+P6_G04A_AUTHORITY_BUNDLE_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_authority_bundle_v1"
 
 _MAX_JSON_BYTES: Final[int] = 4_000_000
 _MAX_CASES: Final[int] = 100_000
 _MAX_METRICS: Final[int] = 512
 _MAX_SLICES: Final[int] = 512
+_MAX_ARTIFACT_REFS: Final[int] = 512
+_MAX_ARTIFACT_TREE_ENTRIES: Final[int] = 1_024
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
@@ -274,11 +276,78 @@ def _validate_safe_ref(value: str, *, label: str) -> None:
 
 def _validated_refs(values: Sequence[str], *, label: str) -> tuple[str, ...]:
     result = tuple(values)
-    if len(result) > 512 or len(set(result)) != len(result):
+    if len(result) > _MAX_ARTIFACT_REFS or len(set(result)) != len(result):
         raise BenchmarkAuthorityValidationError(f"{label} must be bounded and unique")
     for index, value in enumerate(result):
         _validate_safe_ref(value, label=f"{label}[{index}]")
     return result
+
+
+def _scan_regular_file_refs_bounded(root: Path, *, label: str) -> tuple[str, ...]:
+    if root.is_symlink() or not root.is_dir():
+        raise BenchmarkAuthorityValidationError(f"{label} must be a regular directory")
+    pending = [root]
+    files: list[str] = []
+    entry_count = 0
+    while pending:
+        directory = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    entry_count += 1
+                    if entry_count > _MAX_ARTIFACT_TREE_ENTRIES:
+                        raise BenchmarkAuthorityValidationError(
+                            f"{label} exceeds the bounded filesystem-entry limit"
+                        )
+                    if entry.is_symlink():
+                        raise BenchmarkAuthorityValidationError(f"{label} contains a symlink")
+                    path = Path(entry.path)
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(path)
+                    elif entry.is_file(follow_symlinks=False):
+                        if len(files) >= _MAX_ARTIFACT_REFS:
+                            raise BenchmarkAuthorityValidationError(
+                                f"{label} exceeds the bounded artifact-file limit"
+                            )
+                        files.append(path.relative_to(root).as_posix())
+                    else:
+                        raise BenchmarkAuthorityValidationError(
+                            f"{label} contains an unsupported filesystem entry"
+                        )
+        except OSError as exc:
+            raise BenchmarkAuthorityValidationError(f"{label} cannot be enumerated") from exc
+    return tuple(sorted(files))
+
+
+def _bind_authority_file(
+    *,
+    authority_root: Path,
+    relative_path: str,
+) -> BenchmarkAuthorityFileBindingV1:
+    _validate_safe_ref(relative_path, label="authority file ref")
+    target = authority_root / relative_path
+    if target.is_symlink() or not target.is_file():
+        raise BenchmarkAuthorityValidationError(
+            f"authority file is missing, not regular, or a symlink: {relative_path}"
+        )
+    resolved = target.resolve(strict=True)
+    try:
+        resolved.relative_to(authority_root)
+    except ValueError as exc:
+        raise BenchmarkAuthorityValidationError(
+            f"authority file escapes authority root: {relative_path}"
+        ) from exc
+    digest = hashlib.sha256()
+    size_bytes = 0
+    with resolved.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+            size_bytes += len(chunk)
+    return BenchmarkAuthorityFileBindingV1(
+        relative_path=relative_path,
+        sha256=digest.hexdigest(),
+        size_bytes=size_bytes,
+    )
 
 
 def _prepare_empty_artifact_root(path: Path) -> Path:
@@ -674,13 +743,14 @@ class BenchmarkMetricDefinitionV1:
         }
 
 
-@dataclass(frozen=True, slots=True, weakref_slot=True)
+@dataclass(frozen=True, slots=True)
 class BenchmarkMetricRegistryV1:
     registry_id: str
     revision: str
     metrics: tuple[BenchmarkMetricDefinitionV1, ...]
     nonclaims: tuple[str, ...]
     registry_sha256: str
+    source_path: Path | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _validate_identifier(self.registry_id, label="metric_registry.registry_id")
@@ -1139,7 +1209,7 @@ class BenchmarkThresholdEvaluationV1:
         }
 
 
-@dataclass(frozen=True, slots=True, weakref_slot=True)
+@dataclass(frozen=True, slots=True)
 class BenchmarkQualityReportV1:
     run_manifest: BenchmarkRunManifestV1
     case_results: tuple[BenchmarkCaseResultV1, ...]
@@ -1339,37 +1409,121 @@ class BenchmarkReleaseDecisionV1:
         return {**self.payload_without_hash(), "decision_sha256": self.decision_sha256}
 
 
-_LOADED_METRIC_REGISTRIES: WeakValueDictionary[int, BenchmarkMetricRegistryV1] = (
-    WeakValueDictionary()
-)
-_RUNNER_OBSERVED_REPORTS: WeakValueDictionary[int, BenchmarkQualityReportV1] = WeakValueDictionary()
+@dataclass(frozen=True, slots=True)
+class BenchmarkAuthorityFileBindingV1:
+    relative_path: str
+    sha256: str
+    size_bytes: int
+
+    def __post_init__(self) -> None:
+        _validate_safe_ref(self.relative_path, label="authority_file.relative_path")
+        _validate_sha256(self.sha256, label="authority_file.sha256")
+        if self.size_bytes < 0:
+            raise BenchmarkAuthorityValidationError("authority file size cannot be negative")
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "relative_path": self.relative_path,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+        }
 
 
-def _register_loaded_metric_registry(
-    metric_registry: BenchmarkMetricRegistryV1,
-) -> BenchmarkMetricRegistryV1:
-    _LOADED_METRIC_REGISTRIES[id(metric_registry)] = metric_registry
-    return metric_registry
+@dataclass(frozen=True, slots=True)
+class BenchmarkAuthorityBundleV1:
+    artifact_root_ref: str
+    authority_root_ref: str
+    authority_files: tuple[BenchmarkAuthorityFileBindingV1, ...]
+    source_identity: BenchmarkSourceIdentityV1
+    metric_registry_sha256: str
+    threshold_set_sha256: str
+    report_sha256: str
+    decision_sha256: str
+    comparison_sha256: str | None
+    nonclaims: tuple[str, ...]
+    bundle_sha256: str
+
+    def __post_init__(self) -> None:
+        if self.artifact_root_ref != "observed" or self.authority_root_ref != "authority":
+            raise BenchmarkAuthorityValidationError(
+                "authority bundle must use the fixed observed/authority topology"
+            )
+        paths = tuple(item.relative_path for item in self.authority_files)
+        if (
+            not paths
+            or len(paths) > 4
+            or paths != tuple(sorted(paths))
+            or len(paths) != len(set(paths))
+        ):
+            raise BenchmarkAuthorityValidationError(
+                "authority bundle file bindings must be bounded, unique, and ordered"
+            )
+        for label, value in (
+            ("metric_registry_sha256", self.metric_registry_sha256),
+            ("threshold_set_sha256", self.threshold_set_sha256),
+            ("report_sha256", self.report_sha256),
+            ("decision_sha256", self.decision_sha256),
+            ("bundle_sha256", self.bundle_sha256),
+        ):
+            _validate_sha256(value, label=f"authority_bundle.{label}")
+        if self.comparison_sha256 is not None:
+            _validate_sha256(
+                self.comparison_sha256,
+                label="authority_bundle.comparison_sha256",
+            )
+        if self.nonclaims != _NONCLAIMS:
+            raise BenchmarkAuthorityValidationError("authority bundle nonclaims drifted")
+
+    def payload_without_hash(self) -> dict[str, object]:
+        return {
+            "artifact_root_ref": self.artifact_root_ref,
+            "authority_files": [item.to_payload() for item in self.authority_files],
+            "authority_root_ref": self.authority_root_ref,
+            "comparison_sha256": self.comparison_sha256,
+            "decision_sha256": self.decision_sha256,
+            "metric_registry_sha256": self.metric_registry_sha256,
+            "nonclaims": list(self.nonclaims),
+            "report_sha256": self.report_sha256,
+            "schema_version": P6_G04A_AUTHORITY_BUNDLE_SCHEMA,
+            "source_identity": self.source_identity.to_payload(),
+            "threshold_set_sha256": self.threshold_set_sha256,
+        }
+
+    def to_payload(self) -> dict[str, object]:
+        return {**self.payload_without_hash(), "bundle_sha256": self.bundle_sha256}
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkAuthorityBundleResultV1:
+    report: BenchmarkQualityReportV1
+    decision: BenchmarkReleaseDecisionV1
+    comparison: BenchmarkComparisonReportV1 | None
+    bundle: BenchmarkAuthorityBundleV1
+    written_paths: tuple[Path, ...]
 
 
 def _require_loaded_metric_registry(metric_registry: BenchmarkMetricRegistryV1) -> None:
-    if _LOADED_METRIC_REGISTRIES.get(id(metric_registry)) is not metric_registry:
+    source_path = metric_registry.source_path
+    if source_path is None:
         raise BenchmarkAuthorityValidationError(
             "metric registry lacks loader-owned source authority"
         )
-
-
-def _register_runner_observed_report(
-    report: BenchmarkQualityReportV1,
-) -> BenchmarkQualityReportV1:
-    _RUNNER_OBSERVED_REPORTS[id(report)] = report
-    return report
-
-
-def _require_runner_observed_report(report: BenchmarkQualityReportV1) -> None:
-    if _RUNNER_OBSERVED_REPORTS.get(id(report)) is not report:
+    try:
+        resolved_source = source_path.resolve(strict=True)
+        source_ref = resolved_source.relative_to(P6_G04A_REPOSITORY_ROOT).as_posix()
+    except (OSError, ValueError) as exc:
         raise BenchmarkAuthorityValidationError(
-            "report lacks runner-owned observed-runtime object authority"
+            "metric registry source must be a repository-owned regular file"
+        ) from exc
+    if source_path.is_symlink() or not resolved_source.is_file():
+        raise BenchmarkAuthorityValidationError(
+            "metric registry source must be a repository-owned regular file"
+        )
+    _git_bytes("ls-files", "--error-unmatch", "--", source_ref)
+    rebound = load_metric_registry_v1(resolved_source)
+    if rebound != metric_registry:
+        raise BenchmarkAuthorityValidationError(
+            "metric registry drifted from its loader-owned source bytes"
         )
 
 
@@ -1454,7 +1608,19 @@ def _metric_from_payload(value: object, *, index: int) -> BenchmarkMetricDefinit
 def load_metric_registry_v1(
     path: Path = P6_G04A_METRIC_REGISTRY_PATH,
 ) -> BenchmarkMetricRegistryV1:
-    payload, raw = _read_json_object(path, label="benchmark metric registry")
+    if path.is_symlink():
+        raise BenchmarkAuthorityValidationError("benchmark metric registry cannot be a symlink")
+    try:
+        resolved_path = path.resolve(strict=True)
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark metric registry source cannot be resolved"
+        ) from exc
+    if not resolved_path.is_file():
+        raise BenchmarkAuthorityValidationError(
+            "benchmark metric registry source must be a regular file"
+        )
+    payload, raw = _read_json_object(resolved_path, label="benchmark metric registry")
     _expect_exact_keys(
         payload,
         expected=frozenset({"metrics", "nonclaims", "registry_id", "revision", "schema_version"}),
@@ -1474,17 +1640,16 @@ def load_metric_registry_v1(
         maximum=64,
         identifiers=True,
     )
-    return _register_loaded_metric_registry(
-        BenchmarkMetricRegistryV1(
-            registry_id=_expect_identifier(
-                payload["registry_id"],
-                label="metric registry.registry_id",
-            ),
-            revision=_expect_version(payload["revision"], label="metric registry.revision"),
-            metrics=metrics,
-            nonclaims=nonclaims,
-            registry_sha256=hashlib.sha256(raw).hexdigest(),
-        )
+    return BenchmarkMetricRegistryV1(
+        registry_id=_expect_identifier(
+            payload["registry_id"],
+            label="metric registry.registry_id",
+        ),
+        revision=_expect_version(payload["revision"], label="metric registry.revision"),
+        metrics=metrics,
+        nonclaims=nonclaims,
+        registry_sha256=hashlib.sha256(raw).hexdigest(),
+        source_path=resolved_path,
     )
 
 
@@ -2114,12 +2279,9 @@ def run_observed_benchmark_v1(
         tuple(sorted(artifact_refs)),
         label="run artifact_refs",
     )
-    actual_refs = tuple(
-        sorted(
-            path.relative_to(resolved_artifact_root).as_posix()
-            for path in resolved_artifact_root.rglob("*")
-            if path.is_file()
-        )
+    actual_refs = _scan_regular_file_refs_bounded(
+        resolved_artifact_root,
+        label="observed artifact root",
     )
     if actual_refs != registered_refs:
         raise BenchmarkAuthorityValidationError(
@@ -2224,12 +2386,10 @@ def run_observed_benchmark_v1(
         observed_artifact_root=None,
     )
     report_sha256 = _sha256_payload(report_seed.payload_without_hash())
-    return _register_runner_observed_report(
-        replace(
-            report_seed,
-            report_sha256=report_sha256,
-            observed_artifact_root=resolved_artifact_root,
-        )
+    return replace(
+        report_seed,
+        report_sha256=report_sha256,
+        observed_artifact_root=resolved_artifact_root,
     )
 
 
@@ -2393,15 +2553,9 @@ def _validate_report_artifact_root(report: BenchmarkQualityReportV1) -> None:
         raise BenchmarkAuthorityValidationError(
             "runner-owned artifact root cannot be resolved"
         ) from exc
-    entries = tuple(resolved_root.rglob("*"))
-    if any(entry.is_symlink() for entry in entries):
-        raise BenchmarkAuthorityValidationError("runner-owned artifact root contains a symlink")
-    if any(not entry.is_dir() and not entry.is_file() for entry in entries):
-        raise BenchmarkAuthorityValidationError(
-            "runner-owned artifact root contains an unsupported filesystem entry"
-        )
-    actual_refs = tuple(
-        sorted(entry.relative_to(resolved_root).as_posix() for entry in entries if entry.is_file())
+    actual_refs = _scan_regular_file_refs_bounded(
+        resolved_root,
+        label="runner-owned artifact root",
     )
     if actual_refs != report.run_manifest.artifact_refs:
         raise BenchmarkAuthorityValidationError(
@@ -2438,7 +2592,6 @@ def _validate_observed_report_authority(
     metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
 ) -> None:
-    _require_runner_observed_report(report)
     _validate_report_consistency(
         report,
         metric_registry=metric_registry,
@@ -2465,10 +2618,6 @@ def build_benchmark_release_decision_v1(
             metric_registry=metric_registry,
             threshold_set=threshold_set,
         )
-    except BenchmarkAuthorityValidationError as exc:
-        failures.append(str(exc))
-    try:
-        _require_runner_observed_report(report)
     except BenchmarkAuthorityValidationError as exc:
         failures.append(str(exc))
     try:
@@ -3289,7 +3438,260 @@ def validate_quality_report_payload_v1(
     )
 
 
-def write_benchmark_authority_artifacts_v1(
+def _parse_comparison_report_payload(
+    value: object,
+) -> BenchmarkComparisonReportV1:
+    payload = _expect_object(value, label="benchmark comparison report")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "baseline_report_sha256",
+                "candidate_report_sha256",
+                "comparable",
+                "comparison_sha256",
+                "metric_deltas",
+                "reasons",
+                "schema_version",
+            }
+        ),
+        label="benchmark comparison report",
+    )
+    if payload["schema_version"] != P6_G04A_COMPARISON_REPORT_SCHEMA:
+        raise BenchmarkAuthorityValidationError("comparison report schema_version is invalid")
+    raw_deltas = _expect_list(
+        payload["metric_deltas"],
+        label="comparison.metric_deltas",
+        maximum=_MAX_METRICS,
+    )
+    deltas: list[tuple[str, float]] = []
+    for index, value_item in enumerate(raw_deltas):
+        item = _expect_object(value_item, label=f"comparison.metric_deltas[{index}]")
+        _expect_exact_keys(
+            item,
+            expected=frozenset({"delta", "metric_id"}),
+            label=f"comparison.metric_deltas[{index}]",
+        )
+        deltas.append(
+            (
+                _expect_identifier(
+                    item["metric_id"],
+                    label=f"comparison.metric_deltas[{index}].metric_id",
+                ),
+                _expect_float(
+                    item["delta"],
+                    label=f"comparison.metric_deltas[{index}].delta",
+                ),
+            )
+        )
+    comparison = BenchmarkComparisonReportV1(
+        baseline_report_sha256=_expect_sha256(
+            payload["baseline_report_sha256"],
+            label="comparison.baseline_report_sha256",
+        ),
+        candidate_report_sha256=_expect_sha256(
+            payload["candidate_report_sha256"],
+            label="comparison.candidate_report_sha256",
+        ),
+        metric_deltas=tuple(deltas),
+        comparable=_expect_bool(payload["comparable"], label="comparison.comparable"),
+        reasons=_expect_string_tuple(
+            payload["reasons"],
+            label="comparison.reasons",
+            maximum=64,
+        ),
+        comparison_sha256=_expect_sha256(
+            payload["comparison_sha256"],
+            label="comparison.comparison_sha256",
+        ),
+    )
+    if comparison.comparison_sha256 != _sha256_payload(comparison.payload_without_hash()):
+        raise BenchmarkAuthorityValidationError("comparison report content seal is invalid")
+    return comparison
+
+
+def _parse_release_decision_payload(value: object) -> BenchmarkReleaseDecisionV1:
+    payload = _expect_object(value, label="benchmark release decision")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "benchmark_id",
+                "decision_sha256",
+                "failure_reasons",
+                "nonclaims",
+                "release_blocking",
+                "report_sha256",
+                "run_id",
+                "schema_version",
+                "status",
+                "threshold_revision",
+                "threshold_set_id",
+                "threshold_set_sha256",
+            }
+        ),
+        label="benchmark release decision",
+    )
+    if payload["schema_version"] != P6_G04A_RELEASE_DECISION_SCHEMA:
+        raise BenchmarkAuthorityValidationError("release decision schema_version is invalid")
+    status = _expect_string(payload["status"], label="release_decision.status")
+    decision = BenchmarkReleaseDecisionV1(
+        benchmark_id=_expect_identifier(
+            payload["benchmark_id"],
+            label="release_decision.benchmark_id",
+        ),
+        run_id=_expect_identifier(payload["run_id"], label="release_decision.run_id"),
+        report_sha256=_expect_sha256(
+            payload["report_sha256"],
+            label="release_decision.report_sha256",
+        ),
+        threshold_set_id=_expect_identifier(
+            payload["threshold_set_id"],
+            label="release_decision.threshold_set_id",
+        ),
+        threshold_revision=_expect_version(
+            payload["threshold_revision"],
+            label="release_decision.threshold_revision",
+        ),
+        threshold_set_sha256=_expect_sha256(
+            payload["threshold_set_sha256"],
+            label="release_decision.threshold_set_sha256",
+        ),
+        status=cast("ReleaseDecisionStatus", status),
+        release_blocking=_expect_bool(
+            payload["release_blocking"],
+            label="release_decision.release_blocking",
+        ),
+        failure_reasons=_expect_string_tuple(
+            payload["failure_reasons"],
+            label="release_decision.failure_reasons",
+            maximum=_MAX_METRICS * _MAX_SLICES,
+        ),
+        nonclaims=_expect_string_tuple(
+            payload["nonclaims"],
+            label="release_decision.nonclaims",
+            maximum=64,
+            identifiers=True,
+        ),
+        decision_sha256=_expect_sha256(
+            payload["decision_sha256"],
+            label="release_decision.decision_sha256",
+        ),
+    )
+    if decision.decision_sha256 != _sha256_payload(decision.payload_without_hash()):
+        raise BenchmarkAuthorityValidationError("release decision content seal is invalid")
+    return decision
+
+
+def _parse_authority_file_binding_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkAuthorityFileBindingV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset({"relative_path", "sha256", "size_bytes"}),
+        label=label,
+    )
+    return BenchmarkAuthorityFileBindingV1(
+        relative_path=_expect_string(payload["relative_path"], label=f"{label}.relative_path"),
+        sha256=_expect_sha256(payload["sha256"], label=f"{label}.sha256"),
+        size_bytes=_expect_int(payload["size_bytes"], label=f"{label}.size_bytes"),
+    )
+
+
+def _parse_authority_bundle_payload(value: object) -> BenchmarkAuthorityBundleV1:
+    payload = _expect_object(value, label="benchmark authority bundle")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "artifact_root_ref",
+                "authority_files",
+                "authority_root_ref",
+                "bundle_sha256",
+                "comparison_sha256",
+                "decision_sha256",
+                "metric_registry_sha256",
+                "nonclaims",
+                "report_sha256",
+                "schema_version",
+                "source_identity",
+                "threshold_set_sha256",
+            }
+        ),
+        label="benchmark authority bundle",
+    )
+    if payload["schema_version"] != P6_G04A_AUTHORITY_BUNDLE_SCHEMA:
+        raise BenchmarkAuthorityValidationError("authority bundle schema_version is invalid")
+    raw_files = _expect_list(
+        payload["authority_files"],
+        label="authority_bundle.authority_files",
+        maximum=4,
+    )
+    comparison_sha = payload["comparison_sha256"]
+    bundle = BenchmarkAuthorityBundleV1(
+        artifact_root_ref=_expect_string(
+            payload["artifact_root_ref"],
+            label="authority_bundle.artifact_root_ref",
+        ),
+        authority_root_ref=_expect_string(
+            payload["authority_root_ref"],
+            label="authority_bundle.authority_root_ref",
+        ),
+        authority_files=tuple(
+            _parse_authority_file_binding_payload(
+                item,
+                label=f"authority_bundle.authority_files[{index}]",
+            )
+            for index, item in enumerate(raw_files)
+        ),
+        source_identity=_parse_source_identity_payload(
+            payload["source_identity"],
+            label="authority_bundle.source_identity",
+        ),
+        metric_registry_sha256=_expect_sha256(
+            payload["metric_registry_sha256"],
+            label="authority_bundle.metric_registry_sha256",
+        ),
+        threshold_set_sha256=_expect_sha256(
+            payload["threshold_set_sha256"],
+            label="authority_bundle.threshold_set_sha256",
+        ),
+        report_sha256=_expect_sha256(
+            payload["report_sha256"],
+            label="authority_bundle.report_sha256",
+        ),
+        decision_sha256=_expect_sha256(
+            payload["decision_sha256"],
+            label="authority_bundle.decision_sha256",
+        ),
+        comparison_sha256=(
+            None
+            if comparison_sha is None
+            else _expect_sha256(
+                comparison_sha,
+                label="authority_bundle.comparison_sha256",
+            )
+        ),
+        nonclaims=_expect_string_tuple(
+            payload["nonclaims"],
+            label="authority_bundle.nonclaims",
+            maximum=64,
+            identifiers=True,
+        ),
+        bundle_sha256=_expect_sha256(
+            payload["bundle_sha256"],
+            label="authority_bundle.bundle_sha256",
+        ),
+    )
+    if bundle.bundle_sha256 != _sha256_payload(bundle.payload_without_hash()):
+        raise BenchmarkAuthorityValidationError("authority bundle content seal is invalid")
+    return bundle
+
+
+def _write_benchmark_authority_payloads_v1(
     *,
     output_dir: Path,
     report: BenchmarkQualityReportV1,
@@ -3400,6 +3802,296 @@ def write_benchmark_authority_artifacts_v1(
             ) from exc
         paths.append(target)
     return tuple(paths)
+
+
+def _select_threshold_set_v1(
+    *,
+    threshold_sets: Sequence[BenchmarkThresholdSetV1],
+    threshold_set_id: str | None,
+    threshold_set_sha256: str | None = None,
+) -> BenchmarkThresholdSetV1:
+    matching = tuple(
+        item
+        for item in threshold_sets
+        if (threshold_set_id is None or item.threshold_set_id == threshold_set_id)
+        and (threshold_set_sha256 is None or item.threshold_set_sha256 == threshold_set_sha256)
+    )
+    if len(matching) != 1:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority requires one unambiguous frozen threshold set"
+        )
+    return matching[0]
+
+
+def _prepare_new_authority_output_root(output_root: Path) -> tuple[Path, Path, Path]:
+    if output_root.is_symlink() or output_root.exists():
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority output_root must be a new non-symlink path"
+        )
+    output_root.mkdir(parents=True)
+    resolved_root = output_root.resolve(strict=True)
+    observed_root = resolved_root / "observed"
+    authority_root = resolved_root / "authority"
+    observed_root.mkdir()
+    authority_root.mkdir()
+    return resolved_root, observed_root, authority_root
+
+
+def _validate_authority_output_topology(output_root: Path) -> tuple[Path, Path, Path]:
+    if output_root.is_symlink() or not output_root.is_dir():
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority output_root must be a regular directory"
+        )
+    resolved_root = output_root.resolve(strict=True)
+    try:
+        with os.scandir(resolved_root) as entries:
+            top_level = tuple(sorted(entry.name for entry in entries))
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority output_root cannot be enumerated"
+        ) from exc
+    if top_level != ("authority", "observed"):
+        raise BenchmarkAuthorityValidationError("benchmark authority output_root topology drifted")
+    observed_root = resolved_root / "observed"
+    authority_root = resolved_root / "authority"
+    for path, label in (
+        (observed_root, "observed"),
+        (authority_root, "authority"),
+    ):
+        if path.is_symlink() or not path.is_dir():
+            raise BenchmarkAuthorityValidationError(
+                f"benchmark authority {label} root must be a regular directory"
+            )
+    return resolved_root, observed_root, authority_root
+
+
+def run_and_write_benchmark_authority_v1(
+    *,
+    output_root: Path,
+    benchmark_id: str,
+    run_id: str,
+    corpus_refs: Sequence[BenchmarkCorpusRefV1],
+    cases: Sequence[BenchmarkCaseRefV1],
+    runtime_profile: BenchmarkRuntimeProfileV1,
+    executor: BenchmarkCaseExecutor,
+    threshold_set_id: str | None = None,
+    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    include_self_comparison: bool = True,
+) -> BenchmarkAuthorityBundleResultV1:
+    _, observed_root, authority_root = _prepare_new_authority_output_root(output_root)
+    metric_registry = load_metric_registry_v1(metric_registry_path)
+    threshold_sets = load_threshold_registry_v1(
+        path=threshold_registry_path,
+        metric_registry=metric_registry,
+    )
+    threshold_set = _select_threshold_set_v1(
+        threshold_sets=threshold_sets,
+        threshold_set_id=threshold_set_id,
+    )
+    report = run_observed_benchmark_v1(
+        benchmark_id=benchmark_id,
+        run_id=run_id,
+        source_identity=build_repository_source_identity_v1(),
+        corpus_refs=corpus_refs,
+        cases=cases,
+        runtime_profile=runtime_profile,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+        executor=executor,
+        artifact_root=observed_root,
+    )
+    decision = build_benchmark_release_decision_v1(
+        report=report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
+    comparison = (
+        build_benchmark_comparison_report_v1(baseline=report, candidate=report)
+        if include_self_comparison
+        else None
+    )
+    written = _write_benchmark_authority_payloads_v1(
+        output_dir=authority_root,
+        report=report,
+        decision=decision,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+        comparison=comparison,
+        comparison_baseline=report if comparison is not None else None,
+        comparison_candidate=report if comparison is not None else None,
+    )
+    authority_files = tuple(
+        sorted(
+            (
+                _bind_authority_file(
+                    authority_root=authority_root,
+                    relative_path=path.name,
+                )
+                for path in written
+            ),
+            key=lambda item: item.relative_path,
+        )
+    )
+    bundle_seed = BenchmarkAuthorityBundleV1(
+        artifact_root_ref="observed",
+        authority_root_ref="authority",
+        authority_files=authority_files,
+        source_identity=report.run_manifest.source_identity,
+        metric_registry_sha256=metric_registry.registry_sha256,
+        threshold_set_sha256=threshold_set.threshold_set_sha256,
+        report_sha256=report.report_sha256,
+        decision_sha256=decision.decision_sha256,
+        comparison_sha256=(None if comparison is None else comparison.comparison_sha256),
+        nonclaims=_NONCLAIMS,
+        bundle_sha256="0" * 64,
+    )
+    bundle = replace(
+        bundle_seed,
+        bundle_sha256=_sha256_payload(bundle_seed.payload_without_hash()),
+    )
+    bundle_path = authority_root / "benchmark_authority_bundle.json"
+    try:
+        with bundle_path.open("xb") as stream:
+            stream.write(_canonical_json_bytes(bundle.to_payload()))
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority bundle cannot be written"
+        ) from exc
+    return verify_benchmark_authority_bundle_v1(
+        output_root=output_root,
+        metric_registry_path=metric_registry_path,
+        threshold_registry_path=threshold_registry_path,
+    )
+
+
+def verify_benchmark_authority_bundle_v1(
+    *,
+    output_root: Path,
+    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+) -> BenchmarkAuthorityBundleResultV1:
+    _, observed_root, authority_root = _validate_authority_output_topology(output_root)
+    bundle_payload, _ = _read_json_object(
+        authority_root / "benchmark_authority_bundle.json",
+        label="benchmark authority bundle",
+    )
+    bundle = _parse_authority_bundle_payload(bundle_payload)
+    expected_authority_refs = tuple(
+        sorted(
+            (
+                "benchmark_authority_bundle.json",
+                *(item.relative_path for item in bundle.authority_files),
+            )
+        )
+    )
+    actual_authority_refs = _scan_regular_file_refs_bounded(
+        authority_root,
+        label="benchmark authority root",
+    )
+    if actual_authority_refs != expected_authority_refs:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority root contains missing or unregistered files"
+        )
+    rebound_authority_files = tuple(
+        sorted(
+            (
+                _bind_authority_file(
+                    authority_root=authority_root,
+                    relative_path=item.relative_path,
+                )
+                for item in bundle.authority_files
+            ),
+            key=lambda item: item.relative_path,
+        )
+    )
+    if rebound_authority_files != bundle.authority_files:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark authority files changed after bundle construction"
+        )
+    metric_registry = load_metric_registry_v1(metric_registry_path)
+    threshold_set = _select_threshold_set_v1(
+        threshold_sets=load_threshold_registry_v1(
+            path=threshold_registry_path,
+            metric_registry=metric_registry,
+        ),
+        threshold_set_id=None,
+        threshold_set_sha256=bundle.threshold_set_sha256,
+    )
+    if metric_registry.registry_sha256 != bundle.metric_registry_sha256:
+        raise BenchmarkAuthorityValidationError("authority bundle metric registry binding drifted")
+    report_payload, _ = _read_json_object(
+        authority_root / "benchmark_quality_report.json",
+        label="benchmark quality report",
+    )
+    report = replace(
+        _parse_quality_report_payload(report_payload),
+        observed_artifact_root=observed_root,
+    )
+    _validate_observed_report_authority(
+        report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
+    run_manifest_payload, _ = _read_json_object(
+        authority_root / "benchmark_run_manifest.json",
+        label="benchmark run manifest",
+    )
+    if run_manifest_payload != report.run_manifest.to_payload():
+        raise BenchmarkAuthorityValidationError(
+            "persisted run manifest differs from the quality report"
+        )
+    decision_payload, _ = _read_json_object(
+        authority_root / "benchmark_release_decision.json",
+        label="benchmark release decision",
+    )
+    decision = _parse_release_decision_payload(decision_payload)
+    expected_decision = build_benchmark_release_decision_v1(
+        report=report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
+    if decision != expected_decision:
+        raise BenchmarkAuthorityValidationError(
+            "persisted release decision is not current-source derived"
+        )
+    comparison: BenchmarkComparisonReportV1 | None = None
+    comparison_path = authority_root / "benchmark_comparison_report.json"
+    if bundle.comparison_sha256 is not None:
+        comparison_payload, _ = _read_json_object(
+            comparison_path,
+            label="benchmark comparison report",
+        )
+        comparison = _parse_comparison_report_payload(comparison_payload)
+        expected_comparison = build_benchmark_comparison_report_v1(
+            baseline=report,
+            candidate=report,
+        )
+        if comparison != expected_comparison:
+            raise BenchmarkAuthorityValidationError(
+                "persisted comparison is not derived from the bundled report"
+            )
+    elif comparison_path.exists():
+        raise BenchmarkAuthorityValidationError(
+            "unregistered comparison report exists in authority bundle"
+        )
+    if (
+        bundle.source_identity != report.run_manifest.source_identity
+        or bundle.report_sha256 != report.report_sha256
+        or bundle.decision_sha256 != decision.decision_sha256
+        or bundle.comparison_sha256
+        != (None if comparison is None else comparison.comparison_sha256)
+    ):
+        raise BenchmarkAuthorityValidationError("authority bundle semantic bindings drifted")
+    return BenchmarkAuthorityBundleResultV1(
+        report=report,
+        decision=decision,
+        comparison=comparison,
+        bundle=bundle,
+        written_paths=tuple(authority_root / ref for ref in actual_authority_refs),
+    )
 
 
 def framework_selftest_corpus_v1() -> BenchmarkCorpusRefV1:
@@ -3519,6 +4211,9 @@ def build_framework_selftest_source_identity_v1() -> BenchmarkSourceIdentityV1:
 
 __all__ = [
     "BenchmarkAuthorityValidationError",
+    "BenchmarkAuthorityBundleResultV1",
+    "BenchmarkAuthorityBundleV1",
+    "BenchmarkAuthorityFileBindingV1",
     "BenchmarkArtifactBindingV1",
     "BenchmarkCaseObservationV1",
     "BenchmarkCaseRefV1",
@@ -3553,6 +4248,7 @@ __all__ = [
     "load_metric_registry_v1",
     "load_threshold_registry_v1",
     "run_observed_benchmark_v1",
+    "run_and_write_benchmark_authority_v1",
     "validate_quality_report_payload_v1",
-    "write_benchmark_authority_artifacts_v1",
+    "verify_benchmark_authority_bundle_v1",
 ]

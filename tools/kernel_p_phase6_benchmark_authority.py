@@ -7,8 +7,6 @@ from pathlib import Path
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     BenchmarkAuthorityValidationError,
     benchmark_case_set_sha256_v1,
-    build_benchmark_comparison_report_v1,
-    build_benchmark_release_decision_v1,
     build_repository_source_identity_v1,
     framework_selftest_cases_v1,
     framework_selftest_corpus_v1,
@@ -17,8 +15,8 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     load_data01_corpus_refs_v1,
     load_metric_registry_v1,
     load_threshold_registry_v1,
-    run_observed_benchmark_v1,
-    write_benchmark_authority_artifacts_v1,
+    run_and_write_benchmark_authority_v1,
+    verify_benchmark_authority_bundle_v1,
 )
 
 
@@ -39,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--selftest-output",
         type=Path,
         help="Run framework conformance and write deterministic authority artifacts.",
+    )
+    action.add_argument(
+        "--verify-output",
+        type=Path,
+        help="Independently revalidate a persisted framework authority bundle.",
     )
     parser.add_argument("--json", action="store_true", help="Print deterministic JSON.")
     return parser
@@ -74,58 +77,62 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
     cases = framework_selftest_cases_v1()
     if benchmark_case_set_sha256_v1(cases) != threshold_set.case_set_sha256:
         raise BenchmarkAuthorityValidationError("framework self-test case set drifted")
-    report = run_observed_benchmark_v1(
+    result = run_and_write_benchmark_authority_v1(
+        output_root=output_root,
         benchmark_id="p6-g04a-framework-selftest",
         run_id=f"framework-selftest-{source_identity.code_sha[:12]}",
-        source_identity=source_identity,
         corpus_refs=(framework_selftest_corpus_v1(),),
         cases=cases,
         runtime_profile=framework_selftest_runtime_profile_v1(),
-        metric_registry=metric_registry,
-        threshold_set=threshold_set,
         executor=framework_selftest_executor_v1,
-        artifact_root=output_root / "observed",
-    )
-    decision = build_benchmark_release_decision_v1(
-        report=report,
-        metric_registry=metric_registry,
-        threshold_set=threshold_set,
-    )
-    comparison = build_benchmark_comparison_report_v1(
-        baseline=report,
-        candidate=report,
-    )
-    written = write_benchmark_authority_artifacts_v1(
-        output_dir=output_root / "authority",
-        report=report,
-        decision=decision,
-        metric_registry=metric_registry,
-        threshold_set=threshold_set,
-        comparison=comparison,
-        comparison_baseline=report,
-        comparison_candidate=report,
     )
     return {
         **_summary(),
-        "artifact_binding_count": len(report.run_manifest.artifact_bindings),
-        "authority_artifacts": [path.relative_to(output_root).as_posix() for path in written],
-        "comparison_comparable": comparison.comparable,
+        "artifact_binding_count": len(result.report.run_manifest.artifact_bindings),
+        "authority_artifacts": [
+            path.relative_to(output_root).as_posix() for path in result.written_paths
+        ],
+        "bundle_sha256": result.bundle.bundle_sha256,
+        "comparison_comparable": (
+            None if result.comparison is None else result.comparison.comparable
+        ),
         "dirty_worktree_state": source_identity.dirty_worktree_state,
-        "observation_kind": report.run_manifest.observation_kind,
-        "release_decision": decision.status,
-        "report_sha256": report.report_sha256,
-        "threshold_passed": report.threshold_passed,
+        "observation_kind": result.report.run_manifest.observation_kind,
+        "release_decision": result.decision.status,
+        "report_sha256": result.report.report_sha256,
+        "threshold_passed": result.report.threshold_passed,
+    }
+
+
+def _verify_output(output_root: Path) -> dict[str, object]:
+    result = verify_benchmark_authority_bundle_v1(output_root=output_root)
+    return {
+        **_summary(),
+        "artifact_binding_count": len(result.report.run_manifest.artifact_bindings),
+        "authority_artifacts": [
+            path.relative_to(output_root).as_posix() for path in result.written_paths
+        ],
+        "bundle_sha256": result.bundle.bundle_sha256,
+        "comparison_comparable": (
+            None if result.comparison is None else result.comparison.comparable
+        ),
+        "dirty_worktree_state": result.report.run_manifest.source_identity.dirty_worktree_state,
+        "observation_kind": result.report.run_manifest.observation_kind,
+        "release_decision": result.decision.status,
+        "report_sha256": result.report.report_sha256,
+        "threshold_passed": result.report.threshold_passed,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        summary = (
-            _run_selftest(args.selftest_output.resolve())
-            if isinstance(args.selftest_output, Path)
-            else _summary()
-        )
+        if isinstance(args.selftest_output, Path):
+            summary = _run_selftest(args.selftest_output.resolve())
+        elif isinstance(args.verify_output, Path):
+            summary = _verify_output(args.verify_output.resolve())
+        else:
+            summary = _summary()
     except (BenchmarkAuthorityValidationError, OSError) as exc:
         print(f"benchmark authority validation failed: {exc}")
         return 2
