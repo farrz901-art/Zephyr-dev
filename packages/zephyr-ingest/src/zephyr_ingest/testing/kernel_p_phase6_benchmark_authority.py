@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import tracemalloc
 from collections.abc import Callable, Mapping, Sequence
@@ -54,10 +55,10 @@ P6_G04A_METRIC_REGISTRY_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_metric_r
 P6_G04A_THRESHOLD_REGISTRY_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_threshold_registry_v1"
 P6_G04A_RUN_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_run_manifest_v1"
 P6_G04A_QUALITY_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_quality_report_v1"
-P6_G04A_COMPARISON_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_comparison_report_v1"
+P6_G04A_COMPARISON_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_comparison_report_v2"
 P6_G04A_RELEASE_DECISION_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_release_decision_v1"
 P6_G04A_COMPARISON_RELEASE_DECISION_SCHEMA: Final[str] = (
-    "kernel_p_phase6_benchmark_comparison_release_decision_v1"
+    "kernel_p_phase6_benchmark_comparison_release_decision_v2"
 )
 P6_G04A_AUTHORITY_BUNDLE_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_authority_bundle_v1"
 P6_G04A_COMPARISON_AUTHORITY_BUNDLE_SCHEMA: Final[str] = (
@@ -76,6 +77,8 @@ _MAX_GIT_OUTPUT_BYTES: Final[int] = 8_000_000
 _MAX_SOURCE_FILE_BYTES: Final[int] = 4_000_000
 _MAX_DIRTY_PATHS: Final[int] = 4_096
 _MAX_DIRTY_TOTAL_BYTES: Final[int] = 32_000_000
+_ISOLATED_AUTHORITY_WORKER_ARGUMENT: Final[str] = "--isolated-authority-worker-v1"
+_ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS: Final[float] = 600.0
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
@@ -1613,7 +1616,7 @@ class BenchmarkQualityReportV1:
 class BenchmarkComparisonReportV1:
     baseline_report_sha256: str
     candidate_report_sha256: str
-    metric_deltas: tuple[tuple[str, float], ...]
+    metric_deltas: tuple[tuple[str, str, float], ...]
     comparable: bool
     reasons: tuple[str, ...]
     comparison_sha256: str
@@ -1627,12 +1630,13 @@ class BenchmarkComparisonReportV1:
             self.candidate_report_sha256,
             label="comparison.candidate_report_sha256",
         )
-        metric_ids = tuple(metric_id for metric_id, _ in self.metric_deltas)
-        if metric_ids != tuple(sorted(metric_ids)) or len(metric_ids) != len(set(metric_ids)):
+        metric_refs = tuple((slice_id, metric_id) for slice_id, metric_id, _ in self.metric_deltas)
+        if metric_refs != tuple(sorted(metric_refs)) or len(metric_refs) != len(set(metric_refs)):
             raise BenchmarkAuthorityValidationError(
-                "comparison metric deltas must be deterministically ordered and unique"
+                "comparison slice/metric deltas must be deterministically ordered and unique"
             )
-        for metric_id, delta in self.metric_deltas:
+        for slice_id, metric_id, delta in self.metric_deltas:
+            _validate_identifier(slice_id, label="comparison.slice_id")
             _validate_identifier(metric_id, label="comparison.metric_id")
             _expect_float(delta, label="comparison.delta")
         _validate_sha256(self.comparison_sha256, label="comparison.comparison_sha256")
@@ -1643,7 +1647,8 @@ class BenchmarkComparisonReportV1:
             "candidate_report_sha256": self.candidate_report_sha256,
             "comparable": self.comparable,
             "metric_deltas": [
-                {"delta": delta, "metric_id": metric_id} for metric_id, delta in self.metric_deltas
+                {"delta": delta, "metric_id": metric_id, "slice_id": slice_id}
+                for slice_id, metric_id, delta in self.metric_deltas
             ],
             "reasons": list(self.reasons),
             "schema_version": P6_G04A_COMPARISON_REPORT_SCHEMA,
@@ -1728,7 +1733,7 @@ class BenchmarkComparisonReleaseDecisionV1:
     comparison_sha256: str
     status: ReleaseDecisionStatus
     release_blocking: bool
-    regression_metric_ids: tuple[str, ...]
+    regression_metric_refs: tuple[tuple[str, str], ...]
     failure_reasons: tuple[str, ...]
     nonclaims: tuple[str, ...]
     decision_sha256: str
@@ -1741,13 +1746,17 @@ class BenchmarkComparisonReleaseDecisionV1:
             ("decision_sha256", self.decision_sha256),
         ):
             _validate_sha256(value, label=f"comparison_release_decision.{label}")
-        if self.regression_metric_ids != tuple(sorted(self.regression_metric_ids)) or len(
-            self.regression_metric_ids
-        ) != len(set(self.regression_metric_ids)):
+        if self.regression_metric_refs != tuple(sorted(self.regression_metric_refs)) or len(
+            self.regression_metric_refs
+        ) != len(set(self.regression_metric_refs)):
             raise BenchmarkAuthorityValidationError(
-                "comparison regression metric IDs must be unique and ordered"
+                "comparison regression slice/metric refs must be unique and ordered"
             )
-        for metric_id in self.regression_metric_ids:
+        for slice_id, metric_id in self.regression_metric_refs:
+            _validate_identifier(
+                slice_id,
+                label="comparison_release_decision.regression_slice_id",
+            )
             _validate_identifier(
                 metric_id,
                 label="comparison_release_decision.regression_metric_id",
@@ -1756,7 +1765,7 @@ class BenchmarkComparisonReleaseDecisionV1:
             raise BenchmarkAuthorityValidationError(
                 "comparison release decision must be release-blocking"
             )
-        if self.status == "pass" and (self.failure_reasons or self.regression_metric_ids):
+        if self.status == "pass" and (self.failure_reasons or self.regression_metric_refs):
             raise BenchmarkAuthorityValidationError(
                 "passing comparison release decision cannot carry failures"
             )
@@ -1774,7 +1783,10 @@ class BenchmarkComparisonReleaseDecisionV1:
             "comparison_sha256": self.comparison_sha256,
             "failure_reasons": list(self.failure_reasons),
             "nonclaims": list(self.nonclaims),
-            "regression_metric_ids": list(self.regression_metric_ids),
+            "regression_metric_refs": [
+                {"metric_id": metric_id, "slice_id": slice_id}
+                for slice_id, metric_id in self.regression_metric_refs
+            ],
             "release_blocking": self.release_blocking,
             "schema_version": P6_G04A_COMPARISON_RELEASE_DECISION_SCHEMA,
             "status": self.status,
@@ -3207,20 +3219,32 @@ def build_benchmark_comparison_report_v1(
         reasons.append("case identities differ")
     if baseline_manifest.metric_registry_sha256 != candidate_manifest.metric_registry_sha256:
         reasons.append("metric registries differ")
-    baseline_all = next(item for item in baseline.slice_results if item.slice_id == "all")
-    candidate_all = next(item for item in candidate.slice_results if item.slice_id == "all")
-    baseline_metrics = {item.metric_id: item.value for item in baseline_all.metrics}
-    candidate_metrics = {item.metric_id: item.value for item in candidate_all.metrics}
-    if frozenset(baseline_metrics) != frozenset(candidate_metrics):
-        reasons.append("aggregate metric sets differ")
-    deltas = tuple(
-        (metric_id, round(candidate_metrics[metric_id] - baseline_metrics[metric_id], 12))
-        for metric_id in sorted(set(baseline_metrics) & set(candidate_metrics))
-    )
+    baseline_slices = {item.slice_id: item for item in baseline.slice_results}
+    candidate_slices = {item.slice_id: item for item in candidate.slice_results}
+    if frozenset(baseline_slices) != frozenset(candidate_slices):
+        reasons.append("slice sets differ")
+    deltas: list[tuple[str, str, float]] = []
+    for slice_id in sorted(set(baseline_slices) & set(candidate_slices)):
+        baseline_metrics = {
+            item.metric_id: item.value for item in baseline_slices[slice_id].metrics
+        }
+        candidate_metrics = {
+            item.metric_id: item.value for item in candidate_slices[slice_id].metrics
+        }
+        if frozenset(baseline_metrics) != frozenset(candidate_metrics):
+            reasons.append(f"metric sets differ for slice {slice_id}")
+        deltas.extend(
+            (
+                slice_id,
+                metric_id,
+                round(candidate_metrics[metric_id] - baseline_metrics[metric_id], 12),
+            )
+            for metric_id in sorted(set(baseline_metrics) & set(candidate_metrics))
+        )
     seed = BenchmarkComparisonReportV1(
         baseline_report_sha256=baseline.report_sha256,
         candidate_report_sha256=candidate.report_sha256,
-        metric_deltas=deltas,
+        metric_deltas=tuple(deltas),
         comparable=not reasons,
         reasons=tuple(reasons),
         comparison_sha256="0" * 64,
@@ -3266,19 +3290,27 @@ def build_benchmark_comparison_release_decision_v1(
         failures.append(
             "baseline and candidate reports are not comparable: " + ", ".join(comparison.reasons)
         )
-    metric_ids = tuple(metric_id for metric_id, _ in comparison.metric_deltas)
+    metric_ids_by_slice: dict[str, list[str]] = {}
+    for slice_id, metric_id, _ in comparison.metric_deltas:
+        metric_ids_by_slice.setdefault(slice_id, []).append(metric_id)
     expected_metric_ids = tuple(metric.metric_id for metric in metric_registry.metrics)
-    if metric_ids != expected_metric_ids:
-        failures.append("comparison metric set drifted from the metric registry")
-    regressions: list[str] = []
-    for metric_id, delta in comparison.metric_deltas:
+    if not metric_ids_by_slice:
+        failures.append("comparison contains no slice metrics")
+    for slice_id, metric_ids in sorted(metric_ids_by_slice.items()):
+        if tuple(metric_ids) != expected_metric_ids:
+            failures.append(
+                f"comparison metric set drifted from the metric registry for slice {slice_id}"
+            )
+    regressions: list[tuple[str, str]] = []
+    for slice_id, metric_id, delta in comparison.metric_deltas:
         metric = metric_registry.by_id(metric_id)
         if (metric.direction == "maximize" and delta < 0) or (
             metric.direction == "minimize" and delta > 0
         ):
-            regressions.append(metric_id)
+            regressions.append((slice_id, metric_id))
             failures.append(
-                f"regression detected for {metric_id}: direction={metric.direction}, delta={delta}"
+                "regression detected for "
+                f"{slice_id}/{metric_id}: direction={metric.direction}, delta={delta}"
             )
     seed = BenchmarkComparisonReleaseDecisionV1(
         baseline_decision_sha256=baseline_decision.decision_sha256,
@@ -3286,7 +3318,7 @@ def build_benchmark_comparison_release_decision_v1(
         comparison_sha256=comparison.comparison_sha256,
         status="fail" if failures else "pass",
         release_blocking=True,
-        regression_metric_ids=tuple(sorted(regressions)),
+        regression_metric_refs=tuple(sorted(regressions)),
         failure_reasons=tuple(failures),
         nonclaims=_NONCLAIMS,
         decision_sha256="0" * 64,
@@ -4080,18 +4112,22 @@ def _parse_comparison_report_payload(
     raw_deltas = _expect_list(
         payload["metric_deltas"],
         label="comparison.metric_deltas",
-        maximum=_MAX_METRICS,
+        maximum=_MAX_METRICS * _MAX_SLICES,
     )
-    deltas: list[tuple[str, float]] = []
+    deltas: list[tuple[str, str, float]] = []
     for index, value_item in enumerate(raw_deltas):
         item = _expect_object(value_item, label=f"comparison.metric_deltas[{index}]")
         _expect_exact_keys(
             item,
-            expected=frozenset({"delta", "metric_id"}),
+            expected=frozenset({"delta", "metric_id", "slice_id"}),
             label=f"comparison.metric_deltas[{index}]",
         )
         deltas.append(
             (
+                _expect_identifier(
+                    item["slice_id"],
+                    label=f"comparison.metric_deltas[{index}].slice_id",
+                ),
                 _expect_identifier(
                     item["metric_id"],
                     label=f"comparison.metric_deltas[{index}].metric_id",
@@ -4215,7 +4251,7 @@ def _parse_comparison_release_decision_payload(
                 "decision_sha256",
                 "failure_reasons",
                 "nonclaims",
-                "regression_metric_ids",
+                "regression_metric_refs",
                 "release_blocking",
                 "schema_version",
                 "status",
@@ -4231,6 +4267,35 @@ def _parse_comparison_release_decision_payload(
         payload["status"],
         label="comparison_release_decision.status",
     )
+    regression_metric_refs: list[tuple[str, str]] = []
+    for index, value_item in enumerate(
+        _expect_list(
+            payload["regression_metric_refs"],
+            label="comparison_release_decision.regression_metric_refs",
+            maximum=_MAX_METRICS * _MAX_SLICES,
+        )
+    ):
+        item = _expect_object(
+            value_item,
+            label=f"comparison_release_decision.regression_metric_refs[{index}]",
+        )
+        _expect_exact_keys(
+            item,
+            expected=frozenset({"metric_id", "slice_id"}),
+            label=f"comparison_release_decision.regression_metric_refs[{index}]",
+        )
+        regression_metric_refs.append(
+            (
+                _expect_identifier(
+                    item["slice_id"],
+                    label=f"comparison_release_decision.regression_metric_refs[{index}].slice_id",
+                ),
+                _expect_identifier(
+                    item["metric_id"],
+                    label=f"comparison_release_decision.regression_metric_refs[{index}].metric_id",
+                ),
+            )
+        )
     decision = BenchmarkComparisonReleaseDecisionV1(
         baseline_decision_sha256=_expect_sha256(
             payload["baseline_decision_sha256"],
@@ -4249,16 +4314,11 @@ def _parse_comparison_release_decision_payload(
             payload["release_blocking"],
             label="comparison_release_decision.release_blocking",
         ),
-        regression_metric_ids=_expect_string_tuple(
-            payload["regression_metric_ids"],
-            label="comparison_release_decision.regression_metric_ids",
-            maximum=_MAX_METRICS,
-            identifiers=True,
-        ),
+        regression_metric_refs=tuple(regression_metric_refs),
         failure_reasons=_expect_string_tuple(
             payload["failure_reasons"],
             label="comparison_release_decision.failure_reasons",
-            maximum=_MAX_METRICS + 8,
+            maximum=_MAX_METRICS * _MAX_SLICES + 8,
         ),
         nonclaims=_expect_string_tuple(
             payload["nonclaims"],
@@ -4628,7 +4688,7 @@ def _validate_authority_output_topology(output_root: Path) -> tuple[Path, Path, 
     return resolved_root, observed_root, authority_root
 
 
-def run_and_write_benchmark_authority_v1(
+def _run_and_write_benchmark_authority_in_process_v1(
     *,
     output_root: Path,
     benchmark_id: str,
@@ -4715,14 +4775,14 @@ def run_and_write_benchmark_authority_v1(
         raise BenchmarkAuthorityValidationError(
             "benchmark authority bundle cannot be written"
         ) from exc
-    return verify_benchmark_authority_bundle_v1(
+    return _verify_benchmark_authority_bundle_in_process_v1(
         output_root=output_root,
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
     )
 
 
-def verify_benchmark_authority_bundle_v1(
+def _verify_benchmark_authority_bundle_in_process_v1(
     *,
     output_root: Path,
     metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
@@ -4886,7 +4946,7 @@ def _validate_comparison_authority_topology(output_root: Path) -> tuple[Path, Pa
     return resolved_root, comparison_root
 
 
-def run_and_write_benchmark_comparison_authority_v1(
+def _run_and_write_benchmark_comparison_authority_in_process_v1(
     *,
     output_root: Path,
     benchmark_id: str,
@@ -4908,7 +4968,7 @@ def run_and_write_benchmark_comparison_authority_v1(
             "baseline and candidate comparison run IDs must differ"
         )
     resolved_root = _prepare_new_comparison_authority_root(output_root)
-    baseline = run_and_write_benchmark_authority_v1(
+    baseline = _run_and_write_benchmark_authority_in_process_v1(
         output_root=resolved_root / "baseline",
         benchmark_id=benchmark_id,
         run_id=baseline_run_id,
@@ -4920,7 +4980,7 @@ def run_and_write_benchmark_comparison_authority_v1(
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
     )
-    candidate = run_and_write_benchmark_authority_v1(
+    candidate = _run_and_write_benchmark_authority_in_process_v1(
         output_root=resolved_root / "candidate",
         benchmark_id=benchmark_id,
         run_id=candidate_run_id,
@@ -4997,14 +5057,14 @@ def run_and_write_benchmark_comparison_authority_v1(
         raise BenchmarkAuthorityValidationError(
             "benchmark comparison authority bundle cannot be written"
         ) from exc
-    return verify_benchmark_comparison_authority_bundle_v1(
+    return _verify_benchmark_comparison_authority_bundle_in_process_v1(
         output_root=resolved_root,
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
     )
 
 
-def verify_benchmark_comparison_authority_bundle_v1(
+def _verify_benchmark_comparison_authority_bundle_in_process_v1(
     *,
     output_root: Path,
     metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
@@ -5044,12 +5104,12 @@ def verify_benchmark_comparison_authority_bundle_v1(
         raise BenchmarkAuthorityValidationError(
             "benchmark comparison release decision changed after bundle construction"
         )
-    baseline = verify_benchmark_authority_bundle_v1(
+    baseline = _verify_benchmark_authority_bundle_in_process_v1(
         output_root=resolved_root / "baseline",
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
     )
-    candidate = verify_benchmark_authority_bundle_v1(
+    candidate = _verify_benchmark_authority_bundle_in_process_v1(
         output_root=resolved_root / "candidate",
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
@@ -5099,6 +5159,374 @@ def verify_benchmark_comparison_authority_bundle_v1(
         decision=comparison_decision,
         bundle=bundle,
         written_paths=tuple(comparison_root / ref for ref in actual_comparison_refs),
+    )
+
+
+def _worker_path(value: object, *, label: str) -> Path:
+    raw = _expect_string(value, label=label)
+    if not raw or len(raw) > 4_096:
+        raise BenchmarkAuthorityValidationError(f"{label} is invalid")
+    return Path(raw)
+
+
+def _worker_optional_identifier(value: object, *, label: str) -> str | None:
+    if value is None:
+        return None
+    return _expect_identifier(value, label=label)
+
+
+def _worker_corpus_refs(value: object) -> tuple[BenchmarkCorpusRefV1, ...]:
+    return tuple(
+        _parse_corpus_ref_payload(item, label=f"worker.corpus_refs[{index}]")
+        for index, item in enumerate(
+            _expect_list(value, label="worker.corpus_refs", maximum=_MAX_CASES)
+        )
+    )
+
+
+def _worker_case_refs(value: object) -> tuple[BenchmarkCaseRefV1, ...]:
+    return tuple(
+        _parse_case_ref_payload(item, label=f"worker.cases[{index}]")
+        for index, item in enumerate(_expect_list(value, label="worker.cases", maximum=_MAX_CASES))
+    )
+
+
+def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
+    operation = _expect_string(payload.get("operation"), label="worker.operation")
+    output_root = _worker_path(payload.get("output_root"), label="worker.output_root")
+    metric_registry_path = _worker_path(
+        payload.get("metric_registry_path"),
+        label="worker.metric_registry_path",
+    )
+    threshold_registry_path = _worker_path(
+        payload.get("threshold_registry_path"),
+        label="worker.threshold_registry_path",
+    )
+    if operation == "run_single":
+        _expect_exact_keys(
+            payload,
+            expected=frozenset(
+                {
+                    "benchmark_id",
+                    "cases",
+                    "corpus_refs",
+                    "executor_id",
+                    "metric_registry_path",
+                    "operation",
+                    "output_root",
+                    "run_id",
+                    "runtime_profile",
+                    "threshold_registry_path",
+                    "threshold_set_id",
+                }
+            ),
+            label="isolated authority run request",
+        )
+        _run_and_write_benchmark_authority_in_process_v1(
+            output_root=output_root,
+            benchmark_id=_expect_identifier(
+                payload["benchmark_id"],
+                label="worker.benchmark_id",
+            ),
+            run_id=_expect_identifier(payload["run_id"], label="worker.run_id"),
+            corpus_refs=_worker_corpus_refs(payload["corpus_refs"]),
+            cases=_worker_case_refs(payload["cases"]),
+            runtime_profile=_parse_runtime_profile_payload(
+                payload["runtime_profile"],
+                label="worker.runtime_profile",
+            ),
+            executor_id=_expect_identifier(payload["executor_id"], label="worker.executor_id"),
+            threshold_set_id=_worker_optional_identifier(
+                payload["threshold_set_id"],
+                label="worker.threshold_set_id",
+            ),
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
+        return
+    if operation == "verify_single":
+        _expect_exact_keys(
+            payload,
+            expected=frozenset(
+                {
+                    "metric_registry_path",
+                    "operation",
+                    "output_root",
+                    "threshold_registry_path",
+                }
+            ),
+            label="isolated authority verify request",
+        )
+        _verify_benchmark_authority_bundle_in_process_v1(
+            output_root=output_root,
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
+        return
+    if operation == "run_comparison":
+        _expect_exact_keys(
+            payload,
+            expected=frozenset(
+                {
+                    "baseline_executor_id",
+                    "baseline_run_id",
+                    "baseline_runtime_profile",
+                    "baseline_threshold_set_id",
+                    "benchmark_id",
+                    "candidate_executor_id",
+                    "candidate_run_id",
+                    "candidate_runtime_profile",
+                    "candidate_threshold_set_id",
+                    "cases",
+                    "corpus_refs",
+                    "metric_registry_path",
+                    "operation",
+                    "output_root",
+                    "threshold_registry_path",
+                }
+            ),
+            label="isolated comparison run request",
+        )
+        _run_and_write_benchmark_comparison_authority_in_process_v1(
+            output_root=output_root,
+            benchmark_id=_expect_identifier(
+                payload["benchmark_id"],
+                label="worker.benchmark_id",
+            ),
+            baseline_run_id=_expect_identifier(
+                payload["baseline_run_id"],
+                label="worker.baseline_run_id",
+            ),
+            candidate_run_id=_expect_identifier(
+                payload["candidate_run_id"],
+                label="worker.candidate_run_id",
+            ),
+            corpus_refs=_worker_corpus_refs(payload["corpus_refs"]),
+            cases=_worker_case_refs(payload["cases"]),
+            baseline_runtime_profile=_parse_runtime_profile_payload(
+                payload["baseline_runtime_profile"],
+                label="worker.baseline_runtime_profile",
+            ),
+            candidate_runtime_profile=_parse_runtime_profile_payload(
+                payload["candidate_runtime_profile"],
+                label="worker.candidate_runtime_profile",
+            ),
+            baseline_executor_id=_expect_identifier(
+                payload["baseline_executor_id"],
+                label="worker.baseline_executor_id",
+            ),
+            candidate_executor_id=_expect_identifier(
+                payload["candidate_executor_id"],
+                label="worker.candidate_executor_id",
+            ),
+            baseline_threshold_set_id=_worker_optional_identifier(
+                payload["baseline_threshold_set_id"],
+                label="worker.baseline_threshold_set_id",
+            ),
+            candidate_threshold_set_id=_worker_optional_identifier(
+                payload["candidate_threshold_set_id"],
+                label="worker.candidate_threshold_set_id",
+            ),
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
+        return
+    if operation == "verify_comparison":
+        _expect_exact_keys(
+            payload,
+            expected=frozenset(
+                {
+                    "metric_registry_path",
+                    "operation",
+                    "output_root",
+                    "threshold_registry_path",
+                }
+            ),
+            label="isolated comparison verify request",
+        )
+        _verify_benchmark_comparison_authority_bundle_in_process_v1(
+            output_root=output_root,
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
+        return
+    raise BenchmarkAuthorityValidationError(
+        f"isolated authority operation is not supported: {operation}"
+    )
+
+
+def _isolated_authority_worker_main_v1() -> int:
+    raw = sys.stdin.buffer.read(_MAX_JSON_BYTES + 1)
+    try:
+        payload = _decode_json_object(raw, label="isolated authority worker request")
+        _run_isolated_authority_operation_v1(payload)
+    except (BenchmarkAuthorityValidationError, OSError, ValueError) as exc:
+        message = str(exc).replace("\r", " ").replace("\n", " ")[:2_000]
+        sys.stderr.write(message + "\n")
+        return 2
+    sys.stdout.buffer.write(b'{"status":"ok"}\n')
+    return 0
+
+
+def _invoke_isolated_authority_worker_v1(payload: Mapping[str, object]) -> None:
+    worker_entrypoint = _isolated_authority_worker_main_v1
+    if (
+        worker_entrypoint.__module__ != __name__
+        or worker_entrypoint.__name__ != "_isolated_authority_worker_main_v1"
+    ):
+        raise BenchmarkAuthorityValidationError(
+            "isolated benchmark authority worker entrypoint identity drifted"
+        )
+    command = (
+        sys.executable,
+        "-I",
+        "-c",
+        "from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority "
+        "import _isolated_authority_worker_main_v1 as _w; raise SystemExit(_w())",
+    )
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=P6_G04A_REPOSITORY_ROOT,
+            input=_canonical_json_bytes(payload),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=_ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BenchmarkAuthorityValidationError(
+            "isolated benchmark authority worker is unavailable"
+        ) from exc
+    if completed.returncode != 0:
+        detail = completed.stderr[:2_000].decode("utf-8", errors="replace").strip()
+        raise BenchmarkAuthorityValidationError(
+            "isolated benchmark authority worker rejected the operation"
+            + (f": {detail}" if detail else "")
+        )
+    if completed.stdout != b'{"status":"ok"}\n':
+        raise BenchmarkAuthorityValidationError(
+            "isolated benchmark authority worker returned an invalid acknowledgement"
+        )
+
+
+def run_and_write_benchmark_authority_v1(
+    *,
+    output_root: Path,
+    benchmark_id: str,
+    run_id: str,
+    corpus_refs: Sequence[BenchmarkCorpusRefV1],
+    cases: Sequence[BenchmarkCaseRefV1],
+    runtime_profile: BenchmarkRuntimeProfileV1,
+    executor_id: str,
+    threshold_set_id: str | None = None,
+    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+) -> BenchmarkAuthorityBundleResultV1:
+    _invoke_isolated_authority_worker_v1(
+        {
+            "benchmark_id": benchmark_id,
+            "cases": [item.to_payload() for item in cases],
+            "corpus_refs": [item.to_payload() for item in corpus_refs],
+            "executor_id": executor_id,
+            "metric_registry_path": str(metric_registry_path.resolve()),
+            "operation": "run_single",
+            "output_root": str(output_root.resolve()),
+            "run_id": run_id,
+            "runtime_profile": runtime_profile.to_payload(),
+            "threshold_registry_path": str(threshold_registry_path.resolve()),
+            "threshold_set_id": threshold_set_id,
+        }
+    )
+    return _verify_benchmark_authority_bundle_in_process_v1(
+        output_root=output_root,
+        metric_registry_path=metric_registry_path,
+        threshold_registry_path=threshold_registry_path,
+    )
+
+
+def verify_benchmark_authority_bundle_v1(
+    *,
+    output_root: Path,
+    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+) -> BenchmarkAuthorityBundleResultV1:
+    _invoke_isolated_authority_worker_v1(
+        {
+            "metric_registry_path": str(metric_registry_path.resolve()),
+            "operation": "verify_single",
+            "output_root": str(output_root.resolve()),
+            "threshold_registry_path": str(threshold_registry_path.resolve()),
+        }
+    )
+    return _verify_benchmark_authority_bundle_in_process_v1(
+        output_root=output_root,
+        metric_registry_path=metric_registry_path,
+        threshold_registry_path=threshold_registry_path,
+    )
+
+
+def run_and_write_benchmark_comparison_authority_v1(
+    *,
+    output_root: Path,
+    benchmark_id: str,
+    baseline_run_id: str,
+    candidate_run_id: str,
+    corpus_refs: Sequence[BenchmarkCorpusRefV1],
+    cases: Sequence[BenchmarkCaseRefV1],
+    baseline_runtime_profile: BenchmarkRuntimeProfileV1,
+    candidate_runtime_profile: BenchmarkRuntimeProfileV1,
+    baseline_executor_id: str,
+    candidate_executor_id: str,
+    baseline_threshold_set_id: str | None = None,
+    candidate_threshold_set_id: str | None = None,
+    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+) -> BenchmarkComparisonAuthorityBundleResultV1:
+    _invoke_isolated_authority_worker_v1(
+        {
+            "baseline_executor_id": baseline_executor_id,
+            "baseline_run_id": baseline_run_id,
+            "baseline_runtime_profile": baseline_runtime_profile.to_payload(),
+            "baseline_threshold_set_id": baseline_threshold_set_id,
+            "benchmark_id": benchmark_id,
+            "candidate_executor_id": candidate_executor_id,
+            "candidate_run_id": candidate_run_id,
+            "candidate_runtime_profile": candidate_runtime_profile.to_payload(),
+            "candidate_threshold_set_id": candidate_threshold_set_id,
+            "cases": [item.to_payload() for item in cases],
+            "corpus_refs": [item.to_payload() for item in corpus_refs],
+            "metric_registry_path": str(metric_registry_path.resolve()),
+            "operation": "run_comparison",
+            "output_root": str(output_root.resolve()),
+            "threshold_registry_path": str(threshold_registry_path.resolve()),
+        }
+    )
+    return _verify_benchmark_comparison_authority_bundle_in_process_v1(
+        output_root=output_root,
+        metric_registry_path=metric_registry_path,
+        threshold_registry_path=threshold_registry_path,
+    )
+
+
+def verify_benchmark_comparison_authority_bundle_v1(
+    *,
+    output_root: Path,
+    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+) -> BenchmarkComparisonAuthorityBundleResultV1:
+    _invoke_isolated_authority_worker_v1(
+        {
+            "metric_registry_path": str(metric_registry_path.resolve()),
+            "operation": "verify_comparison",
+            "output_root": str(output_root.resolve()),
+            "threshold_registry_path": str(threshold_registry_path.resolve()),
+        }
+    )
+    return _verify_benchmark_comparison_authority_bundle_in_process_v1(
+        output_root=output_root,
+        metric_registry_path=metric_registry_path,
+        threshold_registry_path=threshold_registry_path,
     )
 
 

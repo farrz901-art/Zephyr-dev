@@ -159,7 +159,10 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
         "comparison_comparable": result.comparison.comparable,
-        "comparison_regression_metric_ids": list(result.decision.regression_metric_ids),
+        "comparison_regression_metric_refs": [
+            {"slice_id": slice_id, "metric_id": metric_id}
+            for slice_id, metric_id in result.decision.regression_metric_refs
+        ],
         "comparison_sha256": result.comparison.comparison_sha256,
         "release_decision": result.decision.status,
     }
@@ -173,7 +176,10 @@ def _verify_comparison_output(output_root: Path) -> dict[str, object]:
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
         "comparison_comparable": result.comparison.comparable,
-        "comparison_regression_metric_ids": list(result.decision.regression_metric_ids),
+        "comparison_regression_metric_refs": [
+            {"slice_id": slice_id, "metric_id": metric_id}
+            for slice_id, metric_id in result.decision.regression_metric_refs
+        ],
         "comparison_sha256": result.comparison.comparison_sha256,
         "release_decision": result.decision.status,
     }

@@ -24,6 +24,7 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     BenchmarkCaseRefV1,
     BenchmarkComparisonAuthorityBundleResultV1,
     BenchmarkCorpusRefV1,
+    BenchmarkMetricObservationV1,
     BenchmarkMetricRegistryV1,
     BenchmarkQualityReportV1,
     BenchmarkRuntimeProfileV1,
@@ -279,7 +280,7 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
         candidate=second,
     )
     assert comparison.comparable is True
-    assert all(delta == 0.0 for _, delta in comparison.metric_deltas)
+    assert all(delta == 0.0 for _, _, delta in comparison.metric_deltas)
     bundle_result = _authority_run(tmp_path, run_name="authority-bundle")
     assert [path.name for path in bundle_result.written_paths] == [
         "benchmark_authority_bundle.json",
@@ -498,6 +499,72 @@ def test_registered_executor_rejects_forged_module_global_with_copied_metadata(
         _authority_run(tmp_path, run_name="forged-module-global")
 
 
+def test_release_authority_isolates_registered_executor_dependency_bindings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_metric = authority_module.BenchmarkMetricObservationV1
+
+    def drifted_metric(
+        *,
+        metric_id: str,
+        value: float,
+        numerator: float | None = None,
+        denominator: float | None = None,
+    ) -> BenchmarkMetricObservationV1:
+        return original_metric(
+            metric_id=metric_id,
+            value=1.0 if metric_id == "framework.score" else value,
+            numerator=numerator,
+            denominator=denominator,
+        )
+
+    monkeypatch.setattr(
+        authority_module,
+        "BenchmarkMetricObservationV1",
+        drifted_metric,
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="re-execution"):
+        _authority_run(tmp_path, run_name="isolated-dependency-binding")
+
+
+def test_release_authority_rejects_same_code_with_an_alternate_global_namespace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = authority_module.framework_selftest_executor_v1
+    original_metric = authority_module.BenchmarkMetricObservationV1
+
+    def drifted_metric(
+        *,
+        metric_id: str,
+        value: float,
+        numerator: float | None = None,
+        denominator: float | None = None,
+    ) -> BenchmarkMetricObservationV1:
+        return original_metric(
+            metric_id=metric_id,
+            value=1.0 if metric_id == "framework.score" else value,
+            numerator=numerator,
+            denominator=denominator,
+        )
+
+    alternate_globals = dict(original.__globals__)
+    alternate_globals["BenchmarkMetricObservationV1"] = drifted_metric
+    alternate = FunctionType(original.__code__, alternate_globals, original.__name__)
+    alternate.__module__ = original.__module__
+    alternate.__qualname__ = original.__qualname__
+    monkeypatch.setattr(
+        authority_module,
+        "framework_selftest_executor_v1",
+        alternate,
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="re-execution"):
+        _authority_run(tmp_path, run_name="isolated-alternate-namespace")
+
+
 def test_registered_executor_rejects_source_that_differs_from_head(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -691,7 +758,7 @@ def test_comparison_bundle_uses_two_authoritative_reports_and_rejects_resealed_d
     assert result.comparison.candidate_report_sha256 == result.candidate.report.report_sha256
     assert result.decision.status == "pass"
     assert result.decision.release_blocking is True
-    assert result.decision.regression_metric_ids == ()
+    assert result.decision.regression_metric_refs == ()
     assert [path.name for path in result.written_paths] == [
         "benchmark_comparison_authority_bundle.json",
         "benchmark_comparison_release_decision.json",
@@ -702,7 +769,9 @@ def test_comparison_bundle_uses_two_authoritative_reports_and_rejects_resealed_d
         "dict[str, object]",
         json.loads(comparison_path.read_text(encoding="utf-8")),
     )
-    comparison["metric_deltas"] = [{"delta": 999.0, "metric_id": "framework.score"}]
+    comparison["metric_deltas"] = [
+        {"delta": 999.0, "metric_id": "framework.score", "slice_id": "all"}
+    ]
     comparison["comparison_sha256"] = _canonical_sha256(
         {key: value for key, value in comparison.items() if key != "comparison_sha256"}
     )
@@ -737,8 +806,12 @@ def test_comparison_release_decision_blocks_directional_regressions(
         candidate=candidate,
     )
     drifted_deltas = tuple(
-        (observed_metric_id, delta if observed_metric_id == metric_id else observed_delta)
-        for observed_metric_id, observed_delta in comparison.metric_deltas
+        (
+            slice_id,
+            observed_metric_id,
+            (delta if slice_id == "all" and observed_metric_id == metric_id else observed_delta),
+        )
+        for slice_id, observed_metric_id, observed_delta in comparison.metric_deltas
     )
     seed = replace(
         comparison,
@@ -758,8 +831,66 @@ def test_comparison_release_decision_blocks_directional_regressions(
 
     assert decision.status == "fail"
     assert decision.release_blocking is True
-    assert decision.regression_metric_ids == (metric_id,)
+    assert decision.regression_metric_refs == (("all", metric_id),)
     assert any(metric_id in reason for reason in decision.failure_reasons)
+
+
+def test_comparison_blocks_slice_regression_hidden_by_aggregate_offset(
+    tmp_path: Path,
+) -> None:
+    def offsetting_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        observed = framework_selftest_executor_v1(case, case_output_dir)
+        score = 1.0 if case.case_id == "case-basic" else 0.85
+        return replace(
+            observed,
+            metrics=tuple(
+                replace(metric, value=score) if metric.metric_id == "framework.score" else metric
+                for metric in observed.metrics
+            ),
+        )
+
+    baseline = _run(tmp_path, run_name="slice-baseline")
+    candidate = _run(
+        tmp_path,
+        run_name="slice-candidate",
+        executor=offsetting_executor,
+    )
+    assert baseline.threshold_passed is True
+    assert candidate.threshold_passed is True
+    comparison = build_benchmark_comparison_report_v1(
+        baseline=baseline,
+        candidate=candidate,
+    )
+    delta_by_ref = {
+        (slice_id, metric_id): delta for slice_id, metric_id, delta in comparison.metric_deltas
+    }
+    assert delta_by_ref[("all", "framework.score")] == 0.0
+    assert delta_by_ref[("easy", "framework.score")] == 0.05
+    assert delta_by_ref[("difficult", "framework.score")] == -0.05
+
+    baseline_decision = _decision(baseline)
+    candidate_decision_seed = replace(
+        baseline_decision,
+        report_sha256=candidate.report_sha256,
+        decision_sha256="0" * 64,
+    )
+    candidate_decision = replace(
+        candidate_decision_seed,
+        decision_sha256=_canonical_sha256(candidate_decision_seed.payload_without_hash()),
+    )
+    decision = build_benchmark_comparison_release_decision_v1(
+        comparison=comparison,
+        baseline_decision=baseline_decision,
+        candidate_decision=candidate_decision,
+        metric_registry=load_metric_registry_v1(),
+    )
+
+    assert decision.status == "fail"
+    assert decision.regression_metric_refs == (("difficult", "framework.score"),)
+    assert any("difficult/framework.score" in reason for reason in decision.failure_reasons)
 
 
 def test_comparison_release_decision_tamper_is_rejected_after_full_reseal(
@@ -773,7 +904,7 @@ def test_comparison_release_decision_tamper_is_rejected_after_full_reseal(
         json.loads(decision_path.read_text(encoding="utf-8")),
     )
     decision["status"] = "fail"
-    decision["regression_metric_ids"] = ["framework.score"]
+    decision["regression_metric_refs"] = [{"metric_id": "framework.score", "slice_id": "all"}]
     decision["failure_reasons"] = ["attacker supplied regression decision"]
     decision["decision_sha256"] = _canonical_sha256(
         {key: value for key, value in decision.items() if key != "decision_sha256"}
