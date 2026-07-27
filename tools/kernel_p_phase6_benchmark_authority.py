@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import subprocess
 from pathlib import Path
 
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     BenchmarkAuthorityValidationError,
-    BenchmarkSourceIdentityV1,
-    P6_G04A_REPOSITORY_ROOT,
     benchmark_case_set_sha256_v1,
     build_benchmark_comparison_report_v1,
     build_benchmark_release_decision_v1,
+    build_repository_source_identity_v1,
     framework_selftest_cases_v1,
     framework_selftest_corpus_v1,
     framework_selftest_executor_v1,
@@ -47,56 +44,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _git_bytes(*args: str) -> bytes:
-    return subprocess.run(
-        ("git", *args),
-        cwd=P6_G04A_REPOSITORY_ROOT,
-        check=True,
-        capture_output=True,
-    ).stdout
-
-
-def _source_identity() -> BenchmarkSourceIdentityV1:
-    code_sha = _git_bytes("rev-parse", "HEAD").decode("ascii").strip()
-    status = _git_bytes("status", "--porcelain=v1", "-z", "--untracked-files=all")
-    lock_sha256 = hashlib.sha256(
-        (P6_G04A_REPOSITORY_ROOT / "uv.lock").read_bytes()
-    ).hexdigest()
-    if not status:
-        return BenchmarkSourceIdentityV1(
-            code_sha=code_sha,
-            dependency_lock_sha256=lock_sha256,
-            dirty_worktree_policy="require_clean",
-            dirty_worktree_state="clean",
-            dirty_worktree_sha256=None,
-        )
-    digest = hashlib.sha256()
-    digest.update(status)
-    digest.update(_git_bytes("diff", "--binary", "HEAD"))
-    untracked = tuple(
-        sorted(
-            item.decode("utf-8")
-            for item in _git_bytes("ls-files", "--others", "--exclude-standard", "-z").split(b"\0")
-            if item
-        )
-    )
-    for relative_path in untracked:
-        path = P6_G04A_REPOSITORY_ROOT / relative_path
-        if path.is_symlink() or not path.is_file():
-            raise BenchmarkAuthorityValidationError(
-                f"dirty source contains an unsupported untracked path: {relative_path}"
-            )
-        digest.update(relative_path.encode("utf-8"))
-        digest.update(path.read_bytes())
-    return BenchmarkSourceIdentityV1(
-        code_sha=code_sha,
-        dependency_lock_sha256=lock_sha256,
-        dirty_worktree_policy="record_dirty",
-        dirty_worktree_state="dirty",
-        dirty_worktree_sha256=digest.hexdigest(),
-    )
-
-
 def _summary() -> dict[str, object]:
     corpus_refs = load_data01_corpus_refs_v1()
     metric_registry = load_metric_registry_v1()
@@ -123,7 +70,7 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         raise BenchmarkAuthorityValidationError("self-test output root must not already exist")
     metric_registry = load_metric_registry_v1()
     threshold_set = load_threshold_registry_v1(metric_registry=metric_registry)[0]
-    source_identity = _source_identity()
+    source_identity = build_repository_source_identity_v1()
     cases = framework_selftest_cases_v1()
     if benchmark_case_set_sha256_v1(cases) != threshold_set.case_set_sha256:
         raise BenchmarkAuthorityValidationError("framework self-test case set drifted")
@@ -141,6 +88,7 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
     )
     decision = build_benchmark_release_decision_v1(
         report=report,
+        metric_registry=metric_registry,
         threshold_set=threshold_set,
         expected_code_sha=source_identity.code_sha,
         expected_dependency_lock_sha256=source_identity.dependency_lock_sha256,
@@ -153,15 +101,16 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         output_dir=output_root / "authority",
         report=report,
         decision=decision,
+        metric_registry=metric_registry,
         threshold_set=threshold_set,
+        expected_code_sha=source_identity.code_sha,
+        expected_dependency_lock_sha256=source_identity.dependency_lock_sha256,
         comparison=comparison,
     )
     return {
         **_summary(),
         "artifact_binding_count": len(report.run_manifest.artifact_bindings),
-        "authority_artifacts": [
-            path.relative_to(output_root).as_posix() for path in written
-        ],
+        "authority_artifacts": [path.relative_to(output_root).as_posix() for path in written],
         "comparison_comparable": comparison.comparable,
         "dirty_worktree_state": source_identity.dirty_worktree_state,
         "observation_kind": report.run_manifest.observation_kind,
@@ -179,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             if isinstance(args.selftest_output, Path)
             else _summary()
         )
-    except (BenchmarkAuthorityValidationError, OSError, subprocess.SubprocessError) as exc:
+    except (BenchmarkAuthorityValidationError, OSError) as exc:
         print(f"benchmark authority validation failed: {exc}")
         return 2
     if args.json:

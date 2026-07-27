@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import subprocess
+import time
+import tracemalloc
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from threading import Lock
 from typing import Final, Literal, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
@@ -33,6 +38,9 @@ P6_G04A_METRIC_REGISTRY_PATH: Final[Path] = (
 P6_G04A_THRESHOLD_REGISTRY_PATH: Final[Path] = (
     P6_G04A_REPOSITORY_ROOT / "benchmarks" / "registry" / "kernel_p_phase6_threshold_registry.json"
 )
+P6_G04A_THRESHOLD_REGISTRY_REF: Final[str] = (
+    "benchmarks/registry/kernel_p_phase6_threshold_registry.json"
+)
 P6_G04A_METRIC_REGISTRY_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_metric_registry_v1"
 P6_G04A_THRESHOLD_REGISTRY_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_threshold_registry_v1"
 P6_G04A_RUN_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_run_manifest_v1"
@@ -54,7 +62,7 @@ _SECRET_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:$|[._:/\\-])",
     re.IGNORECASE,
 )
-_OBSERVED_RUNTIME_AUTHORITY: Final[object] = object()
+_RUNTIME_MEASUREMENT_LOCK: Final[Lock] = Lock()
 _NONCLAIMS: Final[tuple[str, ...]] = (
     "provider_quality_not_claimed",
     "parser_quality_not_claimed",
@@ -65,6 +73,12 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
 
 class BenchmarkAuthorityValidationError(ValueError):
     """Raised when benchmark authority facts are incomplete, unsafe, or inconsistent."""
+
+
+@dataclass(frozen=True, slots=True)
+class _ObservedRuntimeAuthority:
+    report_sha256: str
+    run_manifest_sha256: str
 
 
 def _canonical_json_bytes(value: object) -> bytes:
@@ -84,11 +98,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
-def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], bytes]:
-    try:
-        raw = path.read_bytes()
-    except OSError as exc:
-        raise BenchmarkAuthorityValidationError(f"{label} cannot be read: {path}") from exc
+def _decode_json_object(raw: bytes, *, label: str) -> dict[str, object]:
     if len(raw) > _MAX_JSON_BYTES:
         raise BenchmarkAuthorityValidationError(f"{label} exceeds the JSON size limit")
     try:
@@ -101,7 +111,29 @@ def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], byt
         raise BenchmarkAuthorityValidationError(f"{label} must be strict UTF-8 JSON") from exc
     if not isinstance(payload, dict):
         raise BenchmarkAuthorityValidationError(f"{label} must be a JSON object")
-    return cast("dict[str, object]", payload), raw
+    return cast("dict[str, object]", payload)
+
+
+def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], bytes]:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(f"{label} cannot be read: {path}") from exc
+    return _decode_json_object(raw, label=label), raw
+
+
+def _git_bytes(*args: str) -> bytes:
+    try:
+        return subprocess.run(
+            ("git", *args),
+            cwd=P6_G04A_REPOSITORY_ROOT,
+            check=True,
+            capture_output=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BenchmarkAuthorityValidationError(
+            f"git threshold/source authority check failed: {' '.join(args)}"
+        ) from exc
 
 
 def _expect_exact_keys(
@@ -194,6 +226,20 @@ def _expect_list(value: object, *, label: str, maximum: int) -> list[object]:
     return result
 
 
+def _expect_object(value: object, *, label: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise BenchmarkAuthorityValidationError(f"{label} must be an object")
+    return cast("dict[str, object]", value)
+
+
+def _expect_optional_float(value: object, *, label: str) -> float | None:
+    return None if value is None else _expect_float(value, label=label)
+
+
+def _expect_optional_string(value: object, *, label: str) -> str | None:
+    return None if value is None else _expect_string(value, label=label, maximum=1000)
+
+
 def _expect_string_tuple(
     value: object,
     *,
@@ -268,7 +314,14 @@ def _bind_observed_artifact(
         raise BenchmarkAuthorityValidationError(
             f"case {case_id} artifact must stay under {expected_prefix}"
         )
-    target = artifact_root.joinpath(*PurePosixPath(relative_path).parts)
+    relative_parts = PurePosixPath(relative_path).parts
+    target = artifact_root
+    for part in relative_parts:
+        target /= part
+        if target.is_symlink():
+            raise BenchmarkAuthorityValidationError(
+                f"observed artifact path contains a symlink: {relative_path}"
+            )
     if target.is_symlink() or not target.is_file():
         raise BenchmarkAuthorityValidationError(
             f"observed artifact is missing, not regular, or a symlink: {relative_path}"
@@ -499,6 +552,52 @@ class BenchmarkSourceIdentityV1:
         }
 
 
+def build_repository_source_identity_v1() -> BenchmarkSourceIdentityV1:
+    code_sha = _git_bytes("rev-parse", "HEAD").decode("ascii").strip()
+    dependency_lock_sha256 = hashlib.sha256(
+        (P6_G04A_REPOSITORY_ROOT / "uv.lock").read_bytes()
+    ).hexdigest()
+    status = _git_bytes("status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if not status:
+        return BenchmarkSourceIdentityV1(
+            code_sha=code_sha,
+            dependency_lock_sha256=dependency_lock_sha256,
+            dirty_worktree_policy="require_clean",
+            dirty_worktree_state="clean",
+            dirty_worktree_sha256=None,
+        )
+    digest = hashlib.sha256()
+    digest.update(status)
+    digest.update(_git_bytes("diff", "--binary", "HEAD"))
+    untracked = tuple(
+        sorted(
+            item.decode("utf-8")
+            for item in _git_bytes(
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ).split(b"\0")
+            if item
+        )
+    )
+    for relative_path in untracked:
+        path = P6_G04A_REPOSITORY_ROOT / relative_path
+        if path.is_symlink() or not path.is_file():
+            raise BenchmarkAuthorityValidationError(
+                f"dirty source contains an unsupported untracked path: {relative_path}"
+            )
+        digest.update(relative_path.encode("utf-8"))
+        digest.update(path.read_bytes())
+    return BenchmarkSourceIdentityV1(
+        code_sha=code_sha,
+        dependency_lock_sha256=dependency_lock_sha256,
+        dirty_worktree_policy="record_dirty",
+        dirty_worktree_state="dirty",
+        dirty_worktree_sha256=digest.hexdigest(),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class BenchmarkArtifactBindingV1:
     relative_path: str
@@ -695,6 +794,8 @@ class BenchmarkThresholdSetV1:
         ):
             if governance_fact == "" or len(governance_fact) > 1000:
                 raise BenchmarkAuthorityValidationError("threshold governance facts are required")
+        if self.threshold_set_sha256 != _sha256_payload(self.identity_payload()):
+            raise BenchmarkAuthorityValidationError("threshold set semantic SHA256 drifted")
 
     def identity_payload(self) -> dict[str, object]:
         return {
@@ -718,6 +819,13 @@ class BenchmarkThresholdSetV1:
             "threshold_set_id": self.threshold_set_id,
         }
 
+    def frozen_definition_payload(self) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in self.identity_payload().items()
+            if key != "frozen_before_code_sha"
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class BenchmarkMetricObservationV1:
@@ -725,6 +833,14 @@ class BenchmarkMetricObservationV1:
     value: float
     numerator: float | None = None
     denominator: float | None = None
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.metric_id, label="metric_observation.metric_id")
+        _expect_float(self.value, label="metric_observation.value")
+        if self.numerator is not None:
+            _expect_float(self.numerator, label="metric_observation.numerator")
+        if self.denominator is not None:
+            _expect_float(self.denominator, label="metric_observation.denominator")
 
     def to_payload(self) -> dict[str, object]:
         return {
@@ -739,8 +855,6 @@ class BenchmarkMetricObservationV1:
 class BenchmarkCaseObservationV1:
     status: CaseStatus
     metrics: tuple[BenchmarkMetricObservationV1, ...]
-    latency_ms: float
-    peak_memory_mb: float
     artifact_size_bytes: int
     output_refs: tuple[str, ...]
     evidence_refs: tuple[str, ...]
@@ -749,10 +863,8 @@ class BenchmarkCaseObservationV1:
     def __post_init__(self) -> None:
         if self.status not in ("processed", "failed", "skipped", "timeout", "oom"):
             raise BenchmarkAuthorityValidationError("case observation status is invalid")
-        latency_ms = _expect_float(self.latency_ms, label="case.latency_ms")
-        peak_memory_mb = _expect_float(self.peak_memory_mb, label="case.peak_memory_mb")
-        if latency_ms < 0 or peak_memory_mb < 0 or self.artifact_size_bytes < 0:
-            raise BenchmarkAuthorityValidationError("case resource observations cannot be negative")
+        if self.artifact_size_bytes < 0:
+            raise BenchmarkAuthorityValidationError("case artifact size cannot be negative")
         _validated_refs(self.output_refs, label="case.output_refs")
         _validated_refs(self.evidence_refs, label="case.evidence_refs")
         if self.status == "processed" and self.failure_reason is not None:
@@ -785,6 +897,39 @@ class BenchmarkRunManifestV1:
     artifact_bindings: tuple[BenchmarkArtifactBindingV1, ...]
     nonclaims: tuple[str, ...]
     run_manifest_sha256: str
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.benchmark_id, label="run_manifest.benchmark_id")
+        _validate_identifier(self.run_id, label="run_manifest.run_id")
+        if self.observation_kind not in ("observed_runtime", "fixture", "simulated", "imported"):
+            raise BenchmarkAuthorityValidationError("run manifest observation_kind is invalid")
+        if self.evaluation_role not in ("baseline", "candidate", "holdout", "fixture"):
+            raise BenchmarkAuthorityValidationError("run manifest evaluation_role is invalid")
+        _validate_sha256(
+            self.metric_registry_sha256,
+            label="run_manifest.metric_registry_sha256",
+        )
+        _validate_identifier(self.threshold_set_id, label="run_manifest.threshold_set_id")
+        _validate_version(self.threshold_revision, label="run_manifest.threshold_revision")
+        _validate_sha256(
+            self.threshold_set_sha256,
+            label="run_manifest.threshold_set_sha256",
+        )
+        if self.raw_evidence_policy not in ("hashes_and_refs_only", "internal_bounded"):
+            raise BenchmarkAuthorityValidationError("run manifest raw evidence policy is invalid")
+        if self.artifact_refs != tuple(sorted(self.artifact_refs)):
+            raise BenchmarkAuthorityValidationError(
+                "run manifest artifact refs must use deterministic ordering"
+            )
+        _validated_refs(self.artifact_refs, label="run_manifest.artifact_refs")
+        binding_refs = tuple(binding.relative_path for binding in self.artifact_bindings)
+        if binding_refs != self.artifact_refs:
+            raise BenchmarkAuthorityValidationError(
+                "run manifest artifact bindings must match sorted artifact refs"
+            )
+        if self.nonclaims != _NONCLAIMS:
+            raise BenchmarkAuthorityValidationError("run manifest nonclaims drifted")
+        _validate_sha256(self.run_manifest_sha256, label="run_manifest.run_manifest_sha256")
 
     def payload_without_hash(self) -> dict[str, object]:
         return {
@@ -826,6 +971,25 @@ class BenchmarkCaseResultV1:
     evidence_refs: tuple[str, ...]
     failure_reason: str | None
 
+    def __post_init__(self) -> None:
+        if self.status not in ("processed", "failed", "skipped", "timeout", "oom"):
+            raise BenchmarkAuthorityValidationError("case result status is invalid")
+        latency_ms = _expect_float(self.latency_ms, label="case_result.latency_ms")
+        peak_memory_mb = _expect_float(self.peak_memory_mb, label="case_result.peak_memory_mb")
+        if latency_ms < 0 or peak_memory_mb < 0 or self.artifact_size_bytes < 0:
+            raise BenchmarkAuthorityValidationError("case result resource facts cannot be negative")
+        _validated_refs(self.output_refs, label="case_result.output_refs")
+        _validated_refs(self.evidence_refs, label="case_result.evidence_refs")
+        if self.status == "processed" and self.failure_reason is not None:
+            raise BenchmarkAuthorityValidationError("processed case result cannot carry failure")
+        if self.status != "processed" and (
+            self.failure_reason is None or self.failure_reason == ""
+        ):
+            raise BenchmarkAuthorityValidationError("non-processed case result requires failure")
+        metric_ids = tuple(metric.metric_id for metric in self.metrics)
+        if len(metric_ids) != len(set(metric_ids)):
+            raise BenchmarkAuthorityValidationError("case result contains duplicate metrics")
+
     def to_payload(self) -> dict[str, object]:
         return {
             "artifact_size_bytes": self.artifact_size_bytes,
@@ -850,6 +1014,23 @@ class BenchmarkMetricAggregateV1:
     numerator_sum: float | None
     denominator_sum: float | None
 
+    def __post_init__(self) -> None:
+        _validate_identifier(self.metric_id, label="metric_aggregate.metric_id")
+        for label, value in (
+            ("value", self.value),
+            ("macro_value", self.macro_value),
+            ("micro_value", self.micro_value),
+        ):
+            _expect_float(value, label=f"metric_aggregate.{label}")
+        if self.case_count < 0:
+            raise BenchmarkAuthorityValidationError(
+                "metric aggregate case_count cannot be negative"
+            )
+        if self.numerator_sum is not None:
+            _expect_float(self.numerator_sum, label="metric_aggregate.numerator_sum")
+        if self.denominator_sum is not None:
+            _expect_float(self.denominator_sum, label="metric_aggregate.denominator_sum")
+
     def to_payload(self) -> dict[str, object]:
         return {
             "case_count": self.case_count,
@@ -872,6 +1053,24 @@ class BenchmarkSliceResultV1:
     timeout_count: int
     oom_count: int
     metrics: tuple[BenchmarkMetricAggregateV1, ...]
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.slice_id, label="slice_result.slice_id")
+        counts = (
+            self.input_count,
+            self.processed_count,
+            self.failed_count,
+            self.skipped_count,
+            self.timeout_count,
+            self.oom_count,
+        )
+        if any(count < 0 for count in counts):
+            raise BenchmarkAuthorityValidationError("slice result counts cannot be negative")
+        if sum(counts[1:]) != self.input_count:
+            raise BenchmarkAuthorityValidationError("slice result status counts are inconsistent")
+        metric_ids = tuple(metric.metric_id for metric in self.metrics)
+        if len(metric_ids) != len(set(metric_ids)):
+            raise BenchmarkAuthorityValidationError("slice result contains duplicate metrics")
 
     def to_payload(self) -> dict[str, object]:
         return {
@@ -896,6 +1095,23 @@ class BenchmarkThresholdEvaluationV1:
     hard_gate: bool
     passed: bool
     failure_reason: str | None
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.metric_id, label="threshold_evaluation.metric_id")
+        _validate_identifier(self.slice_id, label="threshold_evaluation.slice_id")
+        if self.observed_value is not None:
+            _expect_float(self.observed_value, label="threshold_evaluation.observed_value")
+        if self.operator not in ("lte", "gte", "eq"):
+            raise BenchmarkAuthorityValidationError("threshold evaluation operator is invalid")
+        _expect_float(self.threshold_value, label="threshold_evaluation.threshold_value")
+        if self.passed and self.failure_reason is not None:
+            raise BenchmarkAuthorityValidationError(
+                "passing threshold evaluation cannot carry failure"
+            )
+        if not self.passed and (self.failure_reason is None or self.failure_reason == ""):
+            raise BenchmarkAuthorityValidationError(
+                "failed threshold evaluation requires failure reason"
+            )
 
     def to_payload(self) -> dict[str, object]:
         return {
@@ -929,7 +1145,46 @@ class BenchmarkQualityReportV1:
     threshold_passed: bool
     failure_reasons: tuple[str, ...]
     report_sha256: str
-    runtime_authority_token: object | None = field(default=None, repr=False, compare=False)
+    runtime_authority_token: _ObservedRuntimeAuthority | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+
+    def __post_init__(self) -> None:
+        counts = (
+            self.input_count,
+            self.processed_count,
+            self.failed_count,
+            self.skipped_count,
+            self.timeout_count,
+            self.oom_count,
+        )
+        if any(count < 0 for count in counts):
+            raise BenchmarkAuthorityValidationError("quality report counts cannot be negative")
+        for label, value in (
+            ("total_latency_ms", self.total_latency_ms),
+            ("peak_memory_mb", self.peak_memory_mb),
+        ):
+            observed = _expect_float(value, label=f"quality_report.{label}")
+            if observed < 0:
+                raise BenchmarkAuthorityValidationError(
+                    "quality report runtime facts cannot be negative"
+                )
+        if self.throughput_cases_per_second is not None:
+            throughput = _expect_float(
+                self.throughput_cases_per_second,
+                label="quality_report.throughput_cases_per_second",
+            )
+            if throughput < 0:
+                raise BenchmarkAuthorityValidationError(
+                    "quality report throughput cannot be negative"
+                )
+        if self.artifact_size_bytes < 0:
+            raise BenchmarkAuthorityValidationError(
+                "quality report artifact size cannot be negative"
+            )
+        _validate_sha256(self.report_sha256, label="quality_report.report_sha256")
 
     def payload_without_hash(self) -> dict[str, object]:
         return {
@@ -968,6 +1223,25 @@ class BenchmarkComparisonReportV1:
     reasons: tuple[str, ...]
     comparison_sha256: str
 
+    def __post_init__(self) -> None:
+        _validate_sha256(
+            self.baseline_report_sha256,
+            label="comparison.baseline_report_sha256",
+        )
+        _validate_sha256(
+            self.candidate_report_sha256,
+            label="comparison.candidate_report_sha256",
+        )
+        metric_ids = tuple(metric_id for metric_id, _ in self.metric_deltas)
+        if metric_ids != tuple(sorted(metric_ids)) or len(metric_ids) != len(set(metric_ids)):
+            raise BenchmarkAuthorityValidationError(
+                "comparison metric deltas must be deterministically ordered and unique"
+            )
+        for metric_id, delta in self.metric_deltas:
+            _validate_identifier(metric_id, label="comparison.metric_id")
+            _expect_float(delta, label="comparison.delta")
+        _validate_sha256(self.comparison_sha256, label="comparison.comparison_sha256")
+
     def payload_without_hash(self) -> dict[str, object]:
         return {
             "baseline_report_sha256": self.baseline_report_sha256,
@@ -1000,6 +1274,38 @@ class BenchmarkReleaseDecisionV1:
     failure_reasons: tuple[str, ...]
     nonclaims: tuple[str, ...]
     decision_sha256: str
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.benchmark_id, label="release_decision.benchmark_id")
+        _validate_identifier(self.run_id, label="release_decision.run_id")
+        _validate_sha256(self.report_sha256, label="release_decision.report_sha256")
+        _validate_identifier(
+            self.threshold_set_id,
+            label="release_decision.threshold_set_id",
+        )
+        _validate_version(
+            self.threshold_revision,
+            label="release_decision.threshold_revision",
+        )
+        _validate_sha256(
+            self.threshold_set_sha256,
+            label="release_decision.threshold_set_sha256",
+        )
+        if self.status not in ("pass", "fail") or not self.release_blocking:
+            raise BenchmarkAuthorityValidationError(
+                "release decision must be release-blocking with a valid status"
+            )
+        if self.status == "pass" and self.failure_reasons:
+            raise BenchmarkAuthorityValidationError(
+                "passing release decision cannot carry failure reasons"
+            )
+        if self.status == "fail" and not self.failure_reasons:
+            raise BenchmarkAuthorityValidationError(
+                "failed release decision requires failure reasons"
+            )
+        if self.nonclaims != _NONCLAIMS:
+            raise BenchmarkAuthorityValidationError("release decision nonclaims drifted")
+        _validate_sha256(self.decision_sha256, label="release_decision.decision_sha256")
 
     def payload_without_hash(self) -> dict[str, object]:
         return {
@@ -1325,6 +1631,81 @@ def load_threshold_registry_v1(
     return sets
 
 
+def _validate_threshold_freeze_provenance(
+    *,
+    threshold_set: BenchmarkThresholdSetV1,
+    metric_registry: BenchmarkMetricRegistryV1,
+    evaluated_code_sha: str,
+) -> None:
+    if evaluated_code_sha == threshold_set.frozen_before_code_sha:
+        raise BenchmarkAuthorityValidationError(
+            "thresholds were not frozen before the evaluated code revision"
+        )
+    try:
+        ancestry = subprocess.run(
+            (
+                "git",
+                "merge-base",
+                "--is-ancestor",
+                threshold_set.frozen_before_code_sha,
+                evaluated_code_sha,
+            ),
+            cwd=P6_G04A_REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+        )
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "git threshold ancestry verification is unavailable"
+        ) from exc
+    if ancestry.returncode != 0:
+        raise BenchmarkAuthorityValidationError(
+            "threshold freeze revision is not an ancestor of the evaluated code"
+        )
+    historical_raw = _git_bytes(
+        "show",
+        f"{threshold_set.frozen_before_code_sha}:{P6_G04A_THRESHOLD_REGISTRY_REF}",
+    )
+    historical_registry = _decode_json_object(
+        historical_raw,
+        label="historical benchmark threshold registry",
+    )
+    _expect_exact_keys(
+        historical_registry,
+        expected=frozenset(
+            {"nonclaims", "registry_id", "revision", "schema_version", "threshold_sets"}
+        ),
+        label="historical benchmark threshold registry",
+    )
+    if historical_registry["schema_version"] != P6_G04A_THRESHOLD_REGISTRY_SCHEMA:
+        raise BenchmarkAuthorityValidationError(
+            "historical threshold registry schema is incompatible"
+        )
+    historical_sets = _expect_list(
+        historical_registry["threshold_sets"],
+        label="historical threshold registry.threshold_sets",
+        maximum=128,
+    )
+    parsed_sets = tuple(
+        _threshold_set_from_payload(value, index=index, metric_registry=metric_registry)
+        for index, value in enumerate(historical_sets)
+    )
+    matching = tuple(
+        candidate
+        for candidate in parsed_sets
+        if candidate.threshold_set_id == threshold_set.threshold_set_id
+        and candidate.revision == threshold_set.revision
+    )
+    if len(matching) != 1:
+        raise BenchmarkAuthorityValidationError(
+            "frozen threshold definition is absent or ambiguous at the freeze revision"
+        )
+    if matching[0].frozen_definition_payload() != threshold_set.frozen_definition_payload():
+        raise BenchmarkAuthorityValidationError(
+            "active threshold definition differs from the historically frozen definition"
+        )
+
+
 def benchmark_case_set_sha256_v1(cases: Sequence[BenchmarkCaseRefV1]) -> str:
     ordered = tuple(cases)
     if not ordered or len(ordered) > _MAX_CASES:
@@ -1531,6 +1912,32 @@ def _evaluate_thresholds(
     return tuple(evaluations)
 
 
+def _execute_case_with_runner_observation(
+    *,
+    executor: BenchmarkCaseExecutor,
+    case: BenchmarkCaseRefV1,
+    case_output_dir: Path,
+) -> tuple[BenchmarkCaseObservationV1, float, float]:
+    with _RUNTIME_MEASUREMENT_LOCK:
+        if tracemalloc.is_tracing():
+            raise BenchmarkAuthorityValidationError(
+                "runner-owned memory observation requires exclusive tracemalloc ownership"
+            )
+        tracemalloc.start()
+        started_ns = time.perf_counter_ns()
+        try:
+            observed = executor(case, case_output_dir)
+            elapsed_ns = time.perf_counter_ns() - started_ns
+            _, peak_bytes = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    return (
+        observed,
+        round(elapsed_ns / 1_000_000, 12),
+        round(peak_bytes / (1024 * 1024), 12),
+    )
+
+
 def run_observed_benchmark_v1(
     *,
     benchmark_id: str,
@@ -1565,7 +1972,13 @@ def run_observed_benchmark_v1(
     for case in ordered_cases:
         case_output_dir = resolved_artifact_root / "cases" / case.case_id
         case_output_dir.mkdir(parents=True)
-        observed = executor(case, case_output_dir)
+        observed, measured_latency_ms, measured_peak_memory_mb = (
+            _execute_case_with_runner_observation(
+                executor=executor,
+                case=case,
+                case_output_dir=case_output_dir,
+            )
+        )
         _validate_observation_metrics(
             observed,
             metric_registry=metric_registry,
@@ -1608,8 +2021,8 @@ def run_observed_benchmark_v1(
                 case_ref=case,
                 status=observed.status,
                 metrics=tuple(sorted(observed.metrics, key=lambda item: item.metric_id)),
-                latency_ms=observed.latency_ms,
-                peak_memory_mb=observed.peak_memory_mb,
+                latency_ms=measured_latency_ms,
+                peak_memory_mb=measured_peak_memory_mb,
                 artifact_size_bytes=observed.artifact_size_bytes,
                 output_refs=observed.output_refs,
                 evidence_refs=observed.evidence_refs,
@@ -1635,6 +2048,25 @@ def run_observed_benchmark_v1(
         raise BenchmarkAuthorityValidationError(
             "observed artifact root contains missing or unregistered output"
         )
+    final_artifact_bindings = tuple(
+        _bind_observed_artifact(
+            artifact_root=resolved_artifact_root,
+            relative_path=relative_path,
+            artifact_class=cast("ArtifactEvidenceClass", artifact_class),
+            case_id=result.case_ref.case_id,
+        )
+        for result in observations
+        for artifact_class, refs in (
+            ("output", result.output_refs),
+            ("evidence", result.evidence_refs),
+        )
+        for relative_path in refs
+    )
+    if final_artifact_bindings != tuple(artifact_bindings):
+        raise BenchmarkAuthorityValidationError(
+            "observed artifacts changed after their initial runner binding"
+        )
+    artifact_bindings = list(final_artifact_bindings)
     manifest_seed = BenchmarkRunManifestV1(
         benchmark_id=benchmark_id,
         run_id=run_id,
@@ -1712,23 +2144,55 @@ def run_observed_benchmark_v1(
         threshold_passed=not failure_reasons,
         failure_reasons=tuple(failure_reasons),
         report_sha256="0" * 64,
-        runtime_authority_token=_OBSERVED_RUNTIME_AUTHORITY,
+        runtime_authority_token=None,
     )
+    report_sha256 = _sha256_payload(report_seed.payload_without_hash())
     return replace(
         report_seed,
-        report_sha256=_sha256_payload(report_seed.payload_without_hash()),
+        report_sha256=report_sha256,
+        runtime_authority_token=_ObservedRuntimeAuthority(
+            report_sha256=report_sha256,
+            run_manifest_sha256=run_manifest.run_manifest_sha256,
+        ),
     )
 
 
 def _validate_report_consistency(
     report: BenchmarkQualityReportV1,
     *,
+    metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
 ) -> None:
+    _validate_run_inputs(
+        corpus_refs=report.run_manifest.corpus_refs,
+        cases=report.run_manifest.case_refs,
+        runtime_profile=report.run_manifest.runtime_profile,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
     case_results = report.case_results
     if tuple(result.case_ref for result in case_results) != report.run_manifest.case_refs:
         raise BenchmarkAuthorityValidationError(
             "quality report cases drifted from the run manifest"
+        )
+    for result in case_results:
+        metric_ids = tuple(metric.metric_id for metric in result.metrics)
+        if metric_ids != tuple(sorted(metric_ids)):
+            raise BenchmarkAuthorityValidationError(
+                "quality report case metrics must use deterministic ordering"
+            )
+        observation = BenchmarkCaseObservationV1(
+            status=result.status,
+            metrics=result.metrics,
+            artifact_size_bytes=result.artifact_size_bytes,
+            output_refs=result.output_refs,
+            evidence_refs=result.evidence_refs,
+            failure_reason=result.failure_reason,
+        )
+        _validate_observation_metrics(
+            observation,
+            metric_registry=metric_registry,
+            threshold_set=threshold_set,
         )
     counts = {
         status: sum(result.status == status for result in case_results)
@@ -1790,8 +2254,26 @@ def _validate_report_consistency(
         raise BenchmarkAuthorityValidationError(
             "quality report runtime observations are inconsistent"
         )
+    expected_slice_ids = sorted(
+        {
+            "all",
+            *(slice_id for result in case_results for slice_id in result.case_ref.slice_ids),
+        }
+    )
+    expected_slices = tuple(
+        _build_slice_result(
+            slice_id,
+            case_results,
+            metric_registry=metric_registry,
+        )
+        for slice_id in expected_slice_ids
+    )
+    if report.slice_results != expected_slices:
+        raise BenchmarkAuthorityValidationError(
+            "quality report slice aggregates are inconsistent with case results"
+        )
     expected_evaluations = _evaluate_thresholds(
-        slices=report.slice_results,
+        slices=expected_slices,
         threshold_set=threshold_set,
     )
     if report.threshold_evaluations != expected_evaluations:
@@ -1824,6 +2306,7 @@ def _validate_report_consistency(
 def build_benchmark_release_decision_v1(
     *,
     report: BenchmarkQualityReportV1,
+    metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
     expected_code_sha: str,
     expected_dependency_lock_sha256: str,
@@ -1835,11 +2318,20 @@ def build_benchmark_release_decision_v1(
     )
     failures = list(report.failure_reasons)
     try:
-        _validate_report_consistency(report, threshold_set=threshold_set)
+        _validate_report_consistency(
+            report,
+            metric_registry=metric_registry,
+            threshold_set=threshold_set,
+        )
     except BenchmarkAuthorityValidationError as exc:
         failures.append(str(exc))
-    if report.runtime_authority_token is not _OBSERVED_RUNTIME_AUTHORITY:
-        failures.append("report lacks runner-owned observed-runtime authority")
+    runtime_authority = report.runtime_authority_token
+    if (
+        runtime_authority is None
+        or runtime_authority.report_sha256 != report.report_sha256
+        or runtime_authority.run_manifest_sha256 != report.run_manifest.run_manifest_sha256
+    ):
+        failures.append("report lacks seal-bound runner-owned observed-runtime authority")
     if report.run_manifest.observation_kind != "observed_runtime":
         failures.append("imported, fixture, or simulated report is not release eligible")
     if report.report_sha256 != _sha256_payload(report.payload_without_hash()):
@@ -1859,8 +2351,14 @@ def build_benchmark_release_decision_v1(
         failures.append("metric registry changed after benchmark execution")
     if report.run_manifest.source_identity.code_sha != expected_code_sha:
         failures.append("stale code SHA cannot provide current-source evidence")
-    if report.run_manifest.source_identity.code_sha == threshold_set.frozen_before_code_sha:
-        failures.append("thresholds were not frozen before the evaluated code revision")
+    try:
+        _validate_threshold_freeze_provenance(
+            threshold_set=threshold_set,
+            metric_registry=metric_registry,
+            evaluated_code_sha=report.run_manifest.source_identity.code_sha,
+        )
+    except BenchmarkAuthorityValidationError as exc:
+        failures.append(str(exc))
     if (
         report.run_manifest.source_identity.dependency_lock_sha256
         != expected_dependency_lock_sha256
@@ -1940,7 +2438,582 @@ def build_benchmark_comparison_report_v1(
     )
 
 
-def validate_quality_report_payload_v1(payload: Mapping[str, object]) -> None:
+def _parse_corpus_ref_payload(value: object, *, label: str) -> BenchmarkCorpusRefV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "adapter_version",
+                "dataset_id",
+                "file_manifest_sha256",
+                "known_contamination",
+                "public_artifact_allowed",
+                "revision_or_release",
+                "selection_filter",
+                "splits",
+            }
+        ),
+        label=label,
+    )
+    return BenchmarkCorpusRefV1(
+        dataset_id=_expect_identifier(payload["dataset_id"], label=f"{label}.dataset_id"),
+        revision_or_release=_expect_version(
+            payload["revision_or_release"],
+            label=f"{label}.revision_or_release",
+        ),
+        file_manifest_sha256=_expect_sha256(
+            payload["file_manifest_sha256"],
+            label=f"{label}.file_manifest_sha256",
+        ),
+        splits=_expect_string_tuple(
+            payload["splits"],
+            label=f"{label}.splits",
+            maximum=128,
+            identifiers=True,
+        ),
+        selection_filter=_expect_string_tuple(
+            payload["selection_filter"],
+            label=f"{label}.selection_filter",
+            maximum=512,
+        ),
+        adapter_version=_expect_version(
+            payload["adapter_version"],
+            label=f"{label}.adapter_version",
+        ),
+        public_artifact_allowed=_expect_bool(
+            payload["public_artifact_allowed"],
+            label=f"{label}.public_artifact_allowed",
+        ),
+        known_contamination=_expect_string_tuple(
+            payload["known_contamination"],
+            label=f"{label}.known_contamination",
+            maximum=128,
+        ),
+    )
+
+
+def _parse_case_ref_payload(value: object, *, label: str) -> BenchmarkCaseRefV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "case_id",
+                "corpus_id",
+                "corpus_split",
+                "evaluation_role",
+                "ground_truth_sha256",
+                "input_sha256",
+                "mandatory",
+                "slice_ids",
+            }
+        ),
+        label=label,
+    )
+    role = _expect_string(payload["evaluation_role"], label=f"{label}.evaluation_role")
+    return BenchmarkCaseRefV1(
+        case_id=_expect_identifier(payload["case_id"], label=f"{label}.case_id"),
+        corpus_id=_expect_identifier(payload["corpus_id"], label=f"{label}.corpus_id"),
+        corpus_split=_expect_identifier(
+            payload["corpus_split"],
+            label=f"{label}.corpus_split",
+        ),
+        evaluation_role=cast("EvaluationRole", role),
+        slice_ids=_expect_string_tuple(
+            payload["slice_ids"],
+            label=f"{label}.slice_ids",
+            maximum=_MAX_SLICES,
+            identifiers=True,
+        ),
+        input_sha256=_expect_sha256(
+            payload["input_sha256"],
+            label=f"{label}.input_sha256",
+        ),
+        ground_truth_sha256=_expect_sha256(
+            payload["ground_truth_sha256"],
+            label=f"{label}.ground_truth_sha256",
+        ),
+        mandatory=_expect_bool(payload["mandatory"], label=f"{label}.mandatory"),
+    )
+
+
+def _parse_runtime_profile_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkRuntimeProfileV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "cpu",
+                "deterministic_settings",
+                "device",
+                "gpu",
+                "library_versions",
+                "model_id",
+                "model_revision",
+                "os_name",
+                "os_version",
+                "profile_id",
+                "provider_id",
+                "provider_version",
+                "python_version",
+                "ram_mb",
+                "runtime_id",
+                "runtime_version",
+                "vram_mb",
+            }
+        ),
+        label=label,
+    )
+    return BenchmarkRuntimeProfileV1(
+        profile_id=_expect_identifier(payload["profile_id"], label=f"{label}.profile_id"),
+        provider_id=_expect_identifier(
+            payload["provider_id"],
+            label=f"{label}.provider_id",
+        ),
+        provider_version=_expect_version(
+            payload["provider_version"],
+            label=f"{label}.provider_version",
+        ),
+        model_id=_expect_identifier(payload["model_id"], label=f"{label}.model_id"),
+        model_revision=_expect_version(
+            payload["model_revision"],
+            label=f"{label}.model_revision",
+        ),
+        runtime_id=_expect_identifier(payload["runtime_id"], label=f"{label}.runtime_id"),
+        runtime_version=_expect_version(
+            payload["runtime_version"],
+            label=f"{label}.runtime_version",
+        ),
+        device=_expect_string(payload["device"], label=f"{label}.device", maximum=256),
+        os_name=_expect_version(payload["os_name"], label=f"{label}.os_name"),
+        os_version=_expect_version(payload["os_version"], label=f"{label}.os_version"),
+        python_version=_expect_version(
+            payload["python_version"],
+            label=f"{label}.python_version",
+        ),
+        cpu=_expect_string(payload["cpu"], label=f"{label}.cpu", maximum=256),
+        gpu=_expect_string(payload["gpu"], label=f"{label}.gpu", maximum=256),
+        ram_mb=_expect_int(payload["ram_mb"], label=f"{label}.ram_mb"),
+        vram_mb=_expect_int(payload["vram_mb"], label=f"{label}.vram_mb"),
+        deterministic_settings=_expect_string_tuple(
+            payload["deterministic_settings"],
+            label=f"{label}.deterministic_settings",
+            maximum=128,
+        ),
+        library_versions=_expect_string_tuple(
+            payload["library_versions"],
+            label=f"{label}.library_versions",
+            maximum=512,
+        ),
+    )
+
+
+def _parse_source_identity_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkSourceIdentityV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "code_sha",
+                "dependency_lock_sha256",
+                "dirty_worktree_policy",
+                "dirty_worktree_sha256",
+                "dirty_worktree_state",
+            }
+        ),
+        label=label,
+    )
+    policy = _expect_string(
+        payload["dirty_worktree_policy"],
+        label=f"{label}.dirty_worktree_policy",
+    )
+    state = _expect_string(
+        payload["dirty_worktree_state"],
+        label=f"{label}.dirty_worktree_state",
+    )
+    dirty_sha = payload["dirty_worktree_sha256"]
+    return BenchmarkSourceIdentityV1(
+        code_sha=_expect_git_object_id(payload["code_sha"], label=f"{label}.code_sha"),
+        dependency_lock_sha256=_expect_sha256(
+            payload["dependency_lock_sha256"],
+            label=f"{label}.dependency_lock_sha256",
+        ),
+        dirty_worktree_policy=cast("DirtyWorktreePolicy", policy),
+        dirty_worktree_state=cast("DirtyWorktreeState", state),
+        dirty_worktree_sha256=(
+            None
+            if dirty_sha is None
+            else _expect_sha256(dirty_sha, label=f"{label}.dirty_worktree_sha256")
+        ),
+    )
+
+
+def _parse_artifact_binding_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkArtifactBindingV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset({"artifact_class", "relative_path", "sha256", "size_bytes"}),
+        label=label,
+    )
+    artifact_class = _expect_string(
+        payload["artifact_class"],
+        label=f"{label}.artifact_class",
+    )
+    return BenchmarkArtifactBindingV1(
+        relative_path=_expect_string(
+            payload["relative_path"],
+            label=f"{label}.relative_path",
+        ),
+        artifact_class=cast("ArtifactEvidenceClass", artifact_class),
+        sha256=_expect_sha256(payload["sha256"], label=f"{label}.sha256"),
+        size_bytes=_expect_int(payload["size_bytes"], label=f"{label}.size_bytes"),
+    )
+
+
+def _parse_run_manifest_payload(value: object) -> BenchmarkRunManifestV1:
+    manifest = _expect_object(value, label="benchmark run manifest")
+    _expect_exact_keys(
+        manifest,
+        expected=frozenset(
+            {
+                "artifact_bindings",
+                "artifact_refs",
+                "benchmark_id",
+                "case_refs",
+                "corpus_refs",
+                "evaluation_role",
+                "metric_registry_sha256",
+                "nonclaims",
+                "observation_kind",
+                "raw_evidence_policy",
+                "run_id",
+                "run_manifest_sha256",
+                "runtime_profile",
+                "schema_version",
+                "source_identity",
+                "threshold_revision",
+                "threshold_set_id",
+                "threshold_set_sha256",
+            }
+        ),
+        label="benchmark run manifest",
+    )
+    if manifest["schema_version"] != P6_G04A_RUN_MANIFEST_SCHEMA:
+        raise BenchmarkAuthorityValidationError("run manifest schema_version is invalid")
+    corpus_values = _expect_list(
+        manifest["corpus_refs"],
+        label="run_manifest.corpus_refs",
+        maximum=128,
+    )
+    case_values = _expect_list(
+        manifest["case_refs"],
+        label="run_manifest.case_refs",
+        maximum=_MAX_CASES,
+    )
+    binding_values = _expect_list(
+        manifest["artifact_bindings"],
+        label="run_manifest.artifact_bindings",
+        maximum=1024,
+    )
+    observation_kind = _expect_string(
+        manifest["observation_kind"],
+        label="run_manifest.observation_kind",
+    )
+    evaluation_role = _expect_string(
+        manifest["evaluation_role"],
+        label="run_manifest.evaluation_role",
+    )
+    raw_evidence_policy = _expect_string(
+        manifest["raw_evidence_policy"],
+        label="run_manifest.raw_evidence_policy",
+    )
+    parsed = BenchmarkRunManifestV1(
+        benchmark_id=_expect_identifier(
+            manifest["benchmark_id"],
+            label="run_manifest.benchmark_id",
+        ),
+        run_id=_expect_identifier(manifest["run_id"], label="run_manifest.run_id"),
+        observation_kind=cast("ObservationKind", observation_kind),
+        evaluation_role=cast("EvaluationRole", evaluation_role),
+        source_identity=_parse_source_identity_payload(
+            manifest["source_identity"],
+            label="run_manifest.source_identity",
+        ),
+        corpus_refs=tuple(
+            _parse_corpus_ref_payload(value, label=f"run_manifest.corpus_refs[{index}]")
+            for index, value in enumerate(corpus_values)
+        ),
+        case_refs=tuple(
+            _parse_case_ref_payload(value, label=f"run_manifest.case_refs[{index}]")
+            for index, value in enumerate(case_values)
+        ),
+        runtime_profile=_parse_runtime_profile_payload(
+            manifest["runtime_profile"],
+            label="run_manifest.runtime_profile",
+        ),
+        metric_registry_sha256=_expect_sha256(
+            manifest["metric_registry_sha256"],
+            label="run_manifest.metric_registry_sha256",
+        ),
+        threshold_set_id=_expect_identifier(
+            manifest["threshold_set_id"],
+            label="run_manifest.threshold_set_id",
+        ),
+        threshold_revision=_expect_version(
+            manifest["threshold_revision"],
+            label="run_manifest.threshold_revision",
+        ),
+        threshold_set_sha256=_expect_sha256(
+            manifest["threshold_set_sha256"],
+            label="run_manifest.threshold_set_sha256",
+        ),
+        raw_evidence_policy=cast("RawEvidencePolicy", raw_evidence_policy),
+        artifact_refs=_expect_string_tuple(
+            manifest["artifact_refs"],
+            label="run_manifest.artifact_refs",
+            maximum=1024,
+        ),
+        artifact_bindings=tuple(
+            _parse_artifact_binding_payload(
+                value,
+                label=f"run_manifest.artifact_bindings[{index}]",
+            )
+            for index, value in enumerate(binding_values)
+        ),
+        nonclaims=_expect_string_tuple(
+            manifest["nonclaims"],
+            label="run_manifest.nonclaims",
+            maximum=64,
+            identifiers=True,
+        ),
+        run_manifest_sha256=_expect_sha256(
+            manifest["run_manifest_sha256"],
+            label="run_manifest.run_manifest_sha256",
+        ),
+    )
+    if parsed.run_manifest_sha256 != _sha256_payload(parsed.payload_without_hash()):
+        raise BenchmarkAuthorityValidationError("run manifest content seal is invalid")
+    return parsed
+
+
+def _parse_metric_observation_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkMetricObservationV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset({"denominator", "metric_id", "numerator", "value"}),
+        label=label,
+    )
+    return BenchmarkMetricObservationV1(
+        metric_id=_expect_identifier(payload["metric_id"], label=f"{label}.metric_id"),
+        value=_expect_float(payload["value"], label=f"{label}.value"),
+        numerator=_expect_optional_float(
+            payload["numerator"],
+            label=f"{label}.numerator",
+        ),
+        denominator=_expect_optional_float(
+            payload["denominator"],
+            label=f"{label}.denominator",
+        ),
+    )
+
+
+def _parse_case_result_payload(value: object, *, label: str) -> BenchmarkCaseResultV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "artifact_size_bytes",
+                "case_ref",
+                "evidence_refs",
+                "failure_reason",
+                "latency_ms",
+                "metrics",
+                "output_refs",
+                "peak_memory_mb",
+                "status",
+            }
+        ),
+        label=label,
+    )
+    metrics = _expect_list(payload["metrics"], label=f"{label}.metrics", maximum=_MAX_METRICS)
+    status = _expect_string(payload["status"], label=f"{label}.status")
+    return BenchmarkCaseResultV1(
+        case_ref=_parse_case_ref_payload(payload["case_ref"], label=f"{label}.case_ref"),
+        status=cast("CaseStatus", status),
+        metrics=tuple(
+            _parse_metric_observation_payload(item, label=f"{label}.metrics[{index}]")
+            for index, item in enumerate(metrics)
+        ),
+        latency_ms=_expect_float(payload["latency_ms"], label=f"{label}.latency_ms"),
+        peak_memory_mb=_expect_float(
+            payload["peak_memory_mb"],
+            label=f"{label}.peak_memory_mb",
+        ),
+        artifact_size_bytes=_expect_int(
+            payload["artifact_size_bytes"],
+            label=f"{label}.artifact_size_bytes",
+        ),
+        output_refs=_expect_string_tuple(
+            payload["output_refs"],
+            label=f"{label}.output_refs",
+            maximum=512,
+        ),
+        evidence_refs=_expect_string_tuple(
+            payload["evidence_refs"],
+            label=f"{label}.evidence_refs",
+            maximum=512,
+        ),
+        failure_reason=_expect_optional_string(
+            payload["failure_reason"],
+            label=f"{label}.failure_reason",
+        ),
+    )
+
+
+def _parse_metric_aggregate_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkMetricAggregateV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "case_count",
+                "denominator_sum",
+                "macro_value",
+                "metric_id",
+                "micro_value",
+                "numerator_sum",
+                "value",
+            }
+        ),
+        label=label,
+    )
+    return BenchmarkMetricAggregateV1(
+        metric_id=_expect_identifier(payload["metric_id"], label=f"{label}.metric_id"),
+        value=_expect_float(payload["value"], label=f"{label}.value"),
+        macro_value=_expect_float(payload["macro_value"], label=f"{label}.macro_value"),
+        micro_value=_expect_float(payload["micro_value"], label=f"{label}.micro_value"),
+        case_count=_expect_int(payload["case_count"], label=f"{label}.case_count"),
+        numerator_sum=_expect_optional_float(
+            payload["numerator_sum"],
+            label=f"{label}.numerator_sum",
+        ),
+        denominator_sum=_expect_optional_float(
+            payload["denominator_sum"],
+            label=f"{label}.denominator_sum",
+        ),
+    )
+
+
+def _parse_slice_result_payload(value: object, *, label: str) -> BenchmarkSliceResultV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "failed_count",
+                "input_count",
+                "metrics",
+                "oom_count",
+                "processed_count",
+                "skipped_count",
+                "slice_id",
+                "timeout_count",
+            }
+        ),
+        label=label,
+    )
+    metrics = _expect_list(payload["metrics"], label=f"{label}.metrics", maximum=_MAX_METRICS)
+    return BenchmarkSliceResultV1(
+        slice_id=_expect_identifier(payload["slice_id"], label=f"{label}.slice_id"),
+        input_count=_expect_int(payload["input_count"], label=f"{label}.input_count"),
+        processed_count=_expect_int(
+            payload["processed_count"],
+            label=f"{label}.processed_count",
+        ),
+        failed_count=_expect_int(payload["failed_count"], label=f"{label}.failed_count"),
+        skipped_count=_expect_int(
+            payload["skipped_count"],
+            label=f"{label}.skipped_count",
+        ),
+        timeout_count=_expect_int(
+            payload["timeout_count"],
+            label=f"{label}.timeout_count",
+        ),
+        oom_count=_expect_int(payload["oom_count"], label=f"{label}.oom_count"),
+        metrics=tuple(
+            _parse_metric_aggregate_payload(item, label=f"{label}.metrics[{index}]")
+            for index, item in enumerate(metrics)
+        ),
+    )
+
+
+def _parse_threshold_evaluation_payload(
+    value: object,
+    *,
+    label: str,
+) -> BenchmarkThresholdEvaluationV1:
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "failure_reason",
+                "hard_gate",
+                "metric_id",
+                "observed_value",
+                "operator",
+                "passed",
+                "slice_id",
+                "threshold_value",
+            }
+        ),
+        label=label,
+    )
+    operator = _expect_string(payload["operator"], label=f"{label}.operator")
+    return BenchmarkThresholdEvaluationV1(
+        metric_id=_expect_identifier(payload["metric_id"], label=f"{label}.metric_id"),
+        slice_id=_expect_identifier(payload["slice_id"], label=f"{label}.slice_id"),
+        observed_value=_expect_optional_float(
+            payload["observed_value"],
+            label=f"{label}.observed_value",
+        ),
+        operator=cast("ThresholdOperator", operator),
+        threshold_value=_expect_float(
+            payload["threshold_value"],
+            label=f"{label}.threshold_value",
+        ),
+        hard_gate=_expect_bool(payload["hard_gate"], label=f"{label}.hard_gate"),
+        passed=_expect_bool(payload["passed"], label=f"{label}.passed"),
+        failure_reason=_expect_optional_string(
+            payload["failure_reason"],
+            label=f"{label}.failure_reason",
+        ),
+    )
+
+
+def _parse_quality_report_payload(payload: Mapping[str, object]) -> BenchmarkQualityReportV1:
     _expect_exact_keys(
         payload,
         expected=frozenset(
@@ -1970,55 +3043,107 @@ def validate_quality_report_payload_v1(payload: Mapping[str, object]) -> None:
     )
     if payload["schema_version"] != P6_G04A_QUALITY_REPORT_SCHEMA:
         raise BenchmarkAuthorityValidationError("quality report schema_version is invalid")
-    digest = _expect_sha256(payload["report_sha256"], label="quality report.report_sha256")
-    identity = {key: value for key, value in payload.items() if key != "report_sha256"}
-    if digest != _sha256_payload(identity):
-        raise BenchmarkAuthorityValidationError("quality report content seal is invalid")
-    run_manifest = payload["run_manifest"]
-    if not isinstance(run_manifest, dict):
-        raise BenchmarkAuthorityValidationError("quality report run_manifest must be an object")
-    manifest = cast("dict[str, object]", run_manifest)
-    _expect_exact_keys(
-        manifest,
-        expected=frozenset(
-            {
-                "artifact_bindings",
-                "artifact_refs",
-                "benchmark_id",
-                "case_refs",
-                "corpus_refs",
-                "evaluation_role",
-                "metric_registry_sha256",
-                "nonclaims",
-                "observation_kind",
-                "raw_evidence_policy",
-                "run_id",
-                "run_manifest_sha256",
-                "runtime_profile",
-                "schema_version",
-                "source_identity",
-                "threshold_revision",
-                "threshold_set_id",
-                "threshold_set_sha256",
-            }
+    case_values = _expect_list(
+        payload["case_results"],
+        label="quality_report.case_results",
+        maximum=_MAX_CASES,
+    )
+    slice_values = _expect_list(
+        payload["slice_results"],
+        label="quality_report.slice_results",
+        maximum=_MAX_SLICES,
+    )
+    evaluation_values = _expect_list(
+        payload["threshold_evaluations"],
+        label="quality_report.threshold_evaluations",
+        maximum=_MAX_METRICS * _MAX_SLICES,
+    )
+    report = BenchmarkQualityReportV1(
+        run_manifest=_parse_run_manifest_payload(payload["run_manifest"]),
+        case_results=tuple(
+            _parse_case_result_payload(value, label=f"quality_report.case_results[{index}]")
+            for index, value in enumerate(case_values)
         ),
-        label="benchmark run manifest",
+        slice_results=tuple(
+            _parse_slice_result_payload(value, label=f"quality_report.slice_results[{index}]")
+            for index, value in enumerate(slice_values)
+        ),
+        threshold_evaluations=tuple(
+            _parse_threshold_evaluation_payload(
+                value,
+                label=f"quality_report.threshold_evaluations[{index}]",
+            )
+            for index, value in enumerate(evaluation_values)
+        ),
+        input_count=_expect_int(payload["input_count"], label="quality_report.input_count"),
+        processed_count=_expect_int(
+            payload["processed_count"],
+            label="quality_report.processed_count",
+        ),
+        failed_count=_expect_int(payload["failed_count"], label="quality_report.failed_count"),
+        skipped_count=_expect_int(payload["skipped_count"], label="quality_report.skipped_count"),
+        timeout_count=_expect_int(payload["timeout_count"], label="quality_report.timeout_count"),
+        oom_count=_expect_int(payload["oom_count"], label="quality_report.oom_count"),
+        total_latency_ms=_expect_float(
+            payload["total_latency_ms"],
+            label="quality_report.total_latency_ms",
+        ),
+        throughput_cases_per_second=_expect_optional_float(
+            payload["throughput_cases_per_second"],
+            label="quality_report.throughput_cases_per_second",
+        ),
+        peak_memory_mb=_expect_float(
+            payload["peak_memory_mb"],
+            label="quality_report.peak_memory_mb",
+        ),
+        artifact_size_bytes=_expect_int(
+            payload["artifact_size_bytes"],
+            label="quality_report.artifact_size_bytes",
+        ),
+        threshold_passed=_expect_bool(
+            payload["threshold_passed"],
+            label="quality_report.threshold_passed",
+        ),
+        failure_reasons=_expect_string_tuple(
+            payload["failure_reasons"],
+            label="quality_report.failure_reasons",
+            maximum=_MAX_METRICS * _MAX_SLICES,
+        ),
+        report_sha256=_expect_sha256(
+            payload["report_sha256"],
+            label="quality_report.report_sha256",
+        ),
+        runtime_authority_token=None,
     )
-    if manifest["schema_version"] != P6_G04A_RUN_MANIFEST_SCHEMA:
-        raise BenchmarkAuthorityValidationError("run manifest schema_version is invalid")
-    manifest_digest = _expect_sha256(
-        manifest["run_manifest_sha256"],
-        label="run_manifest.run_manifest_sha256",
+    nonclaims = _expect_string_tuple(
+        payload["nonclaims"],
+        label="quality_report.nonclaims",
+        maximum=64,
+        identifiers=True,
     )
-    manifest_identity = {
-        key: value for key, value in manifest.items() if key != "run_manifest_sha256"
-    }
-    if manifest_digest != _sha256_payload(manifest_identity):
-        raise BenchmarkAuthorityValidationError("run manifest content seal is invalid")
-    if manifest["observation_kind"] != "observed_runtime":
+    if nonclaims != _NONCLAIMS:
+        raise BenchmarkAuthorityValidationError("quality report nonclaims drifted")
+    if report.report_sha256 != _sha256_payload(report.payload_without_hash()):
+        raise BenchmarkAuthorityValidationError("quality report content seal is invalid")
+    if report.run_manifest.observation_kind != "observed_runtime":
         raise BenchmarkAuthorityValidationError(
             "fixture, simulated, or imported report cannot claim observed-runtime authority"
         )
+    return report
+
+
+def validate_quality_report_payload_v1(
+    payload: Mapping[str, object],
+    *,
+    metric_registry: BenchmarkMetricRegistryV1,
+    threshold_set: BenchmarkThresholdSetV1,
+) -> None:
+    report = _parse_quality_report_payload(payload)
+    _validate_report_consistency(
+        report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
 
 
 def write_benchmark_authority_artifacts_v1(
@@ -2026,7 +3151,10 @@ def write_benchmark_authority_artifacts_v1(
     output_dir: Path,
     report: BenchmarkQualityReportV1,
     decision: BenchmarkReleaseDecisionV1,
+    metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
+    expected_code_sha: str,
+    expected_dependency_lock_sha256: str,
     comparison: BenchmarkComparisonReportV1 | None = None,
 ) -> tuple[Path, ...]:
     if output_dir.is_symlink():
@@ -2034,16 +3162,39 @@ def write_benchmark_authority_artifacts_v1(
     output_dir.mkdir(parents=True, exist_ok=True)
     if not output_dir.is_dir():
         raise BenchmarkAuthorityValidationError("benchmark output_dir must be a directory")
-    validate_quality_report_payload_v1(report.to_payload())
+    if any(output_dir.iterdir()):
+        raise BenchmarkAuthorityValidationError(
+            "benchmark output_dir must be empty to reject stale authority artifacts"
+        )
+    validate_quality_report_payload_v1(
+        report.to_payload(),
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
     if decision.report_sha256 != report.report_sha256:
         raise BenchmarkAuthorityValidationError("release decision references another report")
+    expected_decision = build_benchmark_release_decision_v1(
+        report=report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+        expected_code_sha=expected_code_sha,
+        expected_dependency_lock_sha256=expected_dependency_lock_sha256,
+    )
+    if decision != expected_decision:
+        raise BenchmarkAuthorityValidationError(
+            "release decision is not the runner-derived current-source decision"
+        )
     if (
         decision.threshold_set_id != threshold_set.threshold_set_id
         or decision.threshold_revision != threshold_set.revision
         or decision.threshold_set_sha256 != threshold_set.threshold_set_sha256
     ):
         raise BenchmarkAuthorityValidationError("release decision references another threshold set")
-    _validate_report_consistency(report, threshold_set=threshold_set)
+    _validate_report_consistency(
+        report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
     payloads: list[tuple[str, object]] = [
         ("benchmark_run_manifest.json", report.run_manifest.to_payload()),
         ("benchmark_quality_report.json", report.to_payload()),
@@ -2069,11 +3220,19 @@ def write_benchmark_authority_artifacts_v1(
     paths: list[Path] = []
     for filename, payload in payloads:
         target = output_dir / filename
-        if target.exists():
+        try:
+            with target.open("xb") as stream:
+                stream.write(_canonical_json_bytes(payload))
+                stream.flush()
+                os.fsync(stream.fileno())
+        except FileExistsError as exc:
             raise BenchmarkAuthorityValidationError(
                 f"benchmark authority artifact already exists: {filename}"
-            )
-        target.write_bytes(_canonical_json_bytes(payload))
+            ) from exc
+        except OSError as exc:
+            raise BenchmarkAuthorityValidationError(
+                f"benchmark authority artifact cannot be written: {filename}"
+            ) from exc
         paths.append(target)
     return tuple(paths)
 
@@ -2183,8 +3342,6 @@ def framework_selftest_executor_v1(
                 value=0.0,
             ),
         ),
-        latency_ms=10.0,
-        peak_memory_mb=1.0,
         artifact_size_bytes=result_size + evidence_size,
         output_refs=(result_ref,),
         evidence_refs=(evidence_ref,),
@@ -2192,13 +3349,7 @@ def framework_selftest_executor_v1(
 
 
 def build_framework_selftest_source_identity_v1() -> BenchmarkSourceIdentityV1:
-    return BenchmarkSourceIdentityV1(
-        code_sha="1" * 64,
-        dependency_lock_sha256="2" * 64,
-        dirty_worktree_policy="require_clean",
-        dirty_worktree_state="clean",
-        dirty_worktree_sha256=None,
-    )
+    return build_repository_source_identity_v1()
 
 
 __all__ = [
@@ -2228,6 +3379,7 @@ __all__ = [
     "build_benchmark_comparison_report_v1",
     "build_benchmark_release_decision_v1",
     "build_framework_selftest_source_identity_v1",
+    "build_repository_source_identity_v1",
     "framework_selftest_cases_v1",
     "framework_selftest_corpus_v1",
     "framework_selftest_executor_v1",

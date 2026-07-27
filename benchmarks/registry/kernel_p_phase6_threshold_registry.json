@@ -14,7 +14,7 @@
       "case_set_sha256": "36797ee288594d9623fde2e5a9ab92e120eabf5a5e707adee0635660a30e11b3",
       "change_reason": "Bootstrap frozen framework-conformance thresholds before the G04A observed-runtime self-test.",
       "evaluation_role": "fixture",
-      "frozen_before_code_sha": "3179d7269fe3368da1ca8e1d4ad68c4b9bfd847c",
+      "frozen_before_code_sha": "006a9d9f4f924e37e49408325b9eb9e651b7a6f5",
       "historical_distribution_ref": "framework-selftest/bootstrap-distribution-v1",
       "max_failed_cases": 0,
       "max_oom_cases": 0,
@@ -72,7 +72,7 @@
       ],
       "status": "frozen",
       "threshold_set_id": "p6-g04a-framework-conformance-v1",
-      "threshold_set_sha256": "6d5172dc2be6c642ab022a46ba29027d03f198a57034804303739e205af99509"
+      "threshold_set_sha256": "8cb5e2cd9f4a751400829cfb372629f57fdd7d30b8fa5c0a5bab76a13724678d"
     }
   ]
 }

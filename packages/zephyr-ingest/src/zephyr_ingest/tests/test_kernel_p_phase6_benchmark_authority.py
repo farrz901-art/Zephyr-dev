@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -58,9 +59,10 @@ def _run(
     cases: tuple[BenchmarkCaseRefV1, ...] | None = None,
     runtime_profile: BenchmarkRuntimeProfileV1 | None = None,
     source_identity: BenchmarkSourceIdentityV1 | None = None,
+    threshold_set: BenchmarkThresholdSetV1 | None = None,
 ) -> BenchmarkQualityReportV1:
     metrics = load_metric_registry_v1()
-    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
+    selected_threshold = threshold_set or load_threshold_registry_v1(metric_registry=metrics)[0]
     return run_observed_benchmark_v1(
         benchmark_id="p6-g04a-framework-selftest",
         run_id="deterministic-selftest",
@@ -69,16 +71,18 @@ def _run(
         cases=cases or framework_selftest_cases_v1(),
         runtime_profile=runtime_profile or framework_selftest_runtime_profile_v1(),
         metric_registry=metrics,
-        threshold_set=threshold_set,
+        threshold_set=selected_threshold,
         executor=executor,
         artifact_root=tmp_path / run_name,
     )
 
 
 def _decision(report: BenchmarkQualityReportV1):
+    metrics = load_metric_registry_v1()
     return build_benchmark_release_decision_v1(
         report=report,
-        threshold_set=_threshold_set(),
+        metric_registry=metrics,
+        threshold_set=load_threshold_registry_v1(metric_registry=metrics)[0],
         expected_code_sha=report.run_manifest.source_identity.code_sha,
         expected_dependency_lock_sha256=(
             report.run_manifest.source_identity.dependency_lock_sha256
@@ -121,8 +125,9 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
     first_decision = _decision(first)
     second_decision = _decision(second)
 
-    assert first.to_payload() == second.to_payload()
-    assert first.report_sha256 == second.report_sha256
+    assert first.run_manifest.artifact_bindings == second.run_manifest.artifact_bindings
+    assert first.slice_results == second.slice_results
+    assert first.threshold_evaluations == second.threshold_evaluations
     assert first.threshold_passed is True
     assert first_decision.status == second_decision.status == "pass"
     assert first_decision.release_blocking is True
@@ -148,7 +153,13 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
     )
     assert ratio.macro_value == ratio.micro_value == 1.0
     assert ratio.numerator_sum == ratio.denominator_sum == 2.0
-    validate_quality_report_payload_v1(first.to_payload())
+    metrics = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
+    validate_quality_report_payload_v1(
+        first.to_payload(),
+        metric_registry=metrics,
+        threshold_set=threshold_set,
+    )
 
     comparison = build_benchmark_comparison_report_v1(
         baseline=first,
@@ -160,7 +171,10 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
         output_dir=tmp_path / "authority",
         report=first,
         decision=first_decision,
-        threshold_set=_threshold_set(),
+        metric_registry=metrics,
+        threshold_set=threshold_set,
+        expected_code_sha=first.run_manifest.source_identity.code_sha,
+        expected_dependency_lock_sha256=(first.run_manifest.source_identity.dependency_lock_sha256),
         comparison=comparison,
     )
     assert [path.name for path in written] == [
@@ -169,6 +183,36 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
         "benchmark_release_decision.json",
         "benchmark_comparison_report.json",
     ]
+
+
+def test_writer_rejects_resealed_forged_release_decision(tmp_path: Path) -> None:
+    report = _run(tmp_path, run_name="forged-decision")
+    decision = _decision(report)
+    forged_seed = replace(
+        decision,
+        status="fail",
+        failure_reasons=("attacker supplied decision",),
+        decision_sha256="0" * 64,
+    )
+    forged = replace(
+        forged_seed,
+        decision_sha256=_canonical_sha256(forged_seed.payload_without_hash()),
+    )
+    metrics = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="runner-derived"):
+        write_benchmark_authority_artifacts_v1(
+            output_dir=tmp_path / "forged-authority",
+            report=report,
+            decision=forged,
+            metric_registry=metrics,
+            threshold_set=threshold_set,
+            expected_code_sha=report.run_manifest.source_identity.code_sha,
+            expected_dependency_lock_sha256=(
+                report.run_manifest.source_identity.dependency_lock_sha256
+            ),
+        )
 
 
 @pytest.mark.parametrize(
@@ -291,6 +335,7 @@ def test_metric_omission_profile_spoof_and_stale_thresholds_fail_closed(
     current_report = _run(tmp_path, run_name="stale-source")
     stale_decision = build_benchmark_release_decision_v1(
         report=current_report,
+        metric_registry=load_metric_registry_v1(),
         threshold_set=_threshold_set(),
         expected_code_sha="3" * 64,
         expected_dependency_lock_sha256="4" * 64,
@@ -362,8 +407,14 @@ def test_report_tamper_and_imported_report_cannot_gain_runtime_authority(
     report = _run(tmp_path, run_name="report")
     payload = report.to_payload()
     payload["processed_count"] = 0
+    metrics = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
     with pytest.raises(BenchmarkAuthorityValidationError, match="content seal"):
-        validate_quality_report_payload_v1(payload)
+        validate_quality_report_payload_v1(
+            payload,
+            metric_registry=metrics,
+            threshold_set=threshold_set,
+        )
 
     imported_manifest = report.run_manifest.to_payload()
     imported_manifest["observation_kind"] = "imported"
@@ -376,7 +427,11 @@ def test_report_tamper_and_imported_report_cannot_gain_runtime_authority(
         {key: value for key, value in imported_payload.items() if key != "report_sha256"}
     )
     with pytest.raises(BenchmarkAuthorityValidationError, match="cannot claim"):
-        validate_quality_report_payload_v1(imported_payload)
+        validate_quality_report_payload_v1(
+            imported_payload,
+            metric_registry=metrics,
+            threshold_set=threshold_set,
+        )
 
     imported_report = replace(
         report,
@@ -414,7 +469,149 @@ def test_threshold_downgrade_and_unknown_report_fields_are_rejected(
     report_payload = report.to_payload()
     report_payload["unexpected"] = True
     with pytest.raises(BenchmarkAuthorityValidationError, match="keys are invalid"):
-        validate_quality_report_payload_v1(report_payload)
+        metrics = load_metric_registry_v1()
+        validate_quality_report_payload_v1(
+            report_payload,
+            metric_registry=metrics,
+            threshold_set=load_threshold_registry_v1(metric_registry=metrics)[0],
+        )
+
+
+def test_resealed_threshold_downgrade_lacks_historical_freeze_authority(
+    tmp_path: Path,
+) -> None:
+    registry_path = (
+        P6_G04A_REPOSITORY_ROOT
+        / "benchmarks"
+        / "registry"
+        / "kernel_p_phase6_threshold_registry.json"
+    )
+    parsed = cast("dict[str, object]", json.loads(registry_path.read_text(encoding="utf-8")))
+    threshold_sets = cast("list[object]", parsed["threshold_sets"])
+    threshold_payload = cast("dict[str, object]", threshold_sets[0])
+    rules = cast("list[object]", threshold_payload["rules"])
+    score_rule = cast("dict[str, object]", rules[2])
+    score_rule["value"] = 0.1
+    threshold_payload["threshold_set_sha256"] = _canonical_sha256(
+        {key: value for key, value in threshold_payload.items() if key != "threshold_set_sha256"}
+    )
+    downgraded_path = tmp_path / "resealed-thresholds.json"
+    downgraded_path.write_text(
+        json.dumps(parsed, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    metrics = load_metric_registry_v1()
+    downgraded = load_threshold_registry_v1(
+        path=downgraded_path,
+        metric_registry=metrics,
+    )[0]
+
+    def low_score_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        observed = framework_selftest_executor_v1(case, case_output_dir)
+        return replace(
+            observed,
+            metrics=tuple(
+                replace(metric, value=0.1) if metric.metric_id == "framework.score" else metric
+                for metric in observed.metrics
+            ),
+        )
+
+    report = _run(
+        tmp_path,
+        run_name="resealed-downgrade",
+        executor=low_score_executor,
+        threshold_set=downgraded,
+    )
+    decision = build_benchmark_release_decision_v1(
+        report=report,
+        metric_registry=metrics,
+        threshold_set=downgraded,
+        expected_code_sha=report.run_manifest.source_identity.code_sha,
+        expected_dependency_lock_sha256=(
+            report.run_manifest.source_identity.dependency_lock_sha256
+        ),
+    )
+
+    assert report.threshold_passed is True
+    assert decision.status == "fail"
+    assert any("historically frozen definition" in reason for reason in decision.failure_reasons)
+
+
+def test_resealed_case_metric_cannot_retain_runner_authority(tmp_path: Path) -> None:
+    report = _run(tmp_path, run_name="resealed-case")
+    first = report.case_results[0]
+    tampered_cases = (
+        replace(
+            first,
+            metrics=tuple(
+                replace(metric, value=0.0) if metric.metric_id == "framework.score" else metric
+                for metric in first.metrics
+            ),
+        ),
+        *report.case_results[1:],
+    )
+    seed = replace(report, case_results=tampered_cases, report_sha256="0" * 64)
+    tampered = replace(
+        seed,
+        report_sha256=_canonical_sha256(seed.payload_without_hash()),
+    )
+    decision = _decision(tampered)
+
+    assert decision.status == "fail"
+    assert any("seal-bound runner-owned" in reason for reason in decision.failure_reasons)
+    assert any("slice aggregates" in reason for reason in decision.failure_reasons)
+
+
+def test_later_case_cannot_mutate_an_already_bound_artifact(tmp_path: Path) -> None:
+    def mutating_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        if case.case_id == "case-difficult":
+            prior = case_output_dir.parent / "case-basic" / "result.json"
+            prior.write_text('{"tampered":true}\n', encoding="utf-8")
+        return framework_selftest_executor_v1(case, case_output_dir)
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="changed after"):
+        _run(tmp_path, run_name="artifact-mutation", executor=mutating_executor)
+
+
+def test_runner_owns_latency_and_python_peak_memory_observations(tmp_path: Path) -> None:
+    def delayed_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        time.sleep(0.01)
+        return framework_selftest_executor_v1(case, case_output_dir)
+
+    report = _run(tmp_path, run_name="runner-runtime", executor=delayed_executor)
+
+    assert report.total_latency_ms >= 20.0
+    assert all(result.latency_ms >= 10.0 for result in report.case_results)
+    assert report.peak_memory_mb > 0.0
+    assert _decision(report).status == "pass"
+
+
+def test_resealed_malformed_nested_payload_is_rejected(tmp_path: Path) -> None:
+    report = _run(tmp_path, run_name="nested-payload")
+    payload = report.to_payload()
+    payload["case_results"] = [{"attacker_controlled": True}]
+    payload["slice_results"] = "not-a-list"
+    payload["processed_count"] = 999
+    payload["report_sha256"] = _canonical_sha256(
+        {key: value for key, value in payload.items() if key != "report_sha256"}
+    )
+    metrics = load_metric_registry_v1()
+
+    with pytest.raises(BenchmarkAuthorityValidationError):
+        validate_quality_report_payload_v1(
+            payload,
+            metric_registry=metrics,
+            threshold_set=load_threshold_registry_v1(metric_registry=metrics)[0],
+        )
 
 
 def test_cli_check_is_offline_and_reports_framework_only_authority() -> None:
