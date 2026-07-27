@@ -90,8 +90,6 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         report=report,
         metric_registry=metric_registry,
         threshold_set=threshold_set,
-        expected_code_sha=source_identity.code_sha,
-        expected_dependency_lock_sha256=source_identity.dependency_lock_sha256,
     )
     comparison = build_benchmark_comparison_report_v1(
         baseline=report,
@@ -103,9 +101,9 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         decision=decision,
         metric_registry=metric_registry,
         threshold_set=threshold_set,
-        expected_code_sha=source_identity.code_sha,
-        expected_dependency_lock_sha256=source_identity.dependency_lock_sha256,
         comparison=comparison,
+        comparison_baseline=report,
+        comparison_candidate=report,
     )
     return {
         **_summary(),

@@ -17,6 +17,8 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     BenchmarkAuthorityValidationError,
     BenchmarkCaseObservationV1,
     BenchmarkCaseRefV1,
+    BenchmarkCorpusRefV1,
+    BenchmarkMetricRegistryV1,
     BenchmarkQualityReportV1,
     BenchmarkRuntimeProfileV1,
     BenchmarkSourceIdentityV1,
@@ -59,15 +61,17 @@ def _run(
     cases: tuple[BenchmarkCaseRefV1, ...] | None = None,
     runtime_profile: BenchmarkRuntimeProfileV1 | None = None,
     source_identity: BenchmarkSourceIdentityV1 | None = None,
+    corpus_refs: tuple[BenchmarkCorpusRefV1, ...] | None = None,
+    metric_registry: BenchmarkMetricRegistryV1 | None = None,
     threshold_set: BenchmarkThresholdSetV1 | None = None,
 ) -> BenchmarkQualityReportV1:
-    metrics = load_metric_registry_v1()
+    metrics = metric_registry or load_metric_registry_v1()
     selected_threshold = threshold_set or load_threshold_registry_v1(metric_registry=metrics)[0]
     return run_observed_benchmark_v1(
         benchmark_id="p6-g04a-framework-selftest",
         run_id="deterministic-selftest",
         source_identity=source_identity or build_framework_selftest_source_identity_v1(),
-        corpus_refs=(framework_selftest_corpus_v1(),),
+        corpus_refs=corpus_refs or (framework_selftest_corpus_v1(),),
         cases=cases or framework_selftest_cases_v1(),
         runtime_profile=runtime_profile or framework_selftest_runtime_profile_v1(),
         metric_registry=metrics,
@@ -83,10 +87,6 @@ def _decision(report: BenchmarkQualityReportV1):
         report=report,
         metric_registry=metrics,
         threshold_set=load_threshold_registry_v1(metric_registry=metrics)[0],
-        expected_code_sha=report.run_manifest.source_identity.code_sha,
-        expected_dependency_lock_sha256=(
-            report.run_manifest.source_identity.dependency_lock_sha256
-        ),
     )
 
 
@@ -173,9 +173,9 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
         decision=first_decision,
         metric_registry=metrics,
         threshold_set=threshold_set,
-        expected_code_sha=first.run_manifest.source_identity.code_sha,
-        expected_dependency_lock_sha256=(first.run_manifest.source_identity.dependency_lock_sha256),
         comparison=comparison,
+        comparison_baseline=first,
+        comparison_candidate=second,
     )
     assert [path.name for path in written] == [
         "benchmark_run_manifest.json",
@@ -208,10 +208,156 @@ def test_writer_rejects_resealed_forged_release_decision(tmp_path: Path) -> None
             decision=forged,
             metric_registry=metrics,
             threshold_set=threshold_set,
-            expected_code_sha=report.run_manifest.source_identity.code_sha,
-            expected_dependency_lock_sha256=(
-                report.run_manifest.source_identity.dependency_lock_sha256
+        )
+
+
+def test_equal_imported_report_clone_lacks_runner_object_authority(tmp_path: Path) -> None:
+    report = _run(tmp_path, run_name="imported-clone")
+    imported_clone = replace(report)
+
+    assert imported_clone == report
+    decision = _decision(imported_clone)
+    assert decision.status == "fail"
+    assert any(
+        "runner-owned observed-runtime object authority" in reason
+        for reason in decision.failure_reasons
+    )
+
+
+def test_replaced_metric_registry_cannot_reuse_loader_hash_authority(
+    tmp_path: Path,
+) -> None:
+    metrics = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
+    forged_metrics = replace(
+        metrics,
+        metrics=tuple(
+            replace(metric, maximum_value=100.0)
+            if metric.metric_id == "framework.score"
+            else metric
+            for metric in metrics.metrics
+        ),
+    )
+
+    def out_of_range_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        observed = framework_selftest_executor_v1(case, case_output_dir)
+        return replace(
+            observed,
+            metrics=tuple(
+                replace(metric, value=10.0) if metric.metric_id == "framework.score" else metric
+                for metric in observed.metrics
             ),
+        )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="loader-owned"):
+        _run(
+            tmp_path,
+            run_name="forged-metric-registry",
+            executor=out_of_range_executor,
+            metric_registry=forged_metrics,
+            threshold_set=threshold_set,
+        )
+
+
+def test_corpus_identity_must_match_canonical_authority(tmp_path: Path) -> None:
+    drifted_corpus = replace(
+        framework_selftest_corpus_v1(),
+        revision_or_release="9.9.9",
+        file_manifest_sha256="f" * 64,
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="canonical corpus"):
+        _run(
+            tmp_path,
+            run_name="drifted-corpus",
+            corpus_refs=(drifted_corpus,),
+        )
+
+
+def test_caller_self_attested_stale_code_sha_is_rejected(tmp_path: Path) -> None:
+    stale_code_sha = subprocess.run(
+        ("git", "rev-parse", "HEAD^"),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    stale_source = replace(
+        build_framework_selftest_source_identity_v1(),
+        code_sha=stale_code_sha,
+    )
+    report = _run(
+        tmp_path,
+        run_name="self-attested-stale-source",
+        source_identity=stale_source,
+    )
+
+    decision = _decision(report)
+    assert decision.status == "fail"
+    assert any("current repository state" in reason for reason in decision.failure_reasons)
+
+
+def test_post_report_artifact_mutation_blocks_decision_and_writer(tmp_path: Path) -> None:
+    report = _run(tmp_path, run_name="post-report-mutation")
+    passing_decision = _decision(report)
+    assert passing_decision.status == "pass"
+    artifact_root = report.observed_artifact_root
+    assert artifact_root is not None
+    (artifact_root / "cases" / "case-basic" / "result.json").write_text(
+        '{"mutated_after_report":true}\n',
+        encoding="utf-8",
+    )
+
+    failed_decision = _decision(report)
+    assert failed_decision.status == "fail"
+    assert any("changed after report" in reason for reason in failed_decision.failure_reasons)
+    metrics = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
+    with pytest.raises(BenchmarkAuthorityValidationError, match="changed after report"):
+        write_benchmark_authority_artifacts_v1(
+            output_dir=tmp_path / "post-mutation-authority",
+            report=report,
+            decision=passing_decision,
+            metric_registry=metrics,
+            threshold_set=threshold_set,
+        )
+
+
+def test_writer_recomputes_comparison_from_both_authoritative_reports(
+    tmp_path: Path,
+) -> None:
+    baseline = _run(tmp_path, run_name="comparison-baseline")
+    candidate = _run(tmp_path, run_name="comparison-candidate")
+    decision = _decision(baseline)
+    comparison = build_benchmark_comparison_report_v1(
+        baseline=baseline,
+        candidate=candidate,
+    )
+    forged_seed = replace(
+        comparison,
+        metric_deltas=(("framework.score", 999.0),),
+        comparison_sha256="0" * 64,
+    )
+    forged = replace(
+        forged_seed,
+        comparison_sha256=_canonical_sha256(forged_seed.payload_without_hash()),
+    )
+    metrics = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metrics)[0]
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="not derived"):
+        write_benchmark_authority_artifacts_v1(
+            output_dir=tmp_path / "forged-comparison-authority",
+            report=baseline,
+            decision=decision,
+            metric_registry=metrics,
+            threshold_set=threshold_set,
+            comparison=forged,
+            comparison_baseline=baseline,
+            comparison_candidate=candidate,
         )
 
 
@@ -332,17 +478,18 @@ def test_metric_omission_profile_spoof_and_stale_thresholds_fail_closed(
     assert _decision(report).status == "fail"
     assert any("not frozen before" in reason for reason in _decision(report).failure_reasons)
 
-    current_report = _run(tmp_path, run_name="stale-source")
-    stale_decision = build_benchmark_release_decision_v1(
-        report=current_report,
-        metric_registry=load_metric_registry_v1(),
-        threshold_set=_threshold_set(),
-        expected_code_sha="3" * 64,
-        expected_dependency_lock_sha256="4" * 64,
+    stale_source = replace(
+        build_framework_selftest_source_identity_v1(),
+        dependency_lock_sha256="4" * 64,
     )
+    current_report = _run(
+        tmp_path,
+        run_name="stale-source",
+        source_identity=stale_source,
+    )
+    stale_decision = _decision(current_report)
     assert stale_decision.status == "fail"
-    assert any("stale code SHA" in reason for reason in stale_decision.failure_reasons)
-    assert any("dependency lock" in reason for reason in stale_decision.failure_reasons)
+    assert any("current repository state" in reason for reason in stale_decision.failure_reasons)
 
 
 @pytest.mark.parametrize(
@@ -436,7 +583,7 @@ def test_report_tamper_and_imported_report_cannot_gain_runtime_authority(
     imported_report = replace(
         report,
         run_manifest=replace(report.run_manifest, observation_kind="imported"),
-        runtime_authority_token=None,
+        observed_artifact_root=report.observed_artifact_root,
     )
     assert _decision(imported_report).status == "fail"
 
@@ -529,10 +676,6 @@ def test_resealed_threshold_downgrade_lacks_historical_freeze_authority(
         report=report,
         metric_registry=metrics,
         threshold_set=downgraded,
-        expected_code_sha=report.run_manifest.source_identity.code_sha,
-        expected_dependency_lock_sha256=(
-            report.run_manifest.source_identity.dependency_lock_sha256
-        ),
     )
 
     assert report.threshold_passed is True
@@ -561,7 +704,9 @@ def test_resealed_case_metric_cannot_retain_runner_authority(tmp_path: Path) -> 
     decision = _decision(tampered)
 
     assert decision.status == "fail"
-    assert any("seal-bound runner-owned" in reason for reason in decision.failure_reasons)
+    assert any(
+        "runner-owned observed-runtime object" in reason for reason in decision.failure_reasons
+    )
     assert any("slice aggregates" in reason for reason in decision.failure_reasons)
 
 

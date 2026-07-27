@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from threading import Lock
 from typing import Final, Literal, cast
+from weakref import WeakValueDictionary
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
@@ -73,12 +74,6 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
 
 class BenchmarkAuthorityValidationError(ValueError):
     """Raised when benchmark authority facts are incomplete, unsafe, or inconsistent."""
-
-
-@dataclass(frozen=True, slots=True)
-class _ObservedRuntimeAuthority:
-    report_sha256: str
-    run_manifest_sha256: str
 
 
 def _canonical_json_bytes(value: object) -> bytes:
@@ -679,13 +674,31 @@ class BenchmarkMetricDefinitionV1:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class BenchmarkMetricRegistryV1:
     registry_id: str
     revision: str
     metrics: tuple[BenchmarkMetricDefinitionV1, ...]
     nonclaims: tuple[str, ...]
     registry_sha256: str
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.registry_id, label="metric_registry.registry_id")
+        _validate_version(self.revision, label="metric_registry.revision")
+        metric_ids = tuple(metric.metric_id for metric in self.metrics)
+        if (
+            not metric_ids
+            or metric_ids != tuple(sorted(metric_ids))
+            or len(metric_ids) != len(set(metric_ids))
+        ):
+            raise BenchmarkAuthorityValidationError(
+                "metric registry metrics must be non-empty, unique, and deterministically ordered"
+            )
+        if not self.nonclaims or len(self.nonclaims) != len(set(self.nonclaims)):
+            raise BenchmarkAuthorityValidationError(
+                "metric registry nonclaims must be non-empty and unique"
+            )
+        _validate_sha256(self.registry_sha256, label="metric_registry.registry_sha256")
 
     def by_id(self, metric_id: str) -> BenchmarkMetricDefinitionV1:
         for metric in self.metrics:
@@ -1126,7 +1139,7 @@ class BenchmarkThresholdEvaluationV1:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class BenchmarkQualityReportV1:
     run_manifest: BenchmarkRunManifestV1
     case_results: tuple[BenchmarkCaseResultV1, ...]
@@ -1145,7 +1158,7 @@ class BenchmarkQualityReportV1:
     threshold_passed: bool
     failure_reasons: tuple[str, ...]
     report_sha256: str
-    runtime_authority_token: _ObservedRuntimeAuthority | None = field(
+    observed_artifact_root: Path | None = field(
         default=None,
         repr=False,
         compare=False,
@@ -1326,6 +1339,40 @@ class BenchmarkReleaseDecisionV1:
         return {**self.payload_without_hash(), "decision_sha256": self.decision_sha256}
 
 
+_LOADED_METRIC_REGISTRIES: WeakValueDictionary[int, BenchmarkMetricRegistryV1] = (
+    WeakValueDictionary()
+)
+_RUNNER_OBSERVED_REPORTS: WeakValueDictionary[int, BenchmarkQualityReportV1] = WeakValueDictionary()
+
+
+def _register_loaded_metric_registry(
+    metric_registry: BenchmarkMetricRegistryV1,
+) -> BenchmarkMetricRegistryV1:
+    _LOADED_METRIC_REGISTRIES[id(metric_registry)] = metric_registry
+    return metric_registry
+
+
+def _require_loaded_metric_registry(metric_registry: BenchmarkMetricRegistryV1) -> None:
+    if _LOADED_METRIC_REGISTRIES.get(id(metric_registry)) is not metric_registry:
+        raise BenchmarkAuthorityValidationError(
+            "metric registry lacks loader-owned source authority"
+        )
+
+
+def _register_runner_observed_report(
+    report: BenchmarkQualityReportV1,
+) -> BenchmarkQualityReportV1:
+    _RUNNER_OBSERVED_REPORTS[id(report)] = report
+    return report
+
+
+def _require_runner_observed_report(report: BenchmarkQualityReportV1) -> None:
+    if _RUNNER_OBSERVED_REPORTS.get(id(report)) is not report:
+        raise BenchmarkAuthorityValidationError(
+            "report lacks runner-owned observed-runtime object authority"
+        )
+
+
 BenchmarkCaseExecutor = Callable[[BenchmarkCaseRefV1, Path], BenchmarkCaseObservationV1]
 
 
@@ -1427,12 +1474,17 @@ def load_metric_registry_v1(
         maximum=64,
         identifiers=True,
     )
-    return BenchmarkMetricRegistryV1(
-        registry_id=_expect_identifier(payload["registry_id"], label="metric registry.registry_id"),
-        revision=_expect_version(payload["revision"], label="metric registry.revision"),
-        metrics=metrics,
-        nonclaims=nonclaims,
-        registry_sha256=hashlib.sha256(raw).hexdigest(),
+    return _register_loaded_metric_registry(
+        BenchmarkMetricRegistryV1(
+            registry_id=_expect_identifier(
+                payload["registry_id"],
+                label="metric registry.registry_id",
+            ),
+            revision=_expect_version(payload["revision"], label="metric registry.revision"),
+            metrics=metrics,
+            nonclaims=nonclaims,
+            registry_sha256=hashlib.sha256(raw).hexdigest(),
+        )
     )
 
 
@@ -1599,6 +1651,7 @@ def load_threshold_registry_v1(
     path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
     metric_registry: BenchmarkMetricRegistryV1,
 ) -> tuple[BenchmarkThresholdSetV1, ...]:
+    _require_loaded_metric_registry(metric_registry)
     payload, _ = _read_json_object(path, label="benchmark threshold registry")
     _expect_exact_keys(
         payload,
@@ -1720,6 +1773,16 @@ def benchmark_case_set_sha256_v1(cases: Sequence[BenchmarkCaseRefV1]) -> str:
     return _sha256_payload([case.to_payload() for case in ordered])
 
 
+def _canonical_corpus_authority_v1() -> dict[str, BenchmarkCorpusRefV1]:
+    refs = (*load_data01_corpus_refs_v1(), framework_selftest_corpus_v1())
+    by_id = {ref.dataset_id: ref for ref in refs}
+    if len(by_id) != len(refs):
+        raise BenchmarkAuthorityValidationError(
+            "canonical corpus authority contains duplicate dataset IDs"
+        )
+    return by_id
+
+
 def _validate_run_inputs(
     *,
     corpus_refs: Sequence[BenchmarkCorpusRefV1],
@@ -1728,6 +1791,13 @@ def _validate_run_inputs(
     metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
 ) -> None:
+    _require_loaded_metric_registry(metric_registry)
+    canonical_corpora = _canonical_corpus_authority_v1()
+    for corpus in corpus_refs:
+        if canonical_corpora.get(corpus.dataset_id) != corpus:
+            raise BenchmarkAuthorityValidationError(
+                f"corpus {corpus.dataset_id} drifted from canonical corpus authority"
+            )
     corpus_ids = {corpus.dataset_id for corpus in corpus_refs}
     if not corpus_ids:
         raise BenchmarkAuthorityValidationError("benchmark corpus refs cannot be empty")
@@ -1737,6 +1807,13 @@ def _validate_run_inputs(
         if case.corpus_id not in corpus_ids:
             raise BenchmarkAuthorityValidationError(
                 f"case {case.case_id} references unknown corpus {case.corpus_id}"
+            )
+        selected_corpus = next(
+            corpus for corpus in corpus_refs if corpus.dataset_id == case.corpus_id
+        )
+        if case.corpus_split not in selected_corpus.splits:
+            raise BenchmarkAuthorityValidationError(
+                f"case {case.case_id} references an unauthorized corpus split"
             )
         if case.evaluation_role != threshold_set.evaluation_role:
             raise BenchmarkAuthorityValidationError(
@@ -2144,16 +2221,15 @@ def run_observed_benchmark_v1(
         threshold_passed=not failure_reasons,
         failure_reasons=tuple(failure_reasons),
         report_sha256="0" * 64,
-        runtime_authority_token=None,
+        observed_artifact_root=None,
     )
     report_sha256 = _sha256_payload(report_seed.payload_without_hash())
-    return replace(
-        report_seed,
-        report_sha256=report_sha256,
-        runtime_authority_token=_ObservedRuntimeAuthority(
+    return _register_runner_observed_report(
+        replace(
+            report_seed,
             report_sha256=report_sha256,
-            run_manifest_sha256=run_manifest.run_manifest_sha256,
-        ),
+            observed_artifact_root=resolved_artifact_root,
+        )
     )
 
 
@@ -2303,19 +2379,85 @@ def _validate_report_consistency(
         )
 
 
+def _validate_report_artifact_root(report: BenchmarkQualityReportV1) -> None:
+    artifact_root = report.observed_artifact_root
+    if artifact_root is None:
+        raise BenchmarkAuthorityValidationError("report lacks runner-owned artifact-root authority")
+    if artifact_root.is_symlink() or not artifact_root.is_dir():
+        raise BenchmarkAuthorityValidationError(
+            "runner-owned artifact root is missing, not a directory, or a symlink"
+        )
+    try:
+        resolved_root = artifact_root.resolve(strict=True)
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "runner-owned artifact root cannot be resolved"
+        ) from exc
+    entries = tuple(resolved_root.rglob("*"))
+    if any(entry.is_symlink() for entry in entries):
+        raise BenchmarkAuthorityValidationError("runner-owned artifact root contains a symlink")
+    if any(not entry.is_dir() and not entry.is_file() for entry in entries):
+        raise BenchmarkAuthorityValidationError(
+            "runner-owned artifact root contains an unsupported filesystem entry"
+        )
+    actual_refs = tuple(
+        sorted(entry.relative_to(resolved_root).as_posix() for entry in entries if entry.is_file())
+    )
+    if actual_refs != report.run_manifest.artifact_refs:
+        raise BenchmarkAuthorityValidationError(
+            "runner-owned artifact root drifted from registered artifact refs"
+        )
+    rebound = tuple(
+        sorted(
+            (
+                _bind_observed_artifact(
+                    artifact_root=resolved_root,
+                    relative_path=relative_path,
+                    artifact_class=cast("ArtifactEvidenceClass", artifact_class),
+                    case_id=result.case_ref.case_id,
+                )
+                for result in report.case_results
+                for artifact_class, refs in (
+                    ("output", result.output_refs),
+                    ("evidence", result.evidence_refs),
+                )
+                for relative_path in refs
+            ),
+            key=lambda binding: binding.relative_path,
+        )
+    )
+    if rebound != report.run_manifest.artifact_bindings:
+        raise BenchmarkAuthorityValidationError(
+            "runner-owned artifacts changed after report construction"
+        )
+
+
+def _validate_observed_report_authority(
+    report: BenchmarkQualityReportV1,
+    *,
+    metric_registry: BenchmarkMetricRegistryV1,
+    threshold_set: BenchmarkThresholdSetV1,
+) -> None:
+    _require_runner_observed_report(report)
+    _validate_report_consistency(
+        report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
+    current_source_identity = build_repository_source_identity_v1()
+    if report.run_manifest.source_identity != current_source_identity:
+        raise BenchmarkAuthorityValidationError(
+            "report source identity drifted from the current repository state"
+        )
+    _validate_report_artifact_root(report)
+
+
 def build_benchmark_release_decision_v1(
     *,
     report: BenchmarkQualityReportV1,
     metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
-    expected_code_sha: str,
-    expected_dependency_lock_sha256: str,
 ) -> BenchmarkReleaseDecisionV1:
-    _validate_git_object_id(expected_code_sha, label="expected_code_sha")
-    _validate_sha256(
-        expected_dependency_lock_sha256,
-        label="expected_dependency_lock_sha256",
-    )
     failures = list(report.failure_reasons)
     try:
         _validate_report_consistency(
@@ -2325,13 +2467,21 @@ def build_benchmark_release_decision_v1(
         )
     except BenchmarkAuthorityValidationError as exc:
         failures.append(str(exc))
-    runtime_authority = report.runtime_authority_token
-    if (
-        runtime_authority is None
-        or runtime_authority.report_sha256 != report.report_sha256
-        or runtime_authority.run_manifest_sha256 != report.run_manifest.run_manifest_sha256
-    ):
-        failures.append("report lacks seal-bound runner-owned observed-runtime authority")
+    try:
+        _require_runner_observed_report(report)
+    except BenchmarkAuthorityValidationError as exc:
+        failures.append(str(exc))
+    try:
+        if report.run_manifest.source_identity != build_repository_source_identity_v1():
+            raise BenchmarkAuthorityValidationError(
+                "report source identity drifted from the current repository state"
+            )
+    except BenchmarkAuthorityValidationError as exc:
+        failures.append(str(exc))
+    try:
+        _validate_report_artifact_root(report)
+    except BenchmarkAuthorityValidationError as exc:
+        failures.append(str(exc))
     if report.run_manifest.observation_kind != "observed_runtime":
         failures.append("imported, fixture, or simulated report is not release eligible")
     if report.report_sha256 != _sha256_payload(report.payload_without_hash()):
@@ -2349,8 +2499,6 @@ def build_benchmark_release_decision_v1(
         failures.append("threshold set identity changed after benchmark execution")
     if report.run_manifest.metric_registry_sha256 != threshold_set.metric_registry_sha256:
         failures.append("metric registry changed after benchmark execution")
-    if report.run_manifest.source_identity.code_sha != expected_code_sha:
-        failures.append("stale code SHA cannot provide current-source evidence")
     try:
         _validate_threshold_freeze_provenance(
             threshold_set=threshold_set,
@@ -2359,11 +2507,6 @@ def build_benchmark_release_decision_v1(
         )
     except BenchmarkAuthorityValidationError as exc:
         failures.append(str(exc))
-    if (
-        report.run_manifest.source_identity.dependency_lock_sha256
-        != expected_dependency_lock_sha256
-    ):
-        failures.append("dependency lock SHA drifted from benchmark evidence")
     if report.run_manifest.runtime_profile.sha256 != threshold_set.allowed_runtime_profile_sha256:
         failures.append("runtime/provider/model profile drifted from threshold authority")
     if threshold_set.authority_scope != "framework_conformance_only":
@@ -3113,7 +3256,7 @@ def _parse_quality_report_payload(payload: Mapping[str, object]) -> BenchmarkQua
             payload["report_sha256"],
             label="quality_report.report_sha256",
         ),
-        runtime_authority_token=None,
+        observed_artifact_root=None,
     )
     nonclaims = _expect_string_tuple(
         payload["nonclaims"],
@@ -3153,9 +3296,9 @@ def write_benchmark_authority_artifacts_v1(
     decision: BenchmarkReleaseDecisionV1,
     metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
-    expected_code_sha: str,
-    expected_dependency_lock_sha256: str,
     comparison: BenchmarkComparisonReportV1 | None = None,
+    comparison_baseline: BenchmarkQualityReportV1 | None = None,
+    comparison_candidate: BenchmarkQualityReportV1 | None = None,
 ) -> tuple[Path, ...]:
     if output_dir.is_symlink():
         raise BenchmarkAuthorityValidationError("benchmark output_dir cannot be a symlink")
@@ -3171,14 +3314,17 @@ def write_benchmark_authority_artifacts_v1(
         metric_registry=metric_registry,
         threshold_set=threshold_set,
     )
+    _validate_observed_report_authority(
+        report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
     if decision.report_sha256 != report.report_sha256:
         raise BenchmarkAuthorityValidationError("release decision references another report")
     expected_decision = build_benchmark_release_decision_v1(
         report=report,
         metric_registry=metric_registry,
         threshold_set=threshold_set,
-        expected_code_sha=expected_code_sha,
-        expected_dependency_lock_sha256=expected_dependency_lock_sha256,
     )
     if decision != expected_decision:
         raise BenchmarkAuthorityValidationError(
@@ -3201,18 +3347,37 @@ def write_benchmark_authority_artifacts_v1(
         ("benchmark_release_decision.json", decision.to_payload()),
     ]
     if comparison is not None:
-        if comparison.comparison_sha256 != _sha256_payload(comparison.payload_without_hash()):
+        if comparison_baseline is None or comparison_candidate is None:
             raise BenchmarkAuthorityValidationError(
-                "benchmark comparison report content seal is invalid"
+                "benchmark comparison requires both authoritative source reports"
             )
-        if (
-            comparison.baseline_report_sha256 != report.report_sha256
-            and comparison.candidate_report_sha256 != report.report_sha256
-        ):
+        _validate_observed_report_authority(
+            comparison_baseline,
+            metric_registry=metric_registry,
+            threshold_set=threshold_set,
+        )
+        _validate_observed_report_authority(
+            comparison_candidate,
+            metric_registry=metric_registry,
+            threshold_set=threshold_set,
+        )
+        expected_comparison = build_benchmark_comparison_report_v1(
+            baseline=comparison_baseline,
+            candidate=comparison_candidate,
+        )
+        if comparison != expected_comparison:
+            raise BenchmarkAuthorityValidationError(
+                "benchmark comparison is not derived from its authoritative reports"
+            )
+        if report not in (comparison_baseline, comparison_candidate):
             raise BenchmarkAuthorityValidationError(
                 "benchmark comparison does not reference the written report"
             )
         payloads.append(("benchmark_comparison_report.json", comparison.to_payload()))
+    elif comparison_baseline is not None or comparison_candidate is not None:
+        raise BenchmarkAuthorityValidationError(
+            "comparison source reports require a comparison artifact"
+        )
     if decision.decision_sha256 != _sha256_payload(decision.payload_without_hash()):
         raise BenchmarkAuthorityValidationError(
             "benchmark release decision content seal is invalid"
