@@ -1,0 +1,56 @@
+{
+  "metrics": [
+    {
+      "aggregation": "sum",
+      "description": "Count of generated artifacts that fail their declared contract or hash validation.",
+      "direction": "minimize",
+      "hard_gate": true,
+      "maximum_value": null,
+      "metric_id": "framework.artifact_invalid_count",
+      "minimum_value": 0.0,
+      "revision": "1",
+      "unit": "count"
+    },
+    {
+      "aggregation": "ratio",
+      "description": "Ratio of cases whose source, ground-truth, result, and evidence bindings remain intact.",
+      "direction": "maximize",
+      "hard_gate": true,
+      "maximum_value": 1.0,
+      "metric_id": "framework.case_integrity_rate",
+      "minimum_value": 0.0,
+      "revision": "1",
+      "unit": "rate"
+    },
+    {
+      "aggregation": "mean",
+      "description": "Framework-only deterministic scoring signal used to prove mandatory-slice release blocking.",
+      "direction": "maximize",
+      "hard_gate": false,
+      "maximum_value": 1.0,
+      "metric_id": "framework.score",
+      "minimum_value": 0.0,
+      "revision": "1",
+      "unit": "rate"
+    },
+    {
+      "aggregation": "sum",
+      "description": "Count of secret-like or absolute-path facts exposed by public-capable benchmark artifacts.",
+      "direction": "minimize",
+      "hard_gate": true,
+      "maximum_value": null,
+      "metric_id": "framework.secret_leak_count",
+      "minimum_value": 0.0,
+      "revision": "1",
+      "unit": "count"
+    }
+  ],
+  "nonclaims": [
+    "provider_quality_not_claimed",
+    "parser_quality_not_claimed",
+    "production_readiness_not_claimed"
+  ],
+  "registry_id": "kernel-p-phase6-metric-registry",
+  "revision": "1",
+  "schema_version": "kernel_p_phase6_benchmark_metric_registry_v1"
+}

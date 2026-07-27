@@ -1,0 +1,78 @@
+{
+  "nonclaims": [
+    "provider_quality_not_claimed",
+    "parser_quality_not_claimed",
+    "production_readiness_not_claimed"
+  ],
+  "registry_id": "kernel-p-phase6-threshold-registry",
+  "revision": "1",
+  "schema_version": "kernel_p_phase6_benchmark_threshold_registry_v1",
+  "threshold_sets": [
+    {
+      "allowed_runtime_profile_sha256": "825bced37749f35437387c93914149f57d0771a8f6fe03ecde8504d589d17426",
+      "authority_scope": "framework_conformance_only",
+      "case_set_sha256": "36797ee288594d9623fde2e5a9ab92e120eabf5a5e707adee0635660a30e11b3",
+      "change_reason": "Bootstrap frozen framework-conformance thresholds before the G04A observed-runtime self-test.",
+      "evaluation_role": "fixture",
+      "frozen_before_code_sha": "3179d7269fe3368da1ca8e1d4ad68c4b9bfd847c",
+      "historical_distribution_ref": "framework-selftest/bootstrap-distribution-v1",
+      "max_failed_cases": 0,
+      "max_oom_cases": 0,
+      "max_skipped_cases": 0,
+      "max_timeout_cases": 0,
+      "metric_registry_sha256": "6a947d7c40d3c1f28a3a87523504d6bc174a4b3b81e82bab0ff8a94bfab28b2c",
+      "nonclaims": [
+        "parser_quality_not_claimed",
+        "phase6_complete_not_claimed",
+        "production_readiness_not_claimed",
+        "provider_quality_not_claimed"
+      ],
+      "regression_impact": "Any failed integrity, secret-safety, mandatory-slice, or status cap blocks release; no provider quality is inferred.",
+      "revision": "1",
+      "rules": [
+        {
+          "hard_gate": true,
+          "mandatory_slices": [
+            "difficult",
+            "integrity"
+          ],
+          "metric_id": "framework.artifact_invalid_count",
+          "operator": "lte",
+          "value": 0.0
+        },
+        {
+          "hard_gate": true,
+          "mandatory_slices": [
+            "difficult",
+            "integrity"
+          ],
+          "metric_id": "framework.case_integrity_rate",
+          "operator": "gte",
+          "value": 1.0
+        },
+        {
+          "hard_gate": false,
+          "mandatory_slices": [
+            "difficult"
+          ],
+          "metric_id": "framework.score",
+          "operator": "gte",
+          "value": 0.85
+        },
+        {
+          "hard_gate": true,
+          "mandatory_slices": [
+            "difficult",
+            "integrity"
+          ],
+          "metric_id": "framework.secret_leak_count",
+          "operator": "lte",
+          "value": 0.0
+        }
+      ],
+      "status": "frozen",
+      "threshold_set_id": "p6-g04a-framework-conformance-v1",
+      "threshold_set_sha256": "6d5172dc2be6c642ab022a46ba29027d03f198a57034804303739e205af99509"
+    }
+  ]
+}
