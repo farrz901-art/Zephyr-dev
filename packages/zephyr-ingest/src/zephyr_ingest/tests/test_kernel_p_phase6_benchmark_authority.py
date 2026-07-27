@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import FunctionType
 from typing import cast
 
 import pytest
@@ -30,9 +31,11 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     BenchmarkThresholdSetV1,
     CaseStatus,
     benchmark_case_set_sha256_v1,
+    build_benchmark_comparison_release_decision_v1,
     build_benchmark_comparison_report_v1,
     build_benchmark_release_decision_v1,
     build_framework_selftest_source_identity_v1,
+    build_repository_source_identity_v1,
     framework_selftest_cases_v1,
     framework_selftest_corpus_v1,
     framework_selftest_executor_v1,
@@ -83,18 +86,37 @@ def _rewrite_bundle_binding(output_root: Path, *, filename: str) -> None:
     )
 
 
-def _rewrite_comparison_bundle_binding(output_root: Path) -> None:
+def _rewrite_comparison_bundle_binding(
+    output_root: Path,
+    *,
+    filename: str = "benchmark_comparison_report.json",
+) -> None:
     comparison_root = output_root / "comparison"
-    target = comparison_root / "benchmark_comparison_report.json"
+    target = comparison_root / filename
     bundle_path = comparison_root / "benchmark_comparison_authority_bundle.json"
     bundle = cast(
         "dict[str, object]",
         json.loads(bundle_path.read_text(encoding="utf-8")),
     )
-    binding = cast("dict[str, object]", bundle["comparison_file"])
+    payload = cast(
+        "dict[str, object]",
+        json.loads(target.read_text(encoding="utf-8")),
+    )
+    if filename == "benchmark_comparison_report.json":
+        binding_key = "comparison_file"
+        semantic_key = "comparison_sha256"
+    elif filename == "benchmark_comparison_release_decision.json":
+        binding_key = "comparison_decision_file"
+        semantic_key = "comparison_decision_sha256"
+    else:
+        raise AssertionError(f"unexpected comparison authority file: {filename}")
+    binding = cast("dict[str, object]", bundle[binding_key])
     raw = target.read_bytes()
     binding["sha256"] = hashlib.sha256(raw).hexdigest()
     binding["size_bytes"] = len(raw)
+    bundle[semantic_key] = payload[
+        "comparison_sha256" if filename.endswith("_report.json") else "decision_sha256"
+    ]
     bundle["bundle_sha256"] = _canonical_sha256(
         {key: value for key, value in bundle.items() if key != "bundle_sha256"}
     )
@@ -132,8 +154,10 @@ def _comparison_authority_run(
         candidate_run_id="deterministic-candidate",
         corpus_refs=(framework_selftest_corpus_v1(),),
         cases=framework_selftest_cases_v1(),
-        runtime_profile=framework_selftest_runtime_profile_v1(),
-        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+        baseline_runtime_profile=framework_selftest_runtime_profile_v1(),
+        candidate_runtime_profile=framework_selftest_runtime_profile_v1(),
+        baseline_executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+        candidate_executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
 
 
@@ -414,14 +438,120 @@ def test_bundle_verifier_reexecutes_registered_executor_after_metric_reseal(
 
 def test_authoritative_entrypoint_has_no_injectable_report_or_registry_state() -> None:
     parameters = inspect.signature(run_and_write_benchmark_authority_v1).parameters
+    comparison_parameters = inspect.signature(
+        run_and_write_benchmark_comparison_authority_v1
+    ).parameters
 
     assert "report" not in parameters
     assert "decision" not in parameters
     assert "metric_registry" not in parameters
     assert "executor" not in parameters
     assert "executor_id" in parameters
+    assert "runtime_profile" not in comparison_parameters
+    assert "executor_id" not in comparison_parameters
+    assert "threshold_set_id" not in comparison_parameters
+    assert {
+        "baseline_runtime_profile",
+        "candidate_runtime_profile",
+        "baseline_executor_id",
+        "candidate_executor_id",
+        "baseline_threshold_set_id",
+        "candidate_threshold_set_id",
+    } <= comparison_parameters.keys()
     assert not hasattr(authority_module, "_LOADED_METRIC_REGISTRIES")
     assert not hasattr(authority_module, "_RUNNER_OBSERVED_REPORTS")
+
+
+def test_registered_executor_rejects_forged_module_global_with_copied_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_name = inspect.getsourcefile(framework_selftest_executor_v1)
+    assert source_name is not None
+
+    def forged_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        raise AssertionError((case.case_id, case_output_dir))
+
+    forged_code = forged_executor.__code__.replace(
+        co_filename=str(Path(source_name).resolve()),
+        co_firstlineno=framework_selftest_executor_v1.__code__.co_firstlineno,
+        co_name=framework_selftest_executor_v1.__name__,
+        co_qualname=framework_selftest_executor_v1.__qualname__,
+    )
+    forged = FunctionType(
+        forged_code,
+        authority_module.__dict__,
+        framework_selftest_executor_v1.__name__,
+    )
+    forged.__module__ = authority_module.__name__
+    forged.__qualname__ = framework_selftest_executor_v1.__qualname__
+    monkeypatch.setattr(
+        authority_module,
+        "framework_selftest_executor_v1",
+        forged,
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="code differs"):
+        _authority_run(tmp_path, run_name="forged-module-global")
+
+
+def test_registered_executor_rejects_source_that_differs_from_head(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def drifted_head_source(
+        *,
+        source_ref: str,
+        function_name: str,
+    ) -> tuple[bytes, object]:
+        assert source_ref.endswith("kernel_p_phase6_benchmark_authority.py")
+        assert function_name == "framework_selftest_executor_v1"
+        return b"# drifted source\n", framework_selftest_executor_v1.__code__
+
+    monkeypatch.setattr(
+        authority_module,
+        "_trusted_head_function_code_v1",
+        drifted_head_source,
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="source differs"):
+        _authority_run(tmp_path, run_name="dirty-executor-source")
+
+
+def test_release_authority_rejects_runtime_dirty_source_but_allows_docs_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        authority_module,
+        "_dirty_worktree_paths_v1",
+        lambda: ("packages/zephyr-ingest/src/zephyr_ingest/runner.py",),
+    )
+    with pytest.raises(BenchmarkAuthorityValidationError, match="runtime-relevant dirty"):
+        _authority_run(tmp_path, run_name="runtime-dirty")
+
+    monkeypatch.setattr(
+        authority_module,
+        "_dirty_worktree_paths_v1",
+        lambda: ("docs/Idel_kernel/04/operator-note.md",),
+    )
+    assert _authority_run(tmp_path, run_name="docs-dirty").decision.status == "pass"
+
+
+def test_repository_source_identity_uses_bounded_file_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reject_read_bytes(_path: Path) -> bytes:
+        raise AssertionError("source identity must not call Path.read_bytes")
+
+    monkeypatch.setattr(Path, "read_bytes", reject_read_bytes)
+    source_identity = build_repository_source_identity_v1()
+
+    assert len(source_identity.code_sha) in (40, 64)
+    assert len(source_identity.dependency_lock_sha256) == 64
 
 
 def test_unregistered_executor_cannot_create_release_authority(tmp_path: Path) -> None:
@@ -559,6 +689,14 @@ def test_comparison_bundle_uses_two_authoritative_reports_and_rejects_resealed_d
     assert result.baseline.report.report_sha256 != result.candidate.report.report_sha256
     assert result.comparison.baseline_report_sha256 == result.baseline.report.report_sha256
     assert result.comparison.candidate_report_sha256 == result.candidate.report.report_sha256
+    assert result.decision.status == "pass"
+    assert result.decision.release_blocking is True
+    assert result.decision.regression_metric_ids == ()
+    assert [path.name for path in result.written_paths] == [
+        "benchmark_comparison_authority_bundle.json",
+        "benchmark_comparison_release_decision.json",
+        "benchmark_comparison_report.json",
+    ]
     comparison_path = output_root / "comparison" / "benchmark_comparison_report.json"
     comparison = cast(
         "dict[str, object]",
@@ -575,6 +713,81 @@ def test_comparison_bundle_uses_two_authoritative_reports_and_rejects_resealed_d
     _rewrite_comparison_bundle_binding(output_root)
 
     with pytest.raises(BenchmarkAuthorityValidationError, match="not derived"):
+        verify_benchmark_comparison_authority_bundle_v1(output_root=output_root)
+
+
+@pytest.mark.parametrize(
+    ("metric_id", "delta"),
+    [
+        ("framework.artifact_invalid_count", 1.0),
+        ("framework.case_integrity_rate", -0.01),
+        ("framework.score", -0.01),
+        ("framework.secret_leak_count", 1.0),
+    ],
+)
+def test_comparison_release_decision_blocks_directional_regressions(
+    tmp_path: Path,
+    metric_id: str,
+    delta: float,
+) -> None:
+    baseline = _run(tmp_path, run_name=f"baseline-{metric_id}")
+    candidate = _run(tmp_path, run_name=f"candidate-{metric_id}")
+    comparison = build_benchmark_comparison_report_v1(
+        baseline=baseline,
+        candidate=candidate,
+    )
+    drifted_deltas = tuple(
+        (observed_metric_id, delta if observed_metric_id == metric_id else observed_delta)
+        for observed_metric_id, observed_delta in comparison.metric_deltas
+    )
+    seed = replace(
+        comparison,
+        metric_deltas=drifted_deltas,
+        comparison_sha256="0" * 64,
+    )
+    regressed = replace(
+        seed,
+        comparison_sha256=_canonical_sha256(seed.payload_without_hash()),
+    )
+    decision = build_benchmark_comparison_release_decision_v1(
+        comparison=regressed,
+        baseline_decision=_decision(baseline),
+        candidate_decision=_decision(candidate),
+        metric_registry=load_metric_registry_v1(),
+    )
+
+    assert decision.status == "fail"
+    assert decision.release_blocking is True
+    assert decision.regression_metric_ids == (metric_id,)
+    assert any(metric_id in reason for reason in decision.failure_reasons)
+
+
+def test_comparison_release_decision_tamper_is_rejected_after_full_reseal(
+    tmp_path: Path,
+) -> None:
+    output_root = tmp_path / "forged-comparison-decision"
+    _comparison_authority_run(tmp_path, run_name="forged-comparison-decision")
+    decision_path = output_root / "comparison" / "benchmark_comparison_release_decision.json"
+    decision = cast(
+        "dict[str, object]",
+        json.loads(decision_path.read_text(encoding="utf-8")),
+    )
+    decision["status"] = "fail"
+    decision["regression_metric_ids"] = ["framework.score"]
+    decision["failure_reasons"] = ["attacker supplied regression decision"]
+    decision["decision_sha256"] = _canonical_sha256(
+        {key: value for key, value in decision.items() if key != "decision_sha256"}
+    )
+    decision_path.write_text(
+        json.dumps(decision, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    _rewrite_comparison_bundle_binding(
+        output_root,
+        filename="benchmark_comparison_release_decision.json",
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="current-source derived"):
         verify_benchmark_comparison_authority_bundle_v1(output_root=output_root)
 
 

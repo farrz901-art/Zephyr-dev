@@ -148,8 +148,10 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
         candidate_run_id="framework-selftest-candidate",
         corpus_refs=(framework_selftest_corpus_v1(),),
         cases=framework_selftest_cases_v1(),
-        runtime_profile=framework_selftest_runtime_profile_v1(),
-        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+        baseline_runtime_profile=framework_selftest_runtime_profile_v1(),
+        candidate_runtime_profile=framework_selftest_runtime_profile_v1(),
+        baseline_executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+        candidate_executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
     return {
         **_summary(),
@@ -157,8 +159,9 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
         "comparison_comparable": result.comparison.comparable,
+        "comparison_regression_metric_ids": list(result.decision.regression_metric_ids),
         "comparison_sha256": result.comparison.comparison_sha256,
-        "release_decision": result.candidate.decision.status,
+        "release_decision": result.decision.status,
     }
 
 
@@ -170,8 +173,9 @@ def _verify_comparison_output(output_root: Path) -> dict[str, object]:
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
         "comparison_comparable": result.comparison.comparable,
+        "comparison_regression_metric_ids": list(result.decision.regression_metric_ids),
         "comparison_sha256": result.comparison.comparison_sha256,
-        "release_decision": result.candidate.decision.status,
+        "release_decision": result.decision.status,
     }
 
 

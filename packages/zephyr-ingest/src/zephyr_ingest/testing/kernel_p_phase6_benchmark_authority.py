@@ -1,5 +1,7 @@
 from __future__ import annotations
+import __future__
 
+import ast
 import hashlib
 import inspect
 import json
@@ -13,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 from threading import Lock
+from types import CodeType
 from typing import Final, Literal, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
@@ -53,6 +56,9 @@ P6_G04A_RUN_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_run_manifes
 P6_G04A_QUALITY_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_quality_report_v1"
 P6_G04A_COMPARISON_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_comparison_report_v1"
 P6_G04A_RELEASE_DECISION_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_release_decision_v1"
+P6_G04A_COMPARISON_RELEASE_DECISION_SCHEMA: Final[str] = (
+    "kernel_p_phase6_benchmark_comparison_release_decision_v1"
+)
 P6_G04A_AUTHORITY_BUNDLE_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_authority_bundle_v1"
 P6_G04A_COMPARISON_AUTHORITY_BUNDLE_SCHEMA: Final[str] = (
     "kernel_p_phase6_benchmark_comparison_authority_bundle_v1"
@@ -66,6 +72,10 @@ _MAX_METRICS: Final[int] = 512
 _MAX_SLICES: Final[int] = 512
 _MAX_ARTIFACT_REFS: Final[int] = 512
 _MAX_ARTIFACT_TREE_ENTRIES: Final[int] = 1_024
+_MAX_GIT_OUTPUT_BYTES: Final[int] = 8_000_000
+_MAX_SOURCE_FILE_BYTES: Final[int] = 4_000_000
+_MAX_DIRTY_PATHS: Final[int] = 4_096
+_MAX_DIRTY_TOTAL_BYTES: Final[int] = 32_000_000
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
@@ -139,31 +149,235 @@ def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], byt
     return _decode_json_object(raw, label=label), raw
 
 
-def _sha256_regular_file(path: Path, *, label: str) -> str:
+def _read_regular_file_bounded(
+    path: Path,
+    *,
+    label: str,
+    maximum_bytes: int,
+) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise BenchmarkAuthorityValidationError(f"{label} must be a regular non-symlink file")
-    digest = hashlib.sha256()
     try:
+        if path.stat().st_size > maximum_bytes:
+            raise BenchmarkAuthorityValidationError(f"{label} exceeds its size limit")
         with path.open("rb") as stream:
-            while chunk := stream.read(1024 * 1024):
-                digest.update(chunk)
+            raw = stream.read(maximum_bytes + 1)
     except OSError as exc:
         raise BenchmarkAuthorityValidationError(f"{label} cannot be read") from exc
-    return digest.hexdigest()
+    if len(raw) > maximum_bytes:
+        raise BenchmarkAuthorityValidationError(f"{label} exceeds its size limit")
+    return raw
 
 
-def _git_bytes(*args: str) -> bytes:
+def _git_bytes(*args: str, maximum_bytes: int = _MAX_GIT_OUTPUT_BYTES) -> bytes:
+    process: subprocess.Popen[bytes] | None = None
     try:
-        return subprocess.run(
+        process = subprocess.Popen(
             ("git", *args),
             cwd=P6_G04A_REPOSITORY_ROOT,
-            check=True,
-            capture_output=True,
-        ).stdout
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        if process.stdout is None:
+            raise BenchmarkAuthorityValidationError("git authority check has no stdout")
+        raw = process.stdout.read(maximum_bytes + 1)
+        if len(raw) > maximum_bytes:
+            process.kill()
+            process.wait()
+            raise BenchmarkAuthorityValidationError(
+                f"git authority output exceeds its size limit: {' '.join(args)}"
+            )
+        if process.wait() != 0:
+            raise BenchmarkAuthorityValidationError(
+                f"git threshold/source authority check failed: {' '.join(args)}"
+            )
+        return raw
     except (OSError, subprocess.SubprocessError) as exc:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait()
         raise BenchmarkAuthorityValidationError(
             f"git threshold/source authority check failed: {' '.join(args)}"
         ) from exc
+
+
+def _git_path_tuple(raw: bytes, *, label: str) -> tuple[str, ...]:
+    try:
+        paths = tuple(sorted(item.decode("utf-8") for item in raw.split(b"\0") if item))
+    except UnicodeDecodeError as exc:
+        raise BenchmarkAuthorityValidationError(f"{label} paths must be UTF-8") from exc
+    if len(paths) > _MAX_DIRTY_PATHS:
+        raise BenchmarkAuthorityValidationError(f"{label} exceeds the dirty-path limit")
+    for path in paths:
+        _validate_safe_ref(path, label=f"{label} path")
+    return paths
+
+
+def _dirty_worktree_paths_v1() -> tuple[str, ...]:
+    tracked = _git_path_tuple(
+        _git_bytes(
+            "diff",
+            "--name-only",
+            "-z",
+            "HEAD",
+            maximum_bytes=_MAX_GIT_OUTPUT_BYTES,
+        ),
+        label="dirty tracked source",
+    )
+    untracked = _git_path_tuple(
+        _git_bytes(
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            maximum_bytes=_MAX_GIT_OUTPUT_BYTES,
+        ),
+        label="dirty untracked source",
+    )
+    paths = tuple(sorted({*tracked, *untracked}))
+    if len(paths) > _MAX_DIRTY_PATHS:
+        raise BenchmarkAuthorityValidationError("worktree exceeds the dirty-path limit")
+    return paths
+
+
+def _require_release_eligible_worktree_v1() -> None:
+    ineligible = tuple(path for path in _dirty_worktree_paths_v1() if not path.startswith("docs/"))
+    if ineligible:
+        raise BenchmarkAuthorityValidationError(
+            "release authority rejects runtime-relevant dirty source: " + ", ".join(ineligible[:8])
+        )
+
+
+def _code_constant_payload(value: object) -> object:
+    if isinstance(value, CodeType):
+        return {"kind": "code", "value": _semantic_code_payload(value)}
+    if value is None:
+        return {"kind": "none"}
+    if value is Ellipsis:
+        return {"kind": "ellipsis"}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value}
+    if isinstance(value, int):
+        return {"kind": "int", "value": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "value": value.hex()}
+    if isinstance(value, complex):
+        return {
+            "imag": value.imag.hex(),
+            "kind": "complex",
+            "real": value.real.hex(),
+        }
+    if isinstance(value, str):
+        return {"kind": "str", "value": value}
+    if isinstance(value, bytes):
+        return {"kind": "bytes", "value": value.hex()}
+    if isinstance(value, tuple):
+        tuple_items = cast("tuple[object, ...]", value)
+        return {
+            "kind": "tuple",
+            "value": [_code_constant_payload(item) for item in tuple_items],
+        }
+    if isinstance(value, frozenset):
+        frozenset_items = cast("frozenset[object]", value)
+        encoded = tuple(
+            sorted(_canonical_json_bytes(_code_constant_payload(item)) for item in frozenset_items)
+        )
+        return {
+            "kind": "frozenset",
+            "value": [item.decode("utf-8") for item in encoded],
+        }
+    raise BenchmarkAuthorityValidationError(
+        f"registered executor contains an unsupported code constant: {type(value).__name__}"
+    )
+
+
+def _semantic_code_payload(code: CodeType) -> dict[str, object]:
+    return {
+        "argcount": code.co_argcount,
+        "cellvars": list(code.co_cellvars),
+        "code": code.co_code.hex(),
+        "consts": [_code_constant_payload(item) for item in code.co_consts],
+        "exceptiontable": code.co_exceptiontable.hex(),
+        "flags": code.co_flags,
+        "freevars": list(code.co_freevars),
+        "kwonlyargcount": code.co_kwonlyargcount,
+        "name": code.co_name,
+        "names": list(code.co_names),
+        "nlocals": code.co_nlocals,
+        "posonlyargcount": code.co_posonlyargcount,
+        "qualname": code.co_qualname,
+        "stacksize": code.co_stacksize,
+        "varnames": list(code.co_varnames),
+    }
+
+
+def _semantic_code_sha256(code: CodeType) -> str:
+    return _sha256_payload(_semantic_code_payload(code))
+
+
+def _trusted_head_function_code_v1(
+    *,
+    source_ref: str,
+    function_name: str,
+) -> tuple[bytes, CodeType]:
+    source_bytes = _git_bytes(
+        "show",
+        f"HEAD:{source_ref}",
+        maximum_bytes=_MAX_SOURCE_FILE_BYTES,
+    )
+    try:
+        source = source_bytes.decode("utf-8")
+        tree = ast.parse(source, filename=source_ref)
+    except (UnicodeDecodeError, SyntaxError) as exc:
+        raise BenchmarkAuthorityValidationError(
+            "registered executor HEAD source is not valid UTF-8 Python"
+        ) from exc
+    matches = tuple(
+        node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function_name
+    )
+    if len(matches) != 1 or isinstance(matches[0], ast.AsyncFunctionDef):
+        raise BenchmarkAuthorityValidationError(
+            "registered executor HEAD source must contain one top-level function"
+        )
+    function_node = matches[0]
+    if (
+        function_node.decorator_list
+        or function_node.args.defaults
+        or any(default is not None for default in function_node.args.kw_defaults)
+    ):
+        raise BenchmarkAuthorityValidationError(
+            "registered executor HEAD function cannot use decorators or defaults"
+        )
+    future_node = ast.ImportFrom(
+        module="__future__",
+        names=[ast.alias(name="annotations")],
+        level=0,
+    )
+    module = ast.fix_missing_locations(
+        ast.Module(body=[future_node, function_node], type_ignores=[])
+    )
+    namespace: dict[str, object] = {"__name__": __name__}
+    try:
+        compiled = compile(
+            module,
+            P6_G04A_AUTHORITY_MODULE_REF,
+            "exec",
+            flags=__future__.annotations.compiler_flag,
+            dont_inherit=True,
+        )
+        exec(compiled, namespace)
+    except (SyntaxError, TypeError) as exc:
+        raise BenchmarkAuthorityValidationError(
+            "registered executor HEAD function cannot be compiled"
+        ) from exc
+    trusted = namespace.get(function_name)
+    if not inspect.isfunction(trusted):
+        raise BenchmarkAuthorityValidationError(
+            "registered executor HEAD function did not compile to a function"
+        )
+    return source_bytes, trusted.__code__
 
 
 def _expect_exact_keys(
@@ -697,7 +911,11 @@ class BenchmarkExecutorBindingV1:
 def build_repository_source_identity_v1() -> BenchmarkSourceIdentityV1:
     code_sha = _git_bytes("rev-parse", "HEAD").decode("ascii").strip()
     dependency_lock_sha256 = hashlib.sha256(
-        (P6_G04A_REPOSITORY_ROOT / "uv.lock").read_bytes()
+        _read_regular_file_bounded(
+            P6_G04A_REPOSITORY_ROOT / "uv.lock",
+            label="dependency lock",
+            maximum_bytes=_MAX_SOURCE_FILE_BYTES,
+        )
     ).hexdigest()
     status = _git_bytes("status", "--porcelain=v1", "-z", "--untracked-files=all")
     if not status:
@@ -710,27 +928,39 @@ def build_repository_source_identity_v1() -> BenchmarkSourceIdentityV1:
         )
     digest = hashlib.sha256()
     digest.update(status)
-    digest.update(_git_bytes("diff", "--binary", "HEAD"))
-    untracked = tuple(
-        sorted(
-            item.decode("utf-8")
-            for item in _git_bytes(
-                "ls-files",
-                "--others",
-                "--exclude-standard",
-                "-z",
-            ).split(b"\0")
-            if item
+    digest.update(
+        _git_bytes(
+            "diff",
+            "--binary",
+            "HEAD",
+            maximum_bytes=_MAX_DIRTY_TOTAL_BYTES,
         )
     )
+    untracked = _git_path_tuple(
+        _git_bytes(
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            maximum_bytes=_MAX_GIT_OUTPUT_BYTES,
+        ),
+        label="dirty untracked source",
+    )
+    total_untracked_bytes = 0
     for relative_path in untracked:
         path = P6_G04A_REPOSITORY_ROOT / relative_path
-        if path.is_symlink() or not path.is_file():
+        raw = _read_regular_file_bounded(
+            path,
+            label=f"dirty untracked source {relative_path}",
+            maximum_bytes=_MAX_SOURCE_FILE_BYTES,
+        )
+        total_untracked_bytes += len(raw)
+        if total_untracked_bytes > _MAX_DIRTY_TOTAL_BYTES:
             raise BenchmarkAuthorityValidationError(
-                f"dirty source contains an unsupported untracked path: {relative_path}"
+                "dirty untracked source exceeds the total byte limit"
             )
         digest.update(relative_path.encode("utf-8"))
-        digest.update(path.read_bytes())
+        digest.update(raw)
     return BenchmarkSourceIdentityV1(
         code_sha=code_sha,
         dependency_lock_sha256=dependency_lock_sha256,
@@ -1492,6 +1722,72 @@ class BenchmarkReleaseDecisionV1:
 
 
 @dataclass(frozen=True, slots=True)
+class BenchmarkComparisonReleaseDecisionV1:
+    baseline_decision_sha256: str
+    candidate_decision_sha256: str
+    comparison_sha256: str
+    status: ReleaseDecisionStatus
+    release_blocking: bool
+    regression_metric_ids: tuple[str, ...]
+    failure_reasons: tuple[str, ...]
+    nonclaims: tuple[str, ...]
+    decision_sha256: str
+
+    def __post_init__(self) -> None:
+        for label, value in (
+            ("baseline_decision_sha256", self.baseline_decision_sha256),
+            ("candidate_decision_sha256", self.candidate_decision_sha256),
+            ("comparison_sha256", self.comparison_sha256),
+            ("decision_sha256", self.decision_sha256),
+        ):
+            _validate_sha256(value, label=f"comparison_release_decision.{label}")
+        if self.regression_metric_ids != tuple(sorted(self.regression_metric_ids)) or len(
+            self.regression_metric_ids
+        ) != len(set(self.regression_metric_ids)):
+            raise BenchmarkAuthorityValidationError(
+                "comparison regression metric IDs must be unique and ordered"
+            )
+        for metric_id in self.regression_metric_ids:
+            _validate_identifier(
+                metric_id,
+                label="comparison_release_decision.regression_metric_id",
+            )
+        if self.status not in ("pass", "fail") or not self.release_blocking:
+            raise BenchmarkAuthorityValidationError(
+                "comparison release decision must be release-blocking"
+            )
+        if self.status == "pass" and (self.failure_reasons or self.regression_metric_ids):
+            raise BenchmarkAuthorityValidationError(
+                "passing comparison release decision cannot carry failures"
+            )
+        if self.status == "fail" and not self.failure_reasons:
+            raise BenchmarkAuthorityValidationError(
+                "failed comparison release decision requires failure reasons"
+            )
+        if self.nonclaims != _NONCLAIMS:
+            raise BenchmarkAuthorityValidationError("comparison release decision nonclaims drifted")
+
+    def payload_without_hash(self) -> dict[str, object]:
+        return {
+            "baseline_decision_sha256": self.baseline_decision_sha256,
+            "candidate_decision_sha256": self.candidate_decision_sha256,
+            "comparison_sha256": self.comparison_sha256,
+            "failure_reasons": list(self.failure_reasons),
+            "nonclaims": list(self.nonclaims),
+            "regression_metric_ids": list(self.regression_metric_ids),
+            "release_blocking": self.release_blocking,
+            "schema_version": P6_G04A_COMPARISON_RELEASE_DECISION_SCHEMA,
+            "status": self.status,
+        }
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            **self.payload_without_hash(),
+            "decision_sha256": self.decision_sha256,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class BenchmarkAuthorityFileBindingV1:
     relative_path: str
     sha256: str
@@ -1589,7 +1885,9 @@ class BenchmarkComparisonAuthorityBundleV1:
     baseline_bundle_sha256: str
     candidate_bundle_sha256: str
     comparison_file: BenchmarkAuthorityFileBindingV1
+    comparison_decision_file: BenchmarkAuthorityFileBindingV1
     comparison_sha256: str
+    comparison_decision_sha256: str
     nonclaims: tuple[str, ...]
     bundle_sha256: str
 
@@ -1598,12 +1896,20 @@ class BenchmarkComparisonAuthorityBundleV1:
             ("baseline_bundle_sha256", self.baseline_bundle_sha256),
             ("candidate_bundle_sha256", self.candidate_bundle_sha256),
             ("comparison_sha256", self.comparison_sha256),
+            ("comparison_decision_sha256", self.comparison_decision_sha256),
             ("bundle_sha256", self.bundle_sha256),
         ):
             _validate_sha256(value, label=f"comparison_authority_bundle.{label}")
         if self.comparison_file.relative_path != "benchmark_comparison_report.json":
             raise BenchmarkAuthorityValidationError(
                 "comparison authority bundle must bind the fixed comparison report"
+            )
+        if (
+            self.comparison_decision_file.relative_path
+            != "benchmark_comparison_release_decision.json"
+        ):
+            raise BenchmarkAuthorityValidationError(
+                "comparison authority bundle must bind the fixed comparison decision"
             )
         if self.nonclaims != _NONCLAIMS:
             raise BenchmarkAuthorityValidationError("comparison authority bundle nonclaims drifted")
@@ -1612,6 +1918,8 @@ class BenchmarkComparisonAuthorityBundleV1:
         return {
             "baseline_bundle_sha256": self.baseline_bundle_sha256,
             "candidate_bundle_sha256": self.candidate_bundle_sha256,
+            "comparison_decision_file": self.comparison_decision_file.to_payload(),
+            "comparison_decision_sha256": self.comparison_decision_sha256,
             "comparison_file": self.comparison_file.to_payload(),
             "comparison_sha256": self.comparison_sha256,
             "nonclaims": list(self.nonclaims),
@@ -1627,6 +1935,7 @@ class BenchmarkComparisonAuthorityBundleResultV1:
     baseline: BenchmarkAuthorityBundleResultV1
     candidate: BenchmarkAuthorityBundleResultV1
     comparison: BenchmarkComparisonReportV1
+    decision: BenchmarkComparisonReleaseDecisionV1
     bundle: BenchmarkComparisonAuthorityBundleV1
     written_paths: tuple[Path, ...]
 
@@ -2784,6 +3093,7 @@ def _validate_observed_report_authority(
         threshold_set=threshold_set,
     )
     _require_registered_executor_binding_v1(report.run_manifest.executor_binding)
+    _require_release_eligible_worktree_v1()
     current_source_identity = build_repository_source_identity_v1()
     if report.run_manifest.source_identity != current_source_identity:
         raise BenchmarkAuthorityValidationError(
@@ -2809,6 +3119,10 @@ def build_benchmark_release_decision_v1(
         failures.append(str(exc))
     try:
         _require_registered_executor_binding_v1(report.run_manifest.executor_binding)
+    except BenchmarkAuthorityValidationError as exc:
+        failures.append(str(exc))
+    try:
+        _require_release_eligible_worktree_v1()
     except BenchmarkAuthorityValidationError as exc:
         failures.append(str(exc))
     try:
@@ -2881,6 +3195,8 @@ def build_benchmark_comparison_report_v1(
     reasons: list[str] = []
     baseline_manifest = baseline.run_manifest
     candidate_manifest = candidate.run_manifest
+    if baseline_manifest.benchmark_id != candidate_manifest.benchmark_id:
+        reasons.append("benchmark identities differ")
     if [item.to_payload() for item in baseline_manifest.corpus_refs] != [
         item.to_payload() for item in candidate_manifest.corpus_refs
     ]:
@@ -2891,10 +3207,6 @@ def build_benchmark_comparison_report_v1(
         reasons.append("case identities differ")
     if baseline_manifest.metric_registry_sha256 != candidate_manifest.metric_registry_sha256:
         reasons.append("metric registries differ")
-    if baseline_manifest.executor_binding != candidate_manifest.executor_binding:
-        reasons.append("executor bindings differ")
-    if baseline_manifest.threshold_set_sha256 != candidate_manifest.threshold_set_sha256:
-        reasons.append("threshold sets differ")
     baseline_all = next(item for item in baseline.slice_results if item.slice_id == "all")
     candidate_all = next(item for item in candidate.slice_results if item.slice_id == "all")
     baseline_metrics = {item.metric_id: item.value for item in baseline_all.metrics}
@@ -2920,6 +3232,68 @@ def build_benchmark_comparison_report_v1(
         comparable=seed.comparable,
         reasons=seed.reasons,
         comparison_sha256=_sha256_payload(seed.payload_without_hash()),
+    )
+
+
+def build_benchmark_comparison_release_decision_v1(
+    *,
+    comparison: BenchmarkComparisonReportV1,
+    baseline_decision: BenchmarkReleaseDecisionV1,
+    candidate_decision: BenchmarkReleaseDecisionV1,
+    metric_registry: BenchmarkMetricRegistryV1,
+) -> BenchmarkComparisonReleaseDecisionV1:
+    _require_loaded_metric_registry(metric_registry)
+    failures: list[str] = []
+    if comparison.comparison_sha256 != _sha256_payload(comparison.payload_without_hash()):
+        failures.append("comparison report content seal is invalid")
+    if baseline_decision.decision_sha256 != _sha256_payload(
+        baseline_decision.payload_without_hash()
+    ):
+        failures.append("baseline release decision content seal is invalid")
+    if candidate_decision.decision_sha256 != _sha256_payload(
+        candidate_decision.payload_without_hash()
+    ):
+        failures.append("candidate release decision content seal is invalid")
+    if comparison.baseline_report_sha256 != baseline_decision.report_sha256:
+        failures.append("baseline comparison/report decision binding drifted")
+    if comparison.candidate_report_sha256 != candidate_decision.report_sha256:
+        failures.append("candidate comparison/report decision binding drifted")
+    if baseline_decision.status != "pass":
+        failures.append("baseline authority decision failed")
+    if candidate_decision.status != "pass":
+        failures.append("candidate authority decision failed")
+    if not comparison.comparable:
+        failures.append(
+            "baseline and candidate reports are not comparable: " + ", ".join(comparison.reasons)
+        )
+    metric_ids = tuple(metric_id for metric_id, _ in comparison.metric_deltas)
+    expected_metric_ids = tuple(metric.metric_id for metric in metric_registry.metrics)
+    if metric_ids != expected_metric_ids:
+        failures.append("comparison metric set drifted from the metric registry")
+    regressions: list[str] = []
+    for metric_id, delta in comparison.metric_deltas:
+        metric = metric_registry.by_id(metric_id)
+        if (metric.direction == "maximize" and delta < 0) or (
+            metric.direction == "minimize" and delta > 0
+        ):
+            regressions.append(metric_id)
+            failures.append(
+                f"regression detected for {metric_id}: direction={metric.direction}, delta={delta}"
+            )
+    seed = BenchmarkComparisonReleaseDecisionV1(
+        baseline_decision_sha256=baseline_decision.decision_sha256,
+        candidate_decision_sha256=candidate_decision.decision_sha256,
+        comparison_sha256=comparison.comparison_sha256,
+        status="fail" if failures else "pass",
+        release_blocking=True,
+        regression_metric_ids=tuple(sorted(regressions)),
+        failure_reasons=tuple(failures),
+        nonclaims=_NONCLAIMS,
+        decision_sha256="0" * 64,
+    )
+    return replace(
+        seed,
+        decision_sha256=_sha256_payload(seed.payload_without_hash()),
     )
 
 
@@ -3827,6 +4201,83 @@ def _parse_release_decision_payload(value: object) -> BenchmarkReleaseDecisionV1
     return decision
 
 
+def _parse_comparison_release_decision_payload(
+    value: object,
+) -> BenchmarkComparisonReleaseDecisionV1:
+    payload = _expect_object(value, label="benchmark comparison release decision")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "baseline_decision_sha256",
+                "candidate_decision_sha256",
+                "comparison_sha256",
+                "decision_sha256",
+                "failure_reasons",
+                "nonclaims",
+                "regression_metric_ids",
+                "release_blocking",
+                "schema_version",
+                "status",
+            }
+        ),
+        label="benchmark comparison release decision",
+    )
+    if payload["schema_version"] != P6_G04A_COMPARISON_RELEASE_DECISION_SCHEMA:
+        raise BenchmarkAuthorityValidationError(
+            "comparison release decision schema_version is invalid"
+        )
+    status = _expect_string(
+        payload["status"],
+        label="comparison_release_decision.status",
+    )
+    decision = BenchmarkComparisonReleaseDecisionV1(
+        baseline_decision_sha256=_expect_sha256(
+            payload["baseline_decision_sha256"],
+            label="comparison_release_decision.baseline_decision_sha256",
+        ),
+        candidate_decision_sha256=_expect_sha256(
+            payload["candidate_decision_sha256"],
+            label="comparison_release_decision.candidate_decision_sha256",
+        ),
+        comparison_sha256=_expect_sha256(
+            payload["comparison_sha256"],
+            label="comparison_release_decision.comparison_sha256",
+        ),
+        status=cast("ReleaseDecisionStatus", status),
+        release_blocking=_expect_bool(
+            payload["release_blocking"],
+            label="comparison_release_decision.release_blocking",
+        ),
+        regression_metric_ids=_expect_string_tuple(
+            payload["regression_metric_ids"],
+            label="comparison_release_decision.regression_metric_ids",
+            maximum=_MAX_METRICS,
+            identifiers=True,
+        ),
+        failure_reasons=_expect_string_tuple(
+            payload["failure_reasons"],
+            label="comparison_release_decision.failure_reasons",
+            maximum=_MAX_METRICS + 8,
+        ),
+        nonclaims=_expect_string_tuple(
+            payload["nonclaims"],
+            label="comparison_release_decision.nonclaims",
+            maximum=64,
+            identifiers=True,
+        ),
+        decision_sha256=_expect_sha256(
+            payload["decision_sha256"],
+            label="comparison_release_decision.decision_sha256",
+        ),
+    )
+    if decision.decision_sha256 != _sha256_payload(decision.payload_without_hash()):
+        raise BenchmarkAuthorityValidationError(
+            "comparison release decision content seal is invalid"
+        )
+    return decision
+
+
 def _parse_authority_file_binding_payload(
     value: object,
     *,
@@ -3946,6 +4397,8 @@ def _parse_comparison_authority_bundle_payload(
                 "baseline_bundle_sha256",
                 "bundle_sha256",
                 "candidate_bundle_sha256",
+                "comparison_decision_file",
+                "comparison_decision_sha256",
                 "comparison_file",
                 "comparison_sha256",
                 "nonclaims",
@@ -3966,6 +4419,14 @@ def _parse_comparison_authority_bundle_payload(
         candidate_bundle_sha256=_expect_sha256(
             payload["candidate_bundle_sha256"],
             label="comparison_authority_bundle.candidate_bundle_sha256",
+        ),
+        comparison_decision_file=_parse_authority_file_binding_payload(
+            payload["comparison_decision_file"],
+            label="comparison_authority_bundle.comparison_decision_file",
+        ),
+        comparison_decision_sha256=_expect_sha256(
+            payload["comparison_decision_sha256"],
+            label="comparison_authority_bundle.comparison_decision_sha256",
         ),
         comparison_file=_parse_authority_file_binding_payload(
             payload["comparison_file"],
@@ -4433,9 +4894,12 @@ def run_and_write_benchmark_comparison_authority_v1(
     candidate_run_id: str,
     corpus_refs: Sequence[BenchmarkCorpusRefV1],
     cases: Sequence[BenchmarkCaseRefV1],
-    runtime_profile: BenchmarkRuntimeProfileV1,
-    executor_id: str,
-    threshold_set_id: str | None = None,
+    baseline_runtime_profile: BenchmarkRuntimeProfileV1,
+    candidate_runtime_profile: BenchmarkRuntimeProfileV1,
+    baseline_executor_id: str,
+    candidate_executor_id: str,
+    baseline_threshold_set_id: str | None = None,
+    candidate_threshold_set_id: str | None = None,
     metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
     threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
 ) -> BenchmarkComparisonAuthorityBundleResultV1:
@@ -4450,9 +4914,9 @@ def run_and_write_benchmark_comparison_authority_v1(
         run_id=baseline_run_id,
         corpus_refs=corpus_refs,
         cases=cases,
-        runtime_profile=runtime_profile,
-        executor_id=executor_id,
-        threshold_set_id=threshold_set_id,
+        runtime_profile=baseline_runtime_profile,
+        executor_id=baseline_executor_id,
+        threshold_set_id=baseline_threshold_set_id,
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
     )
@@ -4462,15 +4926,22 @@ def run_and_write_benchmark_comparison_authority_v1(
         run_id=candidate_run_id,
         corpus_refs=corpus_refs,
         cases=cases,
-        runtime_profile=runtime_profile,
-        executor_id=executor_id,
-        threshold_set_id=threshold_set_id,
+        runtime_profile=candidate_runtime_profile,
+        executor_id=candidate_executor_id,
+        threshold_set_id=candidate_threshold_set_id,
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
     )
     comparison = build_benchmark_comparison_report_v1(
         baseline=baseline.report,
         candidate=candidate.report,
+    )
+    metric_registry = load_metric_registry_v1(metric_registry_path)
+    comparison_decision = build_benchmark_comparison_release_decision_v1(
+        comparison=comparison,
+        baseline_decision=baseline.decision,
+        candidate_decision=candidate.decision,
+        metric_registry=metric_registry,
     )
     comparison_root = resolved_root / "comparison"
     comparison_root.mkdir()
@@ -4484,15 +4955,31 @@ def run_and_write_benchmark_comparison_authority_v1(
         raise BenchmarkAuthorityValidationError(
             "benchmark comparison report cannot be written"
         ) from exc
+    comparison_decision_path = comparison_root / "benchmark_comparison_release_decision.json"
+    try:
+        with comparison_decision_path.open("xb") as stream:
+            stream.write(_canonical_json_bytes(comparison_decision.to_payload()))
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark comparison release decision cannot be written"
+        ) from exc
     comparison_binding = _bind_authority_file(
         authority_root=comparison_root,
         relative_path=comparison_path.name,
+    )
+    comparison_decision_binding = _bind_authority_file(
+        authority_root=comparison_root,
+        relative_path=comparison_decision_path.name,
     )
     bundle_seed = BenchmarkComparisonAuthorityBundleV1(
         baseline_bundle_sha256=baseline.bundle.bundle_sha256,
         candidate_bundle_sha256=candidate.bundle.bundle_sha256,
         comparison_file=comparison_binding,
+        comparison_decision_file=comparison_decision_binding,
         comparison_sha256=comparison.comparison_sha256,
+        comparison_decision_sha256=comparison_decision.decision_sha256,
         nonclaims=_NONCLAIMS,
         bundle_sha256="0" * 64,
     )
@@ -4530,6 +5017,7 @@ def verify_benchmark_comparison_authority_bundle_v1(
     )
     if actual_comparison_refs != (
         "benchmark_comparison_authority_bundle.json",
+        "benchmark_comparison_release_decision.json",
         "benchmark_comparison_report.json",
     ):
         raise BenchmarkAuthorityValidationError(
@@ -4547,6 +5035,14 @@ def verify_benchmark_comparison_authority_bundle_v1(
     if rebound_comparison_file != bundle.comparison_file:
         raise BenchmarkAuthorityValidationError(
             "benchmark comparison report changed after bundle construction"
+        )
+    rebound_comparison_decision_file = _bind_authority_file(
+        authority_root=comparison_root,
+        relative_path=bundle.comparison_decision_file.relative_path,
+    )
+    if rebound_comparison_decision_file != bundle.comparison_decision_file:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark comparison release decision changed after bundle construction"
         )
     baseline = verify_benchmark_authority_bundle_v1(
         output_root=resolved_root / "baseline",
@@ -4571,10 +5067,27 @@ def verify_benchmark_comparison_authority_bundle_v1(
         raise BenchmarkAuthorityValidationError(
             "persisted comparison is not derived from authoritative baseline and candidate reports"
         )
+    comparison_decision_payload, _ = _read_json_object(
+        comparison_root / "benchmark_comparison_release_decision.json",
+        label="benchmark comparison release decision",
+    )
+    comparison_decision = _parse_comparison_release_decision_payload(comparison_decision_payload)
+    metric_registry = load_metric_registry_v1(metric_registry_path)
+    expected_comparison_decision = build_benchmark_comparison_release_decision_v1(
+        comparison=comparison,
+        baseline_decision=baseline.decision,
+        candidate_decision=candidate.decision,
+        metric_registry=metric_registry,
+    )
+    if comparison_decision != expected_comparison_decision:
+        raise BenchmarkAuthorityValidationError(
+            "persisted comparison release decision is not current-source derived"
+        )
     if (
         bundle.baseline_bundle_sha256 != baseline.bundle.bundle_sha256
         or bundle.candidate_bundle_sha256 != candidate.bundle.bundle_sha256
         or bundle.comparison_sha256 != comparison.comparison_sha256
+        or bundle.comparison_decision_sha256 != comparison_decision.decision_sha256
     ):
         raise BenchmarkAuthorityValidationError(
             "benchmark comparison authority semantic bindings drifted"
@@ -4583,6 +5096,7 @@ def verify_benchmark_comparison_authority_bundle_v1(
         baseline=baseline,
         candidate=candidate,
         comparison=comparison,
+        decision=comparison_decision,
         bundle=bundle,
         written_paths=tuple(comparison_root / ref for ref in actual_comparison_refs),
     )
@@ -4735,17 +5249,32 @@ def _build_registered_executor_binding_v1(
             "registered benchmark executor must originate from the authority module"
         )
     _git_bytes("ls-files", "--error-unmatch", "--", P6_G04A_AUTHORITY_MODULE_REF)
+    head_source, trusted_code = _trusted_head_function_code_v1(
+        source_ref=P6_G04A_AUTHORITY_MODULE_REF,
+        function_name=expected_qualname,
+    )
+    current_source = _read_regular_file_bounded(
+        source_path,
+        label="registered benchmark executor source",
+        maximum_bytes=_MAX_SOURCE_FILE_BYTES,
+    )
+    if current_source != head_source:
+        raise BenchmarkAuthorityValidationError(
+            "registered benchmark executor source differs from the HEAD blob"
+        )
+    trusted_code_sha256 = _semantic_code_sha256(trusted_code)
+    if _semantic_code_sha256(executor.__code__) != trusted_code_sha256:
+        raise BenchmarkAuthorityValidationError(
+            "registered benchmark executor code differs from the HEAD function"
+        )
     return BenchmarkExecutorBindingV1(
         executor_id=executor_id,
         revision=revision,
         module=executor.__module__,
         qualname=executor.__qualname__,
         source_ref=P6_G04A_AUTHORITY_MODULE_REF,
-        source_sha256=_sha256_regular_file(
-            source_path,
-            label="registered benchmark executor source",
-        ),
-        code_sha256=hashlib.sha256(inspect.getsource(executor).encode("utf-8")).hexdigest(),
+        source_sha256=hashlib.sha256(head_source).hexdigest(),
+        code_sha256=trusted_code_sha256,
     )
 
 
@@ -4803,6 +5332,7 @@ __all__ = [
     "BenchmarkCaseRefV1",
     "BenchmarkCaseResultV1",
     "BenchmarkComparisonReportV1",
+    "BenchmarkComparisonReleaseDecisionV1",
     "BenchmarkComparisonAuthorityBundleResultV1",
     "BenchmarkComparisonAuthorityBundleV1",
     "BenchmarkCorpusRefV1",
@@ -4825,6 +5355,7 @@ __all__ = [
     "P6_G04A_THRESHOLD_REGISTRY_PATH",
     "benchmark_case_set_sha256_v1",
     "build_benchmark_comparison_report_v1",
+    "build_benchmark_comparison_release_decision_v1",
     "build_benchmark_release_decision_v1",
     "build_framework_selftest_source_identity_v1",
     "build_repository_source_identity_v1",
