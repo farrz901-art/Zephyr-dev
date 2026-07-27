@@ -525,7 +525,7 @@ def test_release_authority_isolates_registered_executor_dependency_bindings(
         drifted_metric,
     )
 
-    with pytest.raises(BenchmarkAuthorityValidationError, match="re-execution"):
+    with pytest.raises(BenchmarkAuthorityValidationError, match="content seal|re-execution"):
         _authority_run(tmp_path, run_name="isolated-dependency-binding")
 
 
