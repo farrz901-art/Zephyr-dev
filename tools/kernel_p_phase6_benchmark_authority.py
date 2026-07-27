@@ -5,18 +5,20 @@ import json
 from pathlib import Path
 
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
+    P6_G04A_FRAMEWORK_EXECUTOR_ID,
     BenchmarkAuthorityValidationError,
     benchmark_case_set_sha256_v1,
     build_repository_source_identity_v1,
     framework_selftest_cases_v1,
     framework_selftest_corpus_v1,
-    framework_selftest_executor_v1,
     framework_selftest_runtime_profile_v1,
     load_data01_corpus_refs_v1,
     load_metric_registry_v1,
     load_threshold_registry_v1,
     run_and_write_benchmark_authority_v1,
+    run_and_write_benchmark_comparison_authority_v1,
     verify_benchmark_authority_bundle_v1,
+    verify_benchmark_comparison_authority_bundle_v1,
 )
 
 
@@ -42,6 +44,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--verify-output",
         type=Path,
         help="Independently revalidate a persisted framework authority bundle.",
+    )
+    action.add_argument(
+        "--selftest-comparison-output",
+        type=Path,
+        help="Run two independently authoritative framework runs and persist their comparison.",
+    )
+    action.add_argument(
+        "--verify-comparison-output",
+        type=Path,
+        help="Independently revalidate a persisted baseline/candidate comparison bundle.",
     )
     parser.add_argument("--json", action="store_true", help="Print deterministic JSON.")
     return parser
@@ -84,7 +96,7 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         corpus_refs=(framework_selftest_corpus_v1(),),
         cases=cases,
         runtime_profile=framework_selftest_runtime_profile_v1(),
-        executor=framework_selftest_executor_v1,
+        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
     return {
         **_summary(),
@@ -124,6 +136,45 @@ def _verify_output(output_root: Path) -> dict[str, object]:
     }
 
 
+def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
+    if output_root.exists():
+        raise BenchmarkAuthorityValidationError(
+            "self-test comparison output root must not already exist"
+        )
+    result = run_and_write_benchmark_comparison_authority_v1(
+        output_root=output_root,
+        benchmark_id="p6-g04a-framework-selftest",
+        baseline_run_id="framework-selftest-baseline",
+        candidate_run_id="framework-selftest-candidate",
+        corpus_refs=(framework_selftest_corpus_v1(),),
+        cases=framework_selftest_cases_v1(),
+        runtime_profile=framework_selftest_runtime_profile_v1(),
+        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+    )
+    return {
+        **_summary(),
+        "baseline_bundle_sha256": result.baseline.bundle.bundle_sha256,
+        "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
+        "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
+        "comparison_comparable": result.comparison.comparable,
+        "comparison_sha256": result.comparison.comparison_sha256,
+        "release_decision": result.candidate.decision.status,
+    }
+
+
+def _verify_comparison_output(output_root: Path) -> dict[str, object]:
+    result = verify_benchmark_comparison_authority_bundle_v1(output_root=output_root)
+    return {
+        **_summary(),
+        "baseline_bundle_sha256": result.baseline.bundle.bundle_sha256,
+        "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
+        "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
+        "comparison_comparable": result.comparison.comparable,
+        "comparison_sha256": result.comparison.comparison_sha256,
+        "release_decision": result.candidate.decision.status,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -131,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
             summary = _run_selftest(args.selftest_output.resolve())
         elif isinstance(args.verify_output, Path):
             summary = _verify_output(args.verify_output.resolve())
+        elif isinstance(args.selftest_comparison_output, Path):
+            summary = _run_selftest_comparison(args.selftest_comparison_output.resolve())
+        elif isinstance(args.verify_comparison_output, Path):
+            summary = _verify_comparison_output(args.verify_comparison_output.resolve())
         else:
             summary = _summary()
     except (BenchmarkAuthorityValidationError, OSError) as exc:

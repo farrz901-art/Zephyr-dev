@@ -15,11 +15,13 @@ import pytest
 
 import zephyr_ingest.testing.kernel_p_phase6_benchmark_authority as authority_module
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
+    P6_G04A_FRAMEWORK_EXECUTOR_ID,
     P6_G04A_REPOSITORY_ROOT,
     BenchmarkAuthorityBundleResultV1,
     BenchmarkAuthorityValidationError,
     BenchmarkCaseObservationV1,
     BenchmarkCaseRefV1,
+    BenchmarkComparisonAuthorityBundleResultV1,
     BenchmarkCorpusRefV1,
     BenchmarkMetricRegistryV1,
     BenchmarkQualityReportV1,
@@ -39,9 +41,11 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     load_metric_registry_v1,
     load_threshold_registry_v1,
     run_and_write_benchmark_authority_v1,
+    run_and_write_benchmark_comparison_authority_v1,
     run_observed_benchmark_v1,
     validate_quality_report_payload_v1,
     verify_benchmark_authority_bundle_v1,
+    verify_benchmark_comparison_authority_bundle_v1,
 )
 
 CaseExecutor = Callable[[BenchmarkCaseRefV1, Path], BenchmarkCaseObservationV1]
@@ -79,6 +83,27 @@ def _rewrite_bundle_binding(output_root: Path, *, filename: str) -> None:
     )
 
 
+def _rewrite_comparison_bundle_binding(output_root: Path) -> None:
+    comparison_root = output_root / "comparison"
+    target = comparison_root / "benchmark_comparison_report.json"
+    bundle_path = comparison_root / "benchmark_comparison_authority_bundle.json"
+    bundle = cast(
+        "dict[str, object]",
+        json.loads(bundle_path.read_text(encoding="utf-8")),
+    )
+    binding = cast("dict[str, object]", bundle["comparison_file"])
+    raw = target.read_bytes()
+    binding["sha256"] = hashlib.sha256(raw).hexdigest()
+    binding["size_bytes"] = len(raw)
+    bundle["bundle_sha256"] = _canonical_sha256(
+        {key: value for key, value in bundle.items() if key != "bundle_sha256"}
+    )
+    bundle_path.write_text(
+        json.dumps(bundle, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _authority_run(
     tmp_path: Path,
     *,
@@ -91,7 +116,24 @@ def _authority_run(
         corpus_refs=(framework_selftest_corpus_v1(),),
         cases=framework_selftest_cases_v1(),
         runtime_profile=framework_selftest_runtime_profile_v1(),
-        executor=framework_selftest_executor_v1,
+        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+    )
+
+
+def _comparison_authority_run(
+    tmp_path: Path,
+    *,
+    run_name: str,
+) -> BenchmarkComparisonAuthorityBundleResultV1:
+    return run_and_write_benchmark_comparison_authority_v1(
+        output_root=tmp_path / run_name,
+        benchmark_id="p6-g04a-framework-selftest",
+        baseline_run_id="deterministic-baseline",
+        candidate_run_id="deterministic-candidate",
+        corpus_refs=(framework_selftest_corpus_v1(),),
+        cases=framework_selftest_cases_v1(),
+        runtime_profile=framework_selftest_runtime_profile_v1(),
+        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
 
 
@@ -217,14 +259,12 @@ def test_observed_runtime_report_is_file_bound_deterministic_and_release_blockin
     bundle_result = _authority_run(tmp_path, run_name="authority-bundle")
     assert [path.name for path in bundle_result.written_paths] == [
         "benchmark_authority_bundle.json",
-        "benchmark_comparison_report.json",
         "benchmark_quality_report.json",
         "benchmark_release_decision.json",
         "benchmark_run_manifest.json",
     ]
     assert bundle_result.decision.status == "pass"
-    assert bundle_result.comparison is not None
-    assert bundle_result.comparison.comparable is True
+    assert bundle_result.comparison is None
 
 
 def test_bundle_verifier_rejects_fully_resealed_forged_release_decision(
@@ -255,14 +295,158 @@ def test_bundle_verifier_rejects_fully_resealed_forged_release_decision(
         verify_benchmark_authority_bundle_v1(output_root=output_root)
 
 
+def test_bundle_verifier_reexecutes_registered_executor_after_metric_reseal(
+    tmp_path: Path,
+) -> None:
+    output_root = tmp_path / "forged-metrics"
+    result = _authority_run(tmp_path, run_name="forged-metrics")
+    metric_registry = load_metric_registry_v1()
+    threshold_set = load_threshold_registry_v1(metric_registry=metric_registry)[0]
+    forged_case_results = tuple(
+        replace(
+            case_result,
+            metrics=tuple(
+                replace(metric, value=1.0)
+                if case_result.case_ref.case_id == "case-basic"
+                and metric.metric_id == "framework.score"
+                else metric
+                for metric in case_result.metrics
+            ),
+        )
+        for case_result in result.report.case_results
+    )
+    forged_score_by_slice = {
+        "all": 0.95,
+        "difficult": 0.9,
+        "easy": 1.0,
+        "integrity": 0.95,
+    }
+    forged_slices = tuple(
+        replace(
+            slice_result,
+            metrics=tuple(
+                replace(
+                    metric,
+                    value=forged_score_by_slice[slice_result.slice_id],
+                    macro_value=forged_score_by_slice[slice_result.slice_id],
+                    micro_value=forged_score_by_slice[slice_result.slice_id],
+                )
+                if metric.metric_id == "framework.score"
+                else metric
+                for metric in slice_result.metrics
+            ),
+        )
+        for slice_result in result.report.slice_results
+    )
+    forged_evaluations = tuple(
+        replace(
+            evaluation,
+            observed_value=forged_score_by_slice[evaluation.slice_id],
+        )
+        if evaluation.metric_id == "framework.score"
+        else evaluation
+        for evaluation in result.report.threshold_evaluations
+    )
+    report_seed = replace(
+        result.report,
+        case_results=forged_case_results,
+        slice_results=forged_slices,
+        threshold_evaluations=forged_evaluations,
+        report_sha256="0" * 64,
+    )
+    forged_report = replace(
+        report_seed,
+        report_sha256=_canonical_sha256(report_seed.payload_without_hash()),
+    )
+    forged_decision = build_benchmark_release_decision_v1(
+        report=forged_report,
+        metric_registry=metric_registry,
+        threshold_set=threshold_set,
+    )
+    authority_root = output_root / "authority"
+    report_path = authority_root / "benchmark_quality_report.json"
+    decision_path = authority_root / "benchmark_release_decision.json"
+    report_path.write_text(
+        json.dumps(
+            forged_report.to_payload(),
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    decision_path.write_text(
+        json.dumps(
+            forged_decision.to_payload(),
+            ensure_ascii=True,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    bundle_path = authority_root / "benchmark_authority_bundle.json"
+    bundle = cast(
+        "dict[str, object]",
+        json.loads(bundle_path.read_text(encoding="utf-8")),
+    )
+    bundle["report_sha256"] = forged_report.report_sha256
+    bundle["decision_sha256"] = forged_decision.decision_sha256
+    bindings = cast("list[object]", bundle["authority_files"])
+    for raw_binding in bindings:
+        binding = cast("dict[str, object]", raw_binding)
+        target = authority_root / cast("str", binding["relative_path"])
+        raw = target.read_bytes()
+        binding["sha256"] = hashlib.sha256(raw).hexdigest()
+        binding["size_bytes"] = len(raw)
+    bundle["bundle_sha256"] = _canonical_sha256(
+        {key: value for key, value in bundle.items() if key != "bundle_sha256"}
+    )
+    bundle_path.write_text(
+        json.dumps(bundle, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="re-execution"):
+        verify_benchmark_authority_bundle_v1(output_root=output_root)
+
+
 def test_authoritative_entrypoint_has_no_injectable_report_or_registry_state() -> None:
     parameters = inspect.signature(run_and_write_benchmark_authority_v1).parameters
 
     assert "report" not in parameters
     assert "decision" not in parameters
     assert "metric_registry" not in parameters
+    assert "executor" not in parameters
+    assert "executor_id" in parameters
     assert not hasattr(authority_module, "_LOADED_METRIC_REGISTRIES")
     assert not hasattr(authority_module, "_RUNNER_OBSERVED_REPORTS")
+
+
+def test_unregistered_executor_cannot_create_release_authority(tmp_path: Path) -> None:
+    def external_executor(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        observed = framework_selftest_executor_v1(case, case_output_dir)
+        return replace(
+            observed,
+            metrics=tuple(
+                replace(metric, value=1.0) if metric.metric_id == "framework.score" else metric
+                for metric in observed.metrics
+            ),
+        )
+
+    report = _run(
+        tmp_path,
+        run_name="unregistered-executor",
+        executor=external_executor,
+    )
+    assert report.run_manifest.executor_binding is None
+    decision = _decision(report)
+    assert decision.status == "fail"
+    assert any("registered executor binding" in reason for reason in decision.failure_reasons)
 
 
 def test_replaced_metric_registry_cannot_reuse_loader_hash_authority(
@@ -367,12 +551,15 @@ def test_post_report_artifact_mutation_blocks_decision_and_writer(tmp_path: Path
         verify_benchmark_authority_bundle_v1(output_root=output_root)
 
 
-def test_bundle_verifier_recomputes_persisted_comparison(
+def test_comparison_bundle_uses_two_authoritative_reports_and_rejects_resealed_drift(
     tmp_path: Path,
 ) -> None:
     output_root = tmp_path / "forged-comparison"
-    _authority_run(tmp_path, run_name="forged-comparison")
-    comparison_path = output_root / "authority" / "benchmark_comparison_report.json"
+    result = _comparison_authority_run(tmp_path, run_name="forged-comparison")
+    assert result.baseline.report.report_sha256 != result.candidate.report.report_sha256
+    assert result.comparison.baseline_report_sha256 == result.baseline.report.report_sha256
+    assert result.comparison.candidate_report_sha256 == result.candidate.report.report_sha256
+    comparison_path = output_root / "comparison" / "benchmark_comparison_report.json"
     comparison = cast(
         "dict[str, object]",
         json.loads(comparison_path.read_text(encoding="utf-8")),
@@ -385,13 +572,10 @@ def test_bundle_verifier_recomputes_persisted_comparison(
         json.dumps(comparison, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    _rewrite_bundle_binding(
-        output_root,
-        filename="benchmark_comparison_report.json",
-    )
+    _rewrite_comparison_bundle_binding(output_root)
 
     with pytest.raises(BenchmarkAuthorityValidationError, match="not derived"):
-        verify_benchmark_authority_bundle_v1(output_root=output_root)
+        verify_benchmark_comparison_authority_bundle_v1(output_root=output_root)
 
 
 @pytest.mark.parametrize(
@@ -767,7 +951,12 @@ def test_runner_owns_latency_and_python_peak_memory_observations(tmp_path: Path)
     assert report.total_latency_ms >= 20.0
     assert all(result.latency_ms >= 10.0 for result in report.case_results)
     assert report.peak_memory_mb > 0.0
-    assert _decision(report).status == "pass"
+    metrics = load_metric_registry_v1()
+    validate_quality_report_payload_v1(
+        report.to_payload(),
+        metric_registry=metrics,
+        threshold_set=load_threshold_registry_v1(metric_registry=metrics)[0],
+    )
 
 
 def test_resealed_malformed_nested_payload_is_rejected(tmp_path: Path) -> None:
@@ -807,6 +996,25 @@ def test_artifact_tree_scan_fails_closed_at_bounded_entry_limit(tmp_path: Path) 
         )
 
 
+def test_oversized_persisted_json_is_rejected_before_unbounded_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_root = tmp_path / "oversized-bundle"
+    _authority_run(tmp_path, run_name="oversized-bundle")
+    bundle_path = output_root / "authority" / "benchmark_authority_bundle.json"
+    with bundle_path.open("wb") as stream:
+        stream.seek(4_000_000)
+        stream.write(b"x")
+
+    def reject_read_bytes(_path: Path) -> bytes:
+        raise AssertionError("Path.read_bytes must not be used for bounded authority JSON")
+
+    monkeypatch.setattr(Path, "read_bytes", reject_read_bytes)
+    with pytest.raises(BenchmarkAuthorityValidationError, match="JSON size limit"):
+        verify_benchmark_authority_bundle_v1(output_root=output_root)
+
+
 def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) -> None:
     output_root = tmp_path / "cross-process-authority"
     tool = str(P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py")
@@ -842,6 +1050,48 @@ def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) 
     assert produced["release_decision"] == verified["release_decision"] == "pass"
     assert produced["bundle_sha256"] == verified["bundle_sha256"]
     assert produced["report_sha256"] == verified["report_sha256"]
+
+
+def test_persisted_baseline_candidate_comparison_revalidates_cross_process(
+    tmp_path: Path,
+) -> None:
+    output_root = tmp_path / "cross-process-comparison"
+    tool = str(P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py")
+    producer = subprocess.run(
+        (
+            sys.executable,
+            tool,
+            "--selftest-comparison-output",
+            str(output_root),
+            "--json",
+        ),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    consumer = subprocess.run(
+        (
+            sys.executable,
+            tool,
+            "--verify-comparison-output",
+            str(output_root),
+            "--json",
+        ),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    produced = cast("dict[str, object]", json.loads(producer.stdout))
+    verified = cast("dict[str, object]", json.loads(consumer.stdout))
+
+    assert produced["comparison_comparable"] is verified["comparison_comparable"] is True
+    assert (
+        produced["comparison_authority_bundle_sha256"]
+        == verified["comparison_authority_bundle_sha256"]
+    )
+    assert produced["comparison_sha256"] == verified["comparison_sha256"]
 
 
 def test_cli_check_is_offline_and_reports_framework_only_authority() -> None:
