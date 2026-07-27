@@ -5,9 +5,9 @@ goal_id: Kernel-P-Phase6-DATA01-FINAL-CLOSEOUT
 phase: Kernel-P-Phase6
 name: DATA01 Final Closeout
 mode: Record_Only_Closeout
-status: implemented_pending_review
+status: accepted
 baseline_sha: d7a58503d621c09a9cf5fb3b009b1015c7b358b2
-accepted_sha: pending_review
+accepted_sha: 8facf10ffddc82aa943c933dd4962b52b7a40feb
 record_only: true
 ---
 
