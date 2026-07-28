@@ -1,0 +1,31 @@
+{
+  "adapter_id": "p6-q01-cord-v2-parquet-ocr-v1",
+  "dependency_wheel": {
+    "filename": "pyarrow-25.0.0-cp312-cp312-win_amd64.whl",
+    "sha256": "3f356afe61186395c861d5cd63dc21ff7d5fa335012a4668d979257df7fea0f5"
+  },
+  "distribution_inventory": [
+    {
+      "name": "pyarrow",
+      "record_sha256": "ab1cc71e4314cb7f43570ad03e1792755fa44a08d575a7e24e2c3d2b52ec874c",
+      "version": "25.0.0"
+    }
+  ],
+  "distribution_integrity_policy": "wheel_record_full_file_verification_v1",
+  "distribution_inventory_sha256": "0831239ff984d8230fcd2546ba0704759bb9d68b82fe0694f8809eda8f13619a",
+  "network_policy": "forbidden_during_adapter_execution",
+  "profile_id": "p6-q01-cord-v2-pyarrow25-py312-v1",
+  "pyarrow_version": "25.0.0",
+  "python_sha256": "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238",
+  "python_invocation_flags": [
+    "-I",
+    "-S"
+  ],
+  "python_version": "3.12.6",
+  "pyvenv_config_sha256": "cffd426d88623a32c9e234a08db57f051cf11b062f5ea38e8c8b6603e07bf329",
+  "revision": "1",
+  "runtime_python_relative_path": "benchmark/p6-q01-cord-v2-parquet-v1/py312-pyarrow25.0.0/Scripts/python.exe",
+  "schema_version": "kernel_p_phase6_cord_v2_adapter_runtime_profile_v1",
+  "worker_source_ref": "tools/_kernel_p_phase6_cord_v2_parquet_worker.py",
+  "worker_source_sha256": "68f66110805c203e36b19467d0d4238b52e147755572a943735bd0f570899931"
+}

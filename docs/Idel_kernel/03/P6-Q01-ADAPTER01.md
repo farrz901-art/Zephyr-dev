@@ -1,0 +1,162 @@
+---
+goal_id: Kernel-P-Phase6-P6-Q01-ADAPTER01
+phase: Kernel-P-Phase6
+name: Locked External CORD v2 Parquet OCR Adapter
+mode: Implementation_Gate
+status: implemented_pending_review
+baseline_sha: b1d9407356c15f3e467ae3801b6c3597f1ee56dd
+accepted_sha: pending_review
+record_only: false
+---
+
+# Scope
+
+This gate implements the external CORD v2 Parquet adapter frozen by accepted P6-Q01-DATA01. It
+binds a dedicated CPython/PyArrow runtime profile, observes the pinned CORD schema, derives
+deterministic hash-only OCR case candidates from the development splits, and feeds those candidates
+through the accepted P6-Q01 selector and selection-manifest contracts.
+
+This gate does not execute an OCR provider, evaluate the CORD test holdout, classify broader OCR
+slices, define provider-promotion thresholds, or establish OCR quality.
+
+# Source Reality
+
+The accepted DATA01 CORD control plane resolves six pinned Parquet files at revision
+`7f0115a4b758a71d6473b8d085751692da2fef98`. The real external schema is:
+
+- `image: struct<bytes: binary, path: string>` with nullable `path`;
+- `ground_truth: string`;
+- OCR line truth under `valid_line[].words[].text`.
+
+The development inventory contains four train files with 200 rows each and one validation file
+with 100 rows. The test file remains outside the development worker request and was not opened by
+the observed ADAPTER01 development runs.
+
+# Locked Runtime Profile
+
+`benchmarks/registry/kernel_p_phase6_cord_v2_adapter_runtime_profile.json` freezes:
+
+- profile `p6-q01-cord-v2-pyarrow25-py312-v1`;
+- CPython `3.12.6` and its executable and `pyvenv.cfg` SHA-256 identities;
+- PyArrow `25.0.0`, its Windows CPython 3.12 wheel SHA-256, and installed `RECORD` SHA-256;
+- an exact one-distribution runtime inventory and full verification of every file listed by the
+  wheel `RECORD`;
+- isolated `python -I -S` invocation so ambient site customization is not loaded;
+- worker source path and SHA-256;
+- network-forbidden adapter execution.
+
+The environment lives in the external runtime plane. No workspace dependency declaration or
+`uv.lock` entry changed.
+
+# Implementation
+
+The repository control plane:
+
+- validates the profile and checked-in worker against code-approved identities;
+- validates the DATA01 file and acquisition manifests without opening holdout Parquet data;
+- builds an operation-specific worker request;
+- passes only train and validation files for `development_inventory`;
+- rejects every `release_holdout_inventory` request because no sealed holdout authorization root
+  is accepted by ADAPTER01;
+- launches the external worker with bounded stdin, stdout, stderr, timeout, and a sanitized
+  offline environment;
+- validates exact runtime facts, source file observations, row counts, candidate shape, candidate
+  ordering, and candidate-set SHA-256;
+- routes train candidates to calibration and validation candidates to candidate selection;
+- emits a deterministic hash-only adapter manifest;
+- revalidates persisted manifests against the current runtime profile, authority/DATA01 bytes,
+  external control manifests, file-local row inventory, candidate hashes, nested selection
+  manifests, and the top-level content seal.
+
+The external worker:
+
+- revalidates Python, PyArrow, distribution, and source-file identities;
+- reads each selected file through one bounded file handle;
+- validates the exact Parquet schema;
+- hashes image bytes without persisting them;
+- canonicalizes OCR truth by preserving stored `valid_line` and `words` order, joining words with
+  one space and lines with one newline;
+- emits only dataset/revision/split, safe file-local row ref, input hash, truth hash, and the
+  bounded `receipt` slice;
+- never emits image bytes, image paths, OCR text, semantic ground truth, or absolute corpus paths.
+
+# Authority Migration
+
+The OCR corpus authority registry advances to revision `2` and binds the implemented external
+profile and worker. Its status remains
+`blocked_pending_slice_coverage_and_provider_evaluation`.
+
+The stale `parquet_adapter_implemented_not_claimed` boundary is replaced by
+`adapter_quality_not_claimed`. Holdout, mandatory slice coverage, OCR provider quality, frozen
+thresholds, production readiness, and Phase6 completion remain explicit nonclaims.
+
+# Observed Development Evidence
+
+The real external adapter was run twice against the same pinned train and validation files. Both
+runs produced identical in-memory manifests.
+
+| Evidence | Observed value |
+| --- | --- |
+| Candidate count | `900` |
+| Train rows | `800` |
+| Validation rows | `100` |
+| Candidate set SHA-256 | `83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1` |
+| Adapter manifest SHA-256 | `8e4cae28d075d1ebb156de773ddc54724d8fa4e5b51451bd4ee9f6a18922ca86` |
+| Calibration selection | `100` cases, `9094d4842be3915f882d1b7091845958cf20898e34b4688c64d3ae3747946fd8` |
+| Candidate selection | `100` cases, `0686e5cb96d468bb68a0bca75091f14a632926b2ed0aee13fe473965b9ad2a20` |
+| Test holdout accessed | `false` |
+| Image bytes persisted | `false` |
+| Ground-truth text persisted | `false` |
+
+The hash-only manifest is retained in the external benchmark evidence plane. The repository does
+not contain CORD images, OCR text, or external absolute paths.
+
+# Tests
+
+Focused tests prove:
+
+- exact runtime profile and authority-registry migration binding;
+- dependency, profile, worker, control-manifest, and worker-result tamper rejection;
+- no network-client import surface in the isolated worker;
+- development requests exclude the test split and reject holdout authorization;
+- holdout operation is unconditionally unavailable in ADAPTER01;
+- hash-only public-safe evidence and selection-manifest validation;
+- deterministic repeated control-plane output;
+- a real external train/validation double run with 900 candidates.
+
+# Acceptance Boundary
+
+The maximum claim after independent review is:
+
+```yaml
+P6_Q01_ADAPTER01:
+  status: locked_external_cord_v2_parquet_adapter_source_defined_and_real_development_run_proven
+  development_inventory:
+    train_rows: 800
+    validation_rows: 100
+    deterministic_hash_only_candidates: 900
+  holdout:
+    accessed: false
+    operation_status: not_authorized_by_ADAPTER01
+  OCR_quality: not_claimed
+  release_readiness: blocked
+```
+
+# Nonclaims
+
+- OCR provider quality
+- general receipt OCR quality
+- PaddleOCR or MinerU promotion
+- CORD test holdout evaluation
+- clean, degraded, scan, Chinese, English, numeric-dense, or mixed-language coverage
+- complete mandatory OCR slice authority
+- provider-promotion threshold completion
+- production readiness
+- Kernel-P-Phase6 completion
+
+# Next Boundary
+
+Independent source review must verify the runtime trust chain, Parquet canonicalization, holdout
+isolation, hash-only evidence plane, authority migration, and real repeated-run result. After that,
+P6-Q01 still requires provider execution, corpus/slice authority completion, metric/threshold
+closure, and a separately authorized sealed holdout gate before OCR promotion can be considered.

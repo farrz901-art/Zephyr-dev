@@ -30,7 +30,7 @@ OcrGroundTruthAccess = Literal[
 OcrSelectionPurpose = Literal["development", "release_evaluation"]
 
 P6_Q01_DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-DATA01"
-P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v1"
+P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v2"
 P6_Q01_DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
     P6_Q01_DATA01_REPOSITORY_ROOT
@@ -38,7 +38,9 @@ P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
     / "registry"
     / "kernel_p_phase6_ocr_corpus_authority.json"
 )
-P6_Q01_DATA01_AUTHORITY_STATUS: Final[str] = "blocked_pending_adapter_and_slice_coverage"
+P6_Q01_DATA01_AUTHORITY_STATUS: Final[str] = (
+    "blocked_pending_slice_coverage_and_provider_evaluation"
+)
 P6_Q01_DATA01_CORD_SELECTOR_ID: Final[str] = "p6-q01-cord-v2-sha256-rank-v1"
 P6_Q01_DATA01_CORD_ADAPTER_ID: Final[str] = "p6-q01-cord-v2-parquet-ocr-v1"
 P6_Q01_DATA01_SELECTION_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_case_selection_v1"
@@ -61,7 +63,7 @@ _EXPECTED_NONCLAIMS: Final[frozenset[str]] = frozenset(
         "mandatory_slice_coverage_complete_not_claimed",
         "ocr_provider_quality_not_claimed",
         "ocr_release_authority_ready_not_claimed",
-        "parquet_adapter_implemented_not_claimed",
+        "adapter_quality_not_claimed",
         "phase6_complete_not_claimed",
         "production_readiness_not_claimed",
         "thresholds_frozen_not_claimed",
@@ -400,6 +402,9 @@ class OcrExternalAdapterDecisionV1:
     runtime_dependency: str
     dependency_policy: str
     implementation_status: str
+    runtime_profile_id: str
+    runtime_profile_sha256: str
+    worker_source_sha256: str
     repository_dependency_change_allowed: bool
     source_truth_mutation_allowed: bool
     required_output_fields: tuple[str, ...]
@@ -765,7 +770,10 @@ def _parse_adapter(value: object, *, label: str) -> OcrExternalAdapterDecisionV1
                 "repository_dependency_change_allowed",
                 "required_output_fields",
                 "runtime_dependency",
+                "runtime_profile_id",
+                "runtime_profile_sha256",
                 "source_truth_mutation_allowed",
+                "worker_source_sha256",
             }
         ),
         label=label,
@@ -785,6 +793,15 @@ def _parse_adapter(value: object, *, label: str) -> OcrExternalAdapterDecisionV1
         ),
         implementation_status=_expect_identifier(
             payload["implementation_status"], label=f"{label}.implementation_status"
+        ),
+        runtime_profile_id=_expect_identifier(
+            payload["runtime_profile_id"], label=f"{label}.runtime_profile_id"
+        ),
+        runtime_profile_sha256=_expect_sha256(
+            payload["runtime_profile_sha256"], label=f"{label}.runtime_profile_sha256"
+        ),
+        worker_source_sha256=_expect_sha256(
+            payload["worker_source_sha256"], label=f"{label}.worker_source_sha256"
         ),
         repository_dependency_change_allowed=_expect_bool(
             payload["repository_dependency_change_allowed"],
@@ -835,7 +852,7 @@ def _parse_coverage(value: object) -> OcrCoverageV1:
 def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     if registry.schema_version != P6_Q01_DATA01_SCHEMA_VERSION:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority schema drifted")
-    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "1":
+    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "2":
         raise OcrCorpusAuthorityValidationError("OCR corpus authority gate identity drifted")
     if registry.authority_status != P6_Q01_DATA01_AUTHORITY_STATUS:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority status is not fail-closed")
@@ -935,7 +952,12 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
         or adapter.execution_plane != "external_benchmark_runtime"
         or adapter.runtime_dependency != "pyarrow"
         or adapter.dependency_policy != "separate_locked_external_runtime_profile_required"
-        or adapter.implementation_status != "required_not_implemented"
+        or adapter.implementation_status != "implemented_external_profile_bound"
+        or adapter.runtime_profile_id != "p6-q01-cord-v2-pyarrow25-py312-v1"
+        or adapter.runtime_profile_sha256
+        != "4b54d2db43cb6c9caa5b8fd4f4cb93f4106f663c76759b51a89ed56d77583253"
+        or adapter.worker_source_sha256
+        != "68f66110805c203e36b19467d0d4238b52e147755572a943735bd0f570899931"
         or adapter.repository_dependency_change_allowed
         or adapter.source_truth_mutation_allowed
         or adapter.required_output_fields
