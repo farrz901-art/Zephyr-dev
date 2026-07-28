@@ -703,6 +703,13 @@ def test_isolated_cli_candidate_excludes_parent_global_drift(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    expected_head = subprocess.run(
+        ("git", "rev-parse", "HEAD"),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     original_popen = subprocess.Popen
     stdout_pipe = subprocess.PIPE
     stderr_pipe = subprocess.PIPE
@@ -735,16 +742,7 @@ def test_isolated_cli_candidate_excludes_parent_global_drift(
     assert process.returncode == P6_G04A_CANDIDATE_PASS_EXIT_CODE, stderr
     payload = cast("dict[str, object]", json.loads(stdout))
     assert payload["schema_version"] == P6_G04A_CANDIDATE_RESULT_SCHEMA
-    assert (
-        payload["code_sha"]
-        == subprocess.run(
-            ("git", "rev-parse", "HEAD"),
-            cwd=P6_G04A_REPOSITORY_ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-    )
+    assert payload["code_sha"] == expected_head
     assert payload["invocation_mode"] == P6_G04A_CLI_INVOCATION_MODE
     assert payload["python_api_authority_status"] == P6_G04A_PYTHON_API_AUTHORITY_STATUS
     assert payload["release_authority_status"] == P6_G04A_LOCAL_AUTHORITY_STATUS
