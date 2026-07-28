@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-DATA01
 phase: Kernel-P-Phase6
 name: OCR Release-Authority Corpus Surface And Split Isolation
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: e708e8ee0c3096e30f61d7f54b150151ea83cf77
-accepted_sha: pending_review
+accepted_sha: 836749c6266ca986639e88dc304f2c768862c93d
 record_only: false
 ---
 
