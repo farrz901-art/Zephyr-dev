@@ -380,6 +380,58 @@ def test_selector_materializes_candidate_inventory_once() -> None:
     assert selected[0].source_case_ref == candidate.source_case_ref
 
 
+def test_selector_rejects_candidate_dataclass_subclasses() -> None:
+    candidate = _candidate("data/validation-00000.parquet#row=0")
+
+    class CandidateSubclass(OcrCaseCandidateV1):
+        def __post_init__(self) -> None:
+            pass
+
+    subclass = CandidateSubclass(
+        dataset_id=candidate.dataset_id,
+        revision_or_release=candidate.revision_or_release,
+        source_split=candidate.source_split,
+        source_case_ref=candidate.source_case_ref,
+        input_sha256=candidate.input_sha256,
+        ground_truth_sha256=candidate.ground_truth_sha256,
+        slice_ids=candidate.slice_ids,
+    )
+
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="exact OcrCaseCandidateV1",
+    ):
+        select_ocr_cases_v1(
+            (subclass,),
+            dataset_id="cord-v2",
+            evaluation_role="candidate",
+            purpose="development",
+            limit=1,
+        )
+
+
+def test_case_models_reject_non_builtin_slice_containers() -> None:
+    class SliceTuple(tuple[str, ...]):
+        pass
+
+    candidate = _candidate("data/validation-00000.parquet#row=0")
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="exact builtin tuple"):
+        replace(candidate, slice_ids=SliceTuple(("receipt",)))
+
+    selected = select_ocr_cases_v1(
+        (candidate,),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )[0]
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="exact builtin tuple"):
+        replace(selected, slice_ids=SliceTuple(("receipt",)))
+
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="exact builtin tuple"):
+        replace(candidate, slice_ids=cast("tuple[str, ...]", ["receipt"]))
+
+
 def test_selector_revalidates_supplied_in_memory_authority() -> None:
     registry = load_ocr_corpus_authority_registry_v1()
     injected = replace(
@@ -535,6 +587,72 @@ def test_manifest_builder_uses_one_validated_selected_case_snapshot() -> None:
     assert selection.iterations == 1
     assert cases[0]["case_id"] == valid.case_id
     assert cases[0]["selector_rank_sha256"] == valid.selector_rank_sha256
+    assert validate_ocr_selection_manifest_payload_v1(payload) == payload
+
+
+def test_manifest_builder_rejects_selected_case_dataclass_subclasses() -> None:
+    selected = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )[0]
+
+    class ForgingSelectedCase(OcrSelectedCaseV1):
+        def __post_init__(self) -> None:
+            pass
+
+        def to_payload(self) -> dict[str, object]:
+            return {
+                "case_id": "cord-v2-forged",
+                "selector_rank_sha256": "f" * 64,
+                "slice_ids": ["numeric_dense"],
+            }
+
+    forged = ForgingSelectedCase(
+        case_id=selected.case_id,
+        dataset_id=selected.dataset_id,
+        revision_or_release=selected.revision_or_release,
+        source_split=selected.source_split,
+        source_case_ref=selected.source_case_ref,
+        evaluation_role=selected.evaluation_role,
+        input_sha256=selected.input_sha256,
+        ground_truth_sha256=selected.ground_truth_sha256,
+        slice_ids=selected.slice_ids,
+        selector_rank_sha256=selected.selector_rank_sha256,
+    )
+
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="exact OcrSelectedCaseV1",
+    ):
+        build_ocr_selection_manifest_v1(
+            (forged,),
+            selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+        )
+
+
+def test_manifest_builder_does_not_dispatch_case_to_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )
+
+    def fail_if_dispatched(_selected: OcrSelectedCaseV1) -> dict[str, object]:
+        raise AssertionError("builder dispatched caller-overridable serialization")
+
+    monkeypatch.setattr(OcrSelectedCaseV1, "to_payload", fail_if_dispatched)
+    payload = build_ocr_selection_manifest_v1(
+        selected,
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+
     assert validate_ocr_selection_manifest_payload_v1(payload) == payload
 
 

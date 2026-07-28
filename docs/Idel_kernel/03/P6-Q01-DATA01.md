@@ -74,6 +74,13 @@ JSON-facing validation accepts only plain builtin JSON containers and scalars, p
 subclass equality behavior from overriding manifest comparison. Safe case refs now reject Windows
 drive-relative paths, URI/colon forms, alternate data streams, and reserved Windows paths.
 
+HF03 closes the item-level boundary findings from the independent HF02 review. Candidate and selected
+case inputs must be exact authority dataclass instances with exact builtin tuple slice containers.
+Each accepted item is reconstructed as a new validated base-dataclass snapshot before policy checks or
+serialization. Manifest construction uses a module-owned canonical serializer rather than dispatching
+the caller-visible `to_payload` method, so subclass hooks and changing tuple behavior cannot alter
+payload fields after validation.
+
 # Split And Holdout Policy
 
 CORD v2 is partitioned by its immutable upstream splits:
@@ -120,6 +127,8 @@ Focused tests prove:
 - unsafe refs, duplicate cases, role mixing, selector relabeling, and ordering tamper rejection;
 - supplied in-memory authority elevation and direct selected-case forgery rejection;
 - single-snapshot handling for lazy or changing candidate/selected-case sequences;
+- exact authority dataclass and builtin tuple enforcement for candidate and selected-case items;
+- canonical base-item reconstruction and non-dispatching manifest serialization;
 - non-plain JSON container and scalar rejection at validation boundaries;
 - drive-relative, URI, alternate-data-stream, and reserved-path case-ref rejection;
 - self-bound hash-only manifests without ground-truth text or absolute runtime paths;

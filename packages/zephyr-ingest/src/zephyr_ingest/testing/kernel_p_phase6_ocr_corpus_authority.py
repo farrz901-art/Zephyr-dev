@@ -449,6 +449,12 @@ class OcrCaseCandidateV1:
     slice_ids: tuple[str, ...]
 
     def __post_init__(self) -> None:
+        if type(self) is not OcrCaseCandidateV1:
+            raise OcrCorpusAuthorityValidationError("candidate must be an exact OcrCaseCandidateV1")
+        if type(self.slice_ids) is not tuple:
+            raise OcrCorpusAuthorityValidationError(
+                "candidate.slice_ids must be an exact builtin tuple"
+            )
         _expect_identifier(self.dataset_id, label="candidate.dataset_id")
         _expect_string(self.revision_or_release, label="candidate.revision_or_release")
         _expect_identifier(self.source_split, label="candidate.source_split")
@@ -481,6 +487,14 @@ class OcrSelectedCaseV1:
     selector_rank_sha256: str
 
     def __post_init__(self) -> None:
+        if type(self) is not OcrSelectedCaseV1:
+            raise OcrCorpusAuthorityValidationError(
+                "selected case must be an exact OcrSelectedCaseV1"
+            )
+        if type(self.slice_ids) is not tuple:
+            raise OcrCorpusAuthorityValidationError(
+                "selected.slice_ids must be an exact builtin tuple"
+            )
         _expect_identifier(self.case_id, label="selected.case_id")
         _expect_identifier(self.dataset_id, label="selected.dataset_id")
         _expect_string(self.revision_or_release, label="selected.revision_or_release")
@@ -502,18 +516,91 @@ class OcrSelectedCaseV1:
             _expect_identifier(slice_id, label=f"selected.slice_ids[{index}]")
 
     def to_payload(self) -> dict[str, object]:
-        return {
-            "case_id": self.case_id,
-            "dataset_id": self.dataset_id,
-            "evaluation_role": self.evaluation_role,
-            "ground_truth_sha256": self.ground_truth_sha256,
-            "input_sha256": self.input_sha256,
-            "revision_or_release": self.revision_or_release,
-            "selector_rank_sha256": self.selector_rank_sha256,
-            "slice_ids": list(self.slice_ids),
-            "source_case_ref": self.source_case_ref,
-            "source_split": self.source_split,
-        }
+        return _selected_case_payload_v1(self)
+
+
+def _selected_case_payload_v1(selected: OcrSelectedCaseV1) -> dict[str, object]:
+    return {
+        "case_id": selected.case_id,
+        "dataset_id": selected.dataset_id,
+        "evaluation_role": selected.evaluation_role,
+        "ground_truth_sha256": selected.ground_truth_sha256,
+        "input_sha256": selected.input_sha256,
+        "revision_or_release": selected.revision_or_release,
+        "selector_rank_sha256": selected.selector_rank_sha256,
+        "slice_ids": list(selected.slice_ids),
+        "source_case_ref": selected.source_case_ref,
+        "source_split": selected.source_split,
+    }
+
+
+def _snapshot_candidate_cases_v1(
+    values: Sequence[OcrCaseCandidateV1],
+    *,
+    maximum: int,
+) -> tuple[OcrCaseCandidateV1, ...]:
+    raw_snapshot = _snapshot_bounded_sequence(
+        values,
+        label="candidate inventory",
+        maximum=maximum,
+    )
+    normalized: list[OcrCaseCandidateV1] = []
+    for index, item in enumerate(raw_snapshot):
+        if type(item) is not OcrCaseCandidateV1:
+            raise OcrCorpusAuthorityValidationError(
+                f"candidate inventory[{index}] must be an exact OcrCaseCandidateV1"
+            )
+        if type(item.slice_ids) is not tuple:
+            raise OcrCorpusAuthorityValidationError(
+                f"candidate inventory[{index}].slice_ids must be an exact builtin tuple"
+            )
+        normalized.append(
+            OcrCaseCandidateV1(
+                dataset_id=item.dataset_id,
+                revision_or_release=item.revision_or_release,
+                source_split=item.source_split,
+                source_case_ref=item.source_case_ref,
+                input_sha256=item.input_sha256,
+                ground_truth_sha256=item.ground_truth_sha256,
+                slice_ids=item.slice_ids,
+            )
+        )
+    return tuple(normalized)
+
+
+def _snapshot_selected_cases_v1(
+    values: Sequence[OcrSelectedCaseV1],
+) -> tuple[OcrSelectedCaseV1, ...]:
+    raw_snapshot = _snapshot_bounded_sequence(
+        values,
+        label="selection manifest",
+        maximum=_MAX_CASES,
+    )
+    normalized: list[OcrSelectedCaseV1] = []
+    for index, item in enumerate(raw_snapshot):
+        if type(item) is not OcrSelectedCaseV1:
+            raise OcrCorpusAuthorityValidationError(
+                f"selection manifest[{index}] must be an exact OcrSelectedCaseV1"
+            )
+        if type(item.slice_ids) is not tuple:
+            raise OcrCorpusAuthorityValidationError(
+                f"selection manifest[{index}].slice_ids must be an exact builtin tuple"
+            )
+        normalized.append(
+            OcrSelectedCaseV1(
+                case_id=item.case_id,
+                dataset_id=item.dataset_id,
+                revision_or_release=item.revision_or_release,
+                source_split=item.source_split,
+                source_case_ref=item.source_case_ref,
+                evaluation_role=item.evaluation_role,
+                input_sha256=item.input_sha256,
+                ground_truth_sha256=item.ground_truth_sha256,
+                slice_ids=item.slice_ids,
+                selector_rank_sha256=item.selector_rank_sha256,
+            )
+        )
+    return tuple(normalized)
 
 
 def _parse_data01_binding(value: object, *, label: str) -> OcrData01BindingV1:
@@ -1079,9 +1166,8 @@ def select_ocr_cases_v1(
         minimum=1,
         maximum=selector.maximum_cases,
     )
-    candidate_snapshot = _snapshot_bounded_sequence(
+    candidate_snapshot = _snapshot_candidate_cases_v1(
         candidates,
-        label="candidate inventory",
         maximum=selector.maximum_cases,
     )
 
@@ -1137,11 +1223,7 @@ def build_ocr_selection_manifest_v1(
         raise OcrCorpusAuthorityValidationError("selection manifest selector is not authorized")
     authority, authority_registry_sha256 = _load_checked_in_authority_v1()
     selector = authority.selector(selector_id)
-    selected_snapshot = _snapshot_bounded_sequence(
-        selected,
-        label="selection manifest",
-        maximum=_MAX_CASES,
-    )
+    selected_snapshot = _snapshot_selected_cases_v1(selected)
     for item in selected_snapshot:
         _validate_selected_case_against_authority(
             item,
@@ -1167,7 +1249,7 @@ def build_ocr_selection_manifest_v1(
     source_refs = [item.source_case_ref for item in selected_snapshot]
     if len(set(case_ids)) != len(case_ids) or len(set(source_refs)) != len(source_refs):
         raise OcrCorpusAuthorityValidationError("selection manifest contains duplicate cases")
-    cases = [item.to_payload() for item in selected_snapshot]
+    cases = [_selected_case_payload_v1(item) for item in selected_snapshot]
     case_set_sha256 = _canonical_json_sha256(cases)
     corpus = authority.corpus(next(iter(datasets)))
     manifest: dict[str, object] = {
