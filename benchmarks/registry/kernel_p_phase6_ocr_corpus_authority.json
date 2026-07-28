@@ -1,0 +1,204 @@
+{
+  "authority_status": "blocked_pending_adapter_and_slice_coverage",
+  "corpora": [
+    {
+      "allowed_claim_scopes": [
+        "receipt_ocr_on_pinned_cord_v2"
+      ],
+      "authority_class": "bounded_release_authority_candidate",
+      "data01_binding": {
+        "adapter_version": "data01-cord-v2-v1",
+        "commercial_use_allowed": true,
+        "file_manifest_sha256": "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78",
+        "license_id": "CC-BY-4.0",
+        "public_artifact_allowed": false,
+        "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+        "selection_filter": [
+          "data/train-*.parquet",
+          "data/validation-*.parquet",
+          "data/test-*.parquet"
+        ],
+        "splits": [
+          "train",
+          "validation",
+          "test"
+        ]
+      },
+      "dataset_id": "cord-v2",
+      "intended_metric_families": [
+        "receipt_ocr_cer",
+        "receipt_ocr_wer",
+        "numeric_exact_match"
+      ],
+      "split_bindings": [
+        {
+          "evaluation_role": "calibration",
+          "ground_truth_access": "development_visible",
+          "selector_id": "p6-q01-cord-v2-sha256-rank-v1",
+          "source_split": "train"
+        },
+        {
+          "evaluation_role": "candidate",
+          "ground_truth_access": "evaluation_visible",
+          "selector_id": "p6-q01-cord-v2-sha256-rank-v1",
+          "source_split": "validation"
+        },
+        {
+          "evaluation_role": "holdout",
+          "ground_truth_access": "sealed_release_only",
+          "selector_id": "p6-q01-cord-v2-sha256-rank-v1",
+          "source_split": "test"
+        }
+      ]
+    },
+    {
+      "allowed_claim_scopes": [],
+      "authority_class": "restricted_research_reference_only",
+      "data01_binding": {
+        "adapter_version": "data01-omnidocbench-v1",
+        "commercial_use_allowed": false,
+        "file_manifest_sha256": "4231d09d30226f7669cf1ea3e6a4eed5416f19bfdf0952e41eb84c1ffa105b00",
+        "license_id": "LicenseRef-OmniDocBench-Research-Only-2026",
+        "public_artifact_allowed": false,
+        "revision_or_release": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+        "selection_filter": [
+          "OmniDocBench.json",
+          "images/*"
+        ],
+        "splits": [
+          "official_evaluation"
+        ]
+      },
+      "dataset_id": "omnidocbench",
+      "intended_metric_families": [],
+      "split_bindings": []
+    },
+    {
+      "allowed_claim_scopes": [],
+      "authority_class": "metric_domain_excluded",
+      "data01_binding": {
+        "adapter_version": "data01-doclaynet-selector-v1",
+        "commercial_use_allowed": true,
+        "file_manifest_sha256": "b233d68d857e62ebce58d1b7189d930d0cae9b6473a9baabe1b3f1d9651b7b96",
+        "license_id": "CDLA-Permissive-1.0",
+        "public_artifact_allowed": false,
+        "revision_or_release": "1.0.0",
+        "selection_filter": [
+          "COCO/val.json",
+          "COCO/test.json",
+          "PNG files referenced by validation/test annotations"
+        ],
+        "splits": [
+          "validation",
+          "test"
+        ]
+      },
+      "dataset_id": "doclaynet",
+      "intended_metric_families": [],
+      "split_bindings": []
+    },
+    {
+      "allowed_claim_scopes": [],
+      "authority_class": "metric_domain_excluded",
+      "data01_binding": {
+        "adapter_version": "data01-pubtables1m-v1",
+        "commercial_use_allowed": true,
+        "file_manifest_sha256": "c63da66e283840c210353da0c735e6cb032f6b90dc343ee34d2af3a931a6bdef",
+        "license_id": "CDLA-Permissive-2.0",
+        "public_artifact_allowed": false,
+        "revision_or_release": "35b1c097807e0b07ec5313879b85956b7b3890db",
+        "selection_filter": [
+          "detection validation/test annotations",
+          "detection validation/test images",
+          "structure validation/test annotations",
+          "structure validation/test images",
+          "exclude all train archives"
+        ],
+        "splits": [
+          "validation",
+          "test"
+        ]
+      },
+      "dataset_id": "pubtables1m",
+      "intended_metric_families": [],
+      "split_bindings": []
+    }
+  ],
+  "coverage": {
+    "covered_release_candidate_slices": [
+      "receipt",
+      "numeric_dense"
+    ],
+    "required_slices": [
+      "clean",
+      "degraded",
+      "scan",
+      "receipt",
+      "chinese",
+      "english",
+      "numeric_dense",
+      "mixed_language"
+    ],
+    "uncovered_release_slices": [
+      "clean",
+      "degraded",
+      "scan",
+      "chinese",
+      "english",
+      "mixed_language"
+    ]
+  },
+  "data01_registry_sha256": "fb7a0f6fca0514d758e126e76bc8b141e336bb0609b9012a000a82bef07cf56c",
+  "external_adapter_decisions": [
+    {
+      "adapter_id": "p6-q01-cord-v2-parquet-ocr-v1",
+      "dataset_id": "cord-v2",
+      "dependency_policy": "separate_locked_external_runtime_profile_required",
+      "execution_plane": "external_benchmark_runtime",
+      "format": "parquet",
+      "implementation_status": "required_not_implemented",
+      "repository_dependency_change_allowed": false,
+      "required_output_fields": [
+        "dataset_id",
+        "revision_or_release",
+        "source_split",
+        "source_case_ref",
+        "input_sha256",
+        "ground_truth_sha256",
+        "slice_ids"
+      ],
+      "runtime_dependency": "pyarrow",
+      "source_truth_mutation_allowed": false
+    }
+  ],
+  "gate_id": "Kernel-P-Phase6-P6-Q01-DATA01",
+  "nonclaims": [
+    "ocr_provider_quality_not_claimed",
+    "ocr_release_authority_ready_not_claimed",
+    "parquet_adapter_implemented_not_claimed",
+    "holdout_evaluated_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "thresholds_frozen_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "revision": "1",
+  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v1",
+  "selectors": [
+    {
+      "algorithm": "sha256_rank_v1",
+      "ground_truth_content_used_for_selection": false,
+      "maximum_cases": 100000,
+      "rank_fields": [
+        "dataset_id",
+        "revision_or_release",
+        "source_split",
+        "source_case_ref",
+        "input_sha256"
+      ],
+      "seed_sha256": "80e416314bc4302f21798fe8e7239927ddacab954b54655542ab923b6c011099",
+      "selector_id": "p6-q01-cord-v2-sha256-rank-v1",
+      "tie_breaker": "source_case_ref_utf8"
+    }
+  ]
+}

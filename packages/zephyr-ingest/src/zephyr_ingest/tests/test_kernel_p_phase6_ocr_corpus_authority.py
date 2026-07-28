@@ -1,0 +1,404 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from dataclasses import replace
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
+    P6_Q01_DATA01_AUTHORITY_STATUS,
+    P6_Q01_DATA01_CORD_ADAPTER_ID,
+    P6_Q01_DATA01_CORD_SELECTOR_ID,
+    P6_Q01_DATA01_REGISTRY_PATH,
+    OcrCaseCandidateV1,
+    OcrCorpusAuthorityValidationError,
+    build_ocr_selection_manifest_v1,
+    load_ocr_corpus_authority_registry_v1,
+    select_ocr_cases_v1,
+)
+
+pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+
+def _sha(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _candidate(
+    case_ref: str,
+    *,
+    split: str = "validation",
+    ground_truth: str | None = None,
+) -> OcrCaseCandidateV1:
+    return OcrCaseCandidateV1(
+        dataset_id="cord-v2",
+        revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
+        source_split=split,
+        source_case_ref=case_ref,
+        input_sha256=_sha(f"input:{case_ref}"),
+        ground_truth_sha256=_sha(ground_truth or f"truth:{case_ref}"),
+        slice_ids=("receipt", "numeric_dense"),
+    )
+
+
+def _registry_payload() -> dict[str, object]:
+    return cast(
+        "dict[str, object]",
+        json.loads(P6_Q01_DATA01_REGISTRY_PATH.read_text(encoding="utf-8")),
+    )
+
+
+def _write_registry(tmp_path: Path, payload: dict[str, object]) -> Path:
+    path = tmp_path / "ocr-corpus-authority.json"
+    path.write_text(
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_registry_closes_legal_metric_and_slice_boundaries() -> None:
+    registry = load_ocr_corpus_authority_registry_v1()
+
+    assert registry.authority_status == P6_Q01_DATA01_AUTHORITY_STATUS
+    assert registry.corpus("cord-v2").authority_class == ("bounded_release_authority_candidate")
+    assert registry.corpus("omnidocbench").authority_class == ("restricted_research_reference_only")
+    assert registry.corpus("doclaynet").authority_class == "metric_domain_excluded"
+    assert registry.corpus("pubtables1m").authority_class == "metric_domain_excluded"
+    assert registry.coverage.covered_release_candidate_slices == (
+        "receipt",
+        "numeric_dense",
+    )
+    assert registry.coverage.uncovered_release_slices == (
+        "clean",
+        "degraded",
+        "scan",
+        "chinese",
+        "english",
+        "mixed_language",
+    )
+    assert "ocr_release_authority_ready_not_claimed" in registry.nonclaims
+    assert "holdout_evaluated_not_claimed" in registry.nonclaims
+
+
+def test_registry_binds_cord_roles_and_external_parquet_decision() -> None:
+    registry = load_ocr_corpus_authority_registry_v1()
+    cord = registry.corpus("cord-v2")
+
+    assert cord.split_for_role("calibration").source_split == "train"
+    assert cord.split_for_role("candidate").source_split == "validation"
+    holdout = cord.split_for_role("holdout")
+    assert holdout.source_split == "test"
+    assert holdout.ground_truth_access == "sealed_release_only"
+    assert holdout.selector_id == P6_Q01_DATA01_CORD_SELECTOR_ID
+
+    assert len(registry.external_adapter_decisions) == 1
+    adapter = registry.external_adapter_decisions[0]
+    assert adapter.adapter_id == P6_Q01_DATA01_CORD_ADAPTER_ID
+    assert adapter.execution_plane == "external_benchmark_runtime"
+    assert adapter.runtime_dependency == "pyarrow"
+    assert adapter.implementation_status == "required_not_implemented"
+    assert adapter.repository_dependency_change_allowed is False
+    assert adapter.source_truth_mutation_allowed is False
+
+
+@pytest.mark.parametrize(
+    ("dataset_id", "authority_class"),
+    [
+        ("omnidocbench", "bounded_release_authority_candidate"),
+        ("doclaynet", "bounded_release_authority_candidate"),
+        ("pubtables1m", "bounded_release_authority_candidate"),
+    ],
+)
+def test_registry_rejects_authority_elevation(
+    tmp_path: Path,
+    dataset_id: str,
+    authority_class: str,
+) -> None:
+    payload = _registry_payload()
+    corpora = cast("list[dict[str, object]]", payload["corpora"])
+    corpus = next(item for item in corpora if item["dataset_id"] == dataset_id)
+    corpus["authority_class"] = authority_class
+
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="authority class drifted",
+    ):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+
+def test_registry_rejects_data01_identity_or_unknown_key_drift(tmp_path: Path) -> None:
+    payload = _registry_payload()
+    corpora = cast("list[dict[str, object]]", payload["corpora"])
+    cord = next(item for item in corpora if item["dataset_id"] == "cord-v2")
+    binding = cast("dict[str, object]", cord["data01_binding"])
+    binding["file_manifest_sha256"] = "0" * 64
+
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="DATA01 binding drifted"):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+    payload = _registry_payload()
+    payload["quality_ready"] = True
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="keys drifted"):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+
+def test_registry_rejects_duplicate_keys_links_and_oversized_input(tmp_path: Path) -> None:
+    duplicate = tmp_path / "duplicate.json"
+    duplicate.write_text('{"schema_version":"a","schema_version":"b"}\n', encoding="utf-8")
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="duplicate JSON key"):
+        load_ocr_corpus_authority_registry_v1(duplicate)
+
+    source = _write_registry(tmp_path, _registry_payload())
+    hardlink_candidate = tmp_path / "hardlink.json"
+    hardlink_path: Path | None = hardlink_candidate
+    try:
+        os.link(source, hardlink_candidate)
+    except OSError:
+        hardlink_path = None
+    if hardlink_path is not None:
+        with pytest.raises(OcrCorpusAuthorityValidationError, match="single-link regular file"):
+            load_ocr_corpus_authority_registry_v1(hardlink_path)
+
+    oversized = tmp_path / "oversized.json"
+    oversized.write_bytes(b"{" + b" " * 1_000_001 + b"}")
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="invalid byte size"):
+        load_ocr_corpus_authority_registry_v1(oversized)
+
+
+def test_registry_rejects_split_role_and_holdout_access_drift(tmp_path: Path) -> None:
+    payload = _registry_payload()
+    corpora = cast("list[dict[str, object]]", payload["corpora"])
+    cord = next(item for item in corpora if item["dataset_id"] == "cord-v2")
+    bindings = cast("list[dict[str, object]]", cord["split_bindings"])
+    bindings[2]["ground_truth_access"] = "development_visible"
+
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="split isolation policy drifted"):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+
+def test_registry_rejects_claim_slice_or_selector_elevation(tmp_path: Path) -> None:
+    payload = _registry_payload()
+    corpora = cast("list[dict[str, object]]", payload["corpora"])
+    cord = next(item for item in corpora if item["dataset_id"] == "cord-v2")
+    claims = cast("list[str]", cord["allowed_claim_scopes"])
+    claims.append("general_ocr_quality")
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="metric or claim scope drifted",
+    ):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+    payload = _registry_payload()
+    coverage = cast("dict[str, object]", payload["coverage"])
+    covered = cast("list[str]", coverage["covered_release_candidate_slices"])
+    uncovered = cast("list[str]", coverage["uncovered_release_slices"])
+    covered.append(uncovered.pop(0))
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="covered slice policy drifted"):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+    payload = _registry_payload()
+    selectors = cast("list[dict[str, object]]", payload["selectors"])
+    selectors[0]["seed_sha256"] = "f" * 64
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="selector policy drifted"):
+        load_ocr_corpus_authority_registry_v1(_write_registry(tmp_path, payload))
+
+
+def test_selector_is_order_independent_and_does_not_rank_on_ground_truth() -> None:
+    candidates = (
+        _candidate("data/validation-00000.parquet#row=2"),
+        _candidate("data/validation-00000.parquet#row=0"),
+        _candidate("data/validation-00000.parquet#row=1"),
+    )
+    selected = select_ocr_cases_v1(
+        candidates,
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=3,
+    )
+    reordered = select_ocr_cases_v1(
+        tuple(reversed(candidates)),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=3,
+    )
+    truth_changed = select_ocr_cases_v1(
+        tuple(
+            _candidate(item.source_case_ref, ground_truth=f"changed:{item.source_case_ref}")
+            for item in candidates
+        ),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=3,
+    )
+
+    assert [item.case_id for item in selected] == [item.case_id for item in reordered]
+    assert [item.selector_rank_sha256 for item in selected] == [
+        item.selector_rank_sha256 for item in truth_changed
+    ]
+    assert [item.ground_truth_sha256 for item in selected] != [
+        item.ground_truth_sha256 for item in truth_changed
+    ]
+
+
+def test_selector_enforces_holdout_purpose_and_split_isolation() -> None:
+    holdout_candidates = (_candidate("data/test-00000.parquet#row=0", split="test"),)
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="holdout selection is restricted",
+    ):
+        select_ocr_cases_v1(
+            holdout_candidates,
+            dataset_id="cord-v2",
+            evaluation_role="holdout",
+            purpose="development",
+            limit=1,
+        )
+
+    selected = select_ocr_cases_v1(
+        holdout_candidates,
+        dataset_id="cord-v2",
+        evaluation_role="holdout",
+        purpose="release_evaluation",
+        limit=1,
+    )
+    assert selected[0].evaluation_role == "holdout"
+    assert selected[0].source_split == "test"
+
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="does not match the selected corpus split",
+    ):
+        select_ocr_cases_v1(
+            holdout_candidates,
+            dataset_id="cord-v2",
+            evaluation_role="candidate",
+            purpose="development",
+            limit=1,
+        )
+
+
+def test_selector_rejects_duplicates_unsafe_refs_and_excluded_corpora() -> None:
+    duplicate = _candidate("data/validation-00000.parquet#row=0")
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="duplicate source_case_ref"):
+        select_ocr_cases_v1(
+            (duplicate, duplicate),
+            dataset_id="cord-v2",
+            evaluation_role="candidate",
+            purpose="development",
+            limit=2,
+        )
+
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="safe relative ref"):
+        _candidate("../holdout.parquet#row=0")
+
+    registry = load_ocr_corpus_authority_registry_v1()
+    excluded = replace(
+        duplicate,
+        dataset_id="doclaynet",
+        revision_or_release=registry.corpus("doclaynet").data01_binding.revision_or_release,
+    )
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="not an OCR release-authority candidate",
+    ):
+        select_ocr_cases_v1(
+            (excluded,),
+            dataset_id="doclaynet",
+            evaluation_role="candidate",
+            purpose="development",
+            limit=1,
+            registry=registry,
+        )
+
+
+def test_selector_rejects_unproved_slice_labels() -> None:
+    candidate = replace(
+        _candidate("data/validation-00000.parquet#row=0"),
+        slice_ids=("receipt", "chinese"),
+    )
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="exceed the bounded CORD OCR authority",
+    ):
+        select_ocr_cases_v1(
+            (candidate,),
+            dataset_id="cord-v2",
+            evaluation_role="candidate",
+            purpose="development",
+            limit=1,
+        )
+
+
+def test_selection_manifest_contains_hashes_not_truth_content_or_absolute_paths() -> None:
+    truth = "private receipt ground truth 4111-1111-1111-1111"
+    selected = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0", ground_truth=truth),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )
+    payload = build_ocr_selection_manifest_v1(
+        selected,
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+    encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True)
+
+    assert truth not in encoded
+    assert "E:\\\\" not in encoded
+    assert "/home/" not in encoded
+    assert payload["evaluation_role"] == "candidate"
+    assert payload["source_split"] == "validation"
+    assert payload["case_count"] == 1
+    assert len(cast("str", payload["case_set_sha256"])) == 64
+
+
+def test_manifest_rejects_role_mixing() -> None:
+    candidate = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )[0]
+    holdout = select_ocr_cases_v1(
+        (_candidate("data/test-00000.parquet#row=0", split="test"),),
+        dataset_id="cord-v2",
+        evaluation_role="holdout",
+        purpose="release_evaluation",
+        limit=1,
+    )[0]
+
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="cannot mix"):
+        build_ocr_selection_manifest_v1(
+            (candidate, holdout),
+            selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+        )
+
+
+def test_manifest_rejects_selector_relabeling_or_case_reordering() -> None:
+    selected = select_ocr_cases_v1(
+        (
+            _candidate("data/validation-00000.parquet#row=0"),
+            _candidate("data/validation-00000.parquet#row=1"),
+        ),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=2,
+    )
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="not authorized"):
+        build_ocr_selection_manifest_v1(selected, selector_id="untrusted-selector-v1")
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="selector order"):
+        build_ocr_selection_manifest_v1(
+            tuple(reversed(selected)),
+            selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+        )
