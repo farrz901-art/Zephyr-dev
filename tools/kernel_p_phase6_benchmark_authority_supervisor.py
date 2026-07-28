@@ -463,7 +463,12 @@ def validate_candidate_result_v1(
     ):
         if key in payload:
             _expect_sha256(payload[key], label=f"candidate.{key}")
-    if operation in ("run_single", "verify_single"):
+    if operation in (
+        "run_single",
+        "verify_single",
+        "run_ocr_boundary",
+        "verify_ocr_boundary",
+    ):
         _validate_single_result_semantics(payload, release_decision=release_decision)
     else:
         _validate_comparison_result_semantics(payload, release_decision=release_decision)
