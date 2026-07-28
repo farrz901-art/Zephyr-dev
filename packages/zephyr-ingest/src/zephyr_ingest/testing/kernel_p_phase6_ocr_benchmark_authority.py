@@ -19,6 +19,10 @@ def _canonical_json_bytes(value: object) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
 def p6_q01_ocr_authority_boundary_corpus_v1() -> BenchmarkCorpusRefV1:
     return BenchmarkCorpusRefV1(
         dataset_id="p6-q01-ocr-authority-fixture",
@@ -96,7 +100,7 @@ def p6_q01_ocr_authority_boundary_executor_v1(
         raise BenchmarkAuthorityValidationError(
             "OCR private runtime context cannot be read by the registered executor"
         ) from exc
-    if hashlib.sha256(raw_context).hexdigest() != private_runtime_context.binding.config_sha256:
+    if _sha256_bytes(raw_context) != private_runtime_context.binding.config_sha256:
         raise BenchmarkAuthorityValidationError(
             "OCR private runtime context changed after authority binding"
         )

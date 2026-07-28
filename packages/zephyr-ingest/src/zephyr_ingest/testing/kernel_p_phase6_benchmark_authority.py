@@ -4951,6 +4951,13 @@ def _run_and_write_benchmark_authority_in_process_v1(
         executor_id,
         private_runtime_context_path=private_runtime_context_path,
     )
+    resolved_threshold_set_id = (
+        "p6-g04a-framework-conformance-v1"
+        if threshold_set_id is None and executor_id == P6_G04A_FRAMEWORK_EXECUTOR_ID
+        else "p6-q01-ocr-authority-boundary-v1"
+        if threshold_set_id is None and executor_id == P6_Q01_OCR_BOUNDARY_EXECUTOR_ID
+        else threshold_set_id
+    )
     metric_registry = load_metric_registry_v1(metric_registry_path)
     threshold_sets = load_threshold_registry_v1(
         path=threshold_registry_path,
@@ -4958,7 +4965,7 @@ def _run_and_write_benchmark_authority_in_process_v1(
     )
     threshold_set = _select_threshold_set_v1(
         threshold_sets=threshold_sets,
-        threshold_set_id=threshold_set_id,
+        threshold_set_id=resolved_threshold_set_id,
     )
     report = run_observed_benchmark_v1(
         benchmark_id=benchmark_id,
