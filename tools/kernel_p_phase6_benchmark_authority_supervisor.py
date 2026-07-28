@@ -7,8 +7,10 @@ import re
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
-from typing import Final, cast
+from typing import IO, Final, cast
 
 _REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 _CANDIDATE_REF: Final[str] = "tools/kernel_p_phase6_benchmark_authority.py"
@@ -27,9 +29,19 @@ _CANDIDATE_PASS_EXIT_CODE: Final[int] = 3
 _MAX_GIT_OUTPUT_BYTES: Final[int] = 8_000_000
 _MAX_SOURCE_BYTES: Final[int] = 4_000_000
 _MAX_RESULT_BYTES: Final[int] = 1_000_000
+_MAX_STDERR_BYTES: Final[int] = 65_536
+_MAX_RESULT_ITEMS: Final[int] = 4_096
+_GIT_TIMEOUT_SECONDS: Final[float] = 30.0
 _CANDIDATE_TIMEOUT_SECONDS: Final[float] = 86_400.0
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
+_EXPECTED_AUTHORITY_SCOPE: Final[tuple[str, ...]] = ("framework_conformance_only",)
+_EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
+    "provider_quality_not_claimed",
+    "parser_quality_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed",
+)
 
 _SUMMARY_KEYS: Final[frozenset[str]] = frozenset(
     {
@@ -140,17 +152,144 @@ def _expect_sha256(value: object, *, label: str) -> str:
     return raw
 
 
-def _git_bytes(*args: str, maximum_bytes: int = _MAX_GIT_OUTPUT_BYTES) -> bytes:
+def _expect_bool(value: object, *, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise SupervisorValidationError(f"{label} must be a boolean")
+    return value
+
+
+def _expect_int(
+    value: object,
+    *,
+    label: str,
+    minimum: int = 0,
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise SupervisorValidationError(f"{label} must be an integer >= {minimum}")
+    return value
+
+
+def _expect_string_list(
+    value: object,
+    *,
+    label: str,
+    allow_empty: bool = False,
+) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise SupervisorValidationError(f"{label} must be a list")
+    if len(value) > _MAX_RESULT_ITEMS or (not value and not allow_empty):
+        raise SupervisorValidationError(f"{label} has an invalid item count")
+    result = tuple(_expect_string(item, label=f"{label}[]") for item in value)
+    if len(result) != len(set(result)):
+        raise SupervisorValidationError(f"{label} contains duplicate values")
+    return result
+
+
+def _expect_safe_ref(value: object, *, label: str) -> str:
+    raw = _expect_string(value, label=label)
+    if (
+        not raw
+        or "\\" in raw
+        or raw.startswith("/")
+        or "\x00" in raw
+        or any(part in ("", ".", "..") for part in raw.split("/"))
+        or re.match(r"^[A-Za-z]:", raw) is not None
+    ):
+        raise SupervisorValidationError(f"{label} must be a safe relative reference")
+    return raw
+
+
+def _read_stream_bounded(
+    stream: IO[bytes],
+    *,
+    maximum_bytes: int,
+    label: str,
+    process: subprocess.Popen[bytes],
+) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
     try:
-        completed = subprocess.run(
-            ("git", *args),
-            cwd=_REPOSITORY_ROOT,
-            check=False,
-            capture_output=True,
+        while True:
+            chunk = stream.read(min(65_536, maximum_bytes + 1 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > maximum_bytes:
+                with suppress(OSError):
+                    process.kill()
+                raise SupervisorValidationError(f"{label} exceeds its byte limit")
+            chunks.append(chunk)
+    finally:
+        stream.close()
+    return b"".join(chunks)
+
+
+def _run_bounded_process(
+    *,
+    command: Sequence[str],
+    cwd: Path,
+    stdout_limit: int,
+    stderr_limit: int,
+    timeout: float,
+    label: str,
+) -> subprocess.CompletedProcess[bytes]:
+    try:
+        process = subprocess.Popen(
+            tuple(command),
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
     except OSError as exc:
-        raise SupervisorValidationError("supervisor Git validation is unavailable") from exc
-    if completed.returncode != 0 or len(completed.stdout) > maximum_bytes:
+        raise SupervisorValidationError(f"{label} is unavailable") from exc
+    if process.stdout is None or process.stderr is None:
+        with suppress(OSError):
+            process.kill()
+        process.wait()
+        raise SupervisorValidationError(f"{label} has no bounded output pipes")
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="benchmark-supervisor") as pool:
+        stdout_future = pool.submit(
+            _read_stream_bounded,
+            process.stdout,
+            maximum_bytes=stdout_limit,
+            label=f"{label} stdout",
+            process=process,
+        )
+        stderr_future = pool.submit(
+            _read_stream_bounded,
+            process.stderr,
+            maximum_bytes=stderr_limit,
+            label=f"{label} stderr",
+            process=process,
+        )
+        try:
+            returncode = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            with suppress(OSError):
+                process.kill()
+            process.wait()
+            raise SupervisorValidationError(f"{label} timed out") from exc
+        stdout = stdout_future.result()
+        stderr = stderr_future.result()
+    return subprocess.CompletedProcess(
+        args=tuple(command),
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+
+def _git_bytes(*args: str, maximum_bytes: int = _MAX_GIT_OUTPUT_BYTES) -> bytes:
+    completed = _run_bounded_process(
+        command=("git", *args),
+        cwd=_REPOSITORY_ROOT,
+        stdout_limit=maximum_bytes,
+        stderr_limit=_MAX_STDERR_BYTES,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        label="supervisor Git validation",
+    )
+    if completed.returncode != 0 or completed.stderr:
         raise SupervisorValidationError(f"supervisor Git validation failed: {' '.join(args)}")
     return completed.stdout
 
@@ -251,6 +390,33 @@ def validate_candidate_result_v1(
     expected_exit_code = _CANDIDATE_PASS_EXIT_CODE if release_decision == "pass" else 1
     if candidate_exit_code != expected_exit_code:
         raise SupervisorValidationError("candidate exit code is inconsistent with its decision")
+    authority_scope = _expect_string_list(
+        payload["authority_scope"],
+        label="candidate.authority_scope",
+    )
+    if authority_scope != _EXPECTED_AUTHORITY_SCOPE:
+        raise SupervisorValidationError("candidate authority scope is invalid")
+    corpus_count = _expect_int(payload["corpus_count"], label="candidate.corpus_count", minimum=1)
+    corpus_ids = _expect_string_list(payload["corpus_ids"], label="candidate.corpus_ids")
+    if corpus_count != len(corpus_ids):
+        raise SupervisorValidationError("candidate corpus count is inconsistent")
+    _expect_int(payload["metric_count"], label="candidate.metric_count", minimum=1)
+    threshold_set_count = _expect_int(
+        payload["threshold_set_count"],
+        label="candidate.threshold_set_count",
+        minimum=1,
+    )
+    threshold_set_sha256 = _expect_string_list(
+        payload["threshold_set_sha256"],
+        label="candidate.threshold_set_sha256",
+    )
+    if threshold_set_count != len(threshold_set_sha256):
+        raise SupervisorValidationError("candidate threshold-set count is inconsistent")
+    for index, value in enumerate(threshold_set_sha256):
+        _expect_sha256(value, label=f"candidate.threshold_set_sha256[{index}]")
+    nonclaims = _expect_string_list(payload["nonclaims"], label="candidate.nonclaims")
+    if nonclaims != _EXPECTED_NONCLAIMS:
+        raise SupervisorValidationError("candidate nonclaims are invalid")
     for key in (
         "metric_registry_sha256",
         "bundle_sha256",
@@ -262,7 +428,82 @@ def validate_candidate_result_v1(
     ):
         if key in payload:
             _expect_sha256(payload[key], label=f"candidate.{key}")
+    if operation in ("run_single", "verify_single"):
+        _validate_single_result_semantics(payload, release_decision=release_decision)
+    else:
+        _validate_comparison_result_semantics(payload, release_decision=release_decision)
     return payload
+
+
+def _validate_single_result_semantics(
+    payload: Mapping[str, object],
+    *,
+    release_decision: str,
+) -> None:
+    _expect_int(
+        payload["artifact_binding_count"],
+        label="candidate.artifact_binding_count",
+    )
+    authority_artifacts = _expect_string_list(
+        payload["authority_artifacts"],
+        label="candidate.authority_artifacts",
+    )
+    for index, value in enumerate(authority_artifacts):
+        _expect_safe_ref(value, label=f"candidate.authority_artifacts[{index}]")
+    if payload["comparison_comparable"] is not None:
+        raise SupervisorValidationError("single candidate comparison_comparable must be null")
+    if payload["dirty_worktree_state"] not in ("clean", "dirty"):
+        raise SupervisorValidationError("candidate dirty worktree state is invalid")
+    if payload["observation_kind"] != "observed_runtime":
+        raise SupervisorValidationError("candidate observation kind is not release-authoritative")
+    threshold_passed = _expect_bool(
+        payload["threshold_passed"],
+        label="candidate.threshold_passed",
+    )
+    if release_decision == "pass" and not threshold_passed:
+        raise SupervisorValidationError("candidate pass is inconsistent with failed thresholds")
+
+
+def _validate_comparison_result_semantics(
+    payload: Mapping[str, object],
+    *,
+    release_decision: str,
+) -> None:
+    comparable = _expect_bool(
+        payload["comparison_comparable"],
+        label="candidate.comparison_comparable",
+    )
+    raw_refs = payload["comparison_regression_metric_refs"]
+    if not isinstance(raw_refs, list) or len(raw_refs) > _MAX_RESULT_ITEMS:
+        raise SupervisorValidationError(
+            "candidate comparison regression refs must be a bounded list"
+        )
+    refs: list[tuple[str, str]] = []
+    for index, value in enumerate(raw_refs):
+        if not isinstance(value, dict):
+            raise SupervisorValidationError(
+                f"candidate comparison regression refs[{index}] must be an object"
+            )
+        ref = cast("dict[str, object]", value)
+        _expect_exact_keys(ref, expected=frozenset({"metric_id", "slice_id"}))
+        refs.append(
+            (
+                _expect_string(
+                    ref["slice_id"],
+                    label=f"candidate.comparison_regression_metric_refs[{index}].slice_id",
+                ),
+                _expect_string(
+                    ref["metric_id"],
+                    label=f"candidate.comparison_regression_metric_refs[{index}].metric_id",
+                ),
+            )
+        )
+    if len(refs) != len(set(refs)):
+        raise SupervisorValidationError("candidate comparison regression refs contain duplicates")
+    if release_decision == "pass" and (not comparable or refs):
+        raise SupervisorValidationError(
+            "candidate comparison pass is inconsistent with comparison evidence"
+        )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -296,8 +537,8 @@ def _supervise(
 ) -> dict[str, object]:
     action = next(key for key, value in _ACTION_TO_OPERATION.items() if value == operation)
     candidate_path = (_REPOSITORY_ROOT / _CANDIDATE_REF).resolve(strict=True)
-    completed = subprocess.run(
-        (
+    completed = _run_bounded_process(
+        command=(
             sys.executable,
             "-I",
             str(candidate_path),
@@ -306,9 +547,10 @@ def _supervise(
             "--json",
         ),
         cwd=_REPOSITORY_ROOT,
-        check=False,
-        capture_output=True,
+        stdout_limit=_MAX_RESULT_BYTES,
+        stderr_limit=_MAX_STDERR_BYTES,
         timeout=_CANDIDATE_TIMEOUT_SECONDS,
+        label="benchmark authority candidate",
     )
     if completed.stderr:
         raise SupervisorValidationError("candidate emitted unexpected stderr")

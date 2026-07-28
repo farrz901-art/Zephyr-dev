@@ -123,6 +123,32 @@ def _candidate_payload(*, code_sha: str) -> dict[str, object]:
     }
 
 
+def _comparison_candidate_payload(*, code_sha: str) -> dict[str, object]:
+    payload = _candidate_payload(code_sha=code_sha)
+    for key in (
+        "artifact_binding_count",
+        "authority_artifacts",
+        "bundle_sha256",
+        "dirty_worktree_state",
+        "observation_kind",
+        "report_sha256",
+        "threshold_passed",
+    ):
+        del payload[key]
+    payload.update(
+        {
+            "baseline_bundle_sha256": "a" * 64,
+            "candidate_bundle_sha256": "b" * 64,
+            "comparison_authority_bundle_sha256": "c" * 64,
+            "comparison_comparable": True,
+            "comparison_regression_metric_refs": [],
+            "comparison_sha256": "d" * 64,
+            "operation": "run_comparison",
+        }
+    )
+    return payload
+
+
 def _rewrite_bundle_binding(output_root: Path, *, filename: str) -> None:
     authority_root = output_root / "authority"
     target = authority_root / filename
@@ -829,6 +855,22 @@ def test_candidate_pass_cannot_use_release_success_exit_code() -> None:
         ({"operation": "verify_single"}, "operation"),
         ({"code_sha": "b" * 40}, "code SHA"),
         ({"unexpected": True}, "keys"),
+        ({"threshold_passed": False}, "failed thresholds"),
+        ({"observation_kind": "simulated"}, "observation kind"),
+        ({"comparison_comparable": True}, "must be null"),
+        ({"corpus_count": 2}, "corpus count"),
+        ({"threshold_set_count": 2}, "threshold-set count"),
+        (
+            {
+                "nonclaims": [
+                    "provider_quality_not_claimed",
+                    "parser_quality_not_claimed",
+                    "production_readiness_not_claimed",
+                ]
+            },
+            "nonclaims",
+        ),
+        ({"authority_artifacts": ["../authority.json"]}, "safe relative"),
     ],
 )
 def test_supervisor_rejects_forged_candidate_envelopes(
@@ -850,6 +892,65 @@ def test_supervisor_rejects_forged_candidate_envelopes(
             expected_operation="run_single",
             expected_head=head,
             candidate_exit_code=P6_G04A_CANDIDATE_PASS_EXIT_CODE,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ({"comparison_comparable": False}, "comparison evidence"),
+        (
+            {
+                "comparison_regression_metric_refs": [
+                    {"metric_id": "framework.score", "slice_id": "all"}
+                ]
+            },
+            "comparison evidence",
+        ),
+        ({"comparison_regression_metric_refs": [{"metric_id": "framework.score"}]}, "keys"),
+    ],
+)
+def test_supervisor_rejects_inconsistent_comparison_pass(
+    mutation: dict[str, object],
+    message: str,
+) -> None:
+    module = _load_supervisor_module()
+    validator = cast(
+        "_CandidateResultValidator",
+        getattr(module, "validate_candidate_result_v1"),
+    )
+    head = "a" * 40
+    payload = _comparison_candidate_payload(code_sha=head)
+    payload.update(mutation)
+
+    with pytest.raises(ValueError, match=message):
+        validator(
+            raw=(json.dumps(payload, sort_keys=True) + "\n").encode(),
+            expected_operation="run_comparison",
+            expected_head=head,
+            candidate_exit_code=P6_G04A_CANDIDATE_PASS_EXIT_CODE,
+        )
+
+
+def test_supervisor_reads_candidate_output_with_a_runtime_byte_limit() -> None:
+    module = _load_supervisor_module()
+    runner = cast(
+        "Callable[..., subprocess.CompletedProcess[bytes]]",
+        getattr(module, "_run_bounded_process"),
+    )
+
+    with pytest.raises(ValueError, match="stdout exceeds its byte limit"):
+        runner(
+            command=(
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.buffer.write(b'x' * 4096)",
+            ),
+            cwd=P6_G04A_REPOSITORY_ROOT,
+            stdout_limit=64,
+            stderr_limit=64,
+            timeout=30.0,
+            label="bounded-output-test",
         )
 
 
