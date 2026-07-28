@@ -14,6 +14,8 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     BenchmarkRuntimeProfileV1,
 )
 
+_MAX_PRIVATE_RUNTIME_CONTEXT_BYTES = 262_144
+
 
 def _canonical_json_bytes(value: object) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -21,6 +23,21 @@ def _canonical_json_bytes(value: object) -> bytes:
 
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
+
+
+def _read_private_runtime_context_bytes(path: Path) -> bytes:
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(_MAX_PRIVATE_RUNTIME_CONTEXT_BYTES + 1)
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "OCR private runtime context cannot be read by the registered executor"
+        ) from exc
+    if len(raw) > _MAX_PRIVATE_RUNTIME_CONTEXT_BYTES:
+        raise BenchmarkAuthorityValidationError(
+            "OCR private runtime context exceeds its size limit"
+        )
+    return raw
 
 
 def p6_q01_ocr_authority_boundary_corpus_v1() -> BenchmarkCorpusRefV1:
@@ -94,12 +111,11 @@ def p6_q01_ocr_authority_boundary_executor_v1(
     case_output_dir: Path,
     private_runtime_context: BenchmarkPrivateRuntimeContextV1,
 ) -> BenchmarkCaseObservationV1:
-    try:
-        raw_context = private_runtime_context.config_path.read_bytes()
-    except OSError as exc:
+    raw_context = _read_private_runtime_context_bytes(private_runtime_context.config_path)
+    if len(raw_context) != private_runtime_context.binding.size_bytes:
         raise BenchmarkAuthorityValidationError(
-            "OCR private runtime context cannot be read by the registered executor"
-        ) from exc
+            "OCR private runtime context size changed after authority binding"
+        )
     if _sha256_bytes(raw_context) != private_runtime_context.binding.config_sha256:
         raise BenchmarkAuthorityValidationError(
             "OCR private runtime context changed after authority binding"

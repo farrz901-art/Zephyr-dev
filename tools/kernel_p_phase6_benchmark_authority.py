@@ -362,6 +362,14 @@ def main(argv: list[str] | None = None) -> int:
             isolated_process=sys.flags.isolated == 1,
         )
         args = build_parser().parse_args(argv)
+        ocr_operation_selected = isinstance(
+            args.ocr_boundary_output,
+            Path,
+        ) or isinstance(args.verify_ocr_boundary_output, Path)
+        if args.private_runtime_config is not None and not ocr_operation_selected:
+            raise BenchmarkAuthorityValidationError(
+                "private runtime config is only valid for OCR authority operations"
+            )
         if isinstance(args.selftest_output, Path):
             summary = _run_selftest(args.selftest_output.resolve())
             operation = "run_single"
@@ -395,10 +403,6 @@ def main(argv: list[str] | None = None) -> int:
             )
             operation = "verify_ocr_boundary"
         else:
-            if args.private_runtime_config is not None:
-                raise BenchmarkAuthorityValidationError(
-                    "private runtime config is only valid for OCR authority operations"
-                )
             summary = _summary()
             operation = "registry_check"
         summary = _with_invocation_contract(summary, operation=operation)

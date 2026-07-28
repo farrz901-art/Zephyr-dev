@@ -927,12 +927,14 @@ class BenchmarkPrivateRuntimeContextV1:
             ) from exc
         if not resolved.is_file() or stat.st_size != self.binding.size_bytes:
             raise BenchmarkAuthorityValidationError("private runtime context file binding drifted")
-        try:
-            digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
-        except OSError as exc:
-            raise BenchmarkAuthorityValidationError(
-                "private runtime context cannot be read"
-            ) from exc
+        raw = _read_regular_file_bounded(
+            resolved,
+            label="private runtime context",
+            maximum_bytes=_MAX_PRIVATE_RUNTIME_CONTEXT_BYTES,
+        )
+        if len(raw) != self.binding.size_bytes:
+            raise BenchmarkAuthorityValidationError("private runtime context file binding drifted")
+        digest = hashlib.sha256(raw).hexdigest()
         if digest != self.binding.config_sha256:
             raise BenchmarkAuthorityValidationError(
                 "private runtime context content binding drifted"
@@ -965,10 +967,13 @@ def load_private_runtime_context_v1(
         raise BenchmarkAuthorityValidationError(
             "private runtime context must be a bounded non-empty regular file"
         )
-    try:
-        raw = resolved.read_bytes()
-    except OSError as exc:
-        raise BenchmarkAuthorityValidationError("private runtime context cannot be read") from exc
+    raw = _read_regular_file_bounded(
+        resolved,
+        label="private runtime context",
+        maximum_bytes=_MAX_PRIVATE_RUNTIME_CONTEXT_BYTES,
+    )
+    if len(raw) != stat.st_size:
+        raise BenchmarkAuthorityValidationError("private runtime context changed while being read")
     binding = BenchmarkPrivateRuntimeContextBindingV1(
         context_id=context_id,
         revision=revision,

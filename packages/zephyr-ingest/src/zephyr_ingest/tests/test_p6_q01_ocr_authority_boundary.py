@@ -103,6 +103,18 @@ def test_private_runtime_context_is_bounded_and_hash_bound(tmp_path: Path) -> No
     ):
         context.__post_init__()
 
+    oversized = tmp_path / "oversized-private-runtime.json"
+    oversized.write_bytes(b"x" * 262_145)
+    with pytest.raises(
+        BenchmarkAuthorityValidationError,
+        match="bounded non-empty regular file",
+    ):
+        load_private_runtime_context_v1(
+            config_path=oversized,
+            context_id="p6-q01-ocr-runtime",
+            revision="1",
+        )
+
 
 def test_ocr_boundary_run_persists_only_context_digest_and_replays(
     tmp_path: Path,
@@ -197,3 +209,31 @@ def test_external_supervisor_attests_ocr_boundary_without_exposing_config(
     assert payload["private_runtime_context_sha256"] == hashlib.sha256(raw).hexdigest()
     assert "must-not-leak" not in completed.stdout
     assert "Zephyr_Runtime" not in completed.stdout
+
+
+def test_framework_candidate_rejects_private_runtime_context(tmp_path: Path) -> None:
+    config_path = tmp_path / "private-runtime.json"
+    _write_private_context(config_path)
+    candidate = P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py"
+
+    completed = subprocess.run(
+        (
+            sys.executable,
+            "-I",
+            str(candidate),
+            "--selftest-output",
+            str(tmp_path / "framework"),
+            "--private-runtime-config",
+            str(config_path),
+            "--json",
+        ),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 2
+    assert "private runtime config is only valid for OCR authority operations" in completed.stdout
+    assert not (tmp_path / "framework").exists()

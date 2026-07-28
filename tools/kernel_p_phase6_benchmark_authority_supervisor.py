@@ -585,12 +585,20 @@ def _private_runtime_context_sha256(path: Path) -> str:
             "private runtime context must be a bounded non-empty regular file"
         )
     digest = hashlib.sha256()
+    size_bytes = 0
     try:
         with resolved.open("rb") as stream:
             while chunk := stream.read(65_536):
+                size_bytes += len(chunk)
+                if size_bytes > 262_144:
+                    raise SupervisorValidationError(
+                        "private runtime context exceeds its size limit"
+                    )
                 digest.update(chunk)
     except OSError as exc:
         raise SupervisorValidationError("private runtime context cannot be read") from exc
+    if size_bytes != stat.st_size:
+        raise SupervisorValidationError("private runtime context changed while being read")
     return digest.hexdigest()
 
 

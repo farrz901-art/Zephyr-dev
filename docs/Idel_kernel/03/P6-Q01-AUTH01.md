@@ -34,8 +34,9 @@ quality metrics, freeze provider-promotion thresholds, or claim provider quality
 `ocr_authority_boundary_only`. It uses framework integrity metrics solely to prove domain
 registration, context binding, artifact registration, secret safety, and release blocking.
 
-The threshold set was frozen against the pre-implementation baseline. It does not authorize an OCR
-quality claim and cannot be reused as a PaddleOCR or MinerU promotion threshold.
+The threshold definition was committed before the current-source revisions evaluated by this gate.
+It remains a boundary-only bootstrap and does not authorize an OCR quality claim or reuse as a
+PaddleOCR or MinerU promotion threshold.
 
 # Security And Integrity
 
