@@ -6,9 +6,10 @@ import sys
 from pathlib import Path
 
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
+    P6_G04A_CLI_INVOCATION_MODE,
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
+    P6_G04A_LOCAL_AUTHORITY_STATUS,
     P6_G04A_PYTHON_API_AUTHORITY_STATUS,
-    P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT,
     BenchmarkAuthorityValidationError,
     benchmark_case_set_sha256_v1,
     build_repository_source_identity_v1,
@@ -20,7 +21,7 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     load_threshold_registry_v1,
     run_and_write_benchmark_authority_v1,
     run_and_write_benchmark_comparison_authority_v1,
-    validate_release_authority_cli_entrypoint_v1,
+    validate_benchmark_candidate_cli_v1,
     verify_benchmark_authority_bundle_v1,
     verify_benchmark_comparison_authority_bundle_v1,
 )
@@ -33,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
             "framework-only observed-runtime self-test."
         )
     )
-    action = parser.add_mutually_exclusive_group()
+    action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument(
         "--check",
         action="store_true",
@@ -68,13 +69,11 @@ def _summary() -> dict[str, object]:
     metric_registry = load_metric_registry_v1()
     threshold_sets = load_threshold_registry_v1(metric_registry=metric_registry)
     return {
-        "authority_entrypoint": P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT,
         "authority_scope": [item.authority_scope for item in threshold_sets],
         "corpus_count": len(corpus_refs),
         "corpus_ids": [item.dataset_id for item in corpus_refs],
         "metric_count": len(metric_registry.metrics),
         "metric_registry_sha256": metric_registry.registry_sha256,
-        "python_api_authority_status": P6_G04A_PYTHON_API_AUTHORITY_STATUS,
         "nonclaims": [
             "provider_quality_not_claimed",
             "parser_quality_not_claimed",
@@ -83,6 +82,23 @@ def _summary() -> dict[str, object]:
         ],
         "threshold_set_count": len(threshold_sets),
         "threshold_set_sha256": [item.threshold_set_sha256 for item in threshold_sets],
+    }
+
+
+def _with_invocation_contract(
+    summary: dict[str, object],
+    *,
+    operation: str,
+) -> dict[str, object]:
+    release_decision = summary.get("release_decision")
+    evaluation_status = "not_evaluated" if release_decision is None else str(release_decision)
+    return {
+        **summary,
+        "evaluation_status": evaluation_status,
+        "invocation_mode": P6_G04A_CLI_INVOCATION_MODE,
+        "operation": operation,
+        "python_api_authority_status": P6_G04A_PYTHON_API_AUTHORITY_STATUS,
+        "release_authority_status": P6_G04A_LOCAL_AUTHORITY_STATUS,
     }
 
 
@@ -191,44 +207,50 @@ def _verify_comparison_output(output_root: Path) -> dict[str, object]:
     }
 
 
-def main(
-    argv: list[str] | None = None,
-    *,
-    _executed_as_main: bool = False,
-) -> int:
+def main(argv: list[str] | None = None) -> int:
     try:
-        validate_release_authority_cli_entrypoint_v1(
-            process_entrypoint_path=Path(sys.argv[0]),
+        validate_benchmark_candidate_cli_v1(
             source_path=Path(__file__),
-            executed_as_main=_executed_as_main,
             isolated_process=sys.flags.isolated == 1,
         )
         args = build_parser().parse_args(argv)
         if isinstance(args.selftest_output, Path):
             summary = _run_selftest(args.selftest_output.resolve())
+            operation = "run_single"
         elif isinstance(args.verify_output, Path):
             summary = _verify_output(args.verify_output.resolve())
+            operation = "verify_single"
         elif isinstance(args.selftest_comparison_output, Path):
             summary = _run_selftest_comparison(args.selftest_comparison_output.resolve())
+            operation = "run_comparison"
         elif isinstance(args.verify_comparison_output, Path):
             summary = _verify_comparison_output(args.verify_comparison_output.resolve())
+            operation = "verify_comparison"
         else:
             summary = _summary()
+            operation = "registry_check"
+        summary = _with_invocation_contract(summary, operation=operation)
     except (BenchmarkAuthorityValidationError, OSError) as exc:
         print(f"benchmark authority validation failed: {exc}")
         return 2
     if args.json:
         print(json.dumps(summary, ensure_ascii=True, indent=2, sort_keys=True))
     else:
-        print("Kernel-P-Phase6 P6-G04A benchmark authority")
+        print("Kernel-P-Phase6 P6-G04A benchmark candidate")
+        print(f"operation: {summary['operation']}")
+        print(f"evaluation_status: {summary['evaluation_status']}")
+        print(f"release_authority_status: {summary['release_authority_status']}")
         print(f"corpus_count: {summary['corpus_count']}")
         print(f"metric_count: {summary['metric_count']}")
         print(f"threshold_set_count: {summary['threshold_set_count']}")
         if "release_decision" in summary:
             print(f"release_decision: {summary['release_decision']}")
         print("provider_quality_claimed: false")
-    return 0 if summary.get("release_decision", "pass") == "pass" else 1
+    release_decision = summary.get("release_decision")
+    if release_decision is None:
+        return 0
+    return 0 if release_decision == "pass" else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(_executed_as_main=True))
+    raise SystemExit(main())
