@@ -983,11 +983,16 @@ def validate_release_authority_cli_entrypoint_v1(
     process_entrypoint_path: Path,
     source_path: Path,
     executed_as_main: bool,
+    isolated_process: bool,
 ) -> str:
     expected_path = P6_G04A_REPOSITORY_ROOT / P6_G04A_RELEASE_AUTHORITY_CLI_REF
     if not executed_as_main:
         raise BenchmarkAuthorityValidationError(
             "release authority requires the checked-in CLI as a fresh __main__ process"
+        )
+    if not isolated_process:
+        raise BenchmarkAuthorityValidationError(
+            "release authority CLI must run under Python isolated mode"
         )
     for path, label in (
         (process_entrypoint_path, "process entrypoint"),

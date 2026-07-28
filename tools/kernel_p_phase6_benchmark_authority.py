@@ -201,6 +201,7 @@ def main(
             process_entrypoint_path=Path(sys.argv[0]),
             source_path=Path(__file__),
             executed_as_main=_executed_as_main,
+            isolated_process=sys.flags.isolated == 1,
         )
         args = build_parser().parse_args(argv)
         if isinstance(args.selftest_output, Path):

@@ -637,6 +637,19 @@ def test_release_authority_rejects_imported_cli_entrypoint() -> None:
             process_entrypoint_path=tool,
             source_path=tool,
             executed_as_main=False,
+            isolated_process=False,
+        )
+
+
+def test_release_authority_rejects_non_isolated_cli_process() -> None:
+    tool = P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py"
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="Python isolated mode"):
+        validate_release_authority_cli_entrypoint_v1(
+            process_entrypoint_path=tool,
+            source_path=tool,
+            executed_as_main=True,
+            isolated_process=False,
         )
 
 
@@ -660,6 +673,7 @@ def test_fresh_process_cli_is_authority_boundary_for_parent_global_drift(
     process = original_popen(
         (
             sys.executable,
+            "-I",
             str(tool),
             "--selftest-output",
             str(output_root),
@@ -1552,6 +1566,7 @@ def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) 
     producer = subprocess.run(
         (
             sys.executable,
+            "-I",
             tool,
             "--selftest-output",
             str(output_root),
@@ -1565,6 +1580,7 @@ def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) 
     consumer = subprocess.run(
         (
             sys.executable,
+            "-I",
             tool,
             "--verify-output",
             str(output_root),
@@ -1601,6 +1617,7 @@ def test_persisted_baseline_candidate_comparison_revalidates_cross_process(
     producer = subprocess.run(
         (
             sys.executable,
+            "-I",
             tool,
             "--selftest-comparison-output",
             str(output_root),
@@ -1614,6 +1631,7 @@ def test_persisted_baseline_candidate_comparison_revalidates_cross_process(
     consumer = subprocess.run(
         (
             sys.executable,
+            "-I",
             tool,
             "--verify-comparison-output",
             str(output_root),
@@ -1639,6 +1657,7 @@ def test_cli_check_is_offline_and_reports_framework_only_authority() -> None:
     completed = subprocess.run(
         (
             sys.executable,
+            "-I",
             str(P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py"),
             "--check",
             "--json",
