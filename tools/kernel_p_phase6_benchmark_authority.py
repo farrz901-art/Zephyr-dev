@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
+    P6_G04A_CANDIDATE_PASS_EXIT_CODE,
+    P6_G04A_CANDIDATE_RESULT_SCHEMA,
     P6_G04A_CLI_INVOCATION_MODE,
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
     P6_G04A_LOCAL_AUTHORITY_STATUS,
@@ -64,12 +66,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _summary() -> dict[str, object]:
+def _summary(*, code_sha: str | None = None) -> dict[str, object]:
     corpus_refs = load_data01_corpus_refs_v1()
     metric_registry = load_metric_registry_v1()
     threshold_sets = load_threshold_registry_v1(metric_registry=metric_registry)
+    resolved_code_sha = (
+        build_repository_source_identity_v1().code_sha if code_sha is None else code_sha
+    )
     return {
         "authority_scope": [item.authority_scope for item in threshold_sets],
+        "code_sha": resolved_code_sha,
         "corpus_count": len(corpus_refs),
         "corpus_ids": [item.dataset_id for item in corpus_refs],
         "metric_count": len(metric_registry.metrics),
@@ -99,6 +105,7 @@ def _with_invocation_contract(
         "operation": operation,
         "python_api_authority_status": P6_G04A_PYTHON_API_AUTHORITY_STATUS,
         "release_authority_status": P6_G04A_LOCAL_AUTHORITY_STATUS,
+        "schema_version": P6_G04A_CANDIDATE_RESULT_SCHEMA,
     }
 
 
@@ -121,7 +128,7 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
     return {
-        **_summary(),
+        **_summary(code_sha=source_identity.code_sha),
         "artifact_binding_count": len(result.report.run_manifest.artifact_bindings),
         "authority_artifacts": [
             path.relative_to(output_root).as_posix() for path in result.written_paths
@@ -141,7 +148,7 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
 def _verify_output(output_root: Path) -> dict[str, object]:
     result = verify_benchmark_authority_bundle_v1(output_root=output_root)
     return {
-        **_summary(),
+        **_summary(code_sha=result.report.run_manifest.source_identity.code_sha),
         "artifact_binding_count": len(result.report.run_manifest.artifact_bindings),
         "authority_artifacts": [
             path.relative_to(output_root).as_posix() for path in result.written_paths
@@ -176,7 +183,7 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
         candidate_executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
     return {
-        **_summary(),
+        **_summary(code_sha=result.candidate.report.run_manifest.source_identity.code_sha),
         "baseline_bundle_sha256": result.baseline.bundle.bundle_sha256,
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
@@ -193,7 +200,7 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
 def _verify_comparison_output(output_root: Path) -> dict[str, object]:
     result = verify_benchmark_comparison_authority_bundle_v1(output_root=output_root)
     return {
-        **_summary(),
+        **_summary(code_sha=result.candidate.report.run_manifest.source_identity.code_sha),
         "baseline_bundle_sha256": result.baseline.bundle.bundle_sha256,
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
@@ -249,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     release_decision = summary.get("release_decision")
     if release_decision is None:
         return 0
-    return 0 if release_decision == "pass" else 1
+    return P6_G04A_CANDIDATE_PASS_EXIT_CODE if release_decision == "pass" else 1
 
 
 if __name__ == "__main__":

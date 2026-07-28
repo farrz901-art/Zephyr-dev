@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import inspect
 import json
 import subprocess
@@ -9,13 +10,15 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from types import FunctionType
-from typing import cast
+from types import FunctionType, ModuleType
+from typing import Protocol, cast
 
 import pytest
 
 import zephyr_ingest.testing.kernel_p_phase6_benchmark_authority as authority_module
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
+    P6_G04A_CANDIDATE_PASS_EXIT_CODE,
+    P6_G04A_CANDIDATE_RESULT_SCHEMA,
     P6_G04A_CLI_INVOCATION_MODE,
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
     P6_G04A_LOCAL_AUTHORITY_STATUS,
@@ -59,9 +62,65 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
 CaseExecutor = Callable[[BenchmarkCaseRefV1, Path], BenchmarkCaseObservationV1]
 
 
+class _CandidateResultValidator(Protocol):
+    def __call__(
+        self,
+        *,
+        raw: bytes,
+        expected_operation: str,
+        expected_head: str,
+        candidate_exit_code: int,
+    ) -> dict[str, object]: ...
+
+
 def _canonical_sha256(payload: object) -> str:
     encoded = (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _load_supervisor_module() -> ModuleType:
+    path = P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority_supervisor.py"
+    spec = importlib.util.spec_from_file_location("p6_g04a_supervisor_for_test", path)
+    if spec is None or spec.loader is None:
+        raise AssertionError("cannot load benchmark authority supervisor")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _candidate_payload(*, code_sha: str) -> dict[str, object]:
+    sha = "a" * 64
+    return {
+        "artifact_binding_count": 2,
+        "authority_artifacts": ["authority/benchmark_authority_bundle.json"],
+        "authority_scope": ["framework_conformance_only"],
+        "bundle_sha256": sha,
+        "code_sha": code_sha,
+        "comparison_comparable": None,
+        "corpus_count": 1,
+        "corpus_ids": ["framework-fixture"],
+        "dirty_worktree_state": "clean",
+        "evaluation_status": "pass",
+        "invocation_mode": P6_G04A_CLI_INVOCATION_MODE,
+        "metric_count": 4,
+        "metric_registry_sha256": sha,
+        "nonclaims": [
+            "provider_quality_not_claimed",
+            "parser_quality_not_claimed",
+            "production_readiness_not_claimed",
+            "phase6_complete_not_claimed",
+        ],
+        "observation_kind": "observed_runtime",
+        "operation": "run_single",
+        "python_api_authority_status": P6_G04A_PYTHON_API_AUTHORITY_STATUS,
+        "release_authority_status": P6_G04A_LOCAL_AUTHORITY_STATUS,
+        "release_decision": "pass",
+        "report_sha256": sha,
+        "schema_version": P6_G04A_CANDIDATE_RESULT_SCHEMA,
+        "threshold_passed": True,
+        "threshold_set_count": 1,
+        "threshold_set_sha256": [sha],
+    }
 
 
 def _rewrite_bundle_binding(output_root: Path, *, filename: str) -> None:
@@ -673,8 +732,19 @@ def test_isolated_cli_candidate_excludes_parent_global_drift(
     )
     stdout, stderr = process.communicate(timeout=180)
 
-    assert process.returncode == 0, stderr
+    assert process.returncode == P6_G04A_CANDIDATE_PASS_EXIT_CODE, stderr
     payload = cast("dict[str, object]", json.loads(stdout))
+    assert payload["schema_version"] == P6_G04A_CANDIDATE_RESULT_SCHEMA
+    assert (
+        payload["code_sha"]
+        == subprocess.run(
+            ("git", "rev-parse", "HEAD"),
+            cwd=P6_G04A_REPOSITORY_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    )
     assert payload["invocation_mode"] == P6_G04A_CLI_INVOCATION_MODE
     assert payload["python_api_authority_status"] == P6_G04A_PYTHON_API_AUTHORITY_STATUS
     assert payload["release_authority_status"] == P6_G04A_LOCAL_AUTHORITY_STATUS
@@ -727,6 +797,62 @@ def test_cli_requires_an_explicit_operation() -> None:
     assert completed.returncode == 2
     assert "one of the arguments" in completed.stderr
     assert completed.stdout == ""
+
+
+def test_candidate_pass_cannot_use_release_success_exit_code() -> None:
+    module = _load_supervisor_module()
+    validator = cast(
+        "_CandidateResultValidator",
+        getattr(module, "validate_candidate_result_v1"),
+    )
+    head = "a" * 40
+    raw = (json.dumps(_candidate_payload(code_sha=head), sort_keys=True) + "\n").encode()
+
+    with pytest.raises(ValueError, match="exit code"):
+        validator(
+            raw=raw,
+            expected_operation="run_single",
+            expected_head=head,
+            candidate_exit_code=0,
+        )
+    validated = validator(
+        raw=raw,
+        expected_operation="run_single",
+        expected_head=head,
+        candidate_exit_code=P6_G04A_CANDIDATE_PASS_EXIT_CODE,
+    )
+    assert validated["release_decision"] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ({"schema_version": "unknown"}, "schema"),
+        ({"operation": "verify_single"}, "operation"),
+        ({"code_sha": "b" * 40}, "code SHA"),
+        ({"unexpected": True}, "keys"),
+    ],
+)
+def test_supervisor_rejects_forged_candidate_envelopes(
+    mutation: dict[str, object],
+    message: str,
+) -> None:
+    module = _load_supervisor_module()
+    validator = cast(
+        "_CandidateResultValidator",
+        getattr(module, "validate_candidate_result_v1"),
+    )
+    head = "a" * 40
+    payload = _candidate_payload(code_sha=head)
+    payload.update(mutation)
+
+    with pytest.raises(ValueError, match=message):
+        validator(
+            raw=(json.dumps(payload, sort_keys=True) + "\n").encode(),
+            expected_operation="run_single",
+            expected_head=head,
+            candidate_exit_code=P6_G04A_CANDIDATE_PASS_EXIT_CODE,
+        )
 
 
 def test_worker_case_manifest_supports_requests_larger_than_control_json(
@@ -1608,7 +1734,7 @@ def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) 
             "--json",
         ),
         cwd=P6_G04A_REPOSITORY_ROOT,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -1622,14 +1748,18 @@ def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) 
             "--json",
         ),
         cwd=P6_G04A_REPOSITORY_ROOT,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
     produced = cast("dict[str, object]", json.loads(producer.stdout))
     verified = cast("dict[str, object]", json.loads(consumer.stdout))
 
+    assert producer.returncode == consumer.returncode == P6_G04A_CANDIDATE_PASS_EXIT_CODE
     assert produced["release_decision"] == verified["release_decision"] == "pass"
+    assert (
+        produced["schema_version"] == verified["schema_version"] == P6_G04A_CANDIDATE_RESULT_SCHEMA
+    )
     assert produced["invocation_mode"] == verified["invocation_mode"] == P6_G04A_CLI_INVOCATION_MODE
     assert (
         produced["python_api_authority_status"]
@@ -1665,7 +1795,7 @@ def test_persisted_baseline_candidate_comparison_revalidates_cross_process(
             "--json",
         ),
         cwd=P6_G04A_REPOSITORY_ROOT,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -1679,13 +1809,14 @@ def test_persisted_baseline_candidate_comparison_revalidates_cross_process(
             "--json",
         ),
         cwd=P6_G04A_REPOSITORY_ROOT,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
     produced = cast("dict[str, object]", json.loads(producer.stdout))
     verified = cast("dict[str, object]", json.loads(consumer.stdout))
 
+    assert producer.returncode == consumer.returncode == P6_G04A_CANDIDATE_PASS_EXIT_CODE
     assert produced["comparison_comparable"] is verified["comparison_comparable"] is True
     assert produced["operation"] == "run_comparison"
     assert verified["operation"] == "verify_comparison"
@@ -1721,6 +1852,7 @@ def test_cli_check_is_offline_and_explicitly_not_a_release_evaluation() -> None:
     assert payload["corpus_count"] == 4
     assert payload["threshold_set_count"] == 1
     assert payload["authority_scope"] == ["framework_conformance_only"]
+    assert payload["schema_version"] == P6_G04A_CANDIDATE_RESULT_SCHEMA
     assert payload["invocation_mode"] == P6_G04A_CLI_INVOCATION_MODE
     assert payload["python_api_authority_status"] == P6_G04A_PYTHON_API_AUTHORITY_STATUS
     assert payload["release_authority_status"] == P6_G04A_LOCAL_AUTHORITY_STATUS
@@ -1729,3 +1861,79 @@ def test_cli_check_is_offline_and_explicitly_not_a_release_evaluation() -> None:
     assert "release_decision" not in payload
     assert "authority_entrypoint" not in payload
     assert "provider_quality_not_claimed" in cast("list[object]", payload["nonclaims"])
+
+
+def test_external_supervisor_is_the_only_release_success_path(tmp_path: Path) -> None:
+    head = subprocess.run(
+        ("git", "rev-parse", "HEAD"),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    supervisor = (
+        P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority_supervisor.py"
+    )
+    completed = subprocess.run(
+        (
+            sys.executable,
+            "-I",
+            str(supervisor),
+            "--expected-head",
+            head,
+            "--selftest-output",
+            str(tmp_path / "supervised-authority"),
+            "--json",
+        ),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    payload = cast("dict[str, object]", json.loads(completed.stdout))
+    assert payload["schema_version"] == "kernel_p_phase6_benchmark_supervisor_attestation_v1"
+    assert payload["release_authority_status"] == "external_supervisor_validated_v1"
+    assert payload["operation"] == "run_single"
+    assert payload["candidate_exit_code"] == P6_G04A_CANDIDATE_PASS_EXIT_CODE
+    assert payload["expected_head_sha"] == head
+    assert payload["release_decision"] == "pass"
+
+
+def test_external_supervisor_rejects_wrong_expected_head(tmp_path: Path) -> None:
+    supervisor = (
+        P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority_supervisor.py"
+    )
+    completed = subprocess.run(
+        (
+            sys.executable,
+            "-I",
+            str(supervisor),
+            "--expected-head",
+            "a" * 40,
+            "--selftest-output",
+            str(tmp_path / "must-not-run"),
+            "--json",
+        ),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 2
+    assert "expected HEAD does not match" in completed.stderr
+    assert completed.stdout == ""
+    assert not (tmp_path / "must-not-run").exists()
+
+
+def test_ci_uses_external_benchmark_authority_supervisor() -> None:
+    workflow = (P6_G04A_REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "benchmark-authority:" in workflow
+    assert "kernel_p_phase6_benchmark_authority_supervisor.py" in workflow
+    assert '--expected-head "${{ github.sha }}"' in workflow
+    assert '--selftest-output "${{ runner.temp }}/p6-g04a-authority"' in workflow

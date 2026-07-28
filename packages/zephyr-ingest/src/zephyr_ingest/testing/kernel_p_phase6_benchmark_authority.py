@@ -52,6 +52,8 @@ P6_G04A_AUTHORITY_MODULE_REF: Final[str] = P6_G04A_AUTHORITY_MODULE_PATH.relativ
     P6_G04A_REPOSITORY_ROOT
 ).as_posix()
 P6_G04A_RELEASE_AUTHORITY_CLI_REF: Final[str] = "tools/kernel_p_phase6_benchmark_authority.py"
+P6_G04A_CANDIDATE_RESULT_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_candidate_result_v1"
+P6_G04A_CANDIDATE_PASS_EXIT_CODE: Final[int] = 3
 P6_G04A_CLI_INVOCATION_MODE: Final[str] = "checked_in_isolated_cli_candidate_v1"
 P6_G04A_LOCAL_AUTHORITY_STATUS: Final[str] = "external_supervisor_attestation_required"
 P6_G04A_PYTHON_API_AUTHORITY_STATUS: Final[str] = "not_release_authoritative"
@@ -6096,6 +6098,8 @@ __all__ = [
     "BenchmarkSourceIdentityV1",
     "BenchmarkThresholdRuleV1",
     "BenchmarkThresholdSetV1",
+    "P6_G04A_CANDIDATE_PASS_EXIT_CODE",
+    "P6_G04A_CANDIDATE_RESULT_SCHEMA",
     "P6_G04A_GATE_ID",
     "P6_G04A_CLI_INVOCATION_MODE",
     "P6_G04A_FRAMEWORK_EXECUTOR_ID",

@@ -99,6 +99,34 @@ jobs:
       - name: Fixture tests
         run: make test-fixtures
 
+  benchmark-authority:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Read Python version from .python-version
+        run: echo "PYTHON_VERSION=$(cat .python-version)" >> $GITHUB_ENV
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@4db96194c378173c656ce18a155ffc14a9fc4355
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Set up Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install deps
+        run: make install-ci
+
+      - name: Supervise benchmark authority framework
+        run: >-
+          uv run --locked --no-sync python -I
+          tools/kernel_p_phase6_benchmark_authority_supervisor.py
+          --expected-head "${{ github.sha }}"
+          --selftest-output "${{ runner.temp }}/p6-g04a-authority"
+          --json
+
   build:
     runs-on: ubuntu-latest
     steps:
