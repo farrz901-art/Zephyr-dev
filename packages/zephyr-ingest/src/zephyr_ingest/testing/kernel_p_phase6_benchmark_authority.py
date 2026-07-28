@@ -6292,18 +6292,18 @@ def _registered_executor_source_binding_v1(
             raise BenchmarkAuthorityValidationError(
                 "framework executor cannot receive a private runtime context"
             )
-        executor = framework_selftest_executor_v1
+        framework_executor = framework_selftest_executor_v1
         binding = _build_registered_executor_binding_v1(
             executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
             revision=P6_G04A_FRAMEWORK_EXECUTOR_REVISION,
-            executor=executor,
+            executor=framework_executor,
             expected_module=__name__,
             expected_qualname="framework_selftest_executor_v1",
             source_ref=P6_G04A_AUTHORITY_MODULE_REF,
             source_path=P6_G04A_AUTHORITY_MODULE_PATH,
             private_runtime_context=None,
         )
-        return binding, executor
+        return binding, framework_executor
     if executor_id == P6_Q01_OCR_BOUNDARY_EXECUTOR_ID:
         if private_runtime_context is None:
             raise BenchmarkAuthorityValidationError(
@@ -6320,19 +6320,19 @@ def _registered_executor_source_binding_v1(
             p6_q01_ocr_authority_boundary_executor_v1,
         )
 
-        executor = p6_q01_ocr_authority_boundary_executor_v1
+        ocr_executor = p6_q01_ocr_authority_boundary_executor_v1
         source_path = P6_G04A_REPOSITORY_ROOT / P6_Q01_OCR_AUTHORITY_MODULE_REF
         binding = _build_registered_executor_binding_v1(
             executor_id=P6_Q01_OCR_BOUNDARY_EXECUTOR_ID,
             revision=P6_Q01_OCR_BOUNDARY_EXECUTOR_REVISION,
-            executor=executor,
+            executor=ocr_executor,
             expected_module=("zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority"),
             expected_qualname="p6_q01_ocr_authority_boundary_executor_v1",
             source_ref=P6_Q01_OCR_AUTHORITY_MODULE_REF,
             source_path=source_path,
             private_runtime_context=private_runtime_context,
         )
-        return binding, executor
+        return binding, ocr_executor
     raise BenchmarkAuthorityValidationError(f"benchmark executor is not registered: {executor_id}")
 
 
