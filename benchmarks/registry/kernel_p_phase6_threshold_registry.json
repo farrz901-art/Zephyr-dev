@@ -73,6 +73,73 @@
       "status": "frozen",
       "threshold_set_id": "p6-g04a-framework-conformance-v1",
       "threshold_set_sha256": "8cb5e2cd9f4a751400829cfb372629f57fdd7d30b8fa5c0a5bab76a13724678d"
+    },
+    {
+      "allowed_runtime_profile_sha256": "889c80e139c91fee857cca62e450a952b75d27d27169e1f2081a5b1035caf97c",
+      "authority_scope": "ocr_authority_boundary_only",
+      "case_set_sha256": "c7788bb70b30103fb5d235a7cef52bacc27a337364e5d2afade227ebf63505c7",
+      "change_reason": "Freeze the non-quality OCR domain authority boundary before provider metrics, corpora, and promotion thresholds are introduced.",
+      "evaluation_role": "fixture",
+      "frozen_before_code_sha": "db348c51a54d97b874e25ceeabe8ff500b3b8e8b",
+      "historical_distribution_ref": "p6-q01/authority-boundary/bootstrap-v1",
+      "max_failed_cases": 0,
+      "max_oom_cases": 0,
+      "max_skipped_cases": 0,
+      "max_timeout_cases": 0,
+      "metric_registry_sha256": "6a947d7c40d3c1f28a3a87523504d6bc174a4b3b81e82bab0ff8a94bfab28b2c",
+      "nonclaims": [
+        "parser_quality_not_claimed",
+        "phase6_complete_not_claimed",
+        "production_readiness_not_claimed",
+        "provider_quality_not_claimed"
+      ],
+      "regression_impact": "Any context-binding, artifact-integrity, secret-safety, mandatory-slice, or status-cap failure blocks the OCR authority boundary; no OCR quality is inferred.",
+      "revision": "1",
+      "rules": [
+        {
+          "hard_gate": true,
+          "mandatory_slices": [
+            "integrity",
+            "ocr_authority"
+          ],
+          "metric_id": "framework.artifact_invalid_count",
+          "operator": "lte",
+          "value": 0.0
+        },
+        {
+          "hard_gate": true,
+          "mandatory_slices": [
+            "integrity",
+            "ocr_authority"
+          ],
+          "metric_id": "framework.case_integrity_rate",
+          "operator": "gte",
+          "value": 1.0
+        },
+        {
+          "hard_gate": false,
+          "mandatory_slices": [
+            "degraded",
+            "ocr_authority"
+          ],
+          "metric_id": "framework.score",
+          "operator": "gte",
+          "value": 0.85
+        },
+        {
+          "hard_gate": true,
+          "mandatory_slices": [
+            "integrity",
+            "ocr_authority"
+          ],
+          "metric_id": "framework.secret_leak_count",
+          "operator": "lte",
+          "value": 0.0
+        }
+      ],
+      "status": "frozen",
+      "threshold_set_id": "p6-q01-ocr-authority-boundary-v1",
+      "threshold_set_sha256": "07f204de09e18d55c8c1fc499c7cd186ce5a10fe715f3572de7e5d8a747fdea1"
     }
   ]
 }

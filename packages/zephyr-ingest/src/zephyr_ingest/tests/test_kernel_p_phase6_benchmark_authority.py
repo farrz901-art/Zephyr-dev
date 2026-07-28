@@ -1949,8 +1949,11 @@ def test_cli_check_is_offline_and_explicitly_not_a_release_evaluation() -> None:
     payload = cast("dict[str, object]", json.loads(completed.stdout))
 
     assert payload["corpus_count"] == 4
-    assert payload["threshold_set_count"] == 1
-    assert payload["authority_scope"] == ["framework_conformance_only"]
+    assert payload["threshold_set_count"] == 2
+    assert payload["authority_scope"] == [
+        "framework_conformance_only",
+        "ocr_authority_boundary_only",
+    ]
     assert payload["schema_version"] == P6_G04A_CANDIDATE_RESULT_SCHEMA
     assert payload["invocation_mode"] == P6_G04A_CLI_INVOCATION_MODE
     assert payload["python_api_authority_status"] == P6_G04A_PYTHON_API_AUTHORITY_STATUS

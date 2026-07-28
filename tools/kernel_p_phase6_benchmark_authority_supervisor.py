@@ -19,6 +19,9 @@ _CI_WORKFLOW_REF: Final[str] = ".github/workflows/ci.yml"
 _AUTHORITY_MODULE_REF: Final[str] = (
     "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_benchmark_authority.py"
 )
+_OCR_AUTHORITY_MODULE_REF: Final[str] = (
+    "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_ocr_benchmark_authority.py"
+)
 _CANDIDATE_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_candidate_result_v1"
 _SUPERVISOR_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_supervisor_attestation_v1"
 _CANDIDATE_INVOCATION_MODE: Final[str] = "checked_in_isolated_cli_candidate_v1"
@@ -35,7 +38,14 @@ _GIT_TIMEOUT_SECONDS: Final[float] = 30.0
 _CANDIDATE_TIMEOUT_SECONDS: Final[float] = 86_400.0
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
-_EXPECTED_AUTHORITY_SCOPE: Final[tuple[str, ...]] = ("framework_conformance_only",)
+_EXPECTED_AUTHORITY_SCOPE_BY_OPERATION: Final[dict[str, tuple[str, ...]]] = {
+    "run_single": ("framework_conformance_only",),
+    "verify_single": ("framework_conformance_only",),
+    "run_comparison": ("framework_conformance_only",),
+    "verify_comparison": ("framework_conformance_only",),
+    "run_ocr_boundary": ("ocr_authority_boundary_only",),
+    "verify_ocr_boundary": ("ocr_authority_boundary_only",),
+}
 _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "provider_quality_not_claimed",
     "parser_quality_not_claimed",
@@ -90,11 +100,14 @@ _COMPARISON_KEYS: Final[frozenset[str]] = frozenset(
         "release_decision",
     }
 )
+_OCR_BOUNDARY_KEYS: Final[frozenset[str]] = frozenset({"private_runtime_context_sha256"})
 _ACTION_TO_OPERATION: Final[dict[str, str]] = {
     "--selftest-output": "run_single",
     "--verify-output": "verify_single",
     "--selftest-comparison-output": "run_comparison",
     "--verify-comparison-output": "verify_comparison",
+    "--ocr-boundary-output": "run_ocr_boundary",
+    "--verify-ocr-boundary-output": "verify_ocr_boundary",
 }
 
 
@@ -344,6 +357,7 @@ def _validate_release_environment(*, expected_head: str) -> None:
         _CANDIDATE_REF,
         _SUPERVISOR_REF,
         _AUTHORITY_MODULE_REF,
+        _OCR_AUTHORITY_MODULE_REF,
         _CI_WORKFLOW_REF,
     ):
         _validate_checked_in_source(source_ref=source_ref)
@@ -355,14 +369,17 @@ def validate_candidate_result_v1(
     expected_operation: str,
     expected_head: str,
     candidate_exit_code: int,
+    expected_private_runtime_context_sha256: str | None = None,
 ) -> dict[str, object]:
     payload = _decode_json_object(raw)
     operation = _expect_string(payload.get("operation"), label="candidate.operation")
     if operation != expected_operation:
         raise SupervisorValidationError("candidate operation does not match supervisor request")
     expected_keys = _SUMMARY_KEYS | _INVOCATION_KEYS
-    if operation in ("run_single", "verify_single"):
+    if operation in ("run_single", "verify_single", "run_ocr_boundary", "verify_ocr_boundary"):
         expected_keys |= _SINGLE_KEYS
+        if operation in ("run_ocr_boundary", "verify_ocr_boundary"):
+            expected_keys |= _OCR_BOUNDARY_KEYS
     elif operation in ("run_comparison", "verify_comparison"):
         expected_keys |= _COMPARISON_KEYS
     else:
@@ -394,8 +411,26 @@ def validate_candidate_result_v1(
         payload["authority_scope"],
         label="candidate.authority_scope",
     )
-    if authority_scope != _EXPECTED_AUTHORITY_SCOPE:
+    expected_authority_scope = _EXPECTED_AUTHORITY_SCOPE_BY_OPERATION.get(operation)
+    if expected_authority_scope is None or authority_scope != expected_authority_scope:
         raise SupervisorValidationError("candidate authority scope is invalid")
+    if operation in ("run_ocr_boundary", "verify_ocr_boundary"):
+        expected_context_sha256 = _expect_sha256(
+            expected_private_runtime_context_sha256,
+            label="supervisor.expected_private_runtime_context_sha256",
+        )
+        observed_context_sha256 = _expect_sha256(
+            payload["private_runtime_context_sha256"],
+            label="candidate.private_runtime_context_sha256",
+        )
+        if observed_context_sha256 != expected_context_sha256:
+            raise SupervisorValidationError(
+                "candidate private runtime context differs from supervisor binding"
+            )
+    elif expected_private_runtime_context_sha256 is not None:
+        raise SupervisorValidationError(
+            "private runtime context is not allowed for the selected operation"
+        )
     corpus_count = _expect_int(payload["corpus_count"], label="candidate.corpus_count", minimum=1)
     corpus_ids = _expect_string_list(payload["corpus_ids"], label="candidate.corpus_ids")
     if corpus_count != len(corpus_ids):
@@ -516,6 +551,9 @@ def _build_parser() -> argparse.ArgumentParser:
     action.add_argument("--verify-output", type=Path)
     action.add_argument("--selftest-comparison-output", type=Path)
     action.add_argument("--verify-comparison-output", type=Path)
+    action.add_argument("--ocr-boundary-output", type=Path)
+    action.add_argument("--verify-ocr-boundary-output", type=Path)
+    parser.add_argument("--private-runtime-config", type=Path)
     parser.add_argument("--json", action="store_true")
     return parser
 
@@ -529,23 +567,64 @@ def _selected_action(args: argparse.Namespace) -> tuple[str, Path]:
     raise SupervisorValidationError("supervisor action selection is invalid")
 
 
+def _private_runtime_context_sha256(path: Path) -> str:
+    if path.is_symlink():
+        raise SupervisorValidationError("private runtime context cannot be a symlink")
+    try:
+        resolved = path.resolve(strict=True)
+        stat = resolved.stat()
+    except OSError as exc:
+        raise SupervisorValidationError("private runtime context cannot be resolved") from exc
+    if not resolved.is_file() or stat.st_size <= 0 or stat.st_size > 262_144:
+        raise SupervisorValidationError(
+            "private runtime context must be a bounded non-empty regular file"
+        )
+    digest = hashlib.sha256()
+    try:
+        with resolved.open("rb") as stream:
+            while chunk := stream.read(65_536):
+                digest.update(chunk)
+    except OSError as exc:
+        raise SupervisorValidationError("private runtime context cannot be read") from exc
+    return digest.hexdigest()
+
+
 def _supervise(
     *,
     expected_head: str,
     operation: str,
     action_path: Path,
+    private_runtime_config: Path | None,
 ) -> dict[str, object]:
     action = next(key for key, value in _ACTION_TO_OPERATION.items() if value == operation)
     candidate_path = (_REPOSITORY_ROOT / _CANDIDATE_REF).resolve(strict=True)
+    expected_context_sha256: str | None = None
+    command = [
+        sys.executable,
+        "-I",
+        str(candidate_path),
+        action,
+        str(action_path),
+        "--json",
+    ]
+    if operation in ("run_ocr_boundary", "verify_ocr_boundary"):
+        if private_runtime_config is None:
+            raise SupervisorValidationError(
+                "OCR authority operation requires --private-runtime-config"
+            )
+        expected_context_sha256 = _private_runtime_context_sha256(private_runtime_config)
+        command.extend(
+            (
+                "--private-runtime-config",
+                str(private_runtime_config.resolve(strict=True)),
+            )
+        )
+    elif private_runtime_config is not None:
+        raise SupervisorValidationError(
+            "private runtime config is only valid for OCR authority operations"
+        )
     completed = _run_bounded_process(
-        command=(
-            sys.executable,
-            "-I",
-            str(candidate_path),
-            action,
-            str(action_path),
-            "--json",
-        ),
+        command=tuple(command),
         cwd=_REPOSITORY_ROOT,
         stdout_limit=_MAX_RESULT_BYTES,
         stderr_limit=_MAX_STDERR_BYTES,
@@ -559,9 +638,10 @@ def _supervise(
         expected_operation=operation,
         expected_head=expected_head,
         candidate_exit_code=completed.returncode,
+        expected_private_runtime_context_sha256=expected_context_sha256,
     )
     release_decision = cast("str", payload["release_decision"])
-    return {
+    result: dict[str, object] = {
         "candidate_exit_code": completed.returncode,
         "candidate_result_sha256": hashlib.sha256(completed.stdout).hexdigest(),
         "expected_head_sha": expected_head,
@@ -570,6 +650,9 @@ def _supervise(
         "release_decision": release_decision,
         "schema_version": _SUPERVISOR_SCHEMA,
     }
+    if expected_context_sha256 is not None:
+        result["private_runtime_context_sha256"] = expected_context_sha256
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -582,6 +665,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             expected_head=expected_head,
             operation=operation,
             action_path=action_path,
+            private_runtime_config=(
+                args.private_runtime_config
+                if isinstance(args.private_runtime_config, Path)
+                else None
+            ),
         )
     except (OSError, subprocess.SubprocessError, SupervisorValidationError) as exc:
         print(f"benchmark authority supervision failed: {exc}", file=sys.stderr)

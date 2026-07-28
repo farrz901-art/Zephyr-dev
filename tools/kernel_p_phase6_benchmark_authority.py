@@ -12,7 +12,10 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
     P6_G04A_LOCAL_AUTHORITY_STATUS,
     P6_G04A_PYTHON_API_AUTHORITY_STATUS,
+    P6_Q01_OCR_BOUNDARY_EXECUTOR_ID,
+    BenchmarkAuthorityBundleResultV1,
     BenchmarkAuthorityValidationError,
+    BenchmarkCorpusRefV1,
     benchmark_case_set_sha256_v1,
     build_repository_source_identity_v1,
     framework_selftest_cases_v1,
@@ -27,6 +30,14 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     verify_benchmark_authority_bundle_v1,
     verify_benchmark_comparison_authority_bundle_v1,
 )
+from zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority import (
+    p6_q01_ocr_authority_boundary_cases_v1,
+    p6_q01_ocr_authority_boundary_corpus_v1,
+    p6_q01_ocr_authority_boundary_runtime_profile_v1,
+)
+
+_FRAMEWORK_THRESHOLD_SET_ID = "p6-g04a-framework-conformance-v1"
+_OCR_BOUNDARY_THRESHOLD_SET_ID = "p6-q01-ocr-authority-boundary-v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,22 +73,53 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Independently revalidate a persisted baseline/candidate comparison bundle.",
     )
+    action.add_argument(
+        "--ocr-boundary-output",
+        type=Path,
+        help="Run the non-quality OCR domain authority boundary fixture.",
+    )
+    action.add_argument(
+        "--verify-ocr-boundary-output",
+        type=Path,
+        help="Revalidate an OCR authority boundary bundle with the same private context.",
+    )
+    parser.add_argument(
+        "--private-runtime-config",
+        type=Path,
+        help="Private OCR runtime configuration; only its SHA-256 binding is persisted.",
+    )
     parser.add_argument("--json", action="store_true", help="Print deterministic JSON.")
     return parser
 
 
-def _summary(*, code_sha: str | None = None) -> dict[str, object]:
-    corpus_refs = load_data01_corpus_refs_v1()
+def _summary(
+    *,
+    code_sha: str | None = None,
+    threshold_set_ids: tuple[str, ...] | None = None,
+    corpus_refs: tuple[BenchmarkCorpusRefV1, ...] | None = None,
+) -> dict[str, object]:
+    selected_corpora = load_data01_corpus_refs_v1() if corpus_refs is None else corpus_refs
     metric_registry = load_metric_registry_v1()
-    threshold_sets = load_threshold_registry_v1(metric_registry=metric_registry)
+    all_threshold_sets = load_threshold_registry_v1(metric_registry=metric_registry)
+    threshold_sets = (
+        all_threshold_sets
+        if threshold_set_ids is None
+        else tuple(
+            item for item in all_threshold_sets if item.threshold_set_id in threshold_set_ids
+        )
+    )
+    if threshold_set_ids is not None and len(threshold_sets) != len(threshold_set_ids):
+        raise BenchmarkAuthorityValidationError(
+            "candidate summary cannot resolve its closed threshold-set selection"
+        )
     resolved_code_sha = (
         build_repository_source_identity_v1().code_sha if code_sha is None else code_sha
     )
     return {
         "authority_scope": [item.authority_scope for item in threshold_sets],
         "code_sha": resolved_code_sha,
-        "corpus_count": len(corpus_refs),
-        "corpus_ids": [item.dataset_id for item in corpus_refs],
+        "corpus_count": len(selected_corpora),
+        "corpus_ids": [item.dataset_id for item in selected_corpora],
         "metric_count": len(metric_registry.metrics),
         "metric_registry_sha256": metric_registry.registry_sha256,
         "nonclaims": [
@@ -128,7 +170,10 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
         executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
     return {
-        **_summary(code_sha=source_identity.code_sha),
+        **_summary(
+            code_sha=source_identity.code_sha,
+            threshold_set_ids=(_FRAMEWORK_THRESHOLD_SET_ID,),
+        ),
         "artifact_binding_count": len(result.report.run_manifest.artifact_bindings),
         "authority_artifacts": [
             path.relative_to(output_root).as_posix() for path in result.written_paths
@@ -148,7 +193,10 @@ def _run_selftest(output_root: Path) -> dict[str, object]:
 def _verify_output(output_root: Path) -> dict[str, object]:
     result = verify_benchmark_authority_bundle_v1(output_root=output_root)
     return {
-        **_summary(code_sha=result.report.run_manifest.source_identity.code_sha),
+        **_summary(
+            code_sha=result.report.run_manifest.source_identity.code_sha,
+            threshold_set_ids=(_FRAMEWORK_THRESHOLD_SET_ID,),
+        ),
         "artifact_binding_count": len(result.report.run_manifest.artifact_bindings),
         "authority_artifacts": [
             path.relative_to(output_root).as_posix() for path in result.written_paths
@@ -183,7 +231,10 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
         candidate_executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
     )
     return {
-        **_summary(code_sha=result.candidate.report.run_manifest.source_identity.code_sha),
+        **_summary(
+            code_sha=result.candidate.report.run_manifest.source_identity.code_sha,
+            threshold_set_ids=(_FRAMEWORK_THRESHOLD_SET_ID,),
+        ),
         "baseline_bundle_sha256": result.baseline.bundle.bundle_sha256,
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
@@ -200,7 +251,10 @@ def _run_selftest_comparison(output_root: Path) -> dict[str, object]:
 def _verify_comparison_output(output_root: Path) -> dict[str, object]:
     result = verify_benchmark_comparison_authority_bundle_v1(output_root=output_root)
     return {
-        **_summary(code_sha=result.candidate.report.run_manifest.source_identity.code_sha),
+        **_summary(
+            code_sha=result.candidate.report.run_manifest.source_identity.code_sha,
+            threshold_set_ids=(_FRAMEWORK_THRESHOLD_SET_ID,),
+        ),
         "baseline_bundle_sha256": result.baseline.bundle.bundle_sha256,
         "candidate_bundle_sha256": result.candidate.bundle.bundle_sha256,
         "comparison_authority_bundle_sha256": result.bundle.bundle_sha256,
@@ -212,6 +266,93 @@ def _verify_comparison_output(output_root: Path) -> dict[str, object]:
         "comparison_sha256": result.comparison.comparison_sha256,
         "release_decision": result.decision.status,
     }
+
+
+def _ocr_boundary_summary(
+    *,
+    result: BenchmarkAuthorityBundleResultV1,
+    output_root: Path,
+) -> dict[str, object]:
+    authority_result = result
+    report = authority_result.report
+    binding = report.run_manifest.executor_binding
+    if binding is None or binding.private_runtime_context is None:
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary result lacks its private runtime context binding"
+        )
+    return {
+        **_summary(
+            code_sha=report.run_manifest.source_identity.code_sha,
+            threshold_set_ids=(_OCR_BOUNDARY_THRESHOLD_SET_ID,),
+            corpus_refs=(p6_q01_ocr_authority_boundary_corpus_v1(),),
+        ),
+        "artifact_binding_count": len(report.run_manifest.artifact_bindings),
+        "authority_artifacts": [
+            path.relative_to(output_root).as_posix() for path in authority_result.written_paths
+        ],
+        "bundle_sha256": authority_result.bundle.bundle_sha256,
+        "comparison_comparable": (
+            None if authority_result.comparison is None else authority_result.comparison.comparable
+        ),
+        "dirty_worktree_state": report.run_manifest.source_identity.dirty_worktree_state,
+        "observation_kind": report.run_manifest.observation_kind,
+        "private_runtime_context_sha256": binding.private_runtime_context.config_sha256,
+        "release_decision": authority_result.decision.status,
+        "report_sha256": report.report_sha256,
+        "threshold_passed": report.threshold_passed,
+    }
+
+
+def _run_ocr_boundary(
+    output_root: Path,
+    *,
+    private_runtime_config: Path,
+) -> dict[str, object]:
+    if output_root.exists():
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary output root must not already exist"
+        )
+    metric_registry = load_metric_registry_v1()
+    threshold_set = next(
+        (
+            item
+            for item in load_threshold_registry_v1(metric_registry=metric_registry)
+            if item.threshold_set_id == _OCR_BOUNDARY_THRESHOLD_SET_ID
+        ),
+        None,
+    )
+    if threshold_set is None:
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary threshold set is unavailable"
+        )
+    cases = p6_q01_ocr_authority_boundary_cases_v1()
+    if benchmark_case_set_sha256_v1(cases) != threshold_set.case_set_sha256:
+        raise BenchmarkAuthorityValidationError("OCR authority boundary case set drifted")
+    source_identity = build_repository_source_identity_v1()
+    result = run_and_write_benchmark_authority_v1(
+        output_root=output_root,
+        benchmark_id="p6-q01-ocr-authority-boundary",
+        run_id=f"ocr-authority-boundary-{source_identity.code_sha[:12]}",
+        corpus_refs=(p6_q01_ocr_authority_boundary_corpus_v1(),),
+        cases=cases,
+        runtime_profile=p6_q01_ocr_authority_boundary_runtime_profile_v1(),
+        executor_id=P6_Q01_OCR_BOUNDARY_EXECUTOR_ID,
+        private_runtime_context_path=private_runtime_config,
+        threshold_set_id=_OCR_BOUNDARY_THRESHOLD_SET_ID,
+    )
+    return _ocr_boundary_summary(result=result, output_root=output_root)
+
+
+def _verify_ocr_boundary(
+    output_root: Path,
+    *,
+    private_runtime_config: Path,
+) -> dict[str, object]:
+    result = verify_benchmark_authority_bundle_v1(
+        output_root=output_root,
+        private_runtime_context_path=private_runtime_config,
+    )
+    return _ocr_boundary_summary(result=result, output_root=output_root)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -233,7 +374,31 @@ def main(argv: list[str] | None = None) -> int:
         elif isinstance(args.verify_comparison_output, Path):
             summary = _verify_comparison_output(args.verify_comparison_output.resolve())
             operation = "verify_comparison"
+        elif isinstance(args.ocr_boundary_output, Path):
+            if not isinstance(args.private_runtime_config, Path):
+                raise BenchmarkAuthorityValidationError(
+                    "OCR authority boundary requires --private-runtime-config"
+                )
+            summary = _run_ocr_boundary(
+                args.ocr_boundary_output.resolve(),
+                private_runtime_config=args.private_runtime_config.resolve(),
+            )
+            operation = "run_ocr_boundary"
+        elif isinstance(args.verify_ocr_boundary_output, Path):
+            if not isinstance(args.private_runtime_config, Path):
+                raise BenchmarkAuthorityValidationError(
+                    "OCR authority boundary verification requires --private-runtime-config"
+                )
+            summary = _verify_ocr_boundary(
+                args.verify_ocr_boundary_output.resolve(),
+                private_runtime_config=args.private_runtime_config.resolve(),
+            )
+            operation = "verify_ocr_boundary"
         else:
+            if args.private_runtime_config is not None:
+                raise BenchmarkAuthorityValidationError(
+                    "private runtime config is only valid for OCR authority operations"
+                )
             summary = _summary()
             operation = "registry_check"
         summary = _with_invocation_contract(summary, operation=operation)

@@ -72,6 +72,12 @@ P6_G04A_COMPARISON_AUTHORITY_BUNDLE_SCHEMA: Final[str] = (
 )
 P6_G04A_FRAMEWORK_EXECUTOR_ID: Final[str] = "p6-g04a-framework-selftest-v1"
 P6_G04A_FRAMEWORK_EXECUTOR_REVISION: Final[str] = "1"
+P6_Q01_OCR_BOUNDARY_EXECUTOR_ID: Final[str] = "p6-q01-ocr-authority-boundary-v1"
+P6_Q01_OCR_BOUNDARY_EXECUTOR_REVISION: Final[str] = "1"
+P6_Q01_OCR_BOUNDARY_AUTHORITY_SCOPE: Final[str] = "ocr_authority_boundary_only"
+P6_Q01_OCR_AUTHORITY_MODULE_REF: Final[str] = (
+    "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_ocr_benchmark_authority.py"
+)
 
 _MAX_JSON_BYTES: Final[int] = 4_000_000
 _MAX_CASES: Final[int] = 100_000
@@ -81,6 +87,7 @@ _MAX_ARTIFACT_REFS: Final[int] = 512
 _MAX_ARTIFACT_TREE_ENTRIES: Final[int] = 1_024
 _MAX_GIT_OUTPUT_BYTES: Final[int] = 8_000_000
 _MAX_SOURCE_FILE_BYTES: Final[int] = 4_000_000
+_MAX_PRIVATE_RUNTIME_CONTEXT_BYTES: Final[int] = 262_144
 _MAX_DIRTY_PATHS: Final[int] = 4_096
 _MAX_DIRTY_TOTAL_BYTES: Final[int] = 32_000_000
 _MAX_CASE_MANIFEST_BYTES: Final[int] = 512_000_000
@@ -879,6 +886,99 @@ class BenchmarkSourceIdentityV1:
 
 
 @dataclass(frozen=True, slots=True)
+class BenchmarkPrivateRuntimeContextBindingV1:
+    context_id: str
+    revision: str
+    config_sha256: str
+    size_bytes: int
+
+    def __post_init__(self) -> None:
+        _validate_identifier(self.context_id, label="runtime_context.context_id")
+        _validate_version(self.revision, label="runtime_context.revision")
+        _validate_sha256(self.config_sha256, label="runtime_context.config_sha256")
+        if self.size_bytes <= 0 or self.size_bytes > _MAX_PRIVATE_RUNTIME_CONTEXT_BYTES:
+            raise BenchmarkAuthorityValidationError(
+                "private runtime context size is outside its bounded contract"
+            )
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "config_sha256": self.config_sha256,
+            "context_id": self.context_id,
+            "revision": self.revision,
+            "size_bytes": self.size_bytes,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkPrivateRuntimeContextV1:
+    binding: BenchmarkPrivateRuntimeContextBindingV1
+    config_path: Path
+
+    def __post_init__(self) -> None:
+        if self.config_path.is_symlink():
+            raise BenchmarkAuthorityValidationError("private runtime context cannot be a symlink")
+        try:
+            resolved = self.config_path.resolve(strict=True)
+            stat = resolved.stat()
+        except OSError as exc:
+            raise BenchmarkAuthorityValidationError(
+                "private runtime context cannot be resolved"
+            ) from exc
+        if not resolved.is_file() or stat.st_size != self.binding.size_bytes:
+            raise BenchmarkAuthorityValidationError("private runtime context file binding drifted")
+        try:
+            digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise BenchmarkAuthorityValidationError(
+                "private runtime context cannot be read"
+            ) from exc
+        if digest != self.binding.config_sha256:
+            raise BenchmarkAuthorityValidationError(
+                "private runtime context content binding drifted"
+            )
+        object.__setattr__(self, "config_path", resolved)
+
+
+def load_private_runtime_context_v1(
+    *,
+    config_path: Path,
+    context_id: str,
+    revision: str,
+) -> BenchmarkPrivateRuntimeContextV1:
+    _validate_identifier(context_id, label="runtime_context.context_id")
+    _validate_version(revision, label="runtime_context.revision")
+    if config_path.is_symlink():
+        raise BenchmarkAuthorityValidationError("private runtime context cannot be a symlink")
+    try:
+        resolved = config_path.resolve(strict=True)
+        stat = resolved.stat()
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "private runtime context cannot be resolved"
+        ) from exc
+    if (
+        not resolved.is_file()
+        or stat.st_size <= 0
+        or stat.st_size > _MAX_PRIVATE_RUNTIME_CONTEXT_BYTES
+    ):
+        raise BenchmarkAuthorityValidationError(
+            "private runtime context must be a bounded non-empty regular file"
+        )
+    try:
+        raw = resolved.read_bytes()
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError("private runtime context cannot be read") from exc
+    binding = BenchmarkPrivateRuntimeContextBindingV1(
+        context_id=context_id,
+        revision=revision,
+        config_sha256=hashlib.sha256(raw).hexdigest(),
+        size_bytes=len(raw),
+    )
+    return BenchmarkPrivateRuntimeContextV1(binding=binding, config_path=resolved)
+
+
+@dataclass(frozen=True, slots=True)
 class BenchmarkExecutorBindingV1:
     executor_id: str
     revision: str
@@ -887,14 +987,20 @@ class BenchmarkExecutorBindingV1:
     source_ref: str
     source_sha256: str
     code_sha256: str
+    private_runtime_context: BenchmarkPrivateRuntimeContextBindingV1 | None = None
 
     def __post_init__(self) -> None:
         _validate_identifier(self.executor_id, label="executor_binding.executor_id")
         _validate_version(self.revision, label="executor_binding.revision")
-        if self.module != __name__:
-            raise BenchmarkAuthorityValidationError(
-                "executor binding must identify the benchmark authority module"
+        if (
+            self.module == ""
+            or len(self.module) > 256
+            or any(
+                part == "" or _IDENTIFIER_RE.fullmatch(part) is None
+                for part in self.module.split(".")
             )
+        ):
+            raise BenchmarkAuthorityValidationError("executor binding module is invalid")
         if (
             self.qualname == ""
             or len(self.qualname) > 256
@@ -916,6 +1022,11 @@ class BenchmarkExecutorBindingV1:
             "revision": self.revision,
             "source_ref": self.source_ref,
             "source_sha256": self.source_sha256,
+            "private_runtime_context": (
+                None
+                if self.private_runtime_context is None
+                else self.private_runtime_context.to_payload()
+            ),
         }
 
 
@@ -2038,6 +2149,10 @@ def _require_loaded_metric_registry(metric_registry: BenchmarkMetricRegistryV1) 
 
 
 BenchmarkCaseExecutor = Callable[[BenchmarkCaseRefV1, Path], BenchmarkCaseObservationV1]
+BenchmarkPrivateContextCaseExecutor = Callable[
+    [BenchmarkCaseRefV1, Path, BenchmarkPrivateRuntimeContextV1],
+    BenchmarkCaseObservationV1,
+]
 
 
 def load_data01_corpus_refs_v1(
@@ -2703,6 +2818,7 @@ def run_observed_benchmark_v1(
     executor: BenchmarkCaseExecutor,
     artifact_root: Path,
     raw_evidence_policy: RawEvidencePolicy = "hashes_and_refs_only",
+    executor_binding: BenchmarkExecutorBindingV1 | None = None,
 ) -> BenchmarkQualityReportV1:
     _validate_identifier(benchmark_id, label="benchmark_id")
     _validate_identifier(run_id, label="run_id")
@@ -2825,7 +2941,11 @@ def run_observed_benchmark_v1(
         corpus_refs=ordered_corpora,
         case_refs=ordered_cases,
         runtime_profile=runtime_profile,
-        executor_binding=_registered_executor_binding_for_callable(executor),
+        executor_binding=(
+            _registered_executor_binding_for_callable(executor)
+            if executor_binding is None
+            else executor_binding
+        ),
         metric_registry_sha256=metric_registry.registry_sha256,
         threshold_set_id=threshold_set.threshold_set_id,
         threshold_revision=threshold_set.revision,
@@ -3131,8 +3251,22 @@ def _reexecute_registered_report_v1(
     *,
     metric_registry: BenchmarkMetricRegistryV1,
     threshold_set: BenchmarkThresholdSetV1,
+    private_runtime_context_path: Path | None,
 ) -> None:
-    executor = _require_registered_executor_binding_v1(report.run_manifest.executor_binding)
+    binding = report.run_manifest.executor_binding
+    _require_registered_executor_binding_v1(binding)
+    if binding is None:
+        raise BenchmarkAuthorityValidationError(
+            "observed report lacks a registered executor binding"
+        )
+    expected_binding, executor = _resolve_registered_executor_v1(
+        binding.executor_id,
+        private_runtime_context_path=private_runtime_context_path,
+    )
+    if expected_binding != binding:
+        raise BenchmarkAuthorityValidationError(
+            "private runtime context differs from the persisted executor binding"
+        )
     with TemporaryDirectory(prefix="zephyr-benchmark-authority-replay-") as temporary_root:
         replay = run_observed_benchmark_v1(
             benchmark_id=report.run_manifest.benchmark_id,
@@ -3146,6 +3280,7 @@ def _reexecute_registered_report_v1(
             executor=executor,
             artifact_root=Path(temporary_root) / "observed",
             raw_evidence_policy=report.run_manifest.raw_evidence_policy,
+            executor_binding=expected_binding,
         )
         if _report_reexecution_payload(replay) != _report_reexecution_payload(report):
             raise BenchmarkAuthorityValidationError(
@@ -3235,8 +3370,16 @@ def build_benchmark_release_decision_v1(
         failures.append(str(exc))
     if report.run_manifest.runtime_profile.sha256 != threshold_set.allowed_runtime_profile_sha256:
         failures.append("runtime/provider/model profile drifted from threshold authority")
-    if threshold_set.authority_scope != "framework_conformance_only":
-        failures.append("G04A cannot qualify provider quality")
+    binding = report.run_manifest.executor_binding
+    expected_scope = (
+        "framework_conformance_only"
+        if binding is not None and binding.executor_id == P6_G04A_FRAMEWORK_EXECUTOR_ID
+        else P6_Q01_OCR_BOUNDARY_AUTHORITY_SCOPE
+        if binding is not None and binding.executor_id == P6_Q01_OCR_BOUNDARY_EXECUTOR_ID
+        else None
+    )
+    if expected_scope is None or threshold_set.authority_scope != expected_scope:
+        failures.append("benchmark authority scope is not registered for the executor")
     if not report.threshold_passed and not failures:
         failures.append("quality report failed frozen thresholds")
     status: ReleaseDecisionStatus = "fail" if failures else "pass"
@@ -3651,10 +3794,50 @@ def _parse_executor_binding_payload(
                 "revision",
                 "source_ref",
                 "source_sha256",
+                "private_runtime_context",
             }
         ),
         label=label,
     )
+    raw_context = payload["private_runtime_context"]
+    context_binding: BenchmarkPrivateRuntimeContextBindingV1 | None = None
+    if raw_context is not None:
+        context_payload = _expect_object(
+            raw_context,
+            label=f"{label}.private_runtime_context",
+        )
+        _expect_exact_keys(
+            context_payload,
+            expected=frozenset(
+                {
+                    "config_sha256",
+                    "context_id",
+                    "revision",
+                    "size_bytes",
+                }
+            ),
+            label=f"{label}.private_runtime_context",
+        )
+        context_binding = BenchmarkPrivateRuntimeContextBindingV1(
+            context_id=_expect_identifier(
+                context_payload["context_id"],
+                label=f"{label}.private_runtime_context.context_id",
+            ),
+            revision=_expect_version(
+                context_payload["revision"],
+                label=f"{label}.private_runtime_context.revision",
+            ),
+            config_sha256=_expect_sha256(
+                context_payload["config_sha256"],
+                label=f"{label}.private_runtime_context.config_sha256",
+            ),
+            size_bytes=_expect_int(
+                context_payload["size_bytes"],
+                label=f"{label}.private_runtime_context.size_bytes",
+                minimum=1,
+                maximum=_MAX_PRIVATE_RUNTIME_CONTEXT_BYTES,
+            ),
+        )
     return BenchmarkExecutorBindingV1(
         executor_id=_expect_identifier(
             payload["executor_id"],
@@ -3672,6 +3855,7 @@ def _parse_executor_binding_payload(
             payload["code_sha256"],
             label=f"{label}.code_sha256",
         ),
+        private_runtime_context=context_binding,
     )
 
 
@@ -4757,12 +4941,16 @@ def _run_and_write_benchmark_authority_in_process_v1(
     cases: Sequence[BenchmarkCaseRefV1],
     runtime_profile: BenchmarkRuntimeProfileV1,
     executor_id: str,
+    private_runtime_context_path: Path | None = None,
     threshold_set_id: str | None = None,
     metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
     threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
 ) -> BenchmarkAuthorityBundleResultV1:
     _, observed_root, authority_root = _prepare_new_authority_output_root(output_root)
-    _, executor = _resolve_registered_executor_v1(executor_id)
+    executor_binding, executor = _resolve_registered_executor_v1(
+        executor_id,
+        private_runtime_context_path=private_runtime_context_path,
+    )
     metric_registry = load_metric_registry_v1(metric_registry_path)
     threshold_sets = load_threshold_registry_v1(
         path=threshold_registry_path,
@@ -4783,6 +4971,7 @@ def _run_and_write_benchmark_authority_in_process_v1(
         threshold_set=threshold_set,
         executor=executor,
         artifact_root=observed_root,
+        executor_binding=executor_binding,
     )
     decision = build_benchmark_release_decision_v1(
         report=report,
@@ -4839,6 +5028,7 @@ def _run_and_write_benchmark_authority_in_process_v1(
         output_root=output_root,
         metric_registry_path=metric_registry_path,
         threshold_registry_path=threshold_registry_path,
+        private_runtime_context_path=private_runtime_context_path,
     )
 
 
@@ -4847,6 +5037,7 @@ def _verify_benchmark_authority_bundle_in_process_v1(
     output_root: Path,
     metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
     threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    private_runtime_context_path: Path | None = None,
 ) -> BenchmarkAuthorityBundleResultV1:
     _, observed_root, authority_root = _validate_authority_output_topology(output_root)
     bundle_payload, _ = _read_json_object(
@@ -4914,6 +5105,7 @@ def _verify_benchmark_authority_bundle_in_process_v1(
         report,
         metric_registry=metric_registry,
         threshold_set=threshold_set,
+        private_runtime_context_path=private_runtime_context_path,
     )
     run_manifest_payload, _ = _read_json_object(
         authority_root / "benchmark_run_manifest.json",
@@ -5235,6 +5427,12 @@ def _worker_optional_identifier(value: object, *, label: str) -> str | None:
     return _expect_identifier(value, label=label)
 
 
+def _worker_optional_path(value: object, *, label: str) -> Path | None:
+    if value is None:
+        return None
+    return _worker_path(value, label=label)
+
+
 def _canonical_json_line_bytes(value: object) -> bytes:
     return (
         json.dumps(
@@ -5385,6 +5583,7 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
                     "metric_registry_path",
                     "operation",
                     "output_root",
+                    "private_runtime_context_path",
                     "run_id",
                     "runtime_profile",
                     "threshold_registry_path",
@@ -5407,6 +5606,10 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
                 label="worker.runtime_profile",
             ),
             executor_id=_expect_identifier(payload["executor_id"], label="worker.executor_id"),
+            private_runtime_context_path=_worker_optional_path(
+                payload["private_runtime_context_path"],
+                label="worker.private_runtime_context_path",
+            ),
             threshold_set_id=_worker_optional_identifier(
                 payload["threshold_set_id"],
                 label="worker.threshold_set_id",
@@ -5423,6 +5626,7 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
                     "metric_registry_path",
                     "operation",
                     "output_root",
+                    "private_runtime_context_path",
                     "threshold_registry_path",
                 }
             ),
@@ -5432,6 +5636,10 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
             output_root=output_root,
             metric_registry_path=metric_registry_path,
             threshold_registry_path=threshold_registry_path,
+            private_runtime_context_path=_worker_optional_path(
+                payload["private_runtime_context_path"],
+                label="worker.private_runtime_context_path",
+            ),
         )
         return
     if operation == "run_comparison":
@@ -5561,6 +5769,7 @@ class _RunBenchmarkAuthorityOperationV1(Protocol):
         cases: Sequence[BenchmarkCaseRefV1],
         runtime_profile: BenchmarkRuntimeProfileV1,
         executor_id: str,
+        private_runtime_context_path: Path | None = None,
         threshold_set_id: str | None = None,
         metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
         threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
@@ -5572,6 +5781,7 @@ class _VerifyBenchmarkAuthorityOperationV1(Protocol):
         self,
         *,
         output_root: Path,
+        private_runtime_context_path: Path | None = None,
         metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
         threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
     ) -> BenchmarkAuthorityBundleResultV1: ...
@@ -5710,6 +5920,7 @@ def _bind_public_authority_operations_v1() -> tuple[
         cases: Sequence[BenchmarkCaseRefV1],
         runtime_profile: BenchmarkRuntimeProfileV1,
         executor_id: str,
+        private_runtime_context_path: Path | None = None,
         threshold_set_id: str | None = None,
         metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
         threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
@@ -5722,6 +5933,11 @@ def _bind_public_authority_operations_v1() -> tuple[
                 "metric_registry_path": str(metric_registry_path.resolve()),
                 "operation": "run_single",
                 "output_root": str(output_root.resolve()),
+                "private_runtime_context_path": (
+                    None
+                    if private_runtime_context_path is None
+                    else str(private_runtime_context_path.resolve())
+                ),
                 "run_id": run_id,
                 "runtime_profile": runtime_profile.to_payload(),
                 "threshold_registry_path": str(threshold_registry_path.resolve()),
@@ -5733,11 +5949,13 @@ def _bind_public_authority_operations_v1() -> tuple[
             output_root=output_root,
             metric_registry_path=metric_registry_path,
             threshold_registry_path=threshold_registry_path,
+            private_runtime_context_path=private_runtime_context_path,
         )
 
     def verify_single(
         *,
         output_root: Path,
+        private_runtime_context_path: Path | None = None,
         metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
         threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
     ) -> BenchmarkAuthorityBundleResultV1:
@@ -5746,6 +5964,11 @@ def _bind_public_authority_operations_v1() -> tuple[
                 "metric_registry_path": str(metric_registry_path.resolve()),
                 "operation": "verify_single",
                 "output_root": str(output_root.resolve()),
+                "private_runtime_context_path": (
+                    None
+                    if private_runtime_context_path is None
+                    else str(private_runtime_context_path.resolve())
+                ),
                 "threshold_registry_path": str(threshold_registry_path.resolve()),
             }
         )
@@ -5753,6 +5976,7 @@ def _bind_public_authority_operations_v1() -> tuple[
             output_root=output_root,
             metric_registry_path=metric_registry_path,
             threshold_registry_path=threshold_registry_path,
+            private_runtime_context_path=private_runtime_context_path,
         )
 
     def run_comparison(
@@ -5967,15 +6191,19 @@ def _build_registered_executor_binding_v1(
     *,
     executor_id: str,
     revision: str,
-    executor: BenchmarkCaseExecutor,
+    executor: BenchmarkCaseExecutor | BenchmarkPrivateContextCaseExecutor,
+    expected_module: str,
     expected_qualname: str,
+    source_ref: str,
+    source_path: Path,
+    private_runtime_context: BenchmarkPrivateRuntimeContextBindingV1 | None,
 ) -> BenchmarkExecutorBindingV1:
     if not inspect.isfunction(executor):
         raise BenchmarkAuthorityValidationError(
             "registered benchmark executor must be a plain Python function"
         )
     if (
-        executor.__module__ != __name__
+        executor.__module__ != expected_module
         or executor.__qualname__ != expected_qualname
         or executor.__closure__ is not None
         or executor.__defaults__ is not None
@@ -5988,23 +6216,29 @@ def _build_registered_executor_binding_v1(
     if source_name is None:
         raise BenchmarkAuthorityValidationError("registered benchmark executor has no source file")
     try:
-        source_path = Path(source_name).resolve(strict=True)
+        actual_source_path = Path(source_name).resolve(strict=True)
         code_path = Path(executor.__code__.co_filename).resolve(strict=True)
     except OSError as exc:
         raise BenchmarkAuthorityValidationError(
             "registered benchmark executor source cannot be resolved"
         ) from exc
-    if source_path != P6_G04A_AUTHORITY_MODULE_PATH or code_path != P6_G04A_AUTHORITY_MODULE_PATH:
+    try:
+        resolved_expected_source = source_path.resolve(strict=True)
+    except OSError as exc:
         raise BenchmarkAuthorityValidationError(
-            "registered benchmark executor must originate from the authority module"
+            "registered benchmark executor expected source cannot be resolved"
+        ) from exc
+    if actual_source_path != resolved_expected_source or code_path != resolved_expected_source:
+        raise BenchmarkAuthorityValidationError(
+            "registered benchmark executor must originate from its registered source"
         )
-    _git_bytes("ls-files", "--error-unmatch", "--", P6_G04A_AUTHORITY_MODULE_REF)
+    _git_bytes("ls-files", "--error-unmatch", "--", source_ref)
     head_source, trusted_code = _trusted_head_function_code_v1(
-        source_ref=P6_G04A_AUTHORITY_MODULE_REF,
+        source_ref=source_ref,
         function_name=expected_qualname,
     )
     current_source = _read_regular_file_bounded(
-        source_path,
+        actual_source_path,
         label="registered benchmark executor source",
         maximum_bytes=_MAX_SOURCE_FILE_BYTES,
     )
@@ -6022,50 +6256,133 @@ def _build_registered_executor_binding_v1(
         revision=revision,
         module=executor.__module__,
         qualname=executor.__qualname__,
-        source_ref=P6_G04A_AUTHORITY_MODULE_REF,
+        source_ref=source_ref,
         source_sha256=hashlib.sha256(head_source).hexdigest(),
         code_sha256=trusted_code_sha256,
+        private_runtime_context=private_runtime_context,
     )
+
+
+def _registered_executor_source_binding_v1(
+    executor_id: str,
+    *,
+    private_runtime_context: BenchmarkPrivateRuntimeContextBindingV1 | None,
+) -> tuple[
+    BenchmarkExecutorBindingV1,
+    BenchmarkCaseExecutor | BenchmarkPrivateContextCaseExecutor,
+]:
+    _validate_identifier(executor_id, label="executor_id")
+    if executor_id == P6_G04A_FRAMEWORK_EXECUTOR_ID:
+        if private_runtime_context is not None:
+            raise BenchmarkAuthorityValidationError(
+                "framework executor cannot receive a private runtime context"
+            )
+        executor = framework_selftest_executor_v1
+        binding = _build_registered_executor_binding_v1(
+            executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
+            revision=P6_G04A_FRAMEWORK_EXECUTOR_REVISION,
+            executor=executor,
+            expected_module=__name__,
+            expected_qualname="framework_selftest_executor_v1",
+            source_ref=P6_G04A_AUTHORITY_MODULE_REF,
+            source_path=P6_G04A_AUTHORITY_MODULE_PATH,
+            private_runtime_context=None,
+        )
+        return binding, executor
+    if executor_id == P6_Q01_OCR_BOUNDARY_EXECUTOR_ID:
+        if private_runtime_context is None:
+            raise BenchmarkAuthorityValidationError(
+                "OCR authority executor requires a private runtime context"
+            )
+        if (
+            private_runtime_context.context_id != "p6-q01-ocr-runtime"
+            or private_runtime_context.revision != "1"
+        ):
+            raise BenchmarkAuthorityValidationError(
+                "OCR authority private runtime context identity drifted"
+            )
+        from zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority import (
+            p6_q01_ocr_authority_boundary_executor_v1,
+        )
+
+        executor = p6_q01_ocr_authority_boundary_executor_v1
+        source_path = P6_G04A_REPOSITORY_ROOT / P6_Q01_OCR_AUTHORITY_MODULE_REF
+        binding = _build_registered_executor_binding_v1(
+            executor_id=P6_Q01_OCR_BOUNDARY_EXECUTOR_ID,
+            revision=P6_Q01_OCR_BOUNDARY_EXECUTOR_REVISION,
+            executor=executor,
+            expected_module=("zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority"),
+            expected_qualname="p6_q01_ocr_authority_boundary_executor_v1",
+            source_ref=P6_Q01_OCR_AUTHORITY_MODULE_REF,
+            source_path=source_path,
+            private_runtime_context=private_runtime_context,
+        )
+        return binding, executor
+    raise BenchmarkAuthorityValidationError(f"benchmark executor is not registered: {executor_id}")
 
 
 def _resolve_registered_executor_v1(
     executor_id: str,
+    *,
+    private_runtime_context_path: Path | None,
 ) -> tuple[BenchmarkExecutorBindingV1, BenchmarkCaseExecutor]:
-    _validate_identifier(executor_id, label="executor_id")
-    if executor_id != P6_G04A_FRAMEWORK_EXECUTOR_ID:
-        raise BenchmarkAuthorityValidationError(
-            f"benchmark executor is not registered: {executor_id}"
+    private_context: BenchmarkPrivateRuntimeContextV1 | None = None
+    if executor_id == P6_Q01_OCR_BOUNDARY_EXECUTOR_ID:
+        if private_runtime_context_path is None:
+            raise BenchmarkAuthorityValidationError(
+                "OCR authority executor requires a private runtime context path"
+            )
+        private_context = load_private_runtime_context_v1(
+            config_path=private_runtime_context_path,
+            context_id="p6-q01-ocr-runtime",
+            revision="1",
         )
-    executor = framework_selftest_executor_v1
-    binding = _build_registered_executor_binding_v1(
-        executor_id=P6_G04A_FRAMEWORK_EXECUTOR_ID,
-        revision=P6_G04A_FRAMEWORK_EXECUTOR_REVISION,
-        executor=executor,
-        expected_qualname="framework_selftest_executor_v1",
+    elif private_runtime_context_path is not None:
+        raise BenchmarkAuthorityValidationError(
+            "private runtime context was supplied to an executor that does not accept it"
+        )
+    binding, registered = _registered_executor_source_binding_v1(
+        executor_id,
+        private_runtime_context=(None if private_context is None else private_context.binding),
     )
-    return binding, executor
+    if private_context is None:
+        return binding, cast("BenchmarkCaseExecutor", registered)
+    contextual_executor = cast("BenchmarkPrivateContextCaseExecutor", registered)
+
+    def execute_with_private_context(
+        case: BenchmarkCaseRefV1,
+        case_output_dir: Path,
+    ) -> BenchmarkCaseObservationV1:
+        return contextual_executor(case, case_output_dir, private_context)
+
+    return binding, execute_with_private_context
 
 
 def _registered_executor_binding_for_callable(
     executor: BenchmarkCaseExecutor,
 ) -> BenchmarkExecutorBindingV1 | None:
-    binding, registered = _resolve_registered_executor_v1(P6_G04A_FRAMEWORK_EXECUTOR_ID)
+    binding, registered = _resolve_registered_executor_v1(
+        P6_G04A_FRAMEWORK_EXECUTOR_ID,
+        private_runtime_context_path=None,
+    )
     return binding if executor is registered else None
 
 
 def _require_registered_executor_binding_v1(
     binding: BenchmarkExecutorBindingV1 | None,
-) -> BenchmarkCaseExecutor:
+) -> None:
     if binding is None:
         raise BenchmarkAuthorityValidationError(
             "observed report lacks a registered executor binding"
         )
-    expected, executor = _resolve_registered_executor_v1(binding.executor_id)
+    expected, _ = _registered_executor_source_binding_v1(
+        binding.executor_id,
+        private_runtime_context=binding.private_runtime_context,
+    )
     if binding != expected:
         raise BenchmarkAuthorityValidationError(
             "observed report executor binding drifted from registered source"
         )
-    return executor
 
 
 def build_framework_selftest_source_identity_v1() -> BenchmarkSourceIdentityV1:
@@ -6090,6 +6407,8 @@ __all__ = [
     "BenchmarkMetricDefinitionV1",
     "BenchmarkMetricObservationV1",
     "BenchmarkMetricRegistryV1",
+    "BenchmarkPrivateRuntimeContextBindingV1",
+    "BenchmarkPrivateRuntimeContextV1",
     "BenchmarkQualityReportV1",
     "BenchmarkReleaseDecisionV1",
     "BenchmarkRunManifestV1",
@@ -6109,6 +6428,8 @@ __all__ = [
     "P6_G04A_RELEASE_AUTHORITY_CLI_REF",
     "P6_G04A_REPOSITORY_ROOT",
     "P6_G04A_THRESHOLD_REGISTRY_PATH",
+    "P6_Q01_OCR_BOUNDARY_AUTHORITY_SCOPE",
+    "P6_Q01_OCR_BOUNDARY_EXECUTOR_ID",
     "benchmark_case_set_sha256_v1",
     "build_benchmark_comparison_report_v1",
     "build_benchmark_comparison_release_decision_v1",
@@ -6121,6 +6442,7 @@ __all__ = [
     "framework_selftest_runtime_profile_v1",
     "load_data01_corpus_refs_v1",
     "load_metric_registry_v1",
+    "load_private_runtime_context_v1",
     "load_threshold_registry_v1",
     "run_observed_benchmark_v1",
     "run_and_write_benchmark_authority_v1",
