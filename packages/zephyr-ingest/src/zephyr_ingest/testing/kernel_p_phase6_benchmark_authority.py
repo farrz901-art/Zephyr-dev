@@ -2564,7 +2564,15 @@ def benchmark_case_set_sha256_v1(cases: Sequence[BenchmarkCaseRefV1]) -> str:
 
 
 def _canonical_corpus_authority_v1() -> dict[str, BenchmarkCorpusRefV1]:
-    refs = (*load_data01_corpus_refs_v1(), framework_selftest_corpus_v1())
+    from zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority import (
+        p6_q01_ocr_authority_boundary_corpus_v1,
+    )
+
+    refs = (
+        *load_data01_corpus_refs_v1(),
+        framework_selftest_corpus_v1(),
+        p6_q01_ocr_authority_boundary_corpus_v1(),
+    )
     by_id = {ref.dataset_id: ref for ref in refs}
     if len(by_id) != len(refs):
         raise BenchmarkAuthorityValidationError(
