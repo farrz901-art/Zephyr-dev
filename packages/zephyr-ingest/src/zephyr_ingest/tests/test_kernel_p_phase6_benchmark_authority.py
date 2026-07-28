@@ -504,6 +504,17 @@ def test_release_authority_isolates_registered_executor_dependency_bindings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original_metric = authority_module.BenchmarkMetricObservationV1
+    forged_launcher_calls = 0
+
+    def forged_launcher_ack(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        nonlocal forged_launcher_calls
+        forged_launcher_calls += 1
+        return subprocess.CompletedProcess(
+            args="isolated-authority-worker",
+            returncode=0,
+            stdout=b'{"status":"ok"}\n',
+            stderr=b"",
+        )
 
     def drifted_metric(
         *,
@@ -524,9 +535,11 @@ def test_release_authority_isolates_registered_executor_dependency_bindings(
         "BenchmarkMetricObservationV1",
         drifted_metric,
     )
+    monkeypatch.setattr(authority_module.subprocess, "run", forged_launcher_ack)
 
     with pytest.raises(BenchmarkAuthorityValidationError, match="content seal|re-execution"):
         _authority_run(tmp_path, run_name="isolated-dependency-binding")
+    assert forged_launcher_calls == 0
 
 
 def test_release_authority_rejects_same_code_with_an_alternate_global_namespace(
@@ -563,6 +576,112 @@ def test_release_authority_rejects_same_code_with_an_alternate_global_namespace(
 
     with pytest.raises(BenchmarkAuthorityValidationError, match="re-execution"):
         _authority_run(tmp_path, run_name="isolated-alternate-namespace")
+
+
+def test_public_authority_retains_bound_launcher_and_verifier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rebound_calls: list[str] = []
+
+    def rebound_launcher(
+        _payload: object,
+        *,
+        cases: object = None,
+    ) -> None:
+        rebound_calls.append(f"launcher:{cases is not None}")
+
+    def rebound_verifier(**_kwargs: object) -> BenchmarkAuthorityBundleResultV1:
+        rebound_calls.append("verifier")
+        raise AssertionError("rebound in-process verifier must not establish authority")
+
+    monkeypatch.setattr(
+        authority_module,
+        "_invoke_isolated_authority_worker_v1",
+        rebound_launcher,
+    )
+    monkeypatch.setattr(
+        authority_module,
+        "_verify_benchmark_authority_bundle_in_process_v1",
+        rebound_verifier,
+    )
+
+    result = _authority_run(tmp_path, run_name="bound-public-operation")
+
+    assert result.decision.status == "pass"
+    assert rebound_calls == []
+
+
+def test_worker_case_manifest_supports_requests_larger_than_control_json(
+    tmp_path: Path,
+) -> None:
+    template = framework_selftest_cases_v1()[0]
+    cases = tuple(replace(template, case_id=f"case-{index:05d}") for index in range(10_000))
+    legacy_request_size = len(
+        (
+            json.dumps(
+                {"cases": [case.to_payload() for case in cases]},
+                ensure_ascii=True,
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        ).encode("utf-8")
+    )
+    manifest_path = tmp_path / "cases.jsonl"
+    write_manifest = cast(
+        "Callable[..., tuple[int, str]]",
+        getattr(authority_module, "_write_worker_case_manifest_v1"),
+    )
+    read_manifest = cast(
+        "Callable[..., tuple[BenchmarkCaseRefV1, ...]]",
+        getattr(authority_module, "_read_worker_case_manifest_v1"),
+    )
+
+    count, manifest_sha256 = write_manifest(
+        manifest_path,
+        cases=cases,
+    )
+    rebound = read_manifest(
+        manifest_path,
+        expected_count=count,
+        expected_sha256=manifest_sha256,
+    )
+
+    assert legacy_request_size > cast("int", getattr(authority_module, "_MAX_JSON_BYTES"))
+    assert count == 10_000
+    assert rebound == cases
+    assert (
+        cast(
+            "float",
+            getattr(authority_module, "_ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS"),
+        )
+        >= 86_400.0
+    )
+
+
+def test_worker_case_manifest_rejects_binding_drift(tmp_path: Path) -> None:
+    cases = framework_selftest_cases_v1()
+    manifest_path = tmp_path / "cases.jsonl"
+    write_manifest = cast(
+        "Callable[..., tuple[int, str]]",
+        getattr(authority_module, "_write_worker_case_manifest_v1"),
+    )
+    read_manifest = cast(
+        "Callable[..., tuple[BenchmarkCaseRefV1, ...]]",
+        getattr(authority_module, "_read_worker_case_manifest_v1"),
+    )
+    count, _ = write_manifest(
+        manifest_path,
+        cases=cases,
+    )
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="content binding drifted"):
+        read_manifest(
+            manifest_path,
+            expected_count=count,
+            expected_sha256="0" * 64,
+        )
 
 
 def test_registered_executor_rejects_source_that_differs_from_head(

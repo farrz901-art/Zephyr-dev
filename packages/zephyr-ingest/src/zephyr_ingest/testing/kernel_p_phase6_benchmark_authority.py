@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 from threading import Lock
 from types import CodeType
-from typing import Final, Literal, cast
+from typing import Final, Literal, Protocol, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
@@ -77,8 +77,10 @@ _MAX_GIT_OUTPUT_BYTES: Final[int] = 8_000_000
 _MAX_SOURCE_FILE_BYTES: Final[int] = 4_000_000
 _MAX_DIRTY_PATHS: Final[int] = 4_096
 _MAX_DIRTY_TOTAL_BYTES: Final[int] = 32_000_000
+_MAX_CASE_MANIFEST_BYTES: Final[int] = 512_000_000
+_MAX_CASE_MANIFEST_LINE_BYTES: Final[int] = 262_144
 _ISOLATED_AUTHORITY_WORKER_ARGUMENT: Final[str] = "--isolated-authority-worker-v1"
-_ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS: Final[float] = 600.0
+_ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS: Final[float] = 86_400.0
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
@@ -5175,6 +5177,103 @@ def _worker_optional_identifier(value: object, *, label: str) -> str | None:
     return _expect_identifier(value, label=label)
 
 
+def _canonical_json_line_bytes(value: object) -> bytes:
+    return (
+        json.dumps(
+            value,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
+def _write_worker_case_manifest_v1(
+    path: Path,
+    *,
+    cases: Sequence[BenchmarkCaseRefV1],
+) -> tuple[int, str]:
+    if not cases or len(cases) > _MAX_CASES:
+        raise BenchmarkAuthorityValidationError("worker case manifest count is invalid")
+    digest = hashlib.sha256()
+    total_bytes = 0
+    try:
+        with path.open("xb") as stream:
+            for case in cases:
+                raw = _canonical_json_line_bytes(case.to_payload())
+                if len(raw) > _MAX_CASE_MANIFEST_LINE_BYTES:
+                    raise BenchmarkAuthorityValidationError(
+                        "worker case manifest line exceeds its size limit"
+                    )
+                total_bytes += len(raw)
+                if total_bytes > _MAX_CASE_MANIFEST_BYTES:
+                    raise BenchmarkAuthorityValidationError(
+                        "worker case manifest exceeds its total size limit"
+                    )
+                stream.write(raw)
+                digest.update(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError("worker case manifest cannot be written") from exc
+    return len(cases), digest.hexdigest()
+
+
+def _read_worker_case_manifest_v1(
+    path: Path,
+    *,
+    expected_count: int,
+    expected_sha256: str,
+) -> tuple[BenchmarkCaseRefV1, ...]:
+    if path.is_symlink():
+        raise BenchmarkAuthorityValidationError("worker case manifest cannot be a symlink")
+    try:
+        resolved = path.resolve(strict=True)
+        if not resolved.is_file() or resolved.stat().st_size > _MAX_CASE_MANIFEST_BYTES:
+            raise BenchmarkAuthorityValidationError(
+                "worker case manifest must be a bounded regular file"
+            )
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError("worker case manifest cannot be resolved") from exc
+    cases: list[BenchmarkCaseRefV1] = []
+    digest = hashlib.sha256()
+    total_bytes = 0
+    try:
+        with resolved.open("rb") as stream:
+            while True:
+                raw = stream.readline(_MAX_CASE_MANIFEST_LINE_BYTES + 1)
+                if not raw:
+                    break
+                if len(raw) > _MAX_CASE_MANIFEST_LINE_BYTES or not raw.endswith(b"\n"):
+                    raise BenchmarkAuthorityValidationError(
+                        "worker case manifest contains an invalid bounded JSONL row"
+                    )
+                total_bytes += len(raw)
+                if total_bytes > _MAX_CASE_MANIFEST_BYTES:
+                    raise BenchmarkAuthorityValidationError(
+                        "worker case manifest exceeds its total size limit"
+                    )
+                if len(cases) >= _MAX_CASES:
+                    raise BenchmarkAuthorityValidationError(
+                        "worker case manifest exceeds the case-count limit"
+                    )
+                digest.update(raw)
+                cases.append(
+                    _parse_case_ref_payload(
+                        _decode_json_object(raw, label=f"worker.cases[{len(cases)}]"),
+                        label=f"worker.cases[{len(cases)}]",
+                    )
+                )
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError("worker case manifest cannot be read") from exc
+    if len(cases) != expected_count or digest.hexdigest() != expected_sha256:
+        raise BenchmarkAuthorityValidationError(
+            "worker case manifest count or content binding drifted"
+        )
+    return tuple(cases)
+
+
 def _worker_corpus_refs(value: object) -> tuple[BenchmarkCorpusRefV1, ...]:
     return tuple(
         _parse_corpus_ref_payload(item, label=f"worker.corpus_refs[{index}]")
@@ -5184,10 +5283,22 @@ def _worker_corpus_refs(value: object) -> tuple[BenchmarkCorpusRefV1, ...]:
     )
 
 
-def _worker_case_refs(value: object) -> tuple[BenchmarkCaseRefV1, ...]:
-    return tuple(
-        _parse_case_ref_payload(item, label=f"worker.cases[{index}]")
-        for index, item in enumerate(_expect_list(value, label="worker.cases", maximum=_MAX_CASES))
+def _worker_case_refs(payload: Mapping[str, object]) -> tuple[BenchmarkCaseRefV1, ...]:
+    return _read_worker_case_manifest_v1(
+        _worker_path(
+            payload["case_manifest_path"],
+            label="worker.case_manifest_path",
+        ),
+        expected_count=_expect_int(
+            payload["case_manifest_count"],
+            label="worker.case_manifest_count",
+            minimum=1,
+            maximum=_MAX_CASES,
+        ),
+        expected_sha256=_expect_sha256(
+            payload["case_manifest_sha256"],
+            label="worker.case_manifest_sha256",
+        ),
     )
 
 
@@ -5208,7 +5319,9 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
             expected=frozenset(
                 {
                     "benchmark_id",
-                    "cases",
+                    "case_manifest_count",
+                    "case_manifest_path",
+                    "case_manifest_sha256",
                     "corpus_refs",
                     "executor_id",
                     "metric_registry_path",
@@ -5230,7 +5343,7 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
             ),
             run_id=_expect_identifier(payload["run_id"], label="worker.run_id"),
             corpus_refs=_worker_corpus_refs(payload["corpus_refs"]),
-            cases=_worker_case_refs(payload["cases"]),
+            cases=_worker_case_refs(payload),
             runtime_profile=_parse_runtime_profile_payload(
                 payload["runtime_profile"],
                 label="worker.runtime_profile",
@@ -5277,7 +5390,9 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
                     "candidate_run_id",
                     "candidate_runtime_profile",
                     "candidate_threshold_set_id",
-                    "cases",
+                    "case_manifest_count",
+                    "case_manifest_path",
+                    "case_manifest_sha256",
                     "corpus_refs",
                     "metric_registry_path",
                     "operation",
@@ -5302,7 +5417,7 @@ def _run_isolated_authority_operation_v1(payload: Mapping[str, object]) -> None:
                 label="worker.candidate_run_id",
             ),
             corpus_refs=_worker_corpus_refs(payload["corpus_refs"]),
-            cases=_worker_case_refs(payload["cases"]),
+            cases=_worker_case_refs(payload),
             baseline_runtime_profile=_parse_runtime_profile_payload(
                 payload["baseline_runtime_profile"],
                 label="worker.baseline_runtime_profile",
@@ -5368,7 +5483,74 @@ def _isolated_authority_worker_main_v1() -> int:
     return 0
 
 
-def _invoke_isolated_authority_worker_v1(payload: Mapping[str, object]) -> None:
+class _IsolatedAuthorityWorkerInvokerV1(Protocol):
+    def __call__(
+        self,
+        payload: Mapping[str, object],
+        *,
+        cases: Sequence[BenchmarkCaseRefV1] | None = None,
+    ) -> None: ...
+
+
+class _RunBenchmarkAuthorityOperationV1(Protocol):
+    def __call__(
+        self,
+        *,
+        output_root: Path,
+        benchmark_id: str,
+        run_id: str,
+        corpus_refs: Sequence[BenchmarkCorpusRefV1],
+        cases: Sequence[BenchmarkCaseRefV1],
+        runtime_profile: BenchmarkRuntimeProfileV1,
+        executor_id: str,
+        threshold_set_id: str | None = None,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkAuthorityBundleResultV1: ...
+
+
+class _VerifyBenchmarkAuthorityOperationV1(Protocol):
+    def __call__(
+        self,
+        *,
+        output_root: Path,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkAuthorityBundleResultV1: ...
+
+
+class _RunBenchmarkComparisonAuthorityOperationV1(Protocol):
+    def __call__(
+        self,
+        *,
+        output_root: Path,
+        benchmark_id: str,
+        baseline_run_id: str,
+        candidate_run_id: str,
+        corpus_refs: Sequence[BenchmarkCorpusRefV1],
+        cases: Sequence[BenchmarkCaseRefV1],
+        baseline_runtime_profile: BenchmarkRuntimeProfileV1,
+        candidate_runtime_profile: BenchmarkRuntimeProfileV1,
+        baseline_executor_id: str,
+        candidate_executor_id: str,
+        baseline_threshold_set_id: str | None = None,
+        candidate_threshold_set_id: str | None = None,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkComparisonAuthorityBundleResultV1: ...
+
+
+class _VerifyBenchmarkComparisonAuthorityOperationV1(Protocol):
+    def __call__(
+        self,
+        *,
+        output_root: Path,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkComparisonAuthorityBundleResultV1: ...
+
+
+def _build_isolated_authority_worker_invoker_v1() -> _IsolatedAuthorityWorkerInvokerV1:
     worker_entrypoint = _isolated_authority_worker_main_v1
     if (
         worker_entrypoint.__module__ != __name__
@@ -5377,157 +5559,223 @@ def _invoke_isolated_authority_worker_v1(payload: Mapping[str, object]) -> None:
         raise BenchmarkAuthorityValidationError(
             "isolated benchmark authority worker entrypoint identity drifted"
         )
+    trusted_run = subprocess.run
+    trusted_pipe = subprocess.PIPE
+    trusted_subprocess_error = subprocess.SubprocessError
+    trusted_executable = sys.executable
+    trusted_repository_root = P6_G04A_REPOSITORY_ROOT
+    trusted_encode = _canonical_json_bytes
+    trusted_manifest_writer = _write_worker_case_manifest_v1
+    trusted_temporary_directory = TemporaryDirectory
+    trusted_timeout = _ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS
+    validation_error = BenchmarkAuthorityValidationError
     command = (
-        sys.executable,
+        trusted_executable,
         "-I",
         "-c",
         "from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority "
         "import _isolated_authority_worker_main_v1 as _w; raise SystemExit(_w())",
     )
-    try:
-        completed = subprocess.run(
-            command,
-            cwd=P6_G04A_REPOSITORY_ROOT,
-            input=_canonical_json_bytes(payload),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-            timeout=_ISOLATED_AUTHORITY_WORKER_TIMEOUT_SECONDS,
+
+    def invoke(
+        payload: Mapping[str, object],
+        *,
+        cases: Sequence[BenchmarkCaseRefV1] | None = None,
+    ) -> None:
+        request = dict(payload)
+        if cases is None:
+            execute(request)
+            return
+        with trusted_temporary_directory(
+            prefix="zephyr-benchmark-authority-request-"
+        ) as temporary_root:
+            manifest_path = Path(temporary_root) / "cases.jsonl"
+            case_count, case_manifest_sha256 = trusted_manifest_writer(
+                manifest_path,
+                cases=cases,
+            )
+            request.update(
+                {
+                    "case_manifest_count": case_count,
+                    "case_manifest_path": str(manifest_path.resolve(strict=True)),
+                    "case_manifest_sha256": case_manifest_sha256,
+                }
+            )
+            execute(request)
+
+    def execute(request: Mapping[str, object]) -> None:
+        try:
+            completed = trusted_run(
+                command,
+                cwd=trusted_repository_root,
+                input=trusted_encode(request),
+                stdout=trusted_pipe,
+                stderr=trusted_pipe,
+                check=False,
+                timeout=trusted_timeout,
+            )
+        except (OSError, trusted_subprocess_error) as exc:
+            raise validation_error("isolated benchmark authority worker is unavailable") from exc
+        if completed.returncode != 0:
+            detail = completed.stderr[:2_000].decode("utf-8", errors="replace").strip()
+            raise validation_error(
+                "isolated benchmark authority worker rejected the operation"
+                + (f": {detail}" if detail else "")
+            )
+        if completed.stdout != b'{"status":"ok"}\n':
+            raise validation_error(
+                "isolated benchmark authority worker returned an invalid acknowledgement"
+            )
+
+    return invoke
+
+
+_invoke_isolated_authority_worker_v1 = _build_isolated_authority_worker_invoker_v1()
+
+
+def _bind_public_authority_operations_v1() -> tuple[
+    _RunBenchmarkAuthorityOperationV1,
+    _VerifyBenchmarkAuthorityOperationV1,
+    _RunBenchmarkComparisonAuthorityOperationV1,
+    _VerifyBenchmarkComparisonAuthorityOperationV1,
+]:
+    invoke_worker = _invoke_isolated_authority_worker_v1
+    verify_single_in_process = _verify_benchmark_authority_bundle_in_process_v1
+    verify_comparison_in_process = _verify_benchmark_comparison_authority_bundle_in_process_v1
+
+    def run_single(
+        *,
+        output_root: Path,
+        benchmark_id: str,
+        run_id: str,
+        corpus_refs: Sequence[BenchmarkCorpusRefV1],
+        cases: Sequence[BenchmarkCaseRefV1],
+        runtime_profile: BenchmarkRuntimeProfileV1,
+        executor_id: str,
+        threshold_set_id: str | None = None,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkAuthorityBundleResultV1:
+        invoke_worker(
+            {
+                "benchmark_id": benchmark_id,
+                "corpus_refs": [item.to_payload() for item in corpus_refs],
+                "executor_id": executor_id,
+                "metric_registry_path": str(metric_registry_path.resolve()),
+                "operation": "run_single",
+                "output_root": str(output_root.resolve()),
+                "run_id": run_id,
+                "runtime_profile": runtime_profile.to_payload(),
+                "threshold_registry_path": str(threshold_registry_path.resolve()),
+                "threshold_set_id": threshold_set_id,
+            },
+            cases=cases,
         )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise BenchmarkAuthorityValidationError(
-            "isolated benchmark authority worker is unavailable"
-        ) from exc
-    if completed.returncode != 0:
-        detail = completed.stderr[:2_000].decode("utf-8", errors="replace").strip()
-        raise BenchmarkAuthorityValidationError(
-            "isolated benchmark authority worker rejected the operation"
-            + (f": {detail}" if detail else "")
-        )
-    if completed.stdout != b'{"status":"ok"}\n':
-        raise BenchmarkAuthorityValidationError(
-            "isolated benchmark authority worker returned an invalid acknowledgement"
+        return verify_single_in_process(
+            output_root=output_root,
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
         )
 
+    def verify_single(
+        *,
+        output_root: Path,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkAuthorityBundleResultV1:
+        invoke_worker(
+            {
+                "metric_registry_path": str(metric_registry_path.resolve()),
+                "operation": "verify_single",
+                "output_root": str(output_root.resolve()),
+                "threshold_registry_path": str(threshold_registry_path.resolve()),
+            }
+        )
+        return verify_single_in_process(
+            output_root=output_root,
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
 
-def run_and_write_benchmark_authority_v1(
-    *,
-    output_root: Path,
-    benchmark_id: str,
-    run_id: str,
-    corpus_refs: Sequence[BenchmarkCorpusRefV1],
-    cases: Sequence[BenchmarkCaseRefV1],
-    runtime_profile: BenchmarkRuntimeProfileV1,
-    executor_id: str,
-    threshold_set_id: str | None = None,
-    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
-    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
-) -> BenchmarkAuthorityBundleResultV1:
-    _invoke_isolated_authority_worker_v1(
-        {
-            "benchmark_id": benchmark_id,
-            "cases": [item.to_payload() for item in cases],
-            "corpus_refs": [item.to_payload() for item in corpus_refs],
-            "executor_id": executor_id,
-            "metric_registry_path": str(metric_registry_path.resolve()),
-            "operation": "run_single",
-            "output_root": str(output_root.resolve()),
-            "run_id": run_id,
-            "runtime_profile": runtime_profile.to_payload(),
-            "threshold_registry_path": str(threshold_registry_path.resolve()),
-            "threshold_set_id": threshold_set_id,
-        }
-    )
-    return _verify_benchmark_authority_bundle_in_process_v1(
-        output_root=output_root,
-        metric_registry_path=metric_registry_path,
-        threshold_registry_path=threshold_registry_path,
-    )
+    def run_comparison(
+        *,
+        output_root: Path,
+        benchmark_id: str,
+        baseline_run_id: str,
+        candidate_run_id: str,
+        corpus_refs: Sequence[BenchmarkCorpusRefV1],
+        cases: Sequence[BenchmarkCaseRefV1],
+        baseline_runtime_profile: BenchmarkRuntimeProfileV1,
+        candidate_runtime_profile: BenchmarkRuntimeProfileV1,
+        baseline_executor_id: str,
+        candidate_executor_id: str,
+        baseline_threshold_set_id: str | None = None,
+        candidate_threshold_set_id: str | None = None,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkComparisonAuthorityBundleResultV1:
+        invoke_worker(
+            {
+                "baseline_executor_id": baseline_executor_id,
+                "baseline_run_id": baseline_run_id,
+                "baseline_runtime_profile": baseline_runtime_profile.to_payload(),
+                "baseline_threshold_set_id": baseline_threshold_set_id,
+                "benchmark_id": benchmark_id,
+                "candidate_executor_id": candidate_executor_id,
+                "candidate_run_id": candidate_run_id,
+                "candidate_runtime_profile": candidate_runtime_profile.to_payload(),
+                "candidate_threshold_set_id": candidate_threshold_set_id,
+                "corpus_refs": [item.to_payload() for item in corpus_refs],
+                "metric_registry_path": str(metric_registry_path.resolve()),
+                "operation": "run_comparison",
+                "output_root": str(output_root.resolve()),
+                "threshold_registry_path": str(threshold_registry_path.resolve()),
+            },
+            cases=cases,
+        )
+        return verify_comparison_in_process(
+            output_root=output_root,
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
 
+    def verify_comparison(
+        *,
+        output_root: Path,
+        metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
+        threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
+    ) -> BenchmarkComparisonAuthorityBundleResultV1:
+        invoke_worker(
+            {
+                "metric_registry_path": str(metric_registry_path.resolve()),
+                "operation": "verify_comparison",
+                "output_root": str(output_root.resolve()),
+                "threshold_registry_path": str(threshold_registry_path.resolve()),
+            }
+        )
+        return verify_comparison_in_process(
+            output_root=output_root,
+            metric_registry_path=metric_registry_path,
+            threshold_registry_path=threshold_registry_path,
+        )
 
-def verify_benchmark_authority_bundle_v1(
-    *,
-    output_root: Path,
-    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
-    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
-) -> BenchmarkAuthorityBundleResultV1:
-    _invoke_isolated_authority_worker_v1(
-        {
-            "metric_registry_path": str(metric_registry_path.resolve()),
-            "operation": "verify_single",
-            "output_root": str(output_root.resolve()),
-            "threshold_registry_path": str(threshold_registry_path.resolve()),
-        }
-    )
-    return _verify_benchmark_authority_bundle_in_process_v1(
-        output_root=output_root,
-        metric_registry_path=metric_registry_path,
-        threshold_registry_path=threshold_registry_path,
-    )
-
-
-def run_and_write_benchmark_comparison_authority_v1(
-    *,
-    output_root: Path,
-    benchmark_id: str,
-    baseline_run_id: str,
-    candidate_run_id: str,
-    corpus_refs: Sequence[BenchmarkCorpusRefV1],
-    cases: Sequence[BenchmarkCaseRefV1],
-    baseline_runtime_profile: BenchmarkRuntimeProfileV1,
-    candidate_runtime_profile: BenchmarkRuntimeProfileV1,
-    baseline_executor_id: str,
-    candidate_executor_id: str,
-    baseline_threshold_set_id: str | None = None,
-    candidate_threshold_set_id: str | None = None,
-    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
-    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
-) -> BenchmarkComparisonAuthorityBundleResultV1:
-    _invoke_isolated_authority_worker_v1(
-        {
-            "baseline_executor_id": baseline_executor_id,
-            "baseline_run_id": baseline_run_id,
-            "baseline_runtime_profile": baseline_runtime_profile.to_payload(),
-            "baseline_threshold_set_id": baseline_threshold_set_id,
-            "benchmark_id": benchmark_id,
-            "candidate_executor_id": candidate_executor_id,
-            "candidate_run_id": candidate_run_id,
-            "candidate_runtime_profile": candidate_runtime_profile.to_payload(),
-            "candidate_threshold_set_id": candidate_threshold_set_id,
-            "cases": [item.to_payload() for item in cases],
-            "corpus_refs": [item.to_payload() for item in corpus_refs],
-            "metric_registry_path": str(metric_registry_path.resolve()),
-            "operation": "run_comparison",
-            "output_root": str(output_root.resolve()),
-            "threshold_registry_path": str(threshold_registry_path.resolve()),
-        }
-    )
-    return _verify_benchmark_comparison_authority_bundle_in_process_v1(
-        output_root=output_root,
-        metric_registry_path=metric_registry_path,
-        threshold_registry_path=threshold_registry_path,
-    )
+    run_single.__name__ = "run_and_write_benchmark_authority_v1"
+    run_single.__qualname__ = run_single.__name__
+    verify_single.__name__ = "verify_benchmark_authority_bundle_v1"
+    verify_single.__qualname__ = verify_single.__name__
+    run_comparison.__name__ = "run_and_write_benchmark_comparison_authority_v1"
+    run_comparison.__qualname__ = run_comparison.__name__
+    verify_comparison.__name__ = "verify_benchmark_comparison_authority_bundle_v1"
+    verify_comparison.__qualname__ = verify_comparison.__name__
+    return run_single, verify_single, run_comparison, verify_comparison
 
 
-def verify_benchmark_comparison_authority_bundle_v1(
-    *,
-    output_root: Path,
-    metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
-    threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
-) -> BenchmarkComparisonAuthorityBundleResultV1:
-    _invoke_isolated_authority_worker_v1(
-        {
-            "metric_registry_path": str(metric_registry_path.resolve()),
-            "operation": "verify_comparison",
-            "output_root": str(output_root.resolve()),
-            "threshold_registry_path": str(threshold_registry_path.resolve()),
-        }
-    )
-    return _verify_benchmark_comparison_authority_bundle_in_process_v1(
-        output_root=output_root,
-        metric_registry_path=metric_registry_path,
-        threshold_registry_path=threshold_registry_path,
-    )
+(
+    run_and_write_benchmark_authority_v1,
+    verify_benchmark_authority_bundle_v1,
+    run_and_write_benchmark_comparison_authority_v1,
+    verify_benchmark_comparison_authority_bundle_v1,
+) = _bind_public_authority_operations_v1()
 
 
 def framework_selftest_corpus_v1() -> BenchmarkCorpusRefV1:
