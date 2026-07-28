@@ -17,6 +17,8 @@ import pytest
 import zephyr_ingest.testing.kernel_p_phase6_benchmark_authority as authority_module
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
+    P6_G04A_PYTHON_API_AUTHORITY_STATUS,
+    P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT,
     P6_G04A_REPOSITORY_ROOT,
     BenchmarkAuthorityBundleResultV1,
     BenchmarkAuthorityValidationError,
@@ -48,6 +50,7 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     run_and_write_benchmark_comparison_authority_v1,
     run_observed_benchmark_v1,
     validate_quality_report_payload_v1,
+    validate_release_authority_cli_entrypoint_v1,
     verify_benchmark_authority_bundle_v1,
     verify_benchmark_comparison_authority_bundle_v1,
 )
@@ -578,7 +581,7 @@ def test_release_authority_rejects_same_code_with_an_alternate_global_namespace(
         _authority_run(tmp_path, run_name="isolated-alternate-namespace")
 
 
-def test_public_authority_retains_bound_launcher_and_verifier(
+def test_python_api_retains_defense_in_depth_bound_launcher_and_verifier(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -610,6 +613,71 @@ def test_public_authority_retains_bound_launcher_and_verifier(
 
     assert result.decision.status == "pass"
     assert rebound_calls == []
+
+
+def test_python_api_is_explicitly_not_release_authoritative() -> None:
+    assert P6_G04A_PYTHON_API_AUTHORITY_STATUS == "not_release_authoritative"
+    for operation in (
+        run_and_write_benchmark_authority_v1,
+        verify_benchmark_authority_bundle_v1,
+        run_and_write_benchmark_comparison_authority_v1,
+        verify_benchmark_comparison_authority_bundle_v1,
+    ):
+        documentation = inspect.getdoc(operation)
+        assert documentation is not None
+        assert "diagnostic Python helper" in documentation
+        assert "checked-in fresh-process CLI" in documentation
+
+
+def test_release_authority_rejects_imported_cli_entrypoint() -> None:
+    tool = P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py"
+
+    with pytest.raises(BenchmarkAuthorityValidationError, match="fresh __main__ process"):
+        validate_release_authority_cli_entrypoint_v1(
+            process_entrypoint_path=tool,
+            source_path=tool,
+            executed_as_main=False,
+        )
+
+
+def test_fresh_process_cli_is_authority_boundary_for_parent_global_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_popen = subprocess.Popen
+    stdout_pipe = subprocess.PIPE
+    stderr_pipe = subprocess.PIPE
+    parent_launcher_calls = 0
+
+    def parent_launcher(*_args: object, **_kwargs: object) -> object:
+        nonlocal parent_launcher_calls
+        parent_launcher_calls += 1
+        raise AssertionError("parent process launcher must not establish release authority")
+
+    monkeypatch.setattr(authority_module.subprocess, "Popen", parent_launcher)
+    tool = P6_G04A_REPOSITORY_ROOT / "tools" / "kernel_p_phase6_benchmark_authority.py"
+    output_root = tmp_path / "fresh-process-authority"
+    process = original_popen(
+        (
+            sys.executable,
+            str(tool),
+            "--selftest-output",
+            str(output_root),
+            "--json",
+        ),
+        cwd=P6_G04A_REPOSITORY_ROOT,
+        stdout=stdout_pipe,
+        stderr=stderr_pipe,
+        text=True,
+    )
+    stdout, stderr = process.communicate(timeout=180)
+
+    assert process.returncode == 0, stderr
+    payload = cast("dict[str, object]", json.loads(stdout))
+    assert payload["authority_entrypoint"] == P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT
+    assert payload["python_api_authority_status"] == P6_G04A_PYTHON_API_AUTHORITY_STATUS
+    assert payload["release_decision"] == "pass"
+    assert parent_launcher_calls == 0
 
 
 def test_worker_case_manifest_supports_requests_larger_than_control_json(
@@ -1511,6 +1579,16 @@ def test_persisted_bundle_revalidates_in_an_independent_process(tmp_path: Path) 
     verified = cast("dict[str, object]", json.loads(consumer.stdout))
 
     assert produced["release_decision"] == verified["release_decision"] == "pass"
+    assert (
+        produced["authority_entrypoint"]
+        == verified["authority_entrypoint"]
+        == P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT
+    )
+    assert (
+        produced["python_api_authority_status"]
+        == verified["python_api_authority_status"]
+        == P6_G04A_PYTHON_API_AUTHORITY_STATUS
+    )
     assert produced["bundle_sha256"] == verified["bundle_sha256"]
     assert produced["report_sha256"] == verified["report_sha256"]
 
@@ -1575,4 +1653,6 @@ def test_cli_check_is_offline_and_reports_framework_only_authority() -> None:
     assert payload["corpus_count"] == 4
     assert payload["threshold_set_count"] == 1
     assert payload["authority_scope"] == ["framework_conformance_only"]
+    assert payload["authority_entrypoint"] == P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT
+    assert payload["python_api_authority_status"] == P6_G04A_PYTHON_API_AUTHORITY_STATUS
     assert "provider_quality_not_claimed" in cast("list[object]", payload["nonclaims"])

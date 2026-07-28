@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
+    P6_G04A_PYTHON_API_AUTHORITY_STATUS,
+    P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT,
     BenchmarkAuthorityValidationError,
     benchmark_case_set_sha256_v1,
     build_repository_source_identity_v1,
@@ -17,6 +20,7 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     load_threshold_registry_v1,
     run_and_write_benchmark_authority_v1,
     run_and_write_benchmark_comparison_authority_v1,
+    validate_release_authority_cli_entrypoint_v1,
     verify_benchmark_authority_bundle_v1,
     verify_benchmark_comparison_authority_bundle_v1,
 )
@@ -64,11 +68,13 @@ def _summary() -> dict[str, object]:
     metric_registry = load_metric_registry_v1()
     threshold_sets = load_threshold_registry_v1(metric_registry=metric_registry)
     return {
+        "authority_entrypoint": P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT,
         "authority_scope": [item.authority_scope for item in threshold_sets],
         "corpus_count": len(corpus_refs),
         "corpus_ids": [item.dataset_id for item in corpus_refs],
         "metric_count": len(metric_registry.metrics),
         "metric_registry_sha256": metric_registry.registry_sha256,
+        "python_api_authority_status": P6_G04A_PYTHON_API_AUTHORITY_STATUS,
         "nonclaims": [
             "provider_quality_not_claimed",
             "parser_quality_not_claimed",
@@ -185,9 +191,18 @@ def _verify_comparison_output(output_root: Path) -> dict[str, object]:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def main(
+    argv: list[str] | None = None,
+    *,
+    _executed_as_main: bool = False,
+) -> int:
     try:
+        validate_release_authority_cli_entrypoint_v1(
+            process_entrypoint_path=Path(sys.argv[0]),
+            source_path=Path(__file__),
+            executed_as_main=_executed_as_main,
+        )
+        args = build_parser().parse_args(argv)
         if isinstance(args.selftest_output, Path):
             summary = _run_selftest(args.selftest_output.resolve())
         elif isinstance(args.verify_output, Path):
@@ -215,4 +230,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(_executed_as_main=True))

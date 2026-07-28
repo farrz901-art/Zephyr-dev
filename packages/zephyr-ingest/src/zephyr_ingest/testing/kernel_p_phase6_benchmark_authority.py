@@ -51,6 +51,9 @@ P6_G04A_AUTHORITY_MODULE_PATH: Final[Path] = Path(__file__).resolve()
 P6_G04A_AUTHORITY_MODULE_REF: Final[str] = P6_G04A_AUTHORITY_MODULE_PATH.relative_to(
     P6_G04A_REPOSITORY_ROOT
 ).as_posix()
+P6_G04A_RELEASE_AUTHORITY_CLI_REF: Final[str] = "tools/kernel_p_phase6_benchmark_authority.py"
+P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT: Final[str] = "checked_in_fresh_process_cli_v1"
+P6_G04A_PYTHON_API_AUTHORITY_STATUS: Final[str] = "not_release_authoritative"
 P6_G04A_METRIC_REGISTRY_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_metric_registry_v1"
 P6_G04A_THRESHOLD_REGISTRY_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_threshold_registry_v1"
 P6_G04A_RUN_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_benchmark_run_manifest_v1"
@@ -973,6 +976,61 @@ def build_repository_source_identity_v1() -> BenchmarkSourceIdentityV1:
         dirty_worktree_state="dirty",
         dirty_worktree_sha256=digest.hexdigest(),
     )
+
+
+def validate_release_authority_cli_entrypoint_v1(
+    *,
+    process_entrypoint_path: Path,
+    source_path: Path,
+    executed_as_main: bool,
+) -> str:
+    expected_path = P6_G04A_REPOSITORY_ROOT / P6_G04A_RELEASE_AUTHORITY_CLI_REF
+    if not executed_as_main:
+        raise BenchmarkAuthorityValidationError(
+            "release authority requires the checked-in CLI as a fresh __main__ process"
+        )
+    for path, label in (
+        (process_entrypoint_path, "process entrypoint"),
+        (source_path, "CLI source"),
+        (expected_path, "expected CLI source"),
+    ):
+        if path.is_symlink():
+            raise BenchmarkAuthorityValidationError(
+                f"release authority {label} cannot be a symlink"
+            )
+    try:
+        resolved_process_entrypoint = process_entrypoint_path.resolve(strict=True)
+        resolved_source = source_path.resolve(strict=True)
+        resolved_expected = expected_path.resolve(strict=True)
+    except OSError as exc:
+        raise BenchmarkAuthorityValidationError(
+            "release authority CLI entrypoint cannot be resolved"
+        ) from exc
+    if resolved_process_entrypoint != resolved_expected or resolved_source != resolved_expected:
+        raise BenchmarkAuthorityValidationError(
+            "release authority requires the fixed checked-in CLI entrypoint"
+        )
+    _git_bytes(
+        "ls-files",
+        "--error-unmatch",
+        "--",
+        P6_G04A_RELEASE_AUTHORITY_CLI_REF,
+    )
+    head_source = _git_bytes(
+        "show",
+        f"HEAD:{P6_G04A_RELEASE_AUTHORITY_CLI_REF}",
+        maximum_bytes=_MAX_SOURCE_FILE_BYTES,
+    )
+    current_source = _read_regular_file_bounded(
+        resolved_source,
+        label="release authority CLI source",
+        maximum_bytes=_MAX_SOURCE_FILE_BYTES,
+    )
+    if current_source != head_source:
+        raise BenchmarkAuthorityValidationError(
+            "release authority CLI source differs from the HEAD blob"
+        )
+    return P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT
 
 
 @dataclass(frozen=True, slots=True)
@@ -5761,12 +5819,28 @@ def _bind_public_authority_operations_v1() -> tuple[
 
     run_single.__name__ = "run_and_write_benchmark_authority_v1"
     run_single.__qualname__ = run_single.__name__
+    run_single.__doc__ = (
+        "Build and verify a benchmark bundle as a diagnostic Python helper. "
+        "Release authority requires the checked-in fresh-process CLI."
+    )
     verify_single.__name__ = "verify_benchmark_authority_bundle_v1"
     verify_single.__qualname__ = verify_single.__name__
+    verify_single.__doc__ = (
+        "Verify a benchmark bundle as a diagnostic Python helper. "
+        "Release authority requires the checked-in fresh-process CLI."
+    )
     run_comparison.__name__ = "run_and_write_benchmark_comparison_authority_v1"
     run_comparison.__qualname__ = run_comparison.__name__
+    run_comparison.__doc__ = (
+        "Build and verify a benchmark comparison as a diagnostic Python helper. "
+        "Release authority requires the checked-in fresh-process CLI."
+    )
     verify_comparison.__name__ = "verify_benchmark_comparison_authority_bundle_v1"
     verify_comparison.__qualname__ = verify_comparison.__name__
+    verify_comparison.__doc__ = (
+        "Verify a benchmark comparison as a diagnostic Python helper. "
+        "Release authority requires the checked-in fresh-process CLI."
+    )
     return run_single, verify_single, run_comparison, verify_comparison
 
 
@@ -6027,6 +6101,9 @@ __all__ = [
     "P6_G04A_GATE_ID",
     "P6_G04A_FRAMEWORK_EXECUTOR_ID",
     "P6_G04A_METRIC_REGISTRY_PATH",
+    "P6_G04A_PYTHON_API_AUTHORITY_STATUS",
+    "P6_G04A_RELEASE_AUTHORITY_CLI_REF",
+    "P6_G04A_RELEASE_AUTHORITY_ENTRYPOINT",
     "P6_G04A_REPOSITORY_ROOT",
     "P6_G04A_THRESHOLD_REGISTRY_PATH",
     "benchmark_case_set_sha256_v1",
@@ -6046,6 +6123,7 @@ __all__ = [
     "run_and_write_benchmark_authority_v1",
     "run_and_write_benchmark_comparison_authority_v1",
     "validate_quality_report_payload_v1",
+    "validate_release_authority_cli_entrypoint_v1",
     "verify_benchmark_authority_bundle_v1",
     "verify_benchmark_comparison_authority_bundle_v1",
 ]
