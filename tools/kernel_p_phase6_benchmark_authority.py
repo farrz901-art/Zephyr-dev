@@ -12,7 +12,9 @@ from zephyr_ingest.testing.kernel_p_phase6_benchmark_authority import (
     P6_G04A_FRAMEWORK_EXECUTOR_ID,
     P6_G04A_LOCAL_AUTHORITY_STATUS,
     P6_G04A_PYTHON_API_AUTHORITY_STATUS,
+    P6_Q01_OCR_BOUNDARY_BENCHMARK_ID,
     P6_Q01_OCR_BOUNDARY_EXECUTOR_ID,
+    P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID,
     BenchmarkAuthorityBundleResultV1,
     BenchmarkAuthorityValidationError,
     BenchmarkCorpusRefV1,
@@ -37,7 +39,6 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority import (
 )
 
 _FRAMEWORK_THRESHOLD_SET_ID = "p6-g04a-framework-conformance-v1"
-_OCR_BOUNDARY_THRESHOLD_SET_ID = "p6-q01-ocr-authority-boundary-v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -283,23 +284,27 @@ def _ocr_boundary_summary(
     return {
         **_summary(
             code_sha=report.run_manifest.source_identity.code_sha,
-            threshold_set_ids=(_OCR_BOUNDARY_THRESHOLD_SET_ID,),
-            corpus_refs=(p6_q01_ocr_authority_boundary_corpus_v1(),),
+            threshold_set_ids=(P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID,),
+            corpus_refs=report.run_manifest.corpus_refs,
         ),
         "artifact_binding_count": len(report.run_manifest.artifact_bindings),
         "authority_artifacts": [
             path.relative_to(output_root).as_posix() for path in authority_result.written_paths
         ],
         "bundle_sha256": authority_result.bundle.bundle_sha256,
+        "benchmark_id": report.run_manifest.benchmark_id,
         "comparison_comparable": (
             None if authority_result.comparison is None else authority_result.comparison.comparable
         ),
         "dirty_worktree_state": report.run_manifest.source_identity.dirty_worktree_state,
+        "executor_id": binding.executor_id,
         "observation_kind": report.run_manifest.observation_kind,
         "private_runtime_context_sha256": binding.private_runtime_context.config_sha256,
         "release_decision": authority_result.decision.status,
         "report_sha256": report.report_sha256,
+        "run_id": report.run_manifest.run_id,
         "threshold_passed": report.threshold_passed,
+        "threshold_set_id": report.run_manifest.threshold_set_id,
     }
 
 
@@ -317,7 +322,7 @@ def _run_ocr_boundary(
         (
             item
             for item in load_threshold_registry_v1(metric_registry=metric_registry)
-            if item.threshold_set_id == _OCR_BOUNDARY_THRESHOLD_SET_ID
+            if item.threshold_set_id == P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID
         ),
         None,
     )
@@ -331,14 +336,14 @@ def _run_ocr_boundary(
     source_identity = build_repository_source_identity_v1()
     result = run_and_write_benchmark_authority_v1(
         output_root=output_root,
-        benchmark_id="p6-q01-ocr-authority-boundary",
+        benchmark_id=P6_Q01_OCR_BOUNDARY_BENCHMARK_ID,
         run_id=f"ocr-authority-boundary-{source_identity.code_sha[:12]}",
         corpus_refs=(p6_q01_ocr_authority_boundary_corpus_v1(),),
         cases=cases,
         runtime_profile=p6_q01_ocr_authority_boundary_runtime_profile_v1(),
         executor_id=P6_Q01_OCR_BOUNDARY_EXECUTOR_ID,
         private_runtime_context_path=private_runtime_config,
-        threshold_set_id=_OCR_BOUNDARY_THRESHOLD_SET_ID,
+        threshold_set_id=P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID,
     )
     return _ocr_boundary_summary(result=result, output_root=output_root)
 

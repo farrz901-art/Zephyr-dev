@@ -75,6 +75,10 @@ P6_G04A_FRAMEWORK_EXECUTOR_REVISION: Final[str] = "1"
 P6_Q01_OCR_BOUNDARY_EXECUTOR_ID: Final[str] = "p6-q01-ocr-authority-boundary-v1"
 P6_Q01_OCR_BOUNDARY_EXECUTOR_REVISION: Final[str] = "1"
 P6_Q01_OCR_BOUNDARY_AUTHORITY_SCOPE: Final[str] = "ocr_authority_boundary_only"
+P6_Q01_OCR_BOUNDARY_BENCHMARK_ID: Final[str] = "p6-q01-ocr-authority-boundary"
+P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID: Final[str] = "p6-q01-ocr-authority-boundary-v1"
+P6_Q01_OCR_BOUNDARY_CONTEXT_ID: Final[str] = "p6-q01-ocr-runtime"
+P6_Q01_OCR_BOUNDARY_CONTEXT_REVISION: Final[str] = "1"
 P6_Q01_OCR_AUTHORITY_MODULE_REF: Final[str] = (
     "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_ocr_benchmark_authority.py"
 )
@@ -2606,6 +2610,11 @@ def _validate_run_inputs(
         raise BenchmarkAuthorityValidationError("benchmark corpus refs cannot be empty")
     if len(corpus_ids) != len(tuple(corpus_refs)):
         raise BenchmarkAuthorityValidationError("benchmark corpus refs contain duplicates")
+    referenced_corpus_ids = {case.corpus_id for case in cases}
+    if corpus_ids != referenced_corpus_ids:
+        raise BenchmarkAuthorityValidationError(
+            "benchmark corpus refs must exactly match case-referenced corpora"
+        )
     for case in cases:
         if case.corpus_id not in corpus_ids:
             raise BenchmarkAuthorityValidationError(
@@ -2632,6 +2641,84 @@ def _validate_run_inputs(
         )
     if metric_registry.registry_sha256 != threshold_set.metric_registry_sha256:
         raise BenchmarkAuthorityValidationError("metric registry drifted from threshold authority")
+
+
+def _validate_registered_authority_profile_v1(
+    *,
+    executor_binding: BenchmarkExecutorBindingV1,
+    benchmark_id: str,
+    run_id: str,
+    source_identity: BenchmarkSourceIdentityV1,
+    corpus_refs: Sequence[BenchmarkCorpusRefV1],
+    cases: Sequence[BenchmarkCaseRefV1],
+    runtime_profile: BenchmarkRuntimeProfileV1,
+    threshold_set: BenchmarkThresholdSetV1,
+    raw_evidence_policy: RawEvidencePolicy,
+) -> None:
+    if executor_binding.executor_id != P6_Q01_OCR_BOUNDARY_EXECUTOR_ID:
+        return
+    from zephyr_ingest.testing.kernel_p_phase6_ocr_benchmark_authority import (
+        p6_q01_ocr_authority_boundary_cases_v1,
+        p6_q01_ocr_authority_boundary_corpus_v1,
+        p6_q01_ocr_authority_boundary_runtime_profile_v1,
+    )
+
+    expected_run_id = f"ocr-authority-boundary-{source_identity.code_sha[:12]}"
+    if benchmark_id != P6_Q01_OCR_BOUNDARY_BENCHMARK_ID:
+        raise BenchmarkAuthorityValidationError("OCR authority boundary benchmark identity drifted")
+    if run_id != expected_run_id:
+        raise BenchmarkAuthorityValidationError("OCR authority boundary run identity drifted")
+    if tuple(corpus_refs) != (p6_q01_ocr_authority_boundary_corpus_v1(),):
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary must use its exact closed corpus"
+        )
+    if tuple(cases) != p6_q01_ocr_authority_boundary_cases_v1():
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary must use its exact closed case set"
+        )
+    if runtime_profile != p6_q01_ocr_authority_boundary_runtime_profile_v1():
+        raise BenchmarkAuthorityValidationError("OCR authority boundary runtime profile drifted")
+    if (
+        threshold_set.threshold_set_id != P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID
+        or threshold_set.authority_scope != P6_Q01_OCR_BOUNDARY_AUTHORITY_SCOPE
+    ):
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary threshold identity or scope drifted"
+        )
+    if raw_evidence_policy != "hashes_and_refs_only":
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary raw evidence policy drifted"
+        )
+    private_context = executor_binding.private_runtime_context
+    if (
+        private_context is None
+        or private_context.context_id != P6_Q01_OCR_BOUNDARY_CONTEXT_ID
+        or private_context.revision != P6_Q01_OCR_BOUNDARY_CONTEXT_REVISION
+    ):
+        raise BenchmarkAuthorityValidationError(
+            "OCR authority boundary private runtime context identity drifted"
+        )
+
+
+def _validate_registered_report_profile_v1(
+    report: BenchmarkQualityReportV1,
+    *,
+    threshold_set: BenchmarkThresholdSetV1,
+) -> None:
+    executor_binding = report.run_manifest.executor_binding
+    if executor_binding is None:
+        return
+    _validate_registered_authority_profile_v1(
+        executor_binding=executor_binding,
+        benchmark_id=report.run_manifest.benchmark_id,
+        run_id=report.run_manifest.run_id,
+        source_identity=report.run_manifest.source_identity,
+        corpus_refs=report.run_manifest.corpus_refs,
+        cases=report.run_manifest.case_refs,
+        runtime_profile=report.run_manifest.runtime_profile,
+        threshold_set=threshold_set,
+        raw_evidence_policy=report.run_manifest.raw_evidence_policy,
+    )
 
 
 def _validate_observation_metrics(
@@ -3313,6 +3400,7 @@ def _validate_observed_report_authority(
         threshold_set=threshold_set,
     )
     _require_registered_executor_binding_v1(report.run_manifest.executor_binding)
+    _validate_registered_report_profile_v1(report, threshold_set=threshold_set)
     _require_release_eligible_worktree_v1()
     current_source_identity = build_repository_source_identity_v1()
     if report.run_manifest.source_identity != current_source_identity:
@@ -3339,6 +3427,10 @@ def build_benchmark_release_decision_v1(
         failures.append(str(exc))
     try:
         _require_registered_executor_binding_v1(report.run_manifest.executor_binding)
+    except BenchmarkAuthorityValidationError as exc:
+        failures.append(str(exc))
+    try:
+        _validate_registered_report_profile_v1(report, threshold_set=threshold_set)
     except BenchmarkAuthorityValidationError as exc:
         failures.append(str(exc))
     try:
@@ -4959,7 +5051,6 @@ def _run_and_write_benchmark_authority_in_process_v1(
     metric_registry_path: Path = P6_G04A_METRIC_REGISTRY_PATH,
     threshold_registry_path: Path = P6_G04A_THRESHOLD_REGISTRY_PATH,
 ) -> BenchmarkAuthorityBundleResultV1:
-    _, observed_root, authority_root = _prepare_new_authority_output_root(output_root)
     executor_binding, executor = _resolve_registered_executor_v1(
         executor_id,
         private_runtime_context_path=private_runtime_context_path,
@@ -4967,7 +5058,7 @@ def _run_and_write_benchmark_authority_in_process_v1(
     resolved_threshold_set_id = (
         "p6-g04a-framework-conformance-v1"
         if threshold_set_id is None and executor_id == P6_G04A_FRAMEWORK_EXECUTOR_ID
-        else "p6-q01-ocr-authority-boundary-v1"
+        else P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID
         if threshold_set_id is None and executor_id == P6_Q01_OCR_BOUNDARY_EXECUTOR_ID
         else threshold_set_id
     )
@@ -4980,10 +5071,23 @@ def _run_and_write_benchmark_authority_in_process_v1(
         threshold_sets=threshold_sets,
         threshold_set_id=resolved_threshold_set_id,
     )
+    source_identity = build_repository_source_identity_v1()
+    _validate_registered_authority_profile_v1(
+        executor_binding=executor_binding,
+        benchmark_id=benchmark_id,
+        run_id=run_id,
+        source_identity=source_identity,
+        corpus_refs=corpus_refs,
+        cases=cases,
+        runtime_profile=runtime_profile,
+        threshold_set=threshold_set,
+        raw_evidence_policy="hashes_and_refs_only",
+    )
+    _, observed_root, authority_root = _prepare_new_authority_output_root(output_root)
     report = run_observed_benchmark_v1(
         benchmark_id=benchmark_id,
         run_id=run_id,
-        source_identity=build_repository_source_identity_v1(),
+        source_identity=source_identity,
         corpus_refs=corpus_refs,
         cases=cases,
         runtime_profile=runtime_profile,
@@ -6315,8 +6419,8 @@ def _registered_executor_source_binding_v1(
                 "OCR authority executor requires a private runtime context"
             )
         if (
-            private_runtime_context.context_id != "p6-q01-ocr-runtime"
-            or private_runtime_context.revision != "1"
+            private_runtime_context.context_id != P6_Q01_OCR_BOUNDARY_CONTEXT_ID
+            or private_runtime_context.revision != P6_Q01_OCR_BOUNDARY_CONTEXT_REVISION
         ):
             raise BenchmarkAuthorityValidationError(
                 "OCR authority private runtime context identity drifted"
@@ -6354,8 +6458,8 @@ def _resolve_registered_executor_v1(
             )
         private_context = load_private_runtime_context_v1(
             config_path=private_runtime_context_path,
-            context_id="p6-q01-ocr-runtime",
-            revision="1",
+            context_id=P6_Q01_OCR_BOUNDARY_CONTEXT_ID,
+            revision=P6_Q01_OCR_BOUNDARY_CONTEXT_REVISION,
         )
     elif private_runtime_context_path is not None:
         raise BenchmarkAuthorityValidationError(
@@ -6449,7 +6553,11 @@ __all__ = [
     "P6_G04A_REPOSITORY_ROOT",
     "P6_G04A_THRESHOLD_REGISTRY_PATH",
     "P6_Q01_OCR_BOUNDARY_AUTHORITY_SCOPE",
+    "P6_Q01_OCR_BOUNDARY_BENCHMARK_ID",
+    "P6_Q01_OCR_BOUNDARY_CONTEXT_ID",
+    "P6_Q01_OCR_BOUNDARY_CONTEXT_REVISION",
     "P6_Q01_OCR_BOUNDARY_EXECUTOR_ID",
+    "P6_Q01_OCR_BOUNDARY_THRESHOLD_SET_ID",
     "benchmark_case_set_sha256_v1",
     "build_benchmark_comparison_report_v1",
     "build_benchmark_comparison_release_decision_v1",

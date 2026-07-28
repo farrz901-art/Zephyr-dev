@@ -29,6 +29,10 @@ _CANDIDATE_AUTHORITY_STATUS: Final[str] = "external_supervisor_attestation_requi
 _SUPERVISED_AUTHORITY_STATUS: Final[str] = "external_supervisor_validated_v1"
 _PYTHON_API_AUTHORITY_STATUS: Final[str] = "not_release_authoritative"
 _CANDIDATE_PASS_EXIT_CODE: Final[int] = 3
+_OCR_BOUNDARY_BENCHMARK_ID: Final[str] = "p6-q01-ocr-authority-boundary"
+_OCR_BOUNDARY_EXECUTOR_ID: Final[str] = "p6-q01-ocr-authority-boundary-v1"
+_OCR_BOUNDARY_THRESHOLD_SET_ID: Final[str] = "p6-q01-ocr-authority-boundary-v1"
+_OCR_BOUNDARY_CORPUS_IDS: Final[tuple[str, ...]] = ("p6-q01-ocr-authority-fixture",)
 _MAX_GIT_OUTPUT_BYTES: Final[int] = 8_000_000
 _MAX_SOURCE_BYTES: Final[int] = 4_000_000
 _MAX_RESULT_BYTES: Final[int] = 1_000_000
@@ -100,7 +104,15 @@ _COMPARISON_KEYS: Final[frozenset[str]] = frozenset(
         "release_decision",
     }
 )
-_OCR_BOUNDARY_KEYS: Final[frozenset[str]] = frozenset({"private_runtime_context_sha256"})
+_OCR_BOUNDARY_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "benchmark_id",
+        "executor_id",
+        "private_runtime_context_sha256",
+        "run_id",
+        "threshold_set_id",
+    }
+)
 _ACTION_TO_OPERATION: Final[dict[str, str]] = {
     "--selftest-output": "run_single",
     "--verify-output": "verify_single",
@@ -435,6 +447,32 @@ def validate_candidate_result_v1(
     corpus_ids = _expect_string_list(payload["corpus_ids"], label="candidate.corpus_ids")
     if corpus_count != len(corpus_ids):
         raise SupervisorValidationError("candidate corpus count is inconsistent")
+    if operation in ("run_ocr_boundary", "verify_ocr_boundary"):
+        if corpus_ids != _OCR_BOUNDARY_CORPUS_IDS:
+            raise SupervisorValidationError("OCR authority candidate corpus identity drifted")
+        if (
+            _expect_string(payload["benchmark_id"], label="candidate.benchmark_id")
+            != _OCR_BOUNDARY_BENCHMARK_ID
+        ):
+            raise SupervisorValidationError("OCR authority candidate benchmark identity drifted")
+        if (
+            _expect_string(
+                payload["run_id"],
+                label="candidate.run_id",
+            )
+            != f"ocr-authority-boundary-{expected_head[:12]}"
+        ):
+            raise SupervisorValidationError("OCR authority candidate run identity drifted")
+        if (
+            _expect_string(payload["executor_id"], label="candidate.executor_id")
+            != _OCR_BOUNDARY_EXECUTOR_ID
+        ):
+            raise SupervisorValidationError("OCR authority candidate executor identity drifted")
+        if (
+            _expect_string(payload["threshold_set_id"], label="candidate.threshold_set_id")
+            != _OCR_BOUNDARY_THRESHOLD_SET_ID
+        ):
+            raise SupervisorValidationError("OCR authority candidate threshold identity drifted")
     _expect_int(payload["metric_count"], label="candidate.metric_count", minimum=1)
     threshold_set_count = _expect_int(
         payload["threshold_set_count"],

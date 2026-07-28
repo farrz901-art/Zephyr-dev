@@ -54,6 +54,25 @@ P6-G04A framework self-test, bundle verification, comparison, frozen framework t
 external-supervisor behavior remain available. The registry check now reports both the framework
 threshold and the non-quality OCR boundary threshold.
 
+# AUTH01-HF01 Closed Profile Binding
+
+The independent source review found that generic authority construction could attach an unused
+canonical corpus while the OCR candidate summary continued to report only the fixed boundary
+fixture. The external supervisor could therefore attest a corpus summary that differed from the
+persisted report.
+
+HF01 closes that elevation path:
+
+- corpus refs must exactly match the corpora referenced by benchmark cases;
+- the OCR executor accepts only its fixed benchmark ID, source-bound run ID, corpus, case set,
+  runtime profile, threshold scope, raw-evidence policy, and private-context identity;
+- the same profile is enforced before execution, during release-decision construction, and during
+  persisted bundle verification;
+- the OCR candidate summary derives corpus and identity facts from the validated report;
+- the external supervisor independently checks OCR benchmark, run, executor, threshold, and corpus
+  identities;
+- extra-corpus and closed-profile mutation tests fail closed.
+
 # Acceptance Boundary
 
 This gate is complete only when focused current-source tests, G04A regression tests, lint, format,
