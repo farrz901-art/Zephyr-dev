@@ -67,6 +67,13 @@ before manifest construction. The manifest now binds the authority registry byte
 CORD file manifest and revision, and canonical selector policy. A full payload validator rebuilds
 the expected manifest and rejects header, case, hash, or seal tampering.
 
+HF02 closes the remaining in-memory API boundaries found by the independent HF01 review. Candidate
+inventories and selected cases are materialized exactly once into bounded immutable snapshots before
+validation or serialization, so a lazy or changing sequence cannot replace values after validation.
+JSON-facing validation accepts only plain builtin JSON containers and scalars, preventing Python
+subclass equality behavior from overriding manifest comparison. Safe case refs now reject Windows
+drive-relative paths, URI/colon forms, alternate data streams, and reserved Windows paths.
+
 # Split And Holdout Policy
 
 CORD v2 is partitioned by its immutable upstream splits:
@@ -112,6 +119,9 @@ Focused tests prove:
 - order-independent deterministic selection without ground-truth-dependent ranking;
 - unsafe refs, duplicate cases, role mixing, selector relabeling, and ordering tamper rejection;
 - supplied in-memory authority elevation and direct selected-case forgery rejection;
+- single-snapshot handling for lazy or changing candidate/selected-case sequences;
+- non-plain JSON container and scalar rejection at validation boundaries;
+- drive-relative, URI, alternate-data-stream, and reserved-path case-ref rejection;
 - self-bound hash-only manifests without ground-truth text or absolute runtime paths;
 - full manifest validation and header/case/seal tamper rejection;
 - explicit incomplete mandatory-slice coverage.

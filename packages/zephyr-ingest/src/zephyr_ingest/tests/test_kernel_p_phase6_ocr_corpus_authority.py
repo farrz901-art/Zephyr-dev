@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -320,6 +321,21 @@ def test_selector_rejects_duplicates_unsafe_refs_and_excluded_corpora() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("case_ref",),
+    [
+        ("C:holdout.parquet#row=0",),
+        ("https://example.invalid/holdout.parquet#row=0",),
+        ("file:data/holdout.parquet#row=0",),
+        ("data/holdout.parquet:stream#row=0",),
+        ("CON",),
+    ],
+)
+def test_case_ref_rejects_drive_uri_ads_and_reserved_paths(case_ref: str) -> None:
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="safe relative ref"):
+        _candidate(case_ref)
+
+
 def test_selector_rejects_unproved_slice_labels() -> None:
     candidate = replace(
         _candidate("data/validation-00000.parquet#row=0"),
@@ -336,6 +352,32 @@ def test_selector_rejects_unproved_slice_labels() -> None:
             purpose="development",
             limit=1,
         )
+
+
+def test_selector_materializes_candidate_inventory_once() -> None:
+    candidate = _candidate("data/validation-00000.parquet#row=0")
+
+    class LyingCandidateInventory:
+        iterations = 0
+
+        def __len__(self) -> int:
+            return 100_001
+
+        def __iter__(self) -> Iterator[OcrCaseCandidateV1]:
+            self.iterations += 1
+            yield candidate
+
+    inventory = LyingCandidateInventory()
+    selected = select_ocr_cases_v1(
+        cast("Sequence[OcrCaseCandidateV1]", inventory),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )
+
+    assert inventory.iterations == 1
+    assert selected[0].source_case_ref == candidate.source_case_ref
 
 
 def test_selector_revalidates_supplied_in_memory_authority() -> None:
@@ -457,6 +499,77 @@ def test_manifest_revalidates_selected_case_derived_authority() -> None:
                 (forged,),
                 selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
             )
+
+
+def test_manifest_builder_uses_one_validated_selected_case_snapshot() -> None:
+    valid = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )[0]
+    forged = replace(
+        valid,
+        case_id="cord-v2-000000000000000000000000",
+        selector_rank_sha256="f" * 64,
+    )
+
+    class FlippingSelection:
+        iterations = 0
+
+        def __len__(self) -> int:
+            return 1
+
+        def __iter__(self) -> Iterator[OcrSelectedCaseV1]:
+            self.iterations += 1
+            yield valid if self.iterations == 1 else forged
+
+    selection = FlippingSelection()
+    payload = build_ocr_selection_manifest_v1(
+        cast("Sequence[OcrSelectedCaseV1]", selection),
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+    cases = cast("list[dict[str, object]]", payload["cases"])
+
+    assert selection.iterations == 1
+    assert cases[0]["case_id"] == valid.case_id
+    assert cases[0]["selector_rank_sha256"] == valid.selector_rank_sha256
+    assert validate_ocr_selection_manifest_payload_v1(payload) == payload
+
+
+def test_manifest_validator_rejects_non_plain_json_containers() -> None:
+    selected = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )
+    payload = build_ocr_selection_manifest_v1(
+        selected,
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+
+    class AlwaysEqualDict(dict[str, object]):
+        def __eq__(self, other: object) -> bool:
+            return True
+
+        def __ne__(self, other: object) -> bool:
+            return False
+
+    top_level = AlwaysEqualDict(payload)
+    top_level["authority_registry_sha256"] = "0" * 64
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="plain JSON object"):
+        validate_ocr_selection_manifest_payload_v1(top_level)
+
+    class CasesList(list[object]):
+        pass
+
+    cases_subclass = dict(payload)
+    cases_subclass["cases"] = CasesList(cast("list[object]", payload["cases"]))
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="plain JSON array"):
+        validate_ocr_selection_manifest_payload_v1(cases_subclass)
 
 
 def test_manifest_validator_rejects_header_case_and_seal_tampering() -> None:

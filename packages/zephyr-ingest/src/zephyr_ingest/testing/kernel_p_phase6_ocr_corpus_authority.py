@@ -8,7 +8,7 @@ import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Final, Literal, cast
+from typing import Final, Literal, TypeVar, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
@@ -51,6 +51,7 @@ _MAX_ITEMS: Final[int] = 256
 _MAX_CASES: Final[int] = 100_000
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
+_T = TypeVar("_T")
 _EXPECTED_DATASET_IDS: Final[frozenset[str]] = frozenset(
     {"cord-v2", "doclaynet", "omnidocbench", "pubtables1m"}
 )
@@ -145,8 +146,8 @@ def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], byt
         value = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise OcrCorpusAuthorityValidationError(f"{label} must be valid UTF-8 JSON") from exc
-    if not isinstance(value, dict):
-        raise OcrCorpusAuthorityValidationError(f"{label} must be an object")
+    if type(value) is not dict:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON object")
     return cast("dict[str, object]", value), raw
 
 
@@ -166,14 +167,14 @@ def _expect_exact_keys(
 
 
 def _expect_object(value: object, *, label: str) -> dict[str, object]:
-    if not isinstance(value, dict):
-        raise OcrCorpusAuthorityValidationError(f"{label} must be an object")
+    if type(value) is not dict:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON object")
     return cast("dict[str, object]", value)
 
 
 def _expect_list(value: object, *, label: str) -> list[object]:
-    if not isinstance(value, list):
-        raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded array")
+    if type(value) is not list:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON array")
     result = cast("list[object]", value)
     if len(result) > _MAX_ITEMS:
         raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded array")
@@ -181,8 +182,8 @@ def _expect_list(value: object, *, label: str) -> list[object]:
 
 
 def _expect_case_list(value: object, *, label: str) -> list[object]:
-    if not isinstance(value, list):
-        raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded array")
+    if type(value) is not list:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON array")
     result = cast("list[object]", value)
     if not result or len(result) > _MAX_CASES:
         raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded non-empty array")
@@ -190,9 +191,12 @@ def _expect_case_list(value: object, *, label: str) -> list[object]:
 
 
 def _expect_string(value: object, *, label: str) -> str:
-    if not isinstance(value, str) or not value or len(value) > 512:
+    if type(value) is not str:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON string")
+    result = value
+    if not result or len(result) > 512:
         raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded non-empty string")
-    return value
+    return result
 
 
 def _expect_identifier(value: object, *, label: str) -> str:
@@ -210,17 +214,34 @@ def _expect_sha256(value: object, *, label: str) -> str:
 
 
 def _expect_bool(value: object, *, label: str) -> bool:
-    if not isinstance(value, bool):
-        raise OcrCorpusAuthorityValidationError(f"{label} must be a boolean")
+    if type(value) is not bool:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON boolean")
     return value
 
 
 def _expect_int(value: object, *, label: str, minimum: int, maximum: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise OcrCorpusAuthorityValidationError(f"{label} must be an integer")
-    if value < minimum or value > maximum:
+    if type(value) is not int:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a plain JSON integer")
+    result = value
+    if result < minimum or result > maximum:
         raise OcrCorpusAuthorityValidationError(f"{label} is outside its allowed range")
-    return value
+    return result
+
+
+def _snapshot_bounded_sequence(
+    values: Sequence[_T],
+    *,
+    label: str,
+    maximum: int,
+) -> tuple[_T, ...]:
+    snapshot: list[_T] = []
+    for item in values:
+        if len(snapshot) >= maximum:
+            raise OcrCorpusAuthorityValidationError(f"{label} is oversized")
+        snapshot.append(item)
+    if not snapshot:
+        raise OcrCorpusAuthorityValidationError(f"{label} cannot be empty")
+    return tuple(snapshot)
 
 
 def _expect_evaluation_role(value: object, *, label: str) -> OcrEvaluationRole:
@@ -284,9 +305,12 @@ def _validate_safe_case_ref(value: str) -> None:
     if (
         len(value) > 512
         or any(ord(character) < 32 for character in value)
+        or ":" in value
         or "\\" in value
         or posix.is_absolute()
         or windows.is_absolute()
+        or bool(windows.drive)
+        or windows.is_reserved()
         or any(part in ("", ".", "..") for part in posix.parts)
     ):
         raise OcrCorpusAuthorityValidationError("source_case_ref must be a safe relative ref")
@@ -1049,14 +1073,21 @@ def select_ocr_cases_v1(
             "calibration and candidate selection require development purpose"
         )
     selector = authority.selector(binding.selector_id)
-    if limit < 1 or limit > selector.maximum_cases:
-        raise OcrCorpusAuthorityValidationError("selector limit is outside its frozen bounds")
-    if not candidates or len(candidates) > selector.maximum_cases:
-        raise OcrCorpusAuthorityValidationError("candidate inventory is empty or oversized")
+    selected_limit = _expect_int(
+        limit,
+        label="selector.limit",
+        minimum=1,
+        maximum=selector.maximum_cases,
+    )
+    candidate_snapshot = _snapshot_bounded_sequence(
+        candidates,
+        label="candidate inventory",
+        maximum=selector.maximum_cases,
+    )
 
     ranked: list[tuple[str, OcrCaseCandidateV1]] = []
     source_refs: set[str] = set()
-    for candidate in candidates:
+    for candidate in candidate_snapshot:
         if (
             candidate.dataset_id != corpus.dataset_id
             or candidate.revision_or_release != corpus.data01_binding.revision_or_release
@@ -1078,7 +1109,7 @@ def select_ocr_cases_v1(
     ranked.sort(key=lambda item: (item[0], item[1].source_case_ref))
 
     selected: list[OcrSelectedCaseV1] = []
-    for rank_sha256, candidate in ranked[:limit]:
+    for rank_sha256, candidate in ranked[:selected_limit]:
         case_id = f"{candidate.dataset_id}-{rank_sha256[:24]}"
         selected.append(
             OcrSelectedCaseV1(
@@ -1102,40 +1133,41 @@ def build_ocr_selection_manifest_v1(
     *,
     selector_id: str,
 ) -> dict[str, object]:
-    if not selected:
-        raise OcrCorpusAuthorityValidationError("selection manifest cannot be empty")
-    if len(selected) > _MAX_CASES:
-        raise OcrCorpusAuthorityValidationError("selection manifest is oversized")
     if selector_id != P6_Q01_DATA01_CORD_SELECTOR_ID:
         raise OcrCorpusAuthorityValidationError("selection manifest selector is not authorized")
     authority, authority_registry_sha256 = _load_checked_in_authority_v1()
     selector = authority.selector(selector_id)
-    for item in selected:
+    selected_snapshot = _snapshot_bounded_sequence(
+        selected,
+        label="selection manifest",
+        maximum=_MAX_CASES,
+    )
+    for item in selected_snapshot:
         _validate_selected_case_against_authority(
             item,
             authority=authority,
             selector=selector,
         )
-    roles = {item.evaluation_role for item in selected}
-    datasets = {item.dataset_id for item in selected}
-    splits = {item.source_split for item in selected}
+    roles = {item.evaluation_role for item in selected_snapshot}
+    datasets = {item.dataset_id for item in selected_snapshot}
+    splits = {item.source_split for item in selected_snapshot}
     if len(roles) != 1 or len(datasets) != 1 or len(splits) != 1:
         raise OcrCorpusAuthorityValidationError(
             "selection manifest cannot mix datasets, splits, or evaluation roles"
         )
     expected_order = sorted(
-        selected,
+        selected_snapshot,
         key=lambda item: (item.selector_rank_sha256, item.source_case_ref),
     )
-    if list(selected) != expected_order:
+    if list(selected_snapshot) != expected_order:
         raise OcrCorpusAuthorityValidationError(
             "selection manifest cases are not in selector order"
         )
-    case_ids = [item.case_id for item in selected]
-    source_refs = [item.source_case_ref for item in selected]
+    case_ids = [item.case_id for item in selected_snapshot]
+    source_refs = [item.source_case_ref for item in selected_snapshot]
     if len(set(case_ids)) != len(case_ids) or len(set(source_refs)) != len(source_refs):
         raise OcrCorpusAuthorityValidationError("selection manifest contains duplicate cases")
-    cases = [item.to_payload() for item in selected]
+    cases = [item.to_payload() for item in selected_snapshot]
     case_set_sha256 = _canonical_json_sha256(cases)
     corpus = authority.corpus(next(iter(datasets)))
     manifest: dict[str, object] = {
