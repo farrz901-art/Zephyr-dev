@@ -32,7 +32,9 @@ DATA01 acquired four immutable corpus surfaces:
 
 The P6-Q01 route requires clean, degraded, scan, receipt, Chinese, English, numeric-dense, and
 mixed-language slices. The accepted DATA01 inventory currently provides only a bounded CORD v2
-receipt/numeric candidate. It cannot support a complete OCR release-authority claim.
+receipt-domain candidate. CORD can carry a future numeric exact-match metric, but DATA01 does not
+prove a separately classified `numeric_dense` release slice before the external adapter observes
+and validates row-level evidence. It cannot support a complete OCR release-authority claim.
 
 # Implementation
 
@@ -46,8 +48,10 @@ receipt/numeric candidate. It cannot support a complete OCR release-authority cl
 - CORD `train -> calibration`, `validation -> candidate`, and `test -> holdout`;
 - holdout ground-truth access as `sealed_release_only`;
 - a ground-truth-independent SHA-256 ranking selector;
-- the exact CORD receipt/numeric claim and metric families;
-- the missing clean, degraded, scan, Chinese, English, and mixed-language release slices;
+- the exact CORD receipt claim and intended receipt/numeric metric families;
+- `receipt` as the only currently covered release-candidate slice;
+- the missing clean, degraded, scan, Chinese, English, numeric-dense, and mixed-language release
+  slices;
 - an external PyArrow Parquet adapter decision with implementation still required.
 
 `zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority` provides a strict typed loader,
@@ -55,6 +59,13 @@ DATA01 identity reconciliation, deterministic case selection, and hash-only sele
 Unknown keys, duplicate keys, links, oversized registries, corpus authority elevation, split-role
 drift, selector drift, coverage elevation, unsafe case refs, duplicate cases, holdout use from a
 development purpose, selector relabeling, and case reordering fail closed.
+
+HF01 closes the independent source-review findings by revalidating supplied in-memory authority
+objects against the checked-in closed policy, validating direct `OcrSelectedCaseV1` construction,
+and recomputing every selected case's selector rank, case ID, split, revision, and allowed slices
+before manifest construction. The manifest now binds the authority registry bytes, DATA01 registry,
+CORD file manifest and revision, and canonical selector policy. A full payload validator rebuilds
+the expected manifest and rejects header, case, hash, or seal tampering.
 
 # Split And Holdout Policy
 
@@ -100,7 +111,9 @@ Focused tests prove:
 - authority, claim, slice, selector, and DATA01 identity tamper rejection;
 - order-independent deterministic selection without ground-truth-dependent ranking;
 - unsafe refs, duplicate cases, role mixing, selector relabeling, and ordering tamper rejection;
-- hash-only manifests without ground-truth text or absolute runtime paths;
+- supplied in-memory authority elevation and direct selected-case forgery rejection;
+- self-bound hash-only manifests without ground-truth text or absolute runtime paths;
+- full manifest validation and header/case/seal tamper rejection;
 - explicit incomplete mandatory-slice coverage.
 
 # Acceptance Boundary
@@ -112,7 +125,8 @@ P6_Q01_DATA01:
   status: corpus_authority_contract_and_split_isolation_source_defined_and_focused_test_proven
   bounded_authority_candidate:
     dataset: cord-v2
-    domain: pinned_receipt_ocr_and_numeric_only
+    domain: pinned_receipt_ocr_only
+    intended_metric_family_without_slice_proof: numeric_exact_match
   release_readiness: blocked
 ```
 
@@ -123,7 +137,7 @@ This gate must not be accepted as P6-Q01 OCR quality completion.
 - OCR provider quality
 - OCR release authority ready
 - general receipt OCR quality
-- clean/degraded/scan/Chinese/English/mixed-language coverage
+- clean/degraded/scan/Chinese/English/numeric-dense/mixed-language coverage
 - external Parquet adapter implementation
 - PaddleOCR or MinerU observed runtime
 - calibration completion
@@ -139,5 +153,6 @@ The next gate is `Kernel-P-Phase6-P6-Q01-ADAPTER01`: implement the locked extern
 adapter, bind its runtime/dependency profile and source bytes, produce deterministic hash-only case
 manifests, and prove that development execution cannot access the test holdout.
 
-The missing clean, degraded, scan, Chinese, English, and mixed-language authority slices require a
-separate legal corpus expansion gate before P6-Q01 can freeze complete OCR promotion thresholds.
+The missing clean, degraded, scan, Chinese, English, numeric-dense, and mixed-language authority
+slices require adapter evidence or a separate legal corpus expansion gate before P6-Q01 can freeze
+complete OCR promotion thresholds.

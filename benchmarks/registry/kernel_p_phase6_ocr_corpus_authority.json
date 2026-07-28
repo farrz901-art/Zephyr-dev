@@ -126,8 +126,7 @@
   ],
   "coverage": {
     "covered_release_candidate_slices": [
-      "receipt",
-      "numeric_dense"
+      "receipt"
     ],
     "required_slices": [
       "clean",
@@ -145,6 +144,7 @@
       "scan",
       "chinese",
       "english",
+      "numeric_dense",
       "mixed_language"
     ]
   },

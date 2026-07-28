@@ -41,6 +41,7 @@ P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
 P6_Q01_DATA01_AUTHORITY_STATUS: Final[str] = "blocked_pending_adapter_and_slice_coverage"
 P6_Q01_DATA01_CORD_SELECTOR_ID: Final[str] = "p6-q01-cord-v2-sha256-rank-v1"
 P6_Q01_DATA01_CORD_ADAPTER_ID: Final[str] = "p6-q01-cord-v2-parquet-ocr-v1"
+P6_Q01_DATA01_SELECTION_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_case_selection_v1"
 P6_Q01_DATA01_CORD_SELECTOR_SEED_SHA256: Final[str] = (
     "80e416314bc4302f21798fe8e7239927ddacab954b54655542ab923b6c011099"
 )
@@ -81,9 +82,15 @@ _EXPECTED_CORD_METRIC_FAMILIES: Final[tuple[str, ...]] = (
     "numeric_exact_match",
 )
 _EXPECTED_CORD_CLAIM_SCOPES: Final[tuple[str, ...]] = ("receipt_ocr_on_pinned_cord_v2",)
-_EXPECTED_CORD_COVERED_SLICES: Final[tuple[str, ...]] = (
-    "receipt",
+_EXPECTED_CORD_COVERED_SLICES: Final[tuple[str, ...]] = ("receipt",)
+_EXPECTED_CORD_UNCOVERED_SLICES: Final[tuple[str, ...]] = (
+    "clean",
+    "degraded",
+    "scan",
+    "chinese",
+    "english",
     "numeric_dense",
+    "mixed_language",
 )
 
 
@@ -170,6 +177,15 @@ def _expect_list(value: object, *, label: str) -> list[object]:
     result = cast("list[object]", value)
     if len(result) > _MAX_ITEMS:
         raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded array")
+    return result
+
+
+def _expect_case_list(value: object, *, label: str) -> list[object]:
+    if not isinstance(value, list):
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded array")
+    result = cast("list[object]", value)
+    if not result or len(result) > _MAX_CASES:
+        raise OcrCorpusAuthorityValidationError(f"{label} must be a bounded non-empty array")
     return result
 
 
@@ -267,6 +283,7 @@ def _validate_safe_case_ref(value: str) -> None:
     windows = PureWindowsPath(value)
     if (
         len(value) > 512
+        or any(ord(character) < 32 for character in value)
         or "\\" in value
         or posix.is_absolute()
         or windows.is_absolute()
@@ -414,9 +431,13 @@ class OcrCaseCandidateV1:
         _validate_safe_case_ref(self.source_case_ref)
         _expect_sha256(self.input_sha256, label="candidate.input_sha256")
         _expect_sha256(self.ground_truth_sha256, label="candidate.ground_truth_sha256")
-        if not self.slice_ids or len(set(self.slice_ids)) != len(self.slice_ids):
+        if (
+            not self.slice_ids
+            or len(self.slice_ids) > _MAX_ITEMS
+            or len(set(self.slice_ids)) != len(self.slice_ids)
+        ):
             raise OcrCorpusAuthorityValidationError(
-                "candidate.slice_ids must be non-empty and unique"
+                "candidate.slice_ids must be bounded, non-empty, and unique"
             )
         for index, slice_id in enumerate(self.slice_ids):
             _expect_identifier(slice_id, label=f"candidate.slice_ids[{index}]")
@@ -434,6 +455,27 @@ class OcrSelectedCaseV1:
     ground_truth_sha256: str
     slice_ids: tuple[str, ...]
     selector_rank_sha256: str
+
+    def __post_init__(self) -> None:
+        _expect_identifier(self.case_id, label="selected.case_id")
+        _expect_identifier(self.dataset_id, label="selected.dataset_id")
+        _expect_string(self.revision_or_release, label="selected.revision_or_release")
+        _expect_identifier(self.source_split, label="selected.source_split")
+        _validate_safe_case_ref(self.source_case_ref)
+        _expect_evaluation_role(self.evaluation_role, label="selected.evaluation_role")
+        _expect_sha256(self.input_sha256, label="selected.input_sha256")
+        _expect_sha256(self.ground_truth_sha256, label="selected.ground_truth_sha256")
+        _expect_sha256(self.selector_rank_sha256, label="selected.selector_rank_sha256")
+        if (
+            not self.slice_ids
+            or len(self.slice_ids) > _MAX_ITEMS
+            or len(set(self.slice_ids)) != len(self.slice_ids)
+        ):
+            raise OcrCorpusAuthorityValidationError(
+                "selected.slice_ids must be bounded, non-empty, and unique"
+            )
+        for index, slice_id in enumerate(self.slice_ids):
+            _expect_identifier(slice_id, label=f"selected.slice_ids[{index}]")
 
     def to_payload(self) -> dict[str, object]:
         return {
@@ -803,6 +845,8 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
         raise OcrCorpusAuthorityValidationError("OCR required slice policy drifted")
     if coverage.covered_release_candidate_slices != _EXPECTED_CORD_COVERED_SLICES:
         raise OcrCorpusAuthorityValidationError("OCR covered slice policy drifted")
+    if coverage.uncovered_release_slices != _EXPECTED_CORD_UNCOVERED_SLICES:
+        raise OcrCorpusAuthorityValidationError("OCR uncovered slice policy drifted")
     covered = frozenset(coverage.covered_release_candidate_slices)
     uncovered = frozenset(coverage.uncovered_release_slices)
     if covered & uncovered or covered | uncovered != frozenset(coverage.required_slices):
@@ -873,6 +917,31 @@ def load_ocr_corpus_authority_registry_v1(
     return registry
 
 
+def _load_checked_in_authority_v1(
+    supplied: OcrCorpusAuthorityRegistryV1 | None = None,
+) -> tuple[OcrCorpusAuthorityRegistryV1, str]:
+    _, raw_before = _read_json_object(
+        P6_Q01_DATA01_REGISTRY_PATH,
+        label="checked-in P6-Q01 DATA01 registry",
+    )
+    checked_in = load_ocr_corpus_authority_registry_v1()
+    _, raw_after = _read_json_object(
+        P6_Q01_DATA01_REGISTRY_PATH,
+        label="checked-in P6-Q01 DATA01 registry",
+    )
+    if raw_before != raw_after:
+        raise OcrCorpusAuthorityValidationError(
+            "checked-in P6-Q01 DATA01 registry changed while read"
+        )
+    if supplied is not None:
+        _validate_closed_policy(supplied)
+        if supplied != checked_in:
+            raise OcrCorpusAuthorityValidationError(
+                "supplied OCR authority must equal the checked-in closed policy"
+            )
+    return checked_in, hashlib.sha256(raw_before).hexdigest()
+
+
 def _selector_rank(
     candidate: OcrCaseCandidateV1,
     *,
@@ -891,6 +960,70 @@ def _selector_rank(
     return hashlib.sha256(payload).hexdigest()
 
 
+def _canonical_json_sha256(value: object) -> str:
+    encoded = (
+        json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _selector_policy_payload(selector: OcrSelectorPolicyV1) -> dict[str, object]:
+    return {
+        "algorithm": selector.algorithm,
+        "ground_truth_content_used_for_selection": (
+            selector.ground_truth_content_used_for_selection
+        ),
+        "maximum_cases": selector.maximum_cases,
+        "rank_fields": list(selector.rank_fields),
+        "seed_sha256": selector.seed_sha256,
+        "selector_id": selector.selector_id,
+        "tie_breaker": selector.tie_breaker,
+    }
+
+
+def _validate_selected_case_against_authority(
+    selected: OcrSelectedCaseV1,
+    *,
+    authority: OcrCorpusAuthorityRegistryV1,
+    selector: OcrSelectorPolicyV1,
+) -> None:
+    corpus = authority.corpus(selected.dataset_id)
+    if corpus.authority_class != "bounded_release_authority_candidate":
+        raise OcrCorpusAuthorityValidationError(
+            "selected case corpus is not an OCR release-authority candidate"
+        )
+    binding = corpus.split_for_role(selected.evaluation_role)
+    if (
+        selected.revision_or_release != corpus.data01_binding.revision_or_release
+        or selected.source_split != binding.source_split
+        or binding.selector_id != selector.selector_id
+    ):
+        raise OcrCorpusAuthorityValidationError(
+            "selected case identity does not match the checked-in corpus policy"
+        )
+    selected_slices = frozenset(selected.slice_ids)
+    allowed_slices = frozenset(authority.coverage.covered_release_candidate_slices)
+    if "receipt" not in selected_slices or not selected_slices <= allowed_slices:
+        raise OcrCorpusAuthorityValidationError(
+            "selected case slices exceed the bounded CORD OCR authority"
+        )
+    candidate = OcrCaseCandidateV1(
+        dataset_id=selected.dataset_id,
+        revision_or_release=selected.revision_or_release,
+        source_split=selected.source_split,
+        source_case_ref=selected.source_case_ref,
+        input_sha256=selected.input_sha256,
+        ground_truth_sha256=selected.ground_truth_sha256,
+        slice_ids=selected.slice_ids,
+    )
+    expected_rank = _selector_rank(candidate, selector=selector)
+    expected_case_id = f"{selected.dataset_id}-{expected_rank[:24]}"
+    if selected.selector_rank_sha256 != expected_rank or selected.case_id != expected_case_id:
+        raise OcrCorpusAuthorityValidationError(
+            "selected case id or selector rank does not match the frozen selector"
+        )
+
+
 def select_ocr_cases_v1(
     candidates: Sequence[OcrCaseCandidateV1],
     *,
@@ -900,7 +1033,7 @@ def select_ocr_cases_v1(
     limit: int,
     registry: OcrCorpusAuthorityRegistryV1 | None = None,
 ) -> tuple[OcrSelectedCaseV1, ...]:
-    authority = registry or load_ocr_corpus_authority_registry_v1()
+    authority, _ = _load_checked_in_authority_v1(registry)
     corpus = authority.corpus(dataset_id)
     if corpus.authority_class != "bounded_release_authority_candidate":
         raise OcrCorpusAuthorityValidationError(
@@ -971,8 +1104,18 @@ def build_ocr_selection_manifest_v1(
 ) -> dict[str, object]:
     if not selected:
         raise OcrCorpusAuthorityValidationError("selection manifest cannot be empty")
+    if len(selected) > _MAX_CASES:
+        raise OcrCorpusAuthorityValidationError("selection manifest is oversized")
     if selector_id != P6_Q01_DATA01_CORD_SELECTOR_ID:
         raise OcrCorpusAuthorityValidationError("selection manifest selector is not authorized")
+    authority, authority_registry_sha256 = _load_checked_in_authority_v1()
+    selector = authority.selector(selector_id)
+    for item in selected:
+        _validate_selected_case_against_authority(
+            item,
+            authority=authority,
+            selector=selector,
+        )
     roles = {item.evaluation_role for item in selected}
     datasets = {item.dataset_id for item in selected}
     splits = {item.source_split for item in selected}
@@ -993,20 +1136,181 @@ def build_ocr_selection_manifest_v1(
     if len(set(case_ids)) != len(case_ids) or len(set(source_refs)) != len(source_refs):
         raise OcrCorpusAuthorityValidationError("selection manifest contains duplicate cases")
     cases = [item.to_payload() for item in selected]
-    encoded_cases = (
-        json.dumps(cases, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode()
-    case_set_sha256 = hashlib.sha256(encoded_cases).hexdigest()
-    return {
+    case_set_sha256 = _canonical_json_sha256(cases)
+    corpus = authority.corpus(next(iter(datasets)))
+    manifest: dict[str, object] = {
+        "authority_gate_id": authority.gate_id,
+        "authority_registry_sha256": authority_registry_sha256,
         "case_count": len(cases),
         "case_set_sha256": case_set_sha256,
         "cases": cases,
+        "corpus_file_manifest_sha256": corpus.data01_binding.file_manifest_sha256,
+        "corpus_revision_or_release": corpus.data01_binding.revision_or_release,
+        "data01_registry_sha256": authority.data01_registry_sha256,
         "dataset_id": next(iter(datasets)),
         "evaluation_role": next(iter(roles)),
-        "schema_version": "kernel_p_phase6_ocr_case_selection_v1",
+        "schema_version": P6_Q01_DATA01_SELECTION_SCHEMA_VERSION,
         "selector_id": selector_id,
+        "selector_policy_sha256": _canonical_json_sha256(_selector_policy_payload(selector)),
         "source_split": next(iter(splits)),
     }
+    manifest["selection_manifest_sha256"] = _canonical_json_sha256(manifest)
+    return manifest
+
+
+def _parse_selected_case_payload(value: object, *, index: int) -> OcrSelectedCaseV1:
+    label = f"selection_manifest.cases[{index}]"
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "case_id",
+                "dataset_id",
+                "evaluation_role",
+                "ground_truth_sha256",
+                "input_sha256",
+                "revision_or_release",
+                "selector_rank_sha256",
+                "slice_ids",
+                "source_case_ref",
+                "source_split",
+            }
+        ),
+        label=label,
+    )
+    return OcrSelectedCaseV1(
+        case_id=_expect_identifier(payload["case_id"], label=f"{label}.case_id"),
+        dataset_id=_expect_identifier(payload["dataset_id"], label=f"{label}.dataset_id"),
+        revision_or_release=_expect_string(
+            payload["revision_or_release"],
+            label=f"{label}.revision_or_release",
+        ),
+        source_split=_expect_identifier(
+            payload["source_split"],
+            label=f"{label}.source_split",
+        ),
+        source_case_ref=_expect_string(
+            payload["source_case_ref"],
+            label=f"{label}.source_case_ref",
+        ),
+        evaluation_role=_expect_evaluation_role(
+            payload["evaluation_role"],
+            label=f"{label}.evaluation_role",
+        ),
+        input_sha256=_expect_sha256(
+            payload["input_sha256"],
+            label=f"{label}.input_sha256",
+        ),
+        ground_truth_sha256=_expect_sha256(
+            payload["ground_truth_sha256"],
+            label=f"{label}.ground_truth_sha256",
+        ),
+        slice_ids=_expect_string_tuple(
+            payload["slice_ids"],
+            label=f"{label}.slice_ids",
+            identifiers=True,
+        ),
+        selector_rank_sha256=_expect_sha256(
+            payload["selector_rank_sha256"],
+            label=f"{label}.selector_rank_sha256",
+        ),
+    )
+
+
+def validate_ocr_selection_manifest_payload_v1(
+    value: object,
+) -> dict[str, object]:
+    payload = _expect_object(value, label="selection_manifest")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "authority_gate_id",
+                "authority_registry_sha256",
+                "case_count",
+                "case_set_sha256",
+                "cases",
+                "corpus_file_manifest_sha256",
+                "corpus_revision_or_release",
+                "data01_registry_sha256",
+                "dataset_id",
+                "evaluation_role",
+                "schema_version",
+                "selection_manifest_sha256",
+                "selector_id",
+                "selector_policy_sha256",
+                "source_split",
+            }
+        ),
+        label="selection_manifest",
+    )
+    if (
+        _expect_identifier(payload["schema_version"], label="selection_manifest.schema_version")
+        != P6_Q01_DATA01_SELECTION_SCHEMA_VERSION
+    ):
+        raise OcrCorpusAuthorityValidationError("selection manifest schema drifted")
+    if (
+        _expect_string(payload["authority_gate_id"], label="selection_manifest.authority_gate_id")
+        != P6_Q01_DATA01_GATE_ID
+    ):
+        raise OcrCorpusAuthorityValidationError("selection manifest authority gate drifted")
+    _expect_sha256(
+        payload["authority_registry_sha256"],
+        label="selection_manifest.authority_registry_sha256",
+    )
+    _expect_sha256(
+        payload["data01_registry_sha256"],
+        label="selection_manifest.data01_registry_sha256",
+    )
+    _expect_sha256(
+        payload["corpus_file_manifest_sha256"],
+        label="selection_manifest.corpus_file_manifest_sha256",
+    )
+    _expect_string(
+        payload["corpus_revision_or_release"],
+        label="selection_manifest.corpus_revision_or_release",
+    )
+    _expect_identifier(payload["dataset_id"], label="selection_manifest.dataset_id")
+    _expect_evaluation_role(
+        payload["evaluation_role"],
+        label="selection_manifest.evaluation_role",
+    )
+    _expect_identifier(payload["source_split"], label="selection_manifest.source_split")
+    _expect_sha256(
+        payload["case_set_sha256"],
+        label="selection_manifest.case_set_sha256",
+    )
+    _expect_sha256(
+        payload["selector_policy_sha256"],
+        label="selection_manifest.selector_policy_sha256",
+    )
+    _expect_sha256(
+        payload["selection_manifest_sha256"],
+        label="selection_manifest.selection_manifest_sha256",
+    )
+    selector_id = _expect_identifier(
+        payload["selector_id"],
+        label="selection_manifest.selector_id",
+    )
+    cases_payload = _expect_case_list(payload["cases"], label="selection_manifest.cases")
+    case_count = _expect_int(
+        payload["case_count"],
+        label="selection_manifest.case_count",
+        minimum=1,
+        maximum=_MAX_CASES,
+    )
+    if case_count != len(cases_payload):
+        raise OcrCorpusAuthorityValidationError("selection manifest case count drifted")
+    selected = tuple(
+        _parse_selected_case_payload(item, index=index) for index, item in enumerate(cases_payload)
+    )
+    expected = build_ocr_selection_manifest_v1(selected, selector_id=selector_id)
+    if payload != expected:
+        raise OcrCorpusAuthorityValidationError(
+            "selection manifest does not match checked-in authority or content"
+        )
+    return dict(payload)
 
 
 __all__ = [
@@ -1015,6 +1319,7 @@ __all__ = [
     "P6_Q01_DATA01_CORD_SELECTOR_ID",
     "P6_Q01_DATA01_GATE_ID",
     "P6_Q01_DATA01_REGISTRY_PATH",
+    "P6_Q01_DATA01_SELECTION_SCHEMA_VERSION",
     "OcrCaseCandidateV1",
     "OcrCorpusAuthorityRegistryV1",
     "OcrCorpusAuthorityValidationError",
@@ -1022,4 +1327,5 @@ __all__ = [
     "build_ocr_selection_manifest_v1",
     "load_ocr_corpus_authority_registry_v1",
     "select_ocr_cases_v1",
+    "validate_ocr_selection_manifest_payload_v1",
 ]

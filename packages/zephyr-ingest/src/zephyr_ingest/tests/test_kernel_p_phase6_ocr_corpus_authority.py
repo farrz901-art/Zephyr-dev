@@ -16,9 +16,11 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
     P6_Q01_DATA01_REGISTRY_PATH,
     OcrCaseCandidateV1,
     OcrCorpusAuthorityValidationError,
+    OcrSelectedCaseV1,
     build_ocr_selection_manifest_v1,
     load_ocr_corpus_authority_registry_v1,
     select_ocr_cases_v1,
+    validate_ocr_selection_manifest_payload_v1,
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
@@ -41,7 +43,7 @@ def _candidate(
         source_case_ref=case_ref,
         input_sha256=_sha(f"input:{case_ref}"),
         ground_truth_sha256=_sha(ground_truth or f"truth:{case_ref}"),
-        slice_ids=("receipt", "numeric_dense"),
+        slice_ids=("receipt",),
     )
 
 
@@ -69,18 +71,17 @@ def test_registry_closes_legal_metric_and_slice_boundaries() -> None:
     assert registry.corpus("omnidocbench").authority_class == ("restricted_research_reference_only")
     assert registry.corpus("doclaynet").authority_class == "metric_domain_excluded"
     assert registry.corpus("pubtables1m").authority_class == "metric_domain_excluded"
-    assert registry.coverage.covered_release_candidate_slices == (
-        "receipt",
-        "numeric_dense",
-    )
+    assert registry.coverage.covered_release_candidate_slices == ("receipt",)
     assert registry.coverage.uncovered_release_slices == (
         "clean",
         "degraded",
         "scan",
         "chinese",
         "english",
+        "numeric_dense",
         "mixed_language",
     )
+    assert "numeric_exact_match" in registry.corpus("cord-v2").intended_metric_families
     assert "ocr_release_authority_ready_not_claimed" in registry.nonclaims
     assert "holdout_evaluated_not_claimed" in registry.nonclaims
 
@@ -337,6 +338,68 @@ def test_selector_rejects_unproved_slice_labels() -> None:
         )
 
 
+def test_selector_revalidates_supplied_in_memory_authority() -> None:
+    registry = load_ocr_corpus_authority_registry_v1()
+    injected = replace(
+        registry,
+        coverage=replace(
+            registry.coverage,
+            covered_release_candidate_slices=("receipt", "numeric_dense"),
+            uncovered_release_slices=(
+                "clean",
+                "degraded",
+                "scan",
+                "chinese",
+                "english",
+                "mixed_language",
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="covered slice policy drifted",
+    ):
+        select_ocr_cases_v1(
+            (_candidate("data/validation-00000.parquet#row=0"),),
+            dataset_id="cord-v2",
+            evaluation_role="candidate",
+            purpose="development",
+            limit=1,
+            registry=injected,
+        )
+
+
+def test_selected_case_constructor_rejects_malformed_direct_instances() -> None:
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="safe relative ref"):
+        OcrSelectedCaseV1(
+            case_id="cord-v2-000000000000000000000000",
+            dataset_id="cord-v2",
+            revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
+            source_split="validation",
+            source_case_ref="../test-00000.parquet#row=0",
+            evaluation_role="candidate",
+            input_sha256="0" * 64,
+            ground_truth_sha256="1" * 64,
+            slice_ids=("receipt",),
+            selector_rank_sha256="2" * 64,
+        )
+
+    with pytest.raises(OcrCorpusAuthorityValidationError, match="lowercase SHA256"):
+        OcrSelectedCaseV1(
+            case_id="cord-v2-000000000000000000000000",
+            dataset_id="cord-v2",
+            revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
+            source_split="validation",
+            source_case_ref="data/validation-00000.parquet#row=0",
+            evaluation_role="candidate",
+            input_sha256="not-a-sha",
+            ground_truth_sha256="1" * 64,
+            slice_ids=("receipt",),
+            selector_rank_sha256="2" * 64,
+        )
+
+
 def test_selection_manifest_contains_hashes_not_truth_content_or_absolute_paths() -> None:
     truth = "private receipt ground truth 4111-1111-1111-1111"
     selected = select_ocr_cases_v1(
@@ -359,6 +422,81 @@ def test_selection_manifest_contains_hashes_not_truth_content_or_absolute_paths(
     assert payload["source_split"] == "validation"
     assert payload["case_count"] == 1
     assert len(cast("str", payload["case_set_sha256"])) == 64
+    assert (
+        payload["authority_registry_sha256"]
+        == hashlib.sha256(P6_Q01_DATA01_REGISTRY_PATH.read_bytes()).hexdigest()
+    )
+    registry = load_ocr_corpus_authority_registry_v1()
+    assert payload["data01_registry_sha256"] == registry.data01_registry_sha256
+    assert payload["corpus_file_manifest_sha256"] == (
+        registry.corpus("cord-v2").data01_binding.file_manifest_sha256
+    )
+    assert len(cast("str", payload["selector_policy_sha256"])) == 64
+    assert len(cast("str", payload["selection_manifest_sha256"])) == 64
+    assert validate_ocr_selection_manifest_payload_v1(payload) == payload
+
+
+def test_manifest_revalidates_selected_case_derived_authority() -> None:
+    selected = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )[0]
+    forged_cases = (
+        replace(selected, case_id="cord-v2-000000000000000000000000"),
+        replace(selected, selector_rank_sha256="f" * 64),
+        replace(selected, revision_or_release="wrong-revision"),
+        replace(selected, slice_ids=("receipt", "numeric_dense")),
+    )
+
+    for forged in forged_cases:
+        with pytest.raises(OcrCorpusAuthorityValidationError):
+            build_ocr_selection_manifest_v1(
+                (forged,),
+                selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+            )
+
+
+def test_manifest_validator_rejects_header_case_and_seal_tampering() -> None:
+    selected = select_ocr_cases_v1(
+        (_candidate("data/validation-00000.parquet#row=0"),),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )
+    payload = build_ocr_selection_manifest_v1(
+        selected,
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+
+    for key, replacement in (
+        ("evaluation_role", "holdout"),
+        ("source_split", "test"),
+        ("authority_registry_sha256", "0" * 64),
+        ("data01_registry_sha256", "1" * 64),
+        ("corpus_file_manifest_sha256", "2" * 64),
+        ("selector_policy_sha256", "3" * 64),
+        ("selection_manifest_sha256", "4" * 64),
+    ):
+        tampered = cast(
+            "dict[str, object]",
+            json.loads(json.dumps(payload, ensure_ascii=True)),
+        )
+        tampered[key] = replacement
+        with pytest.raises(OcrCorpusAuthorityValidationError):
+            validate_ocr_selection_manifest_payload_v1(tampered)
+
+    tampered_case = cast(
+        "dict[str, object]",
+        json.loads(json.dumps(payload, ensure_ascii=True)),
+    )
+    cases = cast("list[dict[str, object]]", tampered_case["cases"])
+    cases[0]["ground_truth_sha256"] = "5" * 64
+    with pytest.raises(OcrCorpusAuthorityValidationError):
+        validate_ocr_selection_manifest_payload_v1(tampered_case)
 
 
 def test_manifest_rejects_role_mixing() -> None:
