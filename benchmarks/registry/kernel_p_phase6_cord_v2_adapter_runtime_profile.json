@@ -13,9 +13,13 @@
   ],
   "distribution_integrity_policy": "wheel_record_full_file_verification_v1",
   "distribution_inventory_sha256": "0831239ff984d8230fcd2546ba0704759bb9d68b82fe0694f8809eda8f13619a",
-  "network_policy": "forbidden_during_adapter_execution",
-  "profile_id": "p6-q01-cord-v2-pyarrow25-py312-v1",
+  "network_policy": "python_audit_and_local_filesystem_only_v1",
+  "profile_id": "p6-q01-cord-v2-pyarrow25-py312-v2",
   "pyarrow_version": "25.0.0",
+  "python_home_file_count": 50,
+  "python_home_integrity_policy": "complete_single_link_file_closure_v1",
+  "python_home_relative_path": "benchmark/p6-q01-cord-v2-parquet-v1/py312-pyarrow25.0.0/python-home",
+  "python_home_sha256": "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7",
   "python_sha256": "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238",
   "python_invocation_flags": [
     "-I",
@@ -23,10 +27,10 @@
     "-B"
   ],
   "python_version": "3.12.6",
-  "pyvenv_config_sha256": "cffd426d88623a32c9e234a08db57f051cf11b062f5ea38e8c8b6603e07bf329",
-  "revision": "1",
+  "pyvenv_config_sha256": "a326e33ef9f9744c24978c7081a73845eea483fb75669871c589092793f6a418",
+  "revision": "2",
   "runtime_python_relative_path": "benchmark/p6-q01-cord-v2-parquet-v1/py312-pyarrow25.0.0/Scripts/python.exe",
-  "schema_version": "kernel_p_phase6_cord_v2_adapter_runtime_profile_v1",
+  "schema_version": "kernel_p_phase6_cord_v2_adapter_runtime_profile_v2",
   "worker_source_ref": "tools/_kernel_p_phase6_cord_v2_parquet_worker.py",
-  "worker_source_sha256": "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
+  "worker_source_sha256": "31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648"
 }

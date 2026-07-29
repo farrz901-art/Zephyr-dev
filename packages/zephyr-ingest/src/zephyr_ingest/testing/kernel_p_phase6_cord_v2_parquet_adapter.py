@@ -36,8 +36,8 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 CordAdapterOperation = Literal["development_inventory", "release_holdout_inventory"]
 
 P6_Q01_ADAPTER01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-ADAPTER01"
-P6_Q01_ADAPTER01_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v1"
-P6_Q01_ADAPTER01_PROFILE_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_runtime_profile_v1"
+P6_Q01_ADAPTER01_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v2"
+P6_Q01_ADAPTER01_PROFILE_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_runtime_profile_v2"
 P6_Q01_ADAPTER01_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_manifest_v1"
 P6_Q01_ADAPTER01_REQUEST_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_request_v1"
 P6_Q01_ADAPTER01_WORKER_RESULT_SCHEMA: Final[str] = (
@@ -56,19 +56,28 @@ P6_Q01_ADAPTER01_WORKER_PATH: Final[Path] = (
 P6_Q01_ADAPTER01_DATASET_ID: Final[str] = "cord-v2"
 P6_Q01_ADAPTER01_REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
 P6_Q01_ADAPTER01_WORKER_SHA256: Final[str] = (
-    "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
+    "31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648"
 )
 
 _EXPECTED_RUNTIME_PYTHON_RELATIVE_PATH: Final[str] = (
     "benchmark/p6-q01-cord-v2-parquet-v1/py312-pyarrow25.0.0/Scripts/python.exe"
+)
+_EXPECTED_PYTHON_HOME_RELATIVE_PATH: Final[str] = (
+    "benchmark/p6-q01-cord-v2-parquet-v1/py312-pyarrow25.0.0/python-home"
 )
 _EXPECTED_PYTHON_VERSION: Final[str] = "3.12.6"
 _EXPECTED_PYTHON_SHA256: Final[str] = (
     "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238"
 )
 _EXPECTED_PYVENV_CONFIG_SHA256: Final[str] = (
-    "cffd426d88623a32c9e234a08db57f051cf11b062f5ea38e8c8b6603e07bf329"
+    "a326e33ef9f9744c24978c7081a73845eea483fb75669871c589092793f6a418"
 )
+_EXPECTED_PYTHON_HOME_FILE_COUNT: Final[int] = 50
+_EXPECTED_PYTHON_HOME_SHA256: Final[str] = (
+    "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7"
+)
+_PYTHON_HOME_INTEGRITY_POLICY: Final[str] = "complete_single_link_file_closure_v1"
+_NETWORK_POLICY: Final[str] = "python_audit_and_local_filesystem_only_v1"
 _EXPECTED_PYARROW_VERSION: Final[str] = "25.0.0"
 _EXPECTED_PYARROW_RECORD_SHA256: Final[str] = (
     "ab1cc71e4314cb7f43570ad03e1792755fa44a08d575a7e24e2c3d2b52ec874c"
@@ -81,6 +90,8 @@ _EXPECTED_WHEEL_SHA256: Final[str] = (
     "3f356afe61186395c861d5cd63dc21ff7d5fa335012a4668d979257df7fea0f5"
 )
 _MAX_CONTROL_BYTES: Final[int] = 1_000_000
+_MAX_PYTHON_HOME_FILES: Final[int] = 1_000
+_MAX_PYTHON_HOME_BYTES: Final[int] = 500_000_000
 _MAX_WORKER_OUTPUT_BYTES: Final[int] = 4_000_000
 _MAX_WORKER_STDERR_BYTES: Final[int] = 16_384
 _MAX_CASES: Final[int] = 100_000
@@ -118,6 +129,9 @@ class CordAdapterDistributionV1:
 class CordAdapterRuntimeProfileV1:
     profile_id: str
     runtime_python_relative_path: str
+    python_home_relative_path: str
+    python_home_file_count: int
+    python_home_sha256: str
     python_version: str
     python_sha256: str
     pyvenv_config_sha256: str
@@ -142,7 +156,13 @@ class CordAdapterRuntimeProfileV1:
             "distribution_inventory_sha256": self.distribution_inventory_sha256,
             "distribution_integrity_verified": True,
             "isolated_mode": True,
+            "local_filesystem_only": True,
+            "network_audit_hook_installed": True,
+            "network_boundary": _NETWORK_POLICY,
             "pyarrow_version": self.pyarrow_version,
+            "python_home_file_count": self.python_home_file_count,
+            "python_home_integrity_verified": True,
+            "python_home_sha256": self.python_home_sha256,
             "python_sha256": self.python_sha256,
             "python_version": self.python_version,
             "pyvenv_config_sha256": self.pyvenv_config_sha256,
@@ -250,6 +270,95 @@ def _path_has_link_component(path: Path) -> bool:
         current = parent
 
 
+def _is_forbidden_network_or_device_path(path: Path) -> bool:
+    normalized = str(path).replace("/", "\\")
+    return normalized.startswith(("\\\\", "\\?\\", "\\.\\"))
+
+
+def _python_home_inventory(root: Path) -> tuple[int, str]:
+    if (
+        _is_forbidden_network_or_device_path(root)
+        or _path_has_link_component(root)
+        or not root.is_dir()
+    ):
+        raise CordV2ParquetAdapterValidationError("adapter Python home is invalid")
+    entries: list[dict[str, object]] = []
+    seen: set[str] = set()
+    total_bytes = 0
+    for current_raw, directory_names, file_names in os.walk(root, followlinks=False):
+        current = Path(current_raw)
+        directory_names.sort(key=str.casefold)
+        file_names.sort(key=str.casefold)
+        for directory_name in directory_names:
+            directory = current / directory_name
+            if directory.is_symlink() or directory.is_junction():
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter Python home contains a linked directory"
+                )
+        for file_name in file_names:
+            path = current / file_name
+            if path.is_symlink() or path.is_junction():
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter Python home contains a linked file"
+                )
+            before = path.stat()
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter Python home file is not single-link regular"
+                )
+            relative_path = path.relative_to(root).as_posix()
+            parsed = PurePosixPath(relative_path)
+            folded = relative_path.casefold()
+            if (
+                not relative_path
+                or "\\" in relative_path
+                or parsed.is_absolute()
+                or any(part in {"", ".", ".."} for part in parsed.parts)
+                or folded in seen
+            ):
+                raise CordV2ParquetAdapterValidationError("adapter Python home path is invalid")
+            seen.add(folded)
+            total_bytes += before.st_size
+            if len(entries) >= _MAX_PYTHON_HOME_FILES or total_bytes > _MAX_PYTHON_HOME_BYTES:
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter Python home closure exceeds its bounds"
+                )
+            sha256 = _sha256_file(path)
+            after = path.stat()
+            if (
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+                before.st_ctime_ns,
+                before.st_nlink,
+            ) != (
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
+                after.st_ctime_ns,
+                after.st_nlink,
+            ):
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter Python home changed during verification"
+                )
+            entries.append(
+                {
+                    "path": relative_path,
+                    "sha256": sha256,
+                    "size_bytes": before.st_size,
+                }
+            )
+    if not entries:
+        raise CordV2ParquetAdapterValidationError("adapter Python home is empty")
+    entries.sort(key=lambda item: cast("str", item["path"]).casefold())
+    return len(entries), hashlib.sha256(_canonical_json_bytes(entries)).hexdigest()
+
+
+def inspect_cord_adapter_python_home_closure_v1(root: Path) -> tuple[int, str]:
+    """Return the exact file-count and content digest for a dedicated Python home."""
+    return _python_home_inventory(root)
+
+
 def _sha256_file(path: Path, *, maximum: int | None = None) -> str:
     try:
         if path.is_symlink():
@@ -285,8 +394,12 @@ def load_cord_adapter_runtime_profile_v1(
                 "network_policy",
                 "profile_id",
                 "pyarrow_version",
-                "python_sha256",
+                "python_home_file_count",
+                "python_home_integrity_policy",
+                "python_home_relative_path",
+                "python_home_sha256",
                 "python_invocation_flags",
+                "python_sha256",
                 "python_version",
                 "pyvenv_config_sha256",
                 "revision",
@@ -300,11 +413,12 @@ def load_cord_adapter_runtime_profile_v1(
     )
     if (
         payload["schema_version"] != P6_Q01_ADAPTER01_PROFILE_SCHEMA
-        or payload["revision"] != "1"
+        or payload["revision"] != "2"
         or payload["adapter_id"] != P6_Q01_DATA01_CORD_ADAPTER_ID
         or payload["profile_id"] != P6_Q01_ADAPTER01_PROFILE_ID
-        or payload["network_policy"] != "forbidden_during_adapter_execution"
+        or payload["network_policy"] != _NETWORK_POLICY
         or payload["distribution_integrity_policy"] != "wheel_record_full_file_verification_v1"
+        or payload["python_home_integrity_policy"] != _PYTHON_HOME_INTEGRITY_POLICY
         or payload["python_invocation_flags"] != ["-I", "-S", "-B"]
     ):
         raise CordV2ParquetAdapterValidationError("CORD adapter profile identity drifted")
@@ -351,10 +465,25 @@ def load_cord_adapter_runtime_profile_v1(
         payload["runtime_python_relative_path"],
         label="runtime_python_relative_path",
     )
+    python_home_relative_path = _safe_ref(
+        payload["python_home_relative_path"],
+        label="python_home_relative_path",
+    )
     worker_source_ref = _safe_ref(payload["worker_source_ref"], label="worker_source_ref")
     profile = CordAdapterRuntimeProfileV1(
         profile_id=_string(payload["profile_id"], label="profile_id"),
         runtime_python_relative_path=runtime_python_relative_path,
+        python_home_relative_path=python_home_relative_path,
+        python_home_file_count=_integer(
+            payload["python_home_file_count"],
+            label="python_home_file_count",
+            minimum=1,
+            maximum=_MAX_PYTHON_HOME_FILES,
+        ),
+        python_home_sha256=_sha256(
+            payload["python_home_sha256"],
+            label="python_home_sha256",
+        ),
         python_version=_string(payload["python_version"], label="python_version"),
         python_sha256=_sha256(payload["python_sha256"], label="python_sha256"),
         pyvenv_config_sha256=_sha256(
@@ -377,6 +506,9 @@ def load_cord_adapter_runtime_profile_v1(
     expected = (
         P6_Q01_ADAPTER01_PROFILE_ID,
         _EXPECTED_RUNTIME_PYTHON_RELATIVE_PATH,
+        _EXPECTED_PYTHON_HOME_RELATIVE_PATH,
+        _EXPECTED_PYTHON_HOME_FILE_COUNT,
+        _EXPECTED_PYTHON_HOME_SHA256,
         _EXPECTED_PYTHON_VERSION,
         _EXPECTED_PYTHON_SHA256,
         _EXPECTED_PYVENV_CONFIG_SHA256,
@@ -395,6 +527,9 @@ def load_cord_adapter_runtime_profile_v1(
     actual = (
         profile.profile_id,
         profile.runtime_python_relative_path,
+        profile.python_home_relative_path,
+        profile.python_home_file_count,
+        profile.python_home_sha256,
         profile.python_version,
         profile.python_sha256,
         profile.pyvenv_config_sha256,
@@ -503,7 +638,11 @@ def _parse_control_file_manifest(
 
 
 def _validate_external_root(path: Path, *, label: str) -> Path:
-    if not path.is_absolute() or _path_has_link_component(path):
+    if (
+        not path.is_absolute()
+        or _is_forbidden_network_or_device_path(path)
+        or _path_has_link_component(path)
+    ):
         raise CordV2ParquetAdapterValidationError(f"{label} is invalid")
     try:
         resolved = path.resolve(strict=True)
@@ -512,6 +651,62 @@ def _validate_external_root(path: Path, *, label: str) -> Path:
     if not resolved.is_dir():
         raise CordV2ParquetAdapterValidationError(f"{label} must be a directory")
     return resolved
+
+
+def _python_home_for_runtime(
+    runtime_python: Path,
+    *,
+    external_runtime_root: Path,
+    profile: CordAdapterRuntimeProfileV1,
+) -> Path:
+    expected_home = external_runtime_root / profile.python_home_relative_path
+    resolved_expected_home = _validate_external_root(
+        expected_home,
+        label="adapter Python home",
+    )
+    pyvenv_config = runtime_python.parent.parent / "pyvenv.cfg"
+    try:
+        raw = pyvenv_config.read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise CordV2ParquetAdapterValidationError("adapter pyvenv identity is unavailable") from exc
+    home_lines = tuple(
+        line.partition("=")[2].strip()
+        for line in text.splitlines()
+        if line.partition("=")[0].strip().casefold() == "home"
+    )
+    if len(home_lines) != 1:
+        raise CordV2ParquetAdapterValidationError("adapter pyvenv home is invalid")
+    configured_home = Path(home_lines[0])
+    if (
+        not configured_home.is_absolute()
+        or _is_forbidden_network_or_device_path(configured_home)
+        or _path_has_link_component(configured_home)
+    ):
+        raise CordV2ParquetAdapterValidationError("adapter pyvenv home is invalid")
+    try:
+        resolved_configured_home = configured_home.resolve(strict=True)
+    except OSError as exc:
+        raise CordV2ParquetAdapterValidationError("adapter pyvenv home is unavailable") from exc
+    if resolved_configured_home != resolved_expected_home:
+        raise CordV2ParquetAdapterValidationError("adapter pyvenv home drifted")
+    return resolved_expected_home
+
+
+def _validate_python_runtime_closure(
+    runtime_python: Path,
+    *,
+    external_runtime_root: Path,
+    profile: CordAdapterRuntimeProfileV1,
+) -> None:
+    python_home = _python_home_for_runtime(
+        runtime_python,
+        external_runtime_root=external_runtime_root,
+        profile=profile,
+    )
+    file_count, closure_sha256 = inspect_cord_adapter_python_home_closure_v1(python_home)
+    if file_count != profile.python_home_file_count or closure_sha256 != profile.python_home_sha256:
+        raise CordV2ParquetAdapterValidationError("adapter Python home closure drifted")
 
 
 def _runtime_python(
@@ -534,6 +729,11 @@ def _runtime_python(
     pyvenv_config = resolved.parent.parent / "pyvenv.cfg"
     if _sha256_file(pyvenv_config, maximum=4096) != profile.pyvenv_config_sha256:
         raise CordV2ParquetAdapterValidationError("adapter pyvenv identity drifted")
+    _python_home_for_runtime(
+        resolved,
+        external_runtime_root=root,
+        profile=profile,
+    )
     return resolved
 
 
@@ -588,7 +788,6 @@ def _read_stream_bounded(
 def _worker_environment(work_root: Path, *, runtime_python: Path) -> dict[str, str]:
     environment: dict[str, str] = {
         "HF_HUB_OFFLINE": "1",
-        "NO_PROXY": "*",
         "PATH": str(runtime_python.parent),
         "PYTHONHASHSEED": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -597,6 +796,7 @@ def _worker_environment(work_root: Path, *, runtime_python: Path) -> dict[str, s
         "TEMP": str(work_root),
         "TMP": str(work_root),
         "TRANSFORMERS_OFFLINE": "1",
+        "ZEPHYR_NETWORK_POLICY": _NETWORK_POLICY,
     }
     for name in ("COMSPEC", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "WINDIR"):
         value = os.environ.get(name)
@@ -1065,7 +1265,16 @@ def run_cord_v2_parquet_adapter_v1(
         )
     del holdout_limit
     profile = load_cord_adapter_runtime_profile_v1()
-    runtime_python = _runtime_python(external_runtime_root, profile=profile)
+    resolved_runtime_root = _validate_external_root(
+        external_runtime_root,
+        label="adapter runtime root",
+    )
+    runtime_python = _runtime_python(resolved_runtime_root, profile=profile)
+    _validate_python_runtime_closure(
+        runtime_python,
+        external_runtime_root=resolved_runtime_root,
+        profile=profile,
+    )
     resolved_corpus_root = _validate_external_root(corpus_root, label="CORD corpus root")
     dataset = load_data01_registry().by_id(P6_Q01_ADAPTER01_DATASET_ID)
     expected_corpus_root = Path(dataset.external_relative_path)
@@ -1107,6 +1316,11 @@ def run_cord_v2_parquet_adapter_v1(
         runtime_python=runtime_python,
         request=request,
         work_root=resolved_work_root,
+    )
+    _validate_python_runtime_closure(
+        runtime_python,
+        external_runtime_root=resolved_runtime_root,
+        profile=profile,
     )
     candidates, file_observations, candidate_set_sha256 = _decode_worker_result(
         raw,
@@ -1278,6 +1492,7 @@ __all__ = [
     "CordAdapterRuntimeProfileV1",
     "CordV2ParquetAdapterExecutionError",
     "CordV2ParquetAdapterValidationError",
+    "inspect_cord_adapter_python_home_closure_v1",
     "load_cord_adapter_runtime_profile_v1",
     "run_cord_v2_parquet_adapter_v1",
     "validate_cord_v2_parquet_adapter_manifest_v1",

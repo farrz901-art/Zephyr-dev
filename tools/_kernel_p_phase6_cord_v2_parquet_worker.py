@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import stat
 import sys
@@ -18,8 +19,10 @@ _RUNTIME_SITE_PACKAGES: Final[Path] = (
 _PYTHON_VERSION: Final[str] = "3.12.6"
 _PYTHON_SHA256: Final[str] = "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238"
 _PYVENV_CONFIG_SHA256: Final[str] = (
-    "cffd426d88623a32c9e234a08db57f051cf11b062f5ea38e8c8b6603e07bf329"
+    "a326e33ef9f9744c24978c7081a73845eea483fb75669871c589092793f6a418"
 )
+_PYTHON_HOME_FILE_COUNT: Final[int] = 50
+_PYTHON_HOME_SHA256: Final[str] = "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7"
 _PYARROW_VERSION: Final[str] = "25.0.0"
 _PYARROW_RECORD_SHA256: Final[str] = (
     "ab1cc71e4314cb7f43570ad03e1792755fa44a08d575a7e24e2c3d2b52ec874c"
@@ -27,6 +30,9 @@ _PYARROW_RECORD_SHA256: Final[str] = (
 _DISTRIBUTION_INVENTORY_SHA256: Final[str] = (
     "0831239ff984d8230fcd2546ba0704759bb9d68b82fe0694f8809eda8f13619a"
 )
+_NETWORK_POLICY: Final[str] = "python_audit_and_local_filesystem_only_v1"
+_MAX_PYTHON_HOME_FILES: Final[int] = 1_000
+_MAX_PYTHON_HOME_BYTES: Final[int] = 500_000_000
 
 
 def _bootstrap_path_has_link_component(path: Path) -> bool:
@@ -48,11 +54,90 @@ def _bootstrap_sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _bootstrap_runtime_integrity() -> None:
+def _is_forbidden_network_or_device_path(path: Path) -> bool:
+    normalized = str(path).replace("/", "\\")
+    return normalized.startswith(("\\\\", "\\?\\", "\\.\\"))
+
+
+def _bootstrap_python_home_inventory(root: Path) -> tuple[int, str]:
+    if (
+        _is_forbidden_network_or_device_path(root)
+        or _bootstrap_path_has_link_component(root)
+        or not root.is_dir()
+    ):
+        raise RuntimeError("CORD adapter Python home is invalid")
+    entries: list[dict[str, object]] = []
+    seen: set[str] = set()
+    total_bytes = 0
+    for current_raw, directory_names, file_names in os.walk(root, followlinks=False):
+        current = Path(current_raw)
+        directory_names.sort(key=str.casefold)
+        file_names.sort(key=str.casefold)
+        for directory_name in directory_names:
+            directory = current / directory_name
+            if directory.is_symlink() or directory.is_junction():
+                raise RuntimeError("CORD adapter Python home contains a linked directory")
+        for file_name in file_names:
+            path = current / file_name
+            if path.is_symlink() or path.is_junction():
+                raise RuntimeError("CORD adapter Python home contains a linked file")
+            before = path.stat()
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise RuntimeError("CORD adapter Python home file is invalid")
+            relative_path = path.relative_to(root).as_posix()
+            parsed = PurePosixPath(relative_path)
+            folded = relative_path.casefold()
+            if (
+                not relative_path
+                or "\\" in relative_path
+                or parsed.is_absolute()
+                or any(part in {"", ".", ".."} for part in parsed.parts)
+                or folded in seen
+            ):
+                raise RuntimeError("CORD adapter Python home path is invalid")
+            seen.add(folded)
+            total_bytes += before.st_size
+            if len(entries) >= _MAX_PYTHON_HOME_FILES or total_bytes > _MAX_PYTHON_HOME_BYTES:
+                raise RuntimeError("CORD adapter Python home exceeds its bounds")
+            sha256 = _bootstrap_sha256_file(path)
+            after = path.stat()
+            if (
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+                before.st_ctime_ns,
+                before.st_nlink,
+            ) != (
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
+                after.st_ctime_ns,
+                after.st_nlink,
+            ):
+                raise RuntimeError("CORD adapter Python home changed during verification")
+            entries.append(
+                {
+                    "path": relative_path,
+                    "sha256": sha256,
+                    "size_bytes": before.st_size,
+                }
+            )
+    entries.sort(key=lambda item: cast("str", item["path"]).casefold())
+    digest = hashlib.sha256(
+        (
+            json.dumps(entries, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
+        ).encode()
+    ).hexdigest()
+    return len(entries), digest
+
+
+def _bootstrap_runtime_integrity() -> tuple[int, str]:
     if not sys.flags.isolated or not sys.flags.no_site or not sys.flags.dont_write_bytecode:
         raise RuntimeError("CORD adapter worker isolation flags are invalid")
+    if os.environ.get("ZEPHYR_NETWORK_POLICY") != _NETWORK_POLICY:
+        raise RuntimeError("CORD adapter network policy is invalid")
     python = Path(sys.executable)
-    if _bootstrap_path_has_link_component(python):
+    if _is_forbidden_network_or_device_path(python) or _bootstrap_path_has_link_component(python):
         raise RuntimeError("CORD adapter Python traverses a link")
     resolved_python = python.resolve(strict=True)
     if (
@@ -61,11 +146,54 @@ def _bootstrap_runtime_integrity() -> None:
     ):
         raise RuntimeError("CORD adapter Python identity drifted")
     pyvenv_config = resolved_python.parent.parent / "pyvenv.cfg"
+    pyvenv_stat = pyvenv_config.stat()
     if (
         _bootstrap_path_has_link_component(pyvenv_config)
+        or not stat.S_ISREG(pyvenv_stat.st_mode)
+        or pyvenv_stat.st_nlink != 1
         or _bootstrap_sha256_file(pyvenv_config.resolve(strict=True)) != _PYVENV_CONFIG_SHA256
     ):
         raise RuntimeError("CORD adapter pyvenv identity drifted")
+    try:
+        pyvenv_text = pyvenv_config.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise RuntimeError("CORD adapter pyvenv cannot be read") from exc
+    home_lines = tuple(
+        line.partition("=")[2].strip()
+        for line in pyvenv_text.splitlines()
+        if line.partition("=")[0].strip().casefold() == "home"
+    )
+    if len(home_lines) != 1:
+        raise RuntimeError("CORD adapter pyvenv home is invalid")
+    python_home = Path(home_lines[0])
+    expected_python_home = resolved_python.parent.parent / "python-home"
+    if (
+        not python_home.is_absolute()
+        or _is_forbidden_network_or_device_path(python_home)
+        or _bootstrap_path_has_link_component(python_home)
+        or python_home.resolve(strict=True) != expected_python_home.resolve(strict=True)
+        or Path(sys.base_prefix).resolve(strict=True) != expected_python_home.resolve(strict=True)
+    ):
+        raise RuntimeError("CORD adapter Python home drifted")
+    expected_sys_path = (
+        expected_python_home / "python312.zip",
+        expected_python_home / "DLLs",
+        expected_python_home / "Lib",
+        expected_python_home,
+    )
+    observed_sys_path = tuple(str(Path(item).resolve(strict=False)).casefold() for item in sys.path)
+    if observed_sys_path != tuple(
+        str(item.resolve(strict=False)).casefold() for item in expected_sys_path
+    ):
+        raise RuntimeError("CORD adapter Python search path drifted")
+    python_home_file_count, python_home_sha256 = _bootstrap_python_home_inventory(
+        expected_python_home.resolve(strict=True)
+    )
+    if (
+        python_home_file_count != _PYTHON_HOME_FILE_COUNT
+        or python_home_sha256 != _PYTHON_HOME_SHA256
+    ):
+        raise RuntimeError("CORD adapter Python home closure drifted")
 
     site_packages = _RUNTIME_SITE_PACKAGES
     if _bootstrap_path_has_link_component(site_packages):
@@ -138,10 +266,32 @@ def _bootstrap_runtime_integrity() -> None:
             actual_files.add(entry.relative_to(resolved_site_packages).as_posix().casefold())
     if actual_files != registered_files:
         raise RuntimeError("CORD adapter site-packages file closure drifted")
+    return python_home_file_count, python_home_sha256
+
+
+def _deny_network_audit(event: str, _arguments: tuple[object, ...]) -> None:
+    if event.startswith("socket."):
+        raise PermissionError("CORD adapter network access is forbidden")
+
+
+def _install_and_verify_network_audit_hook() -> None:
+    sys.addaudithook(_deny_network_audit)
+    import socket
+
+    candidate: socket.socket | None = None
+    try:
+        candidate = socket.socket()
+    except PermissionError:
+        return
+    finally:
+        if candidate is not None:
+            candidate.close()
+    raise RuntimeError("CORD adapter network audit hook is ineffective")
 
 
 try:
-    _bootstrap_runtime_integrity()
+    _OBSERVED_PYTHON_HOME_FILE_COUNT, _OBSERVED_PYTHON_HOME_SHA256 = _bootstrap_runtime_integrity()
+    _install_and_verify_network_audit_hook()
 except (OSError, RuntimeError, UnicodeError, ValueError):
     sys.stderr.write("cord_v2_adapter_runtime_rejected\n")
     raise SystemExit(2) from None
@@ -157,7 +307,7 @@ _RESULT_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_worker_result_v1"
 _ADAPTER_ID: Final[str] = "p6-q01-cord-v2-parquet-ocr-v1"
 _DATASET_ID: Final[str] = "cord-v2"
 _REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
-_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v1"
+_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v2"
 _MAX_REQUEST_BYTES: Final[int] = 64_000
 _MAX_FILES: Final[int] = 8
 _MAX_ROWS: Final[int] = 100_000
@@ -361,7 +511,13 @@ def _runtime_facts() -> dict[str, object]:
         ).hexdigest(),
         "distribution_integrity_verified": True,
         "isolated_mode": True,
+        "local_filesystem_only": True,
+        "network_audit_hook_installed": True,
+        "network_boundary": _NETWORK_POLICY,
         "pyarrow_version": pa.__version__,
+        "python_home_file_count": _OBSERVED_PYTHON_HOME_FILE_COUNT,
+        "python_home_integrity_verified": True,
+        "python_home_sha256": _OBSERVED_PYTHON_HOME_SHA256,
         "python_sha256": hashlib.sha256(python.read_bytes()).hexdigest(),
         "python_version": ".".join(str(item) for item in sys.version_info[:3]),
         "pyvenv_config_sha256": hashlib.sha256(pyvenv_config.read_bytes()).hexdigest(),
@@ -379,7 +535,13 @@ def _runtime_facts() -> dict[str, object]:
         "distribution_inventory_sha256": _DISTRIBUTION_INVENTORY_SHA256,
         "distribution_integrity_verified": True,
         "isolated_mode": True,
+        "local_filesystem_only": True,
+        "network_audit_hook_installed": True,
+        "network_boundary": _NETWORK_POLICY,
         "pyarrow_version": _PYARROW_VERSION,
+        "python_home_file_count": _PYTHON_HOME_FILE_COUNT,
+        "python_home_integrity_verified": True,
+        "python_home_sha256": _PYTHON_HOME_SHA256,
         "python_sha256": _PYTHON_SHA256,
         "python_version": _PYTHON_VERSION,
         "pyvenv_config_sha256": _PYVENV_CONFIG_SHA256,
@@ -518,6 +680,7 @@ def _parse_request(raw: bytes) -> dict[str, object]:
     corpus_root = Path(corpus_root_raw)
     if (
         not corpus_root.is_absolute()
+        or _is_forbidden_network_or_device_path(corpus_root)
         or _path_has_link_component(corpus_root)
         or not corpus_root.resolve(strict=True).is_dir()
     ):

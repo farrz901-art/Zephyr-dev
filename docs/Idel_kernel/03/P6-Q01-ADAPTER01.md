@@ -36,8 +36,10 @@ the observed ADAPTER01 development runs.
 
 `benchmarks/registry/kernel_p_phase6_cord_v2_adapter_runtime_profile.json` freezes:
 
-- profile `p6-q01-cord-v2-pyarrow25-py312-v1`;
-- CPython `3.12.6` and its executable and `pyvenv.cfg` SHA-256 identities;
+- profile `p6-q01-cord-v2-pyarrow25-py312-v2`;
+- CPython `3.12.6`, its executable, `pyvenv.cfg`, and a dedicated 50-file Python-home closure;
+- a deterministic `python312.zip`, Python DLLs, and extension DLLs whose complete single-link
+  inventory is sealed by SHA-256 and cannot fall back to the machine-wide standard library;
 - PyArrow `25.0.0`, its Windows CPython 3.12 wheel SHA-256, and installed `RECORD` SHA-256;
 - an exact one-distribution runtime inventory and full verification of every file listed by the
   wheel `RECORD`;
@@ -46,10 +48,12 @@ the observed ADAPTER01 development runs.
 - pre-import verification of the Python/pyvenv identities, the exact PyArrow `RECORD`, every
   registered distribution file, single-link ownership, and the complete site-packages file closure;
 - worker source path and SHA-256;
-- network-forbidden adapter execution.
+- local-filesystem-only input/runtime paths plus an installed and behaviorally self-tested Python
+  audit hook that denies Python `socket.*` events before PyArrow import.
 
 The environment lives in the external runtime plane. No workspace dependency declaration or
-`uv.lock` entry changed.
+`uv.lock` entry changed. This gate does not claim an OS-level network namespace or firewall; its
+network boundary is the locked Python worker and audit-hook surface.
 
 # Implementation
 
@@ -85,7 +89,7 @@ The external worker:
 
 # Authority Migration
 
-The OCR corpus authority registry advances to revision `2` and binds the implemented external
+The OCR corpus authority registry advances to revision `3` and binds the implemented external
 profile and worker. Its status remains
 `blocked_pending_slice_coverage_and_provider_evaluation`.
 
@@ -104,9 +108,10 @@ runs produced identical in-memory manifests.
 | Train rows | `800` |
 | Validation rows | `100` |
 | Candidate set SHA-256 | `83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1` |
-| Adapter manifest SHA-256 | `076898c1080e5cc6ac72836e0470fc45d356fa72fd80c8f1d5fa5d837ec24370` |
-| Runtime profile SHA-256 | `ddc3afdad06e49e2e185bb312afb3ee6b5853b30b4c122e75c89deb0ceaf3b3f` |
-| Worker source SHA-256 | `893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf` |
+| Adapter manifest SHA-256 | `8396f9d6ddfb119c1f8453c642b1fc4f0ed8acd60a15fbda9cf8223f2fc95aa3` |
+| Runtime profile SHA-256 | `754286e100dd149f37b2573ca336e5982fdeb816787c2e73618691fda9c5637e` |
+| Worker source SHA-256 | `31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648` |
+| Python-home closure | `50` files, `4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7` |
 | Calibration selection | `100` cases, `9094d4842be3915f882d1b7091845958cf20898e34b4688c64d3ae3747946fd8` |
 | Candidate selection | `100` cases, `0686e5cb96d468bb68a0bca75091f14a632926b2ed0aee13fe473965b9ad2a20` |
 | Test holdout accessed | `false` |
@@ -128,6 +133,10 @@ Focused tests prove:
 - hash-only public-safe evidence and selection-manifest validation;
 - a resealed, unselected candidate mutation is rejected by locked-worker reconstruction;
 - external dependencies are unavailable until the standard-library runtime bootstrap succeeds;
+- runtime-home and site-packages contamination are rejected before adapter import, and a clean
+  runtime recovers after the injected files are removed;
+- UNC/device input and runtime paths are rejected;
+- the socket-denial audit hook is installed and behaviorally self-tested on every worker start;
 - deterministic repeated control-plane output;
 - a real external train/validation double run with 900 candidates.
 
@@ -142,6 +151,26 @@ unregistered or multiply linked runtime files, disables bytecode caches, and mak
 validation reconstruct the complete evidence payload with the current locked worker. Historical
 runtime cache files were moved to the external quarantine plane; source corpus bytes were not
 modified.
+
+# HF02 Base-Runtime And Network-Boundary Repair
+
+Independent HF01 source review at `b9c7ac1706b3c25e77f6e881f09e106a4daf96be` found that the
+PyArrow closure was sealed but CPython could still resolve its standard library and DLLs from the
+machine-wide `E:\python` installation. It also found that the declared network policy rejected
+network client imports but did not behaviorally deny socket creation, and that runtime
+contamination coverage was primarily static.
+
+HF02 moves the worker to a dedicated external Python home, seals and verifies its complete
+single-link file inventory before and after worker execution, requires `pyvenv.cfg` and
+`sys.base_prefix` to resolve to that home, and rejects UNC/device roots. The worker installs a
+Python audit hook before external imports and proves the hook rejects socket creation on every
+launch. Real local-runtime tests now inject an unregistered Python-home file and an unregistered
+PyArrow file, prove rejection before adapter import, remove the probes, and prove recovery.
+
+The new canonical evidence is retained at
+`benchmarks/evidence/p6-q01-adapter01/hf02-development.json` in the external benchmark plane. It
+was rebuilt with the locked worker and matched byte-derived evidence. The source corpus and CORD
+test holdout were not modified or opened.
 
 # Acceptance Boundary
 

@@ -168,10 +168,10 @@
         "slice_ids"
       ],
       "runtime_dependency": "pyarrow",
-      "runtime_profile_id": "p6-q01-cord-v2-pyarrow25-py312-v1",
-      "runtime_profile_sha256": "ddc3afdad06e49e2e185bb312afb3ee6b5853b30b4c122e75c89deb0ceaf3b3f",
+      "runtime_profile_id": "p6-q01-cord-v2-pyarrow25-py312-v2",
+      "runtime_profile_sha256": "754286e100dd149f37b2573ca336e5982fdeb816787c2e73618691fda9c5637e",
       "source_truth_mutation_allowed": false,
-      "worker_source_sha256": "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
+      "worker_source_sha256": "31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648"
     }
   ],
   "gate_id": "Kernel-P-Phase6-P6-Q01-DATA01",
@@ -185,8 +185,8 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "2",
-  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v2",
+  "revision": "3",
+  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v3",
   "selectors": [
     {
       "algorithm": "sha256_rank_v1",

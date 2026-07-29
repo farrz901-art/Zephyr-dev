@@ -30,7 +30,7 @@ OcrGroundTruthAccess = Literal[
 OcrSelectionPurpose = Literal["development", "release_evaluation"]
 
 P6_Q01_DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-DATA01"
-P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v2"
+P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v3"
 P6_Q01_DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
     P6_Q01_DATA01_REPOSITORY_ROOT
@@ -852,7 +852,7 @@ def _parse_coverage(value: object) -> OcrCoverageV1:
 def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     if registry.schema_version != P6_Q01_DATA01_SCHEMA_VERSION:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority schema drifted")
-    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "2":
+    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "3":
         raise OcrCorpusAuthorityValidationError("OCR corpus authority gate identity drifted")
     if registry.authority_status != P6_Q01_DATA01_AUTHORITY_STATUS:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority status is not fail-closed")
@@ -953,11 +953,11 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
         or adapter.runtime_dependency != "pyarrow"
         or adapter.dependency_policy != "separate_locked_external_runtime_profile_required"
         or adapter.implementation_status != "implemented_external_profile_bound"
-        or adapter.runtime_profile_id != "p6-q01-cord-v2-pyarrow25-py312-v1"
+        or adapter.runtime_profile_id != "p6-q01-cord-v2-pyarrow25-py312-v2"
         or adapter.runtime_profile_sha256
-        != "ddc3afdad06e49e2e185bb312afb3ee6b5853b30b4c122e75c89deb0ceaf3b3f"
+        != "754286e100dd149f37b2573ca336e5982fdeb816787c2e73618691fda9c5637e"
         or adapter.worker_source_sha256
-        != "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
+        != "31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648"
         or adapter.repository_dependency_change_allowed
         or adapter.source_truth_mutation_allowed
         or adapter.required_output_fields

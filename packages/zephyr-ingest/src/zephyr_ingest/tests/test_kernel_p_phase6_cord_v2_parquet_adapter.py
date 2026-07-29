@@ -18,7 +18,9 @@ from zephyr_ingest.testing.kernel_p_phase6_cord_v2_parquet_adapter import (
     P6_Q01_ADAPTER01_PROFILE_PATH,
     P6_Q01_ADAPTER01_WORKER_PATH,
     CordAdapterRuntimeProfileV1,
+    CordV2ParquetAdapterExecutionError,
     CordV2ParquetAdapterValidationError,
+    inspect_cord_adapter_python_home_closure_v1,
     load_cord_adapter_runtime_profile_v1,
     run_cord_v2_parquet_adapter_v1,
     validate_cord_v2_parquet_adapter_manifest_v1,
@@ -180,6 +182,20 @@ def _patch_worker(
         runtime_python,
     )
 
+    def validate_runtime_closure(
+        _runtime_python: Path,
+        *,
+        external_runtime_root: Path,
+        profile: CordAdapterRuntimeProfileV1,
+    ) -> None:
+        del external_runtime_root, profile
+
+    monkeypatch.setattr(
+        adapter_module,
+        "_validate_python_runtime_closure",
+        validate_runtime_closure,
+    )
+
     def invoke(**kwargs: object) -> bytes:
         request = dict(cast("dict[str, object]", kwargs["request"]))
         captured.append(request)
@@ -193,13 +209,17 @@ def test_closed_runtime_profile_and_authority_migration_are_bound() -> None:
     profile = load_cord_adapter_runtime_profile_v1()
     assert profile.profile_id == P6_Q01_ADAPTER01_PROFILE_ID
     assert profile.python_version == "3.12.6"
+    assert profile.python_home_file_count == 50
+    assert profile.python_home_sha256 == (
+        "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7"
+    )
     assert profile.pyarrow_version == "25.0.0"
     assert profile.distribution_inventory[0].name == "pyarrow"
     assert profile.worker_source_ref == ("tools/_kernel_p_phase6_cord_v2_parquet_worker.py")
 
     registry = load_ocr_corpus_authority_registry_v1()
     adapter = registry.external_adapter_decisions[0]
-    assert registry.revision == "2"
+    assert registry.revision == "3"
     assert registry.authority_status == P6_Q01_DATA01_AUTHORITY_STATUS
     assert adapter.implementation_status == "implemented_external_profile_bound"
     assert adapter.runtime_profile_id == profile.profile_id
@@ -233,27 +253,71 @@ def test_worker_source_has_no_network_client_surface() -> None:
             imported.update(alias.name.split(".", maxsplit=1)[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module is not None:
             imported.add(node.module.split(".", maxsplit=1)[0])
-    assert imported.isdisjoint(
+    assert "socket" in imported
+    assert (imported - {"socket"}).isdisjoint(
         {
             "aiohttp",
             "boto3",
             "http",
             "httpx",
             "requests",
-            "socket",
             "urllib",
         }
     )
-    assert worker_source.index("_bootstrap_runtime_integrity()") < worker_source.index(
-        "sys.path.insert"
-    )
-    assert "\ntry:\n    _bootstrap_runtime_integrity()\nexcept " in worker_source
+    bootstrap_call = worker_source.index("_OBSERVED_PYTHON_HOME_FILE_COUNT")
+    audit_call = worker_source.index("_install_and_verify_network_audit_hook()", bootstrap_call)
+    assert bootstrap_call < audit_call < worker_source.index("sys.path.insert")
     assert worker_source.index("sys.path.insert") < worker_source.index("import pyarrow as pa")
     assert "actual_files != registered_files" in worker_source
     assert "target_stat.st_nlink != 1" in worker_source
     assert "current.is_symlink() or current.is_junction()" in worker_source
+    assert 'event.startswith("socket.")' in worker_source
+    assert "_bootstrap_python_home_inventory" in worker_source
+    assert "_is_forbidden_network_or_device_path(corpus_root)" in worker_source
     profile = json.loads(P6_Q01_ADAPTER01_PROFILE_PATH.read_text(encoding="utf-8"))
     assert profile["python_invocation_flags"] == ["-I", "-S", "-B"]
+    assert profile["network_policy"] == "python_audit_and_local_filesystem_only_v1"
+    assert profile["python_home_integrity_policy"] == ("complete_single_link_file_closure_v1")
+
+
+def test_python_home_inventory_and_local_path_boundary_are_behavioral(
+    tmp_path: Path,
+) -> None:
+    python_home = tmp_path / "python-home"
+    dlls = python_home / "DLLs"
+    dlls.mkdir(parents=True)
+    executable = python_home / "python312.dll"
+    executable.write_bytes(b"python-runtime")
+    (dlls / "_hashlib.pyd").write_bytes(b"hashlib-runtime")
+
+    first = inspect_cord_adapter_python_home_closure_v1(python_home)
+    second = inspect_cord_adapter_python_home_closure_v1(python_home)
+    assert first == second
+    assert first[0] == 2
+
+    added = python_home / "unregistered.py"
+    added.write_text("raise RuntimeError\n", encoding="utf-8")
+    assert inspect_cord_adapter_python_home_closure_v1(python_home) != first
+    added.unlink()
+
+    hardlink = python_home / "python312-copy.dll"
+    try:
+        os.link(executable, hardlink)
+    except OSError as exc:
+        pytest.skip(f"hardlink creation is unavailable: {exc}")
+    try:
+        with pytest.raises(
+            CordV2ParquetAdapterValidationError,
+            match="single-link",
+        ):
+            inspect_cord_adapter_python_home_closure_v1(python_home)
+    finally:
+        hardlink.unlink()
+
+    with pytest.raises(CordV2ParquetAdapterValidationError, match="Python home is invalid"):
+        inspect_cord_adapter_python_home_closure_v1(Path(r"\\server\share\cord"))
+    with pytest.raises(CordV2ParquetAdapterValidationError, match="Python home is invalid"):
+        inspect_cord_adapter_python_home_closure_v1(Path(r"\\?\E:\Zephyr_Runtime"))
 
 
 def test_development_adapter_excludes_test_and_emits_hash_only_manifest(
@@ -488,3 +552,63 @@ def test_real_external_cord_development_adapter_repeats_deterministically(
     assert first == second
     assert first["candidate_count"] == 900
     assert first["test_holdout_accessed"] is False
+
+
+@pytest.mark.auth_local_real
+def test_real_external_runtime_contamination_fails_before_adapter_import(
+    tmp_path: Path,
+) -> None:
+    corpus_root_raw = os.environ.get("ZEPHYR_P6_Q01_CORD_CORPUS_ROOT")
+    runtime_root_raw = os.environ.get("ZEPHYR_P6_Q01_ADAPTER_RUNTIME_ROOT")
+    if corpus_root_raw is None or runtime_root_raw is None:
+        pytest.skip("real CORD adapter proof requires explicit external runtime opt-in")
+    profile = load_cord_adapter_runtime_profile_v1()
+    runtime_root = Path(runtime_root_raw)
+    runtime_python = runtime_root / profile.runtime_python_relative_path
+    python_home = runtime_root / profile.python_home_relative_path
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+
+    home_probe = python_home / "zephyr_hf02_unregistered_probe.py"
+    if home_probe.exists():
+        pytest.fail(f"unexpected existing runtime probe: {home_probe}")
+    home_probe.write_text("raise RuntimeError('must not execute')\n", encoding="utf-8")
+    try:
+        with pytest.raises(
+            CordV2ParquetAdapterValidationError,
+            match="Python home closure drifted",
+        ):
+            run_cord_v2_parquet_adapter_v1(
+                corpus_root=Path(corpus_root_raw),
+                external_runtime_root=runtime_root,
+                work_root=work_root,
+            )
+    finally:
+        home_probe.unlink(missing_ok=True)
+
+    site_packages = runtime_python.parent.parent / "Lib" / "site-packages"
+    package_probe = site_packages / "zephyr_hf02_unregistered_probe.py"
+    if package_probe.exists():
+        pytest.fail(f"unexpected existing package probe: {package_probe}")
+    package_probe.write_text("raise RuntimeError('must not execute')\n", encoding="utf-8")
+    try:
+        with pytest.raises(
+            CordV2ParquetAdapterExecutionError,
+            match="worker rejected",
+        ):
+            run_cord_v2_parquet_adapter_v1(
+                corpus_root=Path(corpus_root_raw),
+                external_runtime_root=runtime_root,
+                work_root=work_root,
+            )
+    finally:
+        package_probe.unlink(missing_ok=True)
+
+    recovered = run_cord_v2_parquet_adapter_v1(
+        corpus_root=Path(corpus_root_raw),
+        external_runtime_root=runtime_root,
+        work_root=work_root,
+        calibration_limit=1,
+        candidate_limit=1,
+    )
+    assert recovered["candidate_count"] == 900
