@@ -4,6 +4,7 @@ import hashlib
 import importlib.metadata
 import json
 import re
+import stat
 import sys
 from base64 import urlsafe_b64encode
 from collections.abc import Mapping
@@ -14,20 +15,6 @@ from typing import Final, cast
 _RUNTIME_SITE_PACKAGES: Final[Path] = (
     Path(sys.executable).resolve().parent.parent / "Lib" / "site-packages"
 )
-if not sys.flags.isolated or not sys.flags.no_site:
-    raise RuntimeError("CORD adapter worker requires isolated no-site invocation")
-sys.path.insert(0, str(_RUNTIME_SITE_PACKAGES))
-
-# The locked external runtime is added only after isolated-mode validation.
-import pyarrow as pa  # noqa: E402
-import pyarrow.parquet as pq  # noqa: E402
-
-_REQUEST_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_request_v1"
-_RESULT_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_worker_result_v1"
-_ADAPTER_ID: Final[str] = "p6-q01-cord-v2-parquet-ocr-v1"
-_DATASET_ID: Final[str] = "cord-v2"
-_REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
-_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v1"
 _PYTHON_VERSION: Final[str] = "3.12.6"
 _PYTHON_SHA256: Final[str] = "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238"
 _PYVENV_CONFIG_SHA256: Final[str] = (
@@ -40,6 +27,137 @@ _PYARROW_RECORD_SHA256: Final[str] = (
 _DISTRIBUTION_INVENTORY_SHA256: Final[str] = (
     "0831239ff984d8230fcd2546ba0704759bb9d68b82fe0694f8809eda8f13619a"
 )
+
+
+def _bootstrap_path_has_link_component(path: Path) -> bool:
+    current = path
+    while True:
+        if current.is_symlink() or current.is_junction():
+            return True
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+
+
+def _bootstrap_sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _bootstrap_runtime_integrity() -> None:
+    if not sys.flags.isolated or not sys.flags.no_site or not sys.flags.dont_write_bytecode:
+        raise RuntimeError("CORD adapter worker isolation flags are invalid")
+    python = Path(sys.executable)
+    if _bootstrap_path_has_link_component(python):
+        raise RuntimeError("CORD adapter Python traverses a link")
+    resolved_python = python.resolve(strict=True)
+    if (
+        ".".join(str(item) for item in sys.version_info[:3]) != _PYTHON_VERSION
+        or _bootstrap_sha256_file(resolved_python) != _PYTHON_SHA256
+    ):
+        raise RuntimeError("CORD adapter Python identity drifted")
+    pyvenv_config = resolved_python.parent.parent / "pyvenv.cfg"
+    if (
+        _bootstrap_path_has_link_component(pyvenv_config)
+        or _bootstrap_sha256_file(pyvenv_config.resolve(strict=True)) != _PYVENV_CONFIG_SHA256
+    ):
+        raise RuntimeError("CORD adapter pyvenv identity drifted")
+
+    site_packages = _RUNTIME_SITE_PACKAGES
+    if _bootstrap_path_has_link_component(site_packages):
+        raise RuntimeError("CORD adapter site-packages traverses a link")
+    resolved_site_packages = site_packages.resolve(strict=True)
+    if not resolved_site_packages.is_dir():
+        raise RuntimeError("CORD adapter site-packages is invalid")
+    records = tuple(resolved_site_packages.glob("pyarrow-*.dist-info/RECORD"))
+    if len(records) != 1:
+        raise RuntimeError("CORD adapter PyArrow RECORD inventory drifted")
+    record = records[0]
+    if _bootstrap_sha256_file(record) != _PYARROW_RECORD_SHA256:
+        raise RuntimeError("CORD adapter PyArrow RECORD identity drifted")
+
+    with record.open("r", encoding="utf-8", newline="") as stream:
+        rows = tuple(csv_reader(stream))
+    if not 1 <= len(rows) <= 10_000:
+        raise RuntimeError("CORD adapter PyArrow RECORD row count is invalid")
+    registered_files: set[str] = set()
+    for row in rows:
+        if len(row) != 3:
+            raise RuntimeError("CORD adapter PyArrow RECORD row is invalid")
+        relative_path, hash_spec, size_spec = row
+        parsed = PurePosixPath(relative_path)
+        if (
+            not relative_path
+            or "\\" in relative_path
+            or parsed.is_absolute()
+            or any(part in {"", ".", ".."} for part in parsed.parts)
+            or relative_path.casefold() in registered_files
+        ):
+            raise RuntimeError("CORD adapter PyArrow RECORD path is invalid")
+        registered_files.add(relative_path.casefold())
+        unresolved = resolved_site_packages / relative_path
+        if _bootstrap_path_has_link_component(unresolved):
+            raise RuntimeError("CORD adapter distribution path traverses a link")
+        target = unresolved.resolve(strict=True)
+        target_stat = target.stat()
+        if (
+            not target.is_relative_to(resolved_site_packages)
+            or not stat.S_ISREG(target_stat.st_mode)
+            or target_stat.st_nlink != 1
+        ):
+            raise RuntimeError("CORD adapter distribution file is invalid")
+        if target == record:
+            if hash_spec or size_spec:
+                raise RuntimeError("CORD adapter RECORD self-entry is invalid")
+            continue
+        if not hash_spec.startswith("sha256=") or not size_spec.isascii():
+            raise RuntimeError("CORD adapter distribution integrity field is invalid")
+        expected_size = int(size_spec)
+        if expected_size < 0 or target_stat.st_size != expected_size:
+            raise RuntimeError("CORD adapter distribution file size drifted")
+        digest = hashlib.sha256()
+        with target.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+        observed = urlsafe_b64encode(digest.digest()).rstrip(b"=").decode("ascii")
+        if hash_spec != f"sha256={observed}":
+            raise RuntimeError("CORD adapter distribution file hash drifted")
+
+    actual_files: set[str] = set()
+    for entry in resolved_site_packages.rglob("*"):
+        if entry.is_symlink() or entry.is_junction():
+            raise RuntimeError("CORD adapter site-packages contains a link")
+        if entry.is_file():
+            entry_stat = entry.stat()
+            if not stat.S_ISREG(entry_stat.st_mode) or entry_stat.st_nlink != 1:
+                raise RuntimeError("CORD adapter site-packages file is invalid")
+            actual_files.add(entry.relative_to(resolved_site_packages).as_posix().casefold())
+    if actual_files != registered_files:
+        raise RuntimeError("CORD adapter site-packages file closure drifted")
+
+
+try:
+    _bootstrap_runtime_integrity()
+except (OSError, RuntimeError, UnicodeError, ValueError):
+    sys.stderr.write("cord_v2_adapter_runtime_rejected\n")
+    raise SystemExit(2) from None
+
+sys.path.insert(0, str(_RUNTIME_SITE_PACKAGES))
+
+# External code is importable only after the standard-library bootstrap closes its file inventory.
+import pyarrow as pa  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+
+_REQUEST_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_request_v1"
+_RESULT_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_worker_result_v1"
+_ADAPTER_ID: Final[str] = "p6-q01-cord-v2-parquet-ocr-v1"
+_DATASET_ID: Final[str] = "cord-v2"
+_REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
+_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v1"
 _MAX_REQUEST_BYTES: Final[int] = 64_000
 _MAX_FILES: Final[int] = 8
 _MAX_ROWS: Final[int] = 100_000
@@ -144,7 +262,7 @@ def _sha256_file(stream: object) -> str:
 def _path_has_link_component(path: Path) -> bool:
     current = path
     while True:
-        if current.is_symlink():
+        if current.is_symlink() or current.is_junction():
             return True
         parent = current.parent
         if parent == current:
@@ -236,6 +354,7 @@ def _runtime_facts() -> dict[str, object]:
         )
     inventory.sort(key=lambda item: item["name"])
     facts: dict[str, object] = {
+        "bytecode_disabled": True,
         "distribution_inventory": inventory,
         "distribution_inventory_sha256": hashlib.sha256(
             _canonical_json_bytes(inventory)
@@ -249,6 +368,7 @@ def _runtime_facts() -> dict[str, object]:
         "site_import_disabled": True,
     }
     expected: dict[str, object] = {
+        "bytecode_disabled": True,
         "distribution_inventory": [
             {
                 "name": "pyarrow",

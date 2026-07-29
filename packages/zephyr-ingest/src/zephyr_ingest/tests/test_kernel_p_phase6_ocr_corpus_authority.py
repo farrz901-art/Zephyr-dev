@@ -107,11 +107,11 @@ def test_registry_binds_cord_roles_and_external_parquet_decision() -> None:
     assert adapter.runtime_profile_id == "p6-q01-cord-v2-pyarrow25-py312-v1"
     assert (
         adapter.runtime_profile_sha256
-        == "4b54d2db43cb6c9caa5b8fd4f4cb93f4106f663c76759b51a89ed56d77583253"
+        == "ddc3afdad06e49e2e185bb312afb3ee6b5853b30b4c122e75c89deb0ceaf3b3f"
     )
     assert (
         adapter.worker_source_sha256
-        == "68f66110805c203e36b19467d0d4238b52e147755572a943735bd0f570899931"
+        == "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
     )
     assert adapter.repository_dependency_change_allowed is False
     assert adapter.source_truth_mutation_allowed is False

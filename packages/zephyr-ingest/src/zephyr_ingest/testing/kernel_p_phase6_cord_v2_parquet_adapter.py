@@ -56,7 +56,7 @@ P6_Q01_ADAPTER01_WORKER_PATH: Final[Path] = (
 P6_Q01_ADAPTER01_DATASET_ID: Final[str] = "cord-v2"
 P6_Q01_ADAPTER01_REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
 P6_Q01_ADAPTER01_WORKER_SHA256: Final[str] = (
-    "68f66110805c203e36b19467d0d4238b52e147755572a943735bd0f570899931"
+    "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
 )
 
 _EXPECTED_RUNTIME_PYTHON_RELATIVE_PATH: Final[str] = (
@@ -130,6 +130,7 @@ class CordAdapterRuntimeProfileV1:
 
     def runtime_facts(self) -> dict[str, object]:
         return {
+            "bytecode_disabled": True,
             "distribution_inventory": [
                 {
                     "name": item.name,
@@ -241,7 +242,7 @@ def _safe_ref(value: object, *, label: str) -> str:
 def _path_has_link_component(path: Path) -> bool:
     current = path
     while True:
-        if current.is_symlink():
+        if current.is_symlink() or current.is_junction():
             return True
         parent = current.parent
         if parent == current:
@@ -304,7 +305,7 @@ def load_cord_adapter_runtime_profile_v1(
         or payload["profile_id"] != P6_Q01_ADAPTER01_PROFILE_ID
         or payload["network_policy"] != "forbidden_during_adapter_execution"
         or payload["distribution_integrity_policy"] != "wheel_record_full_file_verification_v1"
-        or payload["python_invocation_flags"] != ["-I", "-S"]
+        or payload["python_invocation_flags"] != ["-I", "-S", "-B"]
     ):
         raise CordV2ParquetAdapterValidationError("CORD adapter profile identity drifted")
     wheel = payload["dependency_wheel"]
@@ -590,6 +591,7 @@ def _worker_environment(work_root: Path, *, runtime_python: Path) -> dict[str, s
         "NO_PROXY": "*",
         "PATH": str(runtime_python.parent),
         "PYTHONHASHSEED": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
         "PYTHONUTF8": "1",
         "TEMP": str(work_root),
@@ -618,6 +620,7 @@ def _invoke_worker(
                 str(runtime_python),
                 "-I",
                 "-S",
+                "-B",
                 str(P6_Q01_ADAPTER01_WORKER_PATH),
             ),
             cwd=P6_Q01_ADAPTER01_REPOSITORY_ROOT,
@@ -846,7 +849,7 @@ def _decode_worker_result(
     return candidates, normalized_observations, candidate_set_sha256
 
 
-def validate_cord_v2_parquet_adapter_manifest_v1(
+def _validate_cord_v2_parquet_adapter_manifest_structure_v1(
     payload: Mapping[str, object],
     *,
     corpus_root: Path,
@@ -1180,10 +1183,49 @@ def run_cord_v2_parquet_adapter_v1(
     manifest["adapter_manifest_sha256"] = hashlib.sha256(
         _canonical_json_bytes(manifest)
     ).hexdigest()
-    return validate_cord_v2_parquet_adapter_manifest_v1(
+    return _validate_cord_v2_parquet_adapter_manifest_structure_v1(
         manifest,
         corpus_root=resolved_corpus_root,
     )
+
+
+def validate_cord_v2_parquet_adapter_manifest_v1(
+    payload: Mapping[str, object],
+    *,
+    corpus_root: Path,
+    external_runtime_root: Path,
+    work_root: Path,
+) -> dict[str, object]:
+    """Rebuild and compare persisted evidence using the current locked worker."""
+    manifest = _validate_cord_v2_parquet_adapter_manifest_structure_v1(
+        payload,
+        corpus_root=corpus_root,
+    )
+    selections = cast("list[dict[str, object]]", manifest["selection_manifests"])
+    calibration_limit = _integer(
+        selections[0]["case_count"],
+        label="calibration selection case_count",
+        minimum=1,
+        maximum=_MAX_CASES,
+    )
+    candidate_limit = _integer(
+        selections[1]["case_count"],
+        label="candidate selection case_count",
+        minimum=1,
+        maximum=_MAX_CASES,
+    )
+    rebuilt = run_cord_v2_parquet_adapter_v1(
+        corpus_root=corpus_root,
+        external_runtime_root=external_runtime_root,
+        work_root=work_root,
+        calibration_limit=calibration_limit,
+        candidate_limit=candidate_limit,
+    )
+    if rebuilt != manifest:
+        raise CordV2ParquetAdapterValidationError(
+            "persisted adapter manifest does not match locked worker reconstruction"
+        )
+    return manifest
 
 
 def write_cord_v2_parquet_adapter_manifest_v1(

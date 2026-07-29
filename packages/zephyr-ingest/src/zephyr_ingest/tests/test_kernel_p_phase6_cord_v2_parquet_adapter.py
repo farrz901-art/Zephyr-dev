@@ -225,7 +225,8 @@ def test_profile_rejects_dependency_or_worker_tampering(tmp_path: Path) -> None:
 
 
 def test_worker_source_has_no_network_client_surface() -> None:
-    tree = ast.parse(P6_Q01_ADAPTER01_WORKER_PATH.read_text(encoding="utf-8"))
+    worker_source = P6_Q01_ADAPTER01_WORKER_PATH.read_text(encoding="utf-8")
+    tree = ast.parse(worker_source)
     imported: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -243,6 +244,16 @@ def test_worker_source_has_no_network_client_surface() -> None:
             "urllib",
         }
     )
+    assert worker_source.index("_bootstrap_runtime_integrity()") < worker_source.index(
+        "sys.path.insert"
+    )
+    assert "\ntry:\n    _bootstrap_runtime_integrity()\nexcept " in worker_source
+    assert worker_source.index("sys.path.insert") < worker_source.index("import pyarrow as pa")
+    assert "actual_files != registered_files" in worker_source
+    assert "target_stat.st_nlink != 1" in worker_source
+    assert "current.is_symlink() or current.is_junction()" in worker_source
+    profile = json.loads(P6_Q01_ADAPTER01_PROFILE_PATH.read_text(encoding="utf-8"))
+    assert profile["python_invocation_flags"] == ["-I", "-S", "-B"]
 
 
 def test_development_adapter_excludes_test_and_emits_hash_only_manifest(
@@ -276,6 +287,8 @@ def test_development_adapter_excludes_test_and_emits_hash_only_manifest(
         validate_cord_v2_parquet_adapter_manifest_v1(
             manifest,
             corpus_root=corpus_root,
+            external_runtime_root=tmp_path,
+            work_root=work_root,
         )
         == manifest
     )
@@ -403,6 +416,50 @@ def test_persisted_adapter_manifest_tampering_fails_closed(
         validate_cord_v2_parquet_adapter_manifest_v1(
             manifest,
             corpus_root=corpus_root,
+            external_runtime_root=tmp_path,
+            work_root=work_root,
+        )
+
+
+def test_persisted_resealed_candidate_tampering_fails_worker_reconstruction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus_root, work_root = _write_control_manifests(tmp_path)
+    captured: list[dict[str, object]] = []
+    _patch_worker(monkeypatch, captured)
+    manifest = run_cord_v2_parquet_adapter_v1(
+        corpus_root=corpus_root,
+        external_runtime_root=tmp_path,
+        work_root=work_root,
+        calibration_limit=1,
+        candidate_limit=1,
+    )
+    selections = cast("list[dict[str, object]]", manifest["selection_manifests"])
+    selected_refs = {
+        cast("str", case["source_case_ref"])
+        for selection in selections
+        for case in cast("list[dict[str, object]]", selection["cases"])
+    }
+    candidates = cast("list[dict[str, object]]", manifest["candidates"])
+    candidate = next(
+        item for item in candidates if cast("str", item["source_case_ref"]) not in selected_refs
+    )
+    candidate["input_sha256"] = "0" * 64
+    manifest["candidate_set_sha256"] = hashlib.sha256(_canonical_bytes(candidates)).hexdigest()
+    unsigned = dict(manifest)
+    del unsigned["adapter_manifest_sha256"]
+    manifest["adapter_manifest_sha256"] = hashlib.sha256(_canonical_bytes(unsigned)).hexdigest()
+
+    with pytest.raises(
+        CordV2ParquetAdapterValidationError,
+        match="locked worker reconstruction",
+    ):
+        validate_cord_v2_parquet_adapter_manifest_v1(
+            manifest,
+            corpus_root=corpus_root,
+            external_runtime_root=tmp_path,
+            work_root=work_root,
         )
 
 

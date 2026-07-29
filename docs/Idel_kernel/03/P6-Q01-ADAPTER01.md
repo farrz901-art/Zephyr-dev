@@ -41,7 +41,10 @@ the observed ADAPTER01 development runs.
 - PyArrow `25.0.0`, its Windows CPython 3.12 wheel SHA-256, and installed `RECORD` SHA-256;
 - an exact one-distribution runtime inventory and full verification of every file listed by the
   wheel `RECORD`;
-- isolated `python -I -S` invocation so ambient site customization is not loaded;
+- isolated `python -I -S -B` invocation so ambient site customization and bytecode caches are not
+  loaded or created;
+- pre-import verification of the Python/pyvenv identities, the exact PyArrow `RECORD`, every
+  registered distribution file, single-link ownership, and the complete site-packages file closure;
 - worker source path and SHA-256;
 - network-forbidden adapter execution.
 
@@ -64,9 +67,9 @@ The repository control plane:
   ordering, and candidate-set SHA-256;
 - routes train candidates to calibration and validation candidates to candidate selection;
 - emits a deterministic hash-only adapter manifest;
-- revalidates persisted manifests against the current runtime profile, authority/DATA01 bytes,
-  external control manifests, file-local row inventory, candidate hashes, nested selection
-  manifests, and the top-level content seal.
+- revalidates persisted manifests structurally and then reruns the current locked worker against the
+  bound Parquet bytes; the complete reconstructed manifest must match before persisted evidence is
+  accepted.
 
 The external worker:
 
@@ -101,7 +104,9 @@ runs produced identical in-memory manifests.
 | Train rows | `800` |
 | Validation rows | `100` |
 | Candidate set SHA-256 | `83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1` |
-| Adapter manifest SHA-256 | `8e4cae28d075d1ebb156de773ddc54724d8fa4e5b51451bd4ee9f6a18922ca86` |
+| Adapter manifest SHA-256 | `076898c1080e5cc6ac72836e0470fc45d356fa72fd80c8f1d5fa5d837ec24370` |
+| Runtime profile SHA-256 | `ddc3afdad06e49e2e185bb312afb3ee6b5853b30b4c122e75c89deb0ceaf3b3f` |
+| Worker source SHA-256 | `893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf` |
 | Calibration selection | `100` cases, `9094d4842be3915f882d1b7091845958cf20898e34b4688c64d3ae3747946fd8` |
 | Candidate selection | `100` cases, `0686e5cb96d468bb68a0bca75091f14a632926b2ed0aee13fe473965b9ad2a20` |
 | Test holdout accessed | `false` |
@@ -121,8 +126,22 @@ Focused tests prove:
 - development requests exclude the test split and reject holdout authorization;
 - holdout operation is unconditionally unavailable in ADAPTER01;
 - hash-only public-safe evidence and selection-manifest validation;
+- a resealed, unselected candidate mutation is rejected by locked-worker reconstruction;
+- external dependencies are unavailable until the standard-library runtime bootstrap succeeds;
 - deterministic repeated control-plane output;
 - a real external train/validation double run with 900 candidates.
+
+# HF01 Trust-Boundary Repair
+
+Independent source review at `c101fc861271f16504eb8434de250363692df6e8` found that the external
+PyArrow package was imported before its `RECORD` verification and that a persisted manifest could
+be changed and self-resealed without returning to the Parquet source.
+
+HF01 moves runtime verification ahead of `sys.path` injection and external imports, rejects
+unregistered or multiply linked runtime files, disables bytecode caches, and makes persisted
+validation reconstruct the complete evidence payload with the current locked worker. Historical
+runtime cache files were moved to the external quarantine plane; source corpus bytes were not
+modified.
 
 # Acceptance Boundary
 

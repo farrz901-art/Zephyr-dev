@@ -19,7 +19,8 @@
   "python_sha256": "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238",
   "python_invocation_flags": [
     "-I",
-    "-S"
+    "-S",
+    "-B"
   ],
   "python_version": "3.12.6",
   "pyvenv_config_sha256": "cffd426d88623a32c9e234a08db57f051cf11b062f5ea38e8c8b6603e07bf329",
@@ -27,5 +28,5 @@
   "runtime_python_relative_path": "benchmark/p6-q01-cord-v2-parquet-v1/py312-pyarrow25.0.0/Scripts/python.exe",
   "schema_version": "kernel_p_phase6_cord_v2_adapter_runtime_profile_v1",
   "worker_source_ref": "tools/_kernel_p_phase6_cord_v2_parquet_worker.py",
-  "worker_source_sha256": "68f66110805c203e36b19467d0d4238b52e147755572a943735bd0f570899931"
+  "worker_source_sha256": "893f17080f270eff421833039609c90dc13a7b17a1e6e853148b8bd1ef34dcaf"
 }
