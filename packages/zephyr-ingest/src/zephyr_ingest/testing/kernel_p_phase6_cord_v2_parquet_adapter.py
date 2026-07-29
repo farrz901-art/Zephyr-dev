@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -9,10 +10,12 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import IO, Final, Literal, cast
+from types import TracebackType
+from typing import IO, Callable, Final, Literal, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DATA01_DEFAULT_REGISTRY_PATH,
@@ -36,8 +39,8 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 CordAdapterOperation = Literal["development_inventory", "release_holdout_inventory"]
 
 P6_Q01_ADAPTER01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-ADAPTER01"
-P6_Q01_ADAPTER01_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v2"
-P6_Q01_ADAPTER01_PROFILE_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_runtime_profile_v2"
+P6_Q01_ADAPTER01_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v3"
+P6_Q01_ADAPTER01_PROFILE_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_runtime_profile_v3"
 P6_Q01_ADAPTER01_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_manifest_v1"
 P6_Q01_ADAPTER01_REQUEST_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_request_v1"
 P6_Q01_ADAPTER01_WORKER_RESULT_SCHEMA: Final[str] = (
@@ -56,7 +59,7 @@ P6_Q01_ADAPTER01_WORKER_PATH: Final[Path] = (
 P6_Q01_ADAPTER01_DATASET_ID: Final[str] = "cord-v2"
 P6_Q01_ADAPTER01_REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
 P6_Q01_ADAPTER01_WORKER_SHA256: Final[str] = (
-    "31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648"
+    "7fa3585f1b7defeddab90561388a667fbab3af2e22b5e68699fa8c1452bfec0c"
 )
 
 _EXPECTED_RUNTIME_PYTHON_RELATIVE_PATH: Final[str] = (
@@ -72,12 +75,21 @@ _EXPECTED_PYTHON_SHA256: Final[str] = (
 _EXPECTED_PYVENV_CONFIG_SHA256: Final[str] = (
     "a326e33ef9f9744c24978c7081a73845eea483fb75669871c589092793f6a418"
 )
+_EXPECTED_RUNTIME_BUNDLE_FILE_COUNT: Final[int] = 827
+_EXPECTED_RUNTIME_BUNDLE_SHA256: Final[str] = (
+    "cb262c0d94036465acd831cc7ccd2dde67913106978d8474676534ecba720007"
+)
 _EXPECTED_PYTHON_HOME_FILE_COUNT: Final[int] = 50
 _EXPECTED_PYTHON_HOME_SHA256: Final[str] = (
     "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7"
 )
-_PYTHON_HOME_INTEGRITY_POLICY: Final[str] = "complete_single_link_file_closure_v1"
-_NETWORK_POLICY: Final[str] = "python_audit_and_local_filesystem_only_v1"
+_PYTHON_HOME_INTEGRITY_POLICY: Final[str] = (
+    "complete_single_link_file_closure_with_parent_read_lease_v1"
+)
+_RUNTIME_BUNDLE_INTEGRITY_POLICY: Final[str] = (
+    "complete_single_link_content_closure_with_parent_read_lease_v1"
+)
+_NETWORK_POLICY: Final[str] = "python_audit_and_fixed_local_volume_only_v2"
 _EXPECTED_PYARROW_VERSION: Final[str] = "25.0.0"
 _EXPECTED_PYARROW_RECORD_SHA256: Final[str] = (
     "ab1cc71e4314cb7f43570ad03e1792755fa44a08d575a7e24e2c3d2b52ec874c"
@@ -92,10 +104,16 @@ _EXPECTED_WHEEL_SHA256: Final[str] = (
 _MAX_CONTROL_BYTES: Final[int] = 1_000_000
 _MAX_PYTHON_HOME_FILES: Final[int] = 1_000
 _MAX_PYTHON_HOME_BYTES: Final[int] = 500_000_000
+_MAX_RUNTIME_LEASE_FILES: Final[int] = 10_000
 _MAX_WORKER_OUTPUT_BYTES: Final[int] = 4_000_000
 _MAX_WORKER_STDERR_BYTES: Final[int] = 16_384
 _MAX_CASES: Final[int] = 100_000
 _WORKER_TIMEOUT_SECONDS: Final[float] = 1_800.0
+_WINDOWS_DRIVE_FIXED: Final[int] = 3
+_WINDOWS_GENERIC_READ: Final[int] = 0x80000000
+_WINDOWS_FILE_SHARE_READ: Final[int] = 0x00000001
+_WINDOWS_OPEN_EXISTING: Final[int] = 3
+_WINDOWS_INVALID_HANDLE_VALUE: Final[int | None] = ctypes.c_void_p(-1).value
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _GIT_OBJECT_RE: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
@@ -118,6 +136,55 @@ class CordV2ParquetAdapterExecutionError(RuntimeError):
     """Raised when the isolated CORD adapter worker fails closed."""
 
 
+@dataclass(slots=True)
+class _RuntimeReadLease:
+    runtime_root: Path
+    relative_paths: tuple[str, ...]
+    closure_sha256: str
+    handles: tuple[int, ...]
+    close_handle: Callable[..., object]
+    closed: bool = False
+
+    def assert_unchanged(self) -> None:
+        if self.closed:
+            raise CordV2ParquetAdapterValidationError("adapter runtime lease is closed")
+        if _runtime_bundle_file_inventory(self.runtime_root) != self.relative_paths:
+            raise CordV2ParquetAdapterValidationError(
+                "adapter runtime file inventory changed while leased"
+            )
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        failed = False
+        for handle in reversed(self.handles):
+            try:
+                closed = bool(self.close_handle(ctypes.c_void_p(handle)))
+            except (OSError, TypeError, ValueError):
+                failed = True
+            else:
+                failed = failed or not closed
+        if failed:
+            raise CordV2ParquetAdapterExecutionError("adapter runtime lease could not be released")
+
+    def __enter__(self) -> _RuntimeReadLease:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        del exc, traceback
+        try:
+            self.close()
+        except CordV2ParquetAdapterExecutionError:
+            if exc_type is None:
+                raise
+
+
 @dataclass(frozen=True, slots=True)
 class CordAdapterDistributionV1:
     name: str
@@ -129,6 +196,8 @@ class CordAdapterDistributionV1:
 class CordAdapterRuntimeProfileV1:
     profile_id: str
     runtime_python_relative_path: str
+    runtime_bundle_file_count: int
+    runtime_bundle_sha256: str
     python_home_relative_path: str
     python_home_file_count: int
     python_home_sha256: str
@@ -155,6 +224,7 @@ class CordAdapterRuntimeProfileV1:
             ],
             "distribution_inventory_sha256": self.distribution_inventory_sha256,
             "distribution_integrity_verified": True,
+            "fixed_local_volume_verified": True,
             "isolated_mode": True,
             "local_filesystem_only": True,
             "network_audit_hook_installed": True,
@@ -166,6 +236,10 @@ class CordAdapterRuntimeProfileV1:
             "python_sha256": self.python_sha256,
             "python_version": self.python_version,
             "pyvenv_config_sha256": self.pyvenv_config_sha256,
+            "runtime_bundle_file_count": self.runtime_bundle_file_count,
+            "runtime_bundle_integrity_verified": True,
+            "runtime_bundle_sha256": self.runtime_bundle_sha256,
+            "runtime_file_read_lease_verified": True,
             "site_import_disabled": True,
         }
 
@@ -270,9 +344,241 @@ def _path_has_link_component(path: Path) -> bool:
         current = parent
 
 
+def _windows_api(
+    name: str,
+    argtypes: tuple[object, ...],
+    restype: object,
+) -> Callable[..., object]:
+    win_dll_factory = cast(
+        "Callable[..., object] | None",
+        getattr(ctypes, "WinDLL", None),
+    )
+    if win_dll_factory is None:
+        raise CordV2ParquetAdapterValidationError("Windows runtime lease API is unavailable")
+    try:
+        kernel32 = win_dll_factory("kernel32", use_last_error=True)
+        function = getattr(kernel32, name, None)
+    except (OSError, TypeError, ValueError) as exc:
+        raise CordV2ParquetAdapterValidationError(
+            "Windows runtime lease API is unavailable"
+        ) from exc
+    if not callable(function):
+        raise CordV2ParquetAdapterValidationError("Windows runtime lease API is unavailable")
+    setattr(function, "argtypes", list(argtypes))
+    setattr(function, "restype", restype)
+    return function
+
+
+def _windows_drive_type(path: Path) -> int | None:
+    if os.name != "nt":
+        return None
+    anchor = path.anchor
+    if not anchor:
+        return None
+    get_drive_type = _windows_api(
+        "GetDriveTypeW",
+        (wintypes.LPCWSTR,),
+        wintypes.UINT,
+    )
+    try:
+        raw = get_drive_type(anchor)
+    except (OSError, TypeError, ValueError) as exc:
+        raise CordV2ParquetAdapterValidationError(
+            "adapter filesystem volume cannot be classified"
+        ) from exc
+    if not isinstance(raw, int):
+        raise CordV2ParquetAdapterValidationError("adapter filesystem volume cannot be classified")
+    return raw
+
+
 def _is_forbidden_network_or_device_path(path: Path) -> bool:
     normalized = str(path).replace("/", "\\")
-    return normalized.startswith(("\\\\", "\\?\\", "\\.\\"))
+    if normalized.startswith(("\\\\", "\\?\\", "\\.\\")):
+        return True
+    drive_type = _windows_drive_type(path)
+    return drive_type is not None and drive_type != _WINDOWS_DRIVE_FIXED
+
+
+def _runtime_bundle_file_inventory(root: Path) -> tuple[str, ...]:
+    if (
+        _is_forbidden_network_or_device_path(root)
+        or _path_has_link_component(root)
+        or not root.is_dir()
+    ):
+        raise CordV2ParquetAdapterValidationError("adapter runtime bundle is invalid")
+    entries: list[str] = []
+    seen: set[str] = set()
+    for current_raw, directory_names, file_names in os.walk(root, followlinks=False):
+        current = Path(current_raw)
+        directory_names.sort(key=str.casefold)
+        file_names.sort(key=str.casefold)
+        for directory_name in directory_names:
+            directory = current / directory_name
+            if directory.is_symlink() or directory.is_junction():
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter runtime bundle contains a linked directory"
+                )
+        for file_name in file_names:
+            path = current / file_name
+            if path.is_symlink() or path.is_junction():
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter runtime bundle contains a linked file"
+                )
+            file_stat = path.stat()
+            if not stat.S_ISREG(file_stat.st_mode) or file_stat.st_nlink != 1:
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter runtime bundle file is not single-link regular"
+                )
+            relative_path = path.relative_to(root).as_posix()
+            parsed = PurePosixPath(relative_path)
+            folded = relative_path.casefold()
+            if (
+                not relative_path
+                or "\\" in relative_path
+                or parsed.is_absolute()
+                or any(part in {"", ".", ".."} for part in parsed.parts)
+                or folded in seen
+            ):
+                raise CordV2ParquetAdapterValidationError("adapter runtime bundle path is invalid")
+            seen.add(folded)
+            entries.append(relative_path)
+            if len(entries) > _MAX_RUNTIME_LEASE_FILES:
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter runtime bundle exceeds its file bound"
+                )
+    if not entries:
+        raise CordV2ParquetAdapterValidationError("adapter runtime bundle is empty")
+    entries.sort(key=str.casefold)
+    return tuple(entries)
+
+
+def _runtime_bundle_content_closure(
+    root: Path,
+    *,
+    relative_paths: tuple[str, ...] | None = None,
+) -> tuple[int, str]:
+    paths = relative_paths or _runtime_bundle_file_inventory(root)
+    entries: list[dict[str, object]] = []
+    for relative_path in paths:
+        path = root.joinpath(*PurePosixPath(relative_path).parts)
+        before = path.stat()
+        sha256 = _sha256_file(path)
+        after = path.stat()
+        if (
+            before.st_ino,
+            before.st_size,
+            before.st_mtime_ns,
+            before.st_ctime_ns,
+            before.st_nlink,
+        ) != (
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+            after.st_nlink,
+        ):
+            raise CordV2ParquetAdapterValidationError(
+                "adapter runtime bundle changed during verification"
+            )
+        entries.append(
+            {
+                "path": relative_path,
+                "sha256": sha256,
+                "size_bytes": before.st_size,
+            }
+        )
+    return len(entries), hashlib.sha256(_canonical_json_bytes(entries)).hexdigest()
+
+
+def inspect_cord_adapter_runtime_bundle_closure_v1(root: Path) -> tuple[int, str]:
+    """Return the exact file-count and content digest for an adapter runtime bundle."""
+    return _runtime_bundle_content_closure(root)
+
+
+def acquire_cord_adapter_runtime_read_lease_v1(
+    *,
+    runtime_python: Path,
+    worker_path: Path,
+    expected_file_count: int,
+    expected_closure_sha256: str,
+) -> _RuntimeReadLease:
+    """Hold read-only Windows handles for the complete adapter runtime execution."""
+    if os.name != "nt":
+        raise CordV2ParquetAdapterValidationError("adapter runtime read lease requires Windows")
+    runtime_root = runtime_python.parent.parent.resolve(strict=True)
+    relative_paths = _runtime_bundle_file_inventory(runtime_root)
+    create_file = _windows_api(
+        "CreateFileW",
+        (
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ),
+        wintypes.HANDLE,
+    )
+    close_handle = _windows_api(
+        "CloseHandle",
+        (wintypes.HANDLE,),
+        wintypes.BOOL,
+    )
+    paths = (worker_path.resolve(strict=True),) + tuple(
+        runtime_root.joinpath(*PurePosixPath(item).parts) for item in relative_paths
+    )
+    handles: list[int] = []
+    try:
+        for path in paths:
+            raw_handle = create_file(
+                str(path),
+                _WINDOWS_GENERIC_READ,
+                _WINDOWS_FILE_SHARE_READ,
+                None,
+                _WINDOWS_OPEN_EXISTING,
+                0,
+                None,
+            )
+            if (
+                not isinstance(raw_handle, int)
+                or raw_handle <= 0
+                or raw_handle == _WINDOWS_INVALID_HANDLE_VALUE
+            ):
+                raise CordV2ParquetAdapterValidationError(
+                    "adapter runtime file lease could not be acquired"
+                )
+            handles.append(raw_handle)
+        lease = _RuntimeReadLease(
+            runtime_root=runtime_root,
+            relative_paths=relative_paths,
+            closure_sha256="",
+            handles=tuple(handles),
+            close_handle=close_handle,
+        )
+        lease.assert_unchanged()
+        file_count, closure_sha256 = _runtime_bundle_content_closure(
+            runtime_root,
+            relative_paths=relative_paths,
+        )
+        if file_count != expected_file_count or closure_sha256 != expected_closure_sha256:
+            raise CordV2ParquetAdapterValidationError("adapter runtime bundle closure drifted")
+        lease.closure_sha256 = closure_sha256
+        return lease
+    except BaseException as setup_exc:
+        failed = False
+        for handle in reversed(handles):
+            try:
+                closed = bool(close_handle(ctypes.c_void_p(handle)))
+            except (OSError, TypeError, ValueError):
+                failed = True
+            else:
+                failed = failed or not closed
+        if failed:
+            raise CordV2ParquetAdapterExecutionError(
+                "adapter runtime lease cleanup failed"
+            ) from setup_exc
+        raise
 
 
 def _python_home_inventory(root: Path) -> tuple[int, str]:
@@ -403,6 +709,9 @@ def load_cord_adapter_runtime_profile_v1(
                 "python_version",
                 "pyvenv_config_sha256",
                 "revision",
+                "runtime_bundle_file_count",
+                "runtime_bundle_integrity_policy",
+                "runtime_bundle_sha256",
                 "runtime_python_relative_path",
                 "schema_version",
                 "worker_source_ref",
@@ -413,12 +722,13 @@ def load_cord_adapter_runtime_profile_v1(
     )
     if (
         payload["schema_version"] != P6_Q01_ADAPTER01_PROFILE_SCHEMA
-        or payload["revision"] != "2"
+        or payload["revision"] != "3"
         or payload["adapter_id"] != P6_Q01_DATA01_CORD_ADAPTER_ID
         or payload["profile_id"] != P6_Q01_ADAPTER01_PROFILE_ID
         or payload["network_policy"] != _NETWORK_POLICY
         or payload["distribution_integrity_policy"] != "wheel_record_full_file_verification_v1"
         or payload["python_home_integrity_policy"] != _PYTHON_HOME_INTEGRITY_POLICY
+        or payload["runtime_bundle_integrity_policy"] != _RUNTIME_BUNDLE_INTEGRITY_POLICY
         or payload["python_invocation_flags"] != ["-I", "-S", "-B"]
     ):
         raise CordV2ParquetAdapterValidationError("CORD adapter profile identity drifted")
@@ -473,6 +783,16 @@ def load_cord_adapter_runtime_profile_v1(
     profile = CordAdapterRuntimeProfileV1(
         profile_id=_string(payload["profile_id"], label="profile_id"),
         runtime_python_relative_path=runtime_python_relative_path,
+        runtime_bundle_file_count=_integer(
+            payload["runtime_bundle_file_count"],
+            label="runtime_bundle_file_count",
+            minimum=1,
+            maximum=_MAX_RUNTIME_LEASE_FILES,
+        ),
+        runtime_bundle_sha256=_sha256(
+            payload["runtime_bundle_sha256"],
+            label="runtime_bundle_sha256",
+        ),
         python_home_relative_path=python_home_relative_path,
         python_home_file_count=_integer(
             payload["python_home_file_count"],
@@ -506,6 +826,8 @@ def load_cord_adapter_runtime_profile_v1(
     expected = (
         P6_Q01_ADAPTER01_PROFILE_ID,
         _EXPECTED_RUNTIME_PYTHON_RELATIVE_PATH,
+        _EXPECTED_RUNTIME_BUNDLE_FILE_COUNT,
+        _EXPECTED_RUNTIME_BUNDLE_SHA256,
         _EXPECTED_PYTHON_HOME_RELATIVE_PATH,
         _EXPECTED_PYTHON_HOME_FILE_COUNT,
         _EXPECTED_PYTHON_HOME_SHA256,
@@ -527,6 +849,8 @@ def load_cord_adapter_runtime_profile_v1(
     actual = (
         profile.profile_id,
         profile.runtime_python_relative_path,
+        profile.runtime_bundle_file_count,
+        profile.runtime_bundle_sha256,
         profile.python_home_relative_path,
         profile.python_home_file_count,
         profile.python_home_sha256,
@@ -1312,16 +1636,38 @@ def run_cord_v2_parquet_adapter_v1(
         "revision_or_release": P6_Q01_ADAPTER01_REVISION,
         "schema_version": P6_Q01_ADAPTER01_REQUEST_SCHEMA,
     }
-    raw = _invoke_worker(
+    raw = b""
+    with acquire_cord_adapter_runtime_read_lease_v1(
         runtime_python=runtime_python,
-        request=request,
-        work_root=resolved_work_root,
-    )
-    _validate_python_runtime_closure(
-        runtime_python,
-        external_runtime_root=resolved_runtime_root,
-        profile=profile,
-    )
+        worker_path=P6_Q01_ADAPTER01_WORKER_PATH,
+        expected_file_count=profile.runtime_bundle_file_count,
+        expected_closure_sha256=profile.runtime_bundle_sha256,
+    ) as runtime_lease:
+        locked_profile = load_cord_adapter_runtime_profile_v1()
+        locked_runtime_python = _runtime_python(
+            resolved_runtime_root,
+            profile=locked_profile,
+        )
+        if locked_profile != profile or locked_runtime_python != runtime_python:
+            raise CordV2ParquetAdapterValidationError(
+                "adapter runtime identity changed before worker launch"
+            )
+        _validate_python_runtime_closure(
+            runtime_python,
+            external_runtime_root=resolved_runtime_root,
+            profile=profile,
+        )
+        raw = _invoke_worker(
+            runtime_python=runtime_python,
+            request=request,
+            work_root=resolved_work_root,
+        )
+        _validate_python_runtime_closure(
+            runtime_python,
+            external_runtime_root=resolved_runtime_root,
+            profile=profile,
+        )
+        runtime_lease.assert_unchanged()
     candidates, file_observations, candidate_set_sha256 = _decode_worker_result(
         raw,
         operation=operation,
@@ -1492,7 +1838,9 @@ __all__ = [
     "CordAdapterRuntimeProfileV1",
     "CordV2ParquetAdapterExecutionError",
     "CordV2ParquetAdapterValidationError",
+    "acquire_cord_adapter_runtime_read_lease_v1",
     "inspect_cord_adapter_python_home_closure_v1",
+    "inspect_cord_adapter_runtime_bundle_closure_v1",
     "load_cord_adapter_runtime_profile_v1",
     "run_cord_v2_parquet_adapter_v1",
     "validate_cord_v2_parquet_adapter_manifest_v1",

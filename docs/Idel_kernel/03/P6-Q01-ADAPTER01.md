@@ -36,7 +36,7 @@ the observed ADAPTER01 development runs.
 
 `benchmarks/registry/kernel_p_phase6_cord_v2_adapter_runtime_profile.json` freezes:
 
-- profile `p6-q01-cord-v2-pyarrow25-py312-v2`;
+- profile `p6-q01-cord-v2-pyarrow25-py312-v3`;
 - CPython `3.12.6`, its executable, `pyvenv.cfg`, and a dedicated 50-file Python-home closure;
 - a deterministic `python312.zip`, Python DLLs, and extension DLLs whose complete single-link
   inventory is sealed by SHA-256 and cannot fall back to the machine-wide standard library;
@@ -47,9 +47,10 @@ the observed ADAPTER01 development runs.
   loaded or created;
 - pre-import verification of the Python/pyvenv identities, the exact PyArrow `RECORD`, every
   registered distribution file, single-link ownership, and the complete site-packages file closure;
-- worker source path and SHA-256;
-- local-filesystem-only input/runtime paths plus an installed and behaviorally self-tested Python
-  audit hook that denies Python `socket.*` events before PyArrow import.
+- worker source path and SHA-256, held under the same read-only execution lease as the runtime;
+- fixed-local-volume-only input/runtime/work paths, including Windows drive-type classification,
+  plus an installed and behaviorally self-tested Python audit hook that denies Python `socket.*`
+  events before PyArrow import.
 
 The environment lives in the external runtime plane. No workspace dependency declaration or
 `uv.lock` entry changed. This gate does not claim an OS-level network namespace or firewall; its
@@ -67,6 +68,9 @@ The repository control plane:
   is accepted by ADAPTER01;
 - launches the external worker with bounded stdin, stdout, stderr, timeout, and a sanitized
   offline environment;
+- holds no-share-write/no-share-delete Windows handles for the worker and every runtime bundle file,
+  validates the exact count/content closure under that lease, and rejects a changed file inventory
+  before accepting worker output;
 - validates exact runtime facts, source file observations, row counts, candidate shape, candidate
   ordering, and candidate-set SHA-256;
 - routes train candidates to calibration and validation candidates to candidate selection;
@@ -89,7 +93,7 @@ The external worker:
 
 # Authority Migration
 
-The OCR corpus authority registry advances to revision `3` and binds the implemented external
+The OCR corpus authority registry advances to revision `4` and binds the implemented external
 profile and worker. Its status remains
 `blocked_pending_slice_coverage_and_provider_evaluation`.
 
@@ -108,9 +112,10 @@ runs produced identical in-memory manifests.
 | Train rows | `800` |
 | Validation rows | `100` |
 | Candidate set SHA-256 | `83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1` |
-| Adapter manifest SHA-256 | `8396f9d6ddfb119c1f8453c642b1fc4f0ed8acd60a15fbda9cf8223f2fc95aa3` |
-| Runtime profile SHA-256 | `754286e100dd149f37b2573ca336e5982fdeb816787c2e73618691fda9c5637e` |
-| Worker source SHA-256 | `31189a44f76152c00f76facd40e009e8a7c615d5cdcf45a981bca54033b4b648` |
+| Adapter manifest SHA-256 | `c92a7e4b0b40434c2fd4af967d8cdc2975f3d4e5a60e860da716d7ef5d099adf` |
+| Runtime profile SHA-256 | `44ed9499337b8e8f23e7f71c34abe16c1b14cc56e3ca1c10430f2acf433cabcc` |
+| Worker source SHA-256 | `7fa3585f1b7defeddab90561388a667fbab3af2e22b5e68699fa8c1452bfec0c` |
+| Runtime bundle closure | `827` files, `cb262c0d94036465acd831cc7ccd2dde67913106978d8474676534ecba720007` |
 | Python-home closure | `50` files, `4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7` |
 | Calibration selection | `100` cases, `9094d4842be3915f882d1b7091845958cf20898e34b4688c64d3ae3747946fd8` |
 | Candidate selection | `100` cases, `0686e5cb96d468bb68a0bca75091f14a632926b2ed0aee13fe473965b9ad2a20` |
@@ -135,7 +140,10 @@ Focused tests prove:
 - external dependencies are unavailable until the standard-library runtime bootstrap succeeds;
 - runtime-home and site-packages contamination are rejected before adapter import, and a clean
   runtime recovers after the injected files are removed;
-- UNC/device input and runtime paths are rejected;
+- UNC/device, mapped-network, removable, unknown, and other non-fixed-volume input/runtime paths are
+  rejected;
+- the Windows read lease allows concurrent reads, rejects overwrite/delete/replace of every existing
+  runtime or worker file, and detects a changed runtime file inventory;
 - the socket-denial audit hook is installed and behaviorally self-tested on every worker start;
 - deterministic repeated control-plane output;
 - a real external train/validation double run with 900 candidates.
@@ -172,6 +180,36 @@ The new canonical evidence is retained at
 was rebuilt with the locked worker and matched byte-derived evidence. The source corpus and CORD
 test holdout were not modified or opened.
 
+# HF03 Atomic Launch And Fixed-Volume Repair
+
+Independent HF02 source review at `46d55211bd3d3c1588a93db9724004d27e902962` found that the
+control process verified mutable worker/runtime paths before `Popen` without retaining a write
+exclusion through worker startup. It also found that lexical UNC/device rejection did not classify
+mapped network drives, while runtime facts asserted `local_filesystem_only`.
+
+HF03 introduces runtime profile v3 and authority revision 4. The control process acquires Windows
+read handles that deny write and delete sharing for the checked-in worker and every file in the
+dedicated adapter runtime bundle. It validates the profile-pinned 827-file content closure after
+acquiring those handles, repeats worker/profile/Python-home verification while they are held,
+retains them through process completion, and rejects any persistent file-set change before
+accepting output. The worker independently recomputes the same bundle closure and behaviorally
+verifies that its own source, the interpreter closure, and every PyArrow distribution file cannot be
+opened for writing before PyArrow import.
+
+All corpus, runtime, worker, and work paths are now classified with Windows `GetDriveTypeW`; only
+fixed local volumes are accepted. UNC/device paths, mapped network drives, removable media, and
+unclassifiable volume types fail closed.
+
+The real v3 worker completed two identical 900-candidate development runs. Controlled Python-home
+and PyArrow contamination still failed closed and recovered after cleanup. Canonical HF03 evidence
+is retained at `benchmarks/evidence/p6-q01-adapter01/hf03-development.json` in the external
+benchmark plane and was rebuilt successfully from the pinned Parquet bytes.
+
+HF03 does not claim filesystem ACL ownership, hostile same-user process isolation, an OS-level
+network namespace/firewall, or operating-system immutability. The accepted boundary is a
+fixed-local-volume worker/runtime identity with a behaviorally verified execution-time read lease,
+post-run file-set validation, Python socket audit denial, and read-time evidence reconstruction.
+
 # Acceptance Boundary
 
 The maximum claim after independent review is:
@@ -199,6 +237,7 @@ P6_Q01_ADAPTER01:
 - clean, degraded, scan, Chinese, English, numeric-dense, or mixed-language coverage
 - complete mandatory OCR slice authority
 - provider-promotion threshold completion
+- hostile same-user process isolation or OS-level filesystem immutability
 - production readiness
 - Kernel-P-Phase6 completion
 

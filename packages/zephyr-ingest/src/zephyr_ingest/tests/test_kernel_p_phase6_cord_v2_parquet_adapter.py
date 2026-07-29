@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,9 +19,10 @@ from zephyr_ingest.testing.kernel_p_phase6_cord_v2_parquet_adapter import (
     P6_Q01_ADAPTER01_PROFILE_PATH,
     P6_Q01_ADAPTER01_WORKER_PATH,
     CordAdapterRuntimeProfileV1,
-    CordV2ParquetAdapterExecutionError,
     CordV2ParquetAdapterValidationError,
+    acquire_cord_adapter_runtime_read_lease_v1,
     inspect_cord_adapter_python_home_closure_v1,
+    inspect_cord_adapter_runtime_bundle_closure_v1,
     load_cord_adapter_runtime_profile_v1,
     run_cord_v2_parquet_adapter_v1,
     validate_cord_v2_parquet_adapter_manifest_v1,
@@ -168,6 +170,16 @@ def _patch_worker(
 ) -> CordAdapterRuntimeProfileV1:
     profile = load_cord_adapter_runtime_profile_v1()
 
+    class FakeRuntimeLease:
+        def __enter__(self) -> FakeRuntimeLease:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            del args
+
+        def assert_unchanged(self) -> None:
+            return None
+
     def runtime_python(
         _external_runtime_root: Path,
         *,
@@ -196,6 +208,22 @@ def _patch_worker(
         validate_runtime_closure,
     )
 
+    def acquire_runtime_lease(
+        *,
+        runtime_python: Path,
+        worker_path: Path,
+        expected_file_count: int,
+        expected_closure_sha256: str,
+    ) -> FakeRuntimeLease:
+        del runtime_python, worker_path, expected_file_count, expected_closure_sha256
+        return FakeRuntimeLease()
+
+    monkeypatch.setattr(
+        adapter_module,
+        "acquire_cord_adapter_runtime_read_lease_v1",
+        acquire_runtime_lease,
+    )
+
     def invoke(**kwargs: object) -> bytes:
         request = dict(cast("dict[str, object]", kwargs["request"]))
         captured.append(request)
@@ -214,12 +242,16 @@ def test_closed_runtime_profile_and_authority_migration_are_bound() -> None:
         "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7"
     )
     assert profile.pyarrow_version == "25.0.0"
+    assert profile.runtime_bundle_file_count == 827
+    assert profile.runtime_bundle_sha256 == (
+        "cb262c0d94036465acd831cc7ccd2dde67913106978d8474676534ecba720007"
+    )
     assert profile.distribution_inventory[0].name == "pyarrow"
     assert profile.worker_source_ref == ("tools/_kernel_p_phase6_cord_v2_parquet_worker.py")
 
     registry = load_ocr_corpus_authority_registry_v1()
     adapter = registry.external_adapter_decisions[0]
-    assert registry.revision == "3"
+    assert registry.revision == "4"
     assert registry.authority_status == P6_Q01_DATA01_AUTHORITY_STATUS
     assert adapter.implementation_status == "implemented_external_profile_bound"
     assert adapter.runtime_profile_id == profile.profile_id
@@ -273,15 +305,20 @@ def test_worker_source_has_no_network_client_surface() -> None:
     assert "current.is_symlink() or current.is_junction()" in worker_source
     assert 'event.startswith("socket.")' in worker_source
     assert "_bootstrap_python_home_inventory" in worker_source
+    assert "_bootstrap_assert_file_read_lease" in worker_source
+    assert '"GetDriveTypeW"' in worker_source
     assert "_is_forbidden_network_or_device_path(corpus_root)" in worker_source
     profile = json.loads(P6_Q01_ADAPTER01_PROFILE_PATH.read_text(encoding="utf-8"))
     assert profile["python_invocation_flags"] == ["-I", "-S", "-B"]
-    assert profile["network_policy"] == "python_audit_and_local_filesystem_only_v1"
-    assert profile["python_home_integrity_policy"] == ("complete_single_link_file_closure_v1")
+    assert profile["network_policy"] == "python_audit_and_fixed_local_volume_only_v2"
+    assert profile["python_home_integrity_policy"] == (
+        "complete_single_link_file_closure_with_parent_read_lease_v1"
+    )
 
 
 def test_python_home_inventory_and_local_path_boundary_are_behavioral(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     python_home = tmp_path / "python-home"
     dlls = python_home / "DLLs"
@@ -318,6 +355,99 @@ def test_python_home_inventory_and_local_path_boundary_are_behavioral(
         inspect_cord_adapter_python_home_closure_v1(Path(r"\\server\share\cord"))
     with pytest.raises(CordV2ParquetAdapterValidationError, match="Python home is invalid"):
         inspect_cord_adapter_python_home_closure_v1(Path(r"\\?\E:\Zephyr_Runtime"))
+
+    def remote_drive(_path: Path) -> int:
+        return 4
+
+    monkeypatch.setattr(adapter_module, "_windows_drive_type", remote_drive)
+    with pytest.raises(CordV2ParquetAdapterValidationError, match="Python home is invalid"):
+        inspect_cord_adapter_python_home_closure_v1(python_home)
+
+    def fixed_drive(_path: Path) -> int:
+        return 3
+
+    monkeypatch.setattr(adapter_module, "_windows_drive_type", fixed_drive)
+    assert inspect_cord_adapter_python_home_closure_v1(python_home) == first
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows read-sharing semantics are platform-specific")
+def test_runtime_read_lease_blocks_existing_file_mutation_and_detects_additions(
+    tmp_path: Path,
+) -> None:
+    runtime_root = tmp_path / "runtime"
+    scripts = runtime_root / "Scripts"
+    library = runtime_root / "Lib"
+    scripts.mkdir(parents=True)
+    library.mkdir()
+    runtime_python = scripts / "python.exe"
+    runtime_python.write_bytes(b"launcher")
+    library_file = library / "runtime.py"
+    library_file.write_text("VALUE = 1\n", encoding="utf-8")
+    worker = tmp_path / "worker.py"
+    worker.write_text("print('worker')\n", encoding="utf-8")
+
+    expected_file_count, expected_closure_sha256 = inspect_cord_adapter_runtime_bundle_closure_v1(
+        runtime_root
+    )
+    with acquire_cord_adapter_runtime_read_lease_v1(
+        runtime_python=runtime_python,
+        worker_path=worker,
+        expected_file_count=expected_file_count,
+        expected_closure_sha256=expected_closure_sha256,
+    ) as lease:
+        read = subprocess.run(
+            [sys.executable, "-c", f"open({str(library_file)!r}, encoding='utf-8').read()"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert read.returncode == 0
+        overwrite = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                f"open({str(library_file)!r}, 'w', encoding='utf-8').write('changed')",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert overwrite.returncode != 0
+        delete = subprocess.run(
+            [sys.executable, "-c", f"__import__('pathlib').Path({str(worker)!r}).unlink()"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert delete.returncode != 0
+
+        added = library / "injected.py"
+        added.write_text("VALUE = 2\n", encoding="utf-8")
+        try:
+            with pytest.raises(
+                CordV2ParquetAdapterValidationError,
+                match="file inventory changed",
+            ):
+                lease.assert_unchanged()
+        finally:
+            added.unlink()
+        lease.assert_unchanged()
+
+    preexisting = library / "preexisting.py"
+    preexisting.write_text("VALUE = 3\n", encoding="utf-8")
+    try:
+        with pytest.raises(
+            CordV2ParquetAdapterValidationError,
+            match="bundle closure drifted",
+        ):
+            acquire_cord_adapter_runtime_read_lease_v1(
+                runtime_python=runtime_python,
+                worker_path=worker,
+                expected_file_count=expected_file_count,
+                expected_closure_sha256=expected_closure_sha256,
+            )
+    finally:
+        preexisting.unlink()
 
 
 def test_development_adapter_excludes_test_and_emits_hash_only_manifest(
@@ -593,8 +723,8 @@ def test_real_external_runtime_contamination_fails_before_adapter_import(
     package_probe.write_text("raise RuntimeError('must not execute')\n", encoding="utf-8")
     try:
         with pytest.raises(
-            CordV2ParquetAdapterExecutionError,
-            match="worker rejected",
+            CordV2ParquetAdapterValidationError,
+            match="runtime bundle closure drifted",
         ):
             run_cord_v2_parquet_adapter_v1(
                 corpus_root=Path(corpus_root_raw),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import errno
 import hashlib
 import importlib.metadata
 import json
@@ -10,8 +12,9 @@ import sys
 from base64 import urlsafe_b64encode
 from collections.abc import Mapping
 from csv import reader as csv_reader
+from ctypes import wintypes
 from pathlib import Path, PurePosixPath
-from typing import Final, cast
+from typing import Callable, Final, cast
 
 _RUNTIME_SITE_PACKAGES: Final[Path] = (
     Path(sys.executable).resolve().parent.parent / "Lib" / "site-packages"
@@ -20,6 +23,10 @@ _PYTHON_VERSION: Final[str] = "3.12.6"
 _PYTHON_SHA256: Final[str] = "3470f7919170d235d7e6079691462c4b217745ec67ee612e745730e46d98f238"
 _PYVENV_CONFIG_SHA256: Final[str] = (
     "a326e33ef9f9744c24978c7081a73845eea483fb75669871c589092793f6a418"
+)
+_RUNTIME_BUNDLE_FILE_COUNT: Final[int] = 827
+_RUNTIME_BUNDLE_SHA256: Final[str] = (
+    "cb262c0d94036465acd831cc7ccd2dde67913106978d8474676534ecba720007"
 )
 _PYTHON_HOME_FILE_COUNT: Final[int] = 50
 _PYTHON_HOME_SHA256: Final[str] = "4527db4e1a2f1b99857cedbb0c4b42fa0e64f1f01d2fbc53b4f4986a765b8ce7"
@@ -30,9 +37,11 @@ _PYARROW_RECORD_SHA256: Final[str] = (
 _DISTRIBUTION_INVENTORY_SHA256: Final[str] = (
     "0831239ff984d8230fcd2546ba0704759bb9d68b82fe0694f8809eda8f13619a"
 )
-_NETWORK_POLICY: Final[str] = "python_audit_and_local_filesystem_only_v1"
+_NETWORK_POLICY: Final[str] = "python_audit_and_fixed_local_volume_only_v2"
 _MAX_PYTHON_HOME_FILES: Final[int] = 1_000
 _MAX_PYTHON_HOME_BYTES: Final[int] = 500_000_000
+_MAX_RUNTIME_BUNDLE_FILES: Final[int] = 10_000
+_WINDOWS_DRIVE_FIXED: Final[int] = 3
 
 
 def _bootstrap_path_has_link_component(path: Path) -> bool:
@@ -54,12 +63,67 @@ def _bootstrap_sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _windows_api(
+    name: str,
+    argtypes: tuple[object, ...],
+    restype: object,
+) -> Callable[..., object]:
+    win_dll_factory = cast(
+        "Callable[..., object] | None",
+        getattr(ctypes, "WinDLL", None),
+    )
+    if win_dll_factory is None:
+        raise RuntimeError("CORD adapter Windows volume API is unavailable")
+    try:
+        kernel32 = win_dll_factory("kernel32", use_last_error=True)
+        function = getattr(kernel32, name, None)
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError("CORD adapter Windows volume API is unavailable") from exc
+    if not callable(function):
+        raise RuntimeError("CORD adapter Windows volume API is unavailable")
+    setattr(function, "argtypes", list(argtypes))
+    setattr(function, "restype", restype)
+    return function
+
+
+def _windows_drive_type(path: Path) -> int | None:
+    if os.name != "nt":
+        return None
+    anchor = path.anchor
+    if not anchor:
+        return None
+    get_drive_type = _windows_api(
+        "GetDriveTypeW",
+        (wintypes.LPCWSTR,),
+        wintypes.UINT,
+    )
+    raw = get_drive_type(anchor)
+    if not isinstance(raw, int):
+        raise RuntimeError("CORD adapter filesystem volume cannot be classified")
+    return raw
+
+
 def _is_forbidden_network_or_device_path(path: Path) -> bool:
     normalized = str(path).replace("/", "\\")
-    return normalized.startswith(("\\\\", "\\?\\", "\\.\\"))
+    if normalized.startswith(("\\\\", "\\?\\", "\\.\\")):
+        return True
+    drive_type = _windows_drive_type(path)
+    return drive_type is not None and drive_type != _WINDOWS_DRIVE_FIXED
 
 
-def _bootstrap_python_home_inventory(root: Path) -> tuple[int, str]:
+def _bootstrap_assert_file_read_lease(path: Path) -> None:
+    try:
+        descriptor = os.open(path, os.O_WRONLY)
+    except OSError as exc:
+        winerror = getattr(exc, "winerror", None)
+        if exc.errno in {errno.EACCES, errno.EPERM} or winerror in {5, 32}:
+            return
+        raise RuntimeError("CORD adapter runtime file lease cannot be verified") from exc
+    os.close(descriptor)
+    raise RuntimeError("CORD adapter runtime file is writable during worker execution")
+
+
+def _bootstrap_python_home_inventory(root: Path) -> tuple[int, str, tuple[Path, ...]]:
     if (
         _is_forbidden_network_or_device_path(root)
         or _bootstrap_path_has_link_component(root)
@@ -67,6 +131,7 @@ def _bootstrap_python_home_inventory(root: Path) -> tuple[int, str]:
     ):
         raise RuntimeError("CORD adapter Python home is invalid")
     entries: list[dict[str, object]] = []
+    paths: list[Path] = []
     seen: set[str] = set()
     total_bytes = 0
     for current_raw, directory_names, file_names in os.walk(root, followlinks=False):
@@ -122,6 +187,66 @@ def _bootstrap_python_home_inventory(root: Path) -> tuple[int, str]:
                     "size_bytes": before.st_size,
                 }
             )
+            paths.append(path.resolve(strict=True))
+    entries.sort(key=lambda item: cast("str", item["path"]).casefold())
+    digest = hashlib.sha256(
+        (
+            json.dumps(entries, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
+        ).encode()
+    ).hexdigest()
+    return len(entries), digest, tuple(paths)
+
+
+def _bootstrap_runtime_bundle_content_closure(root: Path) -> tuple[int, str]:
+    entries: list[dict[str, object]] = []
+    for current_raw, directory_names, file_names in os.walk(root, followlinks=False):
+        current = Path(current_raw)
+        directory_names.sort(key=str.casefold)
+        file_names.sort(key=str.casefold)
+        for directory_name in directory_names:
+            directory = current / directory_name
+            if directory.is_symlink() or directory.is_junction():
+                raise RuntimeError("CORD adapter runtime bundle contains a linked directory")
+        for file_name in file_names:
+            path = current / file_name
+            if path.is_symlink() or path.is_junction():
+                raise RuntimeError("CORD adapter runtime bundle contains a linked file")
+            before = path.stat()
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise RuntimeError("CORD adapter runtime bundle file is invalid")
+            relative_path = path.relative_to(root).as_posix()
+            parsed = PurePosixPath(relative_path)
+            if (
+                not relative_path
+                or "\\" in relative_path
+                or parsed.is_absolute()
+                or any(part in {"", ".", ".."} for part in parsed.parts)
+            ):
+                raise RuntimeError("CORD adapter runtime bundle path is invalid")
+            entries.append(
+                {
+                    "path": relative_path,
+                    "sha256": _bootstrap_sha256_file(path),
+                    "size_bytes": before.st_size,
+                }
+            )
+            after = path.stat()
+            if (
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+                before.st_ctime_ns,
+                before.st_nlink,
+            ) != (
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
+                after.st_ctime_ns,
+                after.st_nlink,
+            ):
+                raise RuntimeError("CORD adapter runtime bundle changed during verification")
+            if len(entries) > _MAX_RUNTIME_BUNDLE_FILES:
+                raise RuntimeError("CORD adapter runtime bundle exceeds its file bound")
     entries.sort(key=lambda item: cast("str", item["path"]).casefold())
     digest = hashlib.sha256(
         (
@@ -131,7 +256,7 @@ def _bootstrap_python_home_inventory(root: Path) -> tuple[int, str]:
     return len(entries), digest
 
 
-def _bootstrap_runtime_integrity() -> tuple[int, str]:
+def _bootstrap_runtime_integrity() -> tuple[int, str, int, str]:
     if not sys.flags.isolated or not sys.flags.no_site or not sys.flags.dont_write_bytecode:
         raise RuntimeError("CORD adapter worker isolation flags are invalid")
     if os.environ.get("ZEPHYR_NETWORK_POLICY") != _NETWORK_POLICY:
@@ -186,9 +311,11 @@ def _bootstrap_runtime_integrity() -> tuple[int, str]:
         str(item.resolve(strict=False)).casefold() for item in expected_sys_path
     ):
         raise RuntimeError("CORD adapter Python search path drifted")
-    python_home_file_count, python_home_sha256 = _bootstrap_python_home_inventory(
-        expected_python_home.resolve(strict=True)
-    )
+    (
+        python_home_file_count,
+        python_home_sha256,
+        python_home_paths,
+    ) = _bootstrap_python_home_inventory(expected_python_home.resolve(strict=True))
     if (
         python_home_file_count != _PYTHON_HOME_FILE_COUNT
         or python_home_sha256 != _PYTHON_HOME_SHA256
@@ -256,6 +383,7 @@ def _bootstrap_runtime_integrity() -> tuple[int, str]:
             raise RuntimeError("CORD adapter distribution file hash drifted")
 
     actual_files: set[str] = set()
+    site_package_paths: list[Path] = []
     for entry in resolved_site_packages.rglob("*"):
         if entry.is_symlink() or entry.is_junction():
             raise RuntimeError("CORD adapter site-packages contains a link")
@@ -264,9 +392,40 @@ def _bootstrap_runtime_integrity() -> tuple[int, str]:
             if not stat.S_ISREG(entry_stat.st_mode) or entry_stat.st_nlink != 1:
                 raise RuntimeError("CORD adapter site-packages file is invalid")
             actual_files.add(entry.relative_to(resolved_site_packages).as_posix().casefold())
+            site_package_paths.append(entry.resolve(strict=True))
     if actual_files != registered_files:
         raise RuntimeError("CORD adapter site-packages file closure drifted")
-    return python_home_file_count, python_home_sha256
+    worker_path = Path(__file__).resolve(strict=True)
+    if (
+        _is_forbidden_network_or_device_path(expected_python_home)
+        or _is_forbidden_network_or_device_path(resolved_site_packages)
+        or _is_forbidden_network_or_device_path(worker_path)
+        or _bootstrap_path_has_link_component(worker_path)
+    ):
+        raise RuntimeError("CORD adapter runtime is not on fixed local volumes")
+    lease_paths = (
+        resolved_python,
+        pyvenv_config.resolve(strict=True),
+        worker_path,
+        *python_home_paths,
+        *site_package_paths,
+    )
+    for leased_path in lease_paths:
+        _bootstrap_assert_file_read_lease(leased_path)
+    runtime_bundle_file_count, runtime_bundle_sha256 = _bootstrap_runtime_bundle_content_closure(
+        resolved_python.parent.parent
+    )
+    if (
+        runtime_bundle_file_count != _RUNTIME_BUNDLE_FILE_COUNT
+        or runtime_bundle_sha256 != _RUNTIME_BUNDLE_SHA256
+    ):
+        raise RuntimeError("CORD adapter runtime bundle closure drifted")
+    return (
+        python_home_file_count,
+        python_home_sha256,
+        runtime_bundle_file_count,
+        runtime_bundle_sha256,
+    )
 
 
 def _deny_network_audit(event: str, _arguments: tuple[object, ...]) -> None:
@@ -290,7 +449,12 @@ def _install_and_verify_network_audit_hook() -> None:
 
 
 try:
-    _OBSERVED_PYTHON_HOME_FILE_COUNT, _OBSERVED_PYTHON_HOME_SHA256 = _bootstrap_runtime_integrity()
+    (
+        _OBSERVED_PYTHON_HOME_FILE_COUNT,
+        _OBSERVED_PYTHON_HOME_SHA256,
+        _OBSERVED_RUNTIME_BUNDLE_FILE_COUNT,
+        _OBSERVED_RUNTIME_BUNDLE_SHA256,
+    ) = _bootstrap_runtime_integrity()
     _install_and_verify_network_audit_hook()
 except (OSError, RuntimeError, UnicodeError, ValueError):
     sys.stderr.write("cord_v2_adapter_runtime_rejected\n")
@@ -307,7 +471,7 @@ _RESULT_SCHEMA: Final[str] = "kernel_p_phase6_cord_v2_adapter_worker_result_v1"
 _ADAPTER_ID: Final[str] = "p6-q01-cord-v2-parquet-ocr-v1"
 _DATASET_ID: Final[str] = "cord-v2"
 _REVISION: Final[str] = "7f0115a4b758a71d6473b8d085751692da2fef98"
-_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v2"
+_PROFILE_ID: Final[str] = "p6-q01-cord-v2-pyarrow25-py312-v3"
 _MAX_REQUEST_BYTES: Final[int] = 64_000
 _MAX_FILES: Final[int] = 8
 _MAX_ROWS: Final[int] = 100_000
@@ -510,6 +674,7 @@ def _runtime_facts() -> dict[str, object]:
             _canonical_json_bytes(inventory)
         ).hexdigest(),
         "distribution_integrity_verified": True,
+        "fixed_local_volume_verified": True,
         "isolated_mode": True,
         "local_filesystem_only": True,
         "network_audit_hook_installed": True,
@@ -521,6 +686,10 @@ def _runtime_facts() -> dict[str, object]:
         "python_sha256": hashlib.sha256(python.read_bytes()).hexdigest(),
         "python_version": ".".join(str(item) for item in sys.version_info[:3]),
         "pyvenv_config_sha256": hashlib.sha256(pyvenv_config.read_bytes()).hexdigest(),
+        "runtime_bundle_file_count": _OBSERVED_RUNTIME_BUNDLE_FILE_COUNT,
+        "runtime_bundle_integrity_verified": True,
+        "runtime_bundle_sha256": _OBSERVED_RUNTIME_BUNDLE_SHA256,
+        "runtime_file_read_lease_verified": True,
         "site_import_disabled": True,
     }
     expected: dict[str, object] = {
@@ -534,6 +703,7 @@ def _runtime_facts() -> dict[str, object]:
         ],
         "distribution_inventory_sha256": _DISTRIBUTION_INVENTORY_SHA256,
         "distribution_integrity_verified": True,
+        "fixed_local_volume_verified": True,
         "isolated_mode": True,
         "local_filesystem_only": True,
         "network_audit_hook_installed": True,
@@ -545,6 +715,10 @@ def _runtime_facts() -> dict[str, object]:
         "python_sha256": _PYTHON_SHA256,
         "python_version": _PYTHON_VERSION,
         "pyvenv_config_sha256": _PYVENV_CONFIG_SHA256,
+        "runtime_bundle_file_count": _RUNTIME_BUNDLE_FILE_COUNT,
+        "runtime_bundle_integrity_verified": True,
+        "runtime_bundle_sha256": _RUNTIME_BUNDLE_SHA256,
+        "runtime_file_read_lease_verified": True,
         "site_import_disabled": True,
     }
     if facts != expected:
