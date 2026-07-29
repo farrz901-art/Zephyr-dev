@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-ADAPTER01
 phase: Kernel-P-Phase6
 name: Locked External CORD v2 Parquet OCR Adapter
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: b1d9407356c15f3e467ae3801b6c3597f1ee56dd
-accepted_sha: pending_review
+accepted_sha: 1661d265297d65064e5df608766cc9da81368ceb
 record_only: false
 ---
 
