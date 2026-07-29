@@ -9,7 +9,6 @@ import shutil
 import stat
 import subprocess
 import tempfile
-import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -17,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Final, cast
 
 import uns_stream
+from uns_stream import paddleocr_candidate as paddleocr_candidate_module
 from uns_stream.paddleocr_candidate import (
     PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
     PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
@@ -25,8 +25,12 @@ from uns_stream.paddleocr_candidate import (
     PADDLEOCR_V5_PROFILE,
     PADDLEOCR_V5_RECOGNITION_MODEL,
     PADDLEOCR_V5_REQUIRED_VERSION,
+    PaddleOcrV5ModelAssetsMissingError,
+    PaddleOcrV5ModelAssetsValidationError,
+    validate_paddleocr_v5_model_assets_v1,
 )
 from zephyr_ingest._internal import p5_paddleocr_candidate as p5_paddleocr_module
+from zephyr_ingest._internal import p5_provider_gate as p5_provider_gate_module
 from zephyr_ingest._internal.p5_paddleocr_candidate import (
     P5_PADDLEOCR_PROVIDER_ID,
     P5PaddleOcrRequest,
@@ -41,6 +45,13 @@ from zephyr_ingest._internal.p5_provider_gate import (
     P5ProviderGateValidationError,
     to_json_safe_p5_provider_payload_v1,
 )
+from zephyr_ingest.testing import (
+    kernel_p_phase6_cord_v2_parquet_adapter as cord_adapter_module,
+)
+from zephyr_ingest.testing import (
+    kernel_p_phase6_ocr_corpus_authority as ocr_corpus_authority_module,
+)
+from zephyr_ingest.testing import p5_ocr_benchmark as ocr_metric_module
 from zephyr_ingest.testing.kernel_p_phase6_cord_v2_parquet_adapter import (
     P6_Q01_ADAPTER01_WORKER_PATH,
     acquire_cord_adapter_runtime_read_lease_v1,
@@ -55,7 +66,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 from zephyr_ingest.testing.p5_ocr_benchmark import compute_ocr_text_metrics_v1
 
 P6_Q01_PROVIDER01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-PROVIDER01"
-P6_Q01_PROVIDER01_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_q01_provider_observed_baseline_v1"
+P6_Q01_PROVIDER01_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_q01_provider_observed_baseline_v2"
 P6_Q01_PROVIDER01_MATERIALIZER_REQUEST_SCHEMA: Final[str] = (
     "kernel_p_phase6_q01_provider_materialize_request_v1"
 )
@@ -89,6 +100,8 @@ _ABSOLUTE_PATH_RE: Final[re.Pattern[str]] = re.compile(
 _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "complete_mandatory_ocr_slice_authority_not_claimed",
     "cord_test_holdout_evaluated_not_claimed",
+    "external_supervisor_attestation_not_claimed",
+    "latency_authority_not_claimed",
     "mineru_comparison_not_claimed",
     "ocr_provider_promotion_not_claimed",
     "ocr_provider_quality_not_claimed",
@@ -712,6 +725,31 @@ def _prediction_text(
     return "\n".join(text_parts), candidate, evidence
 
 
+def _validated_provider_identity(model_root: Path) -> dict[str, object]:
+    try:
+        assets = validate_paddleocr_v5_model_assets_v1(model_root)
+    except (PaddleOcrV5ModelAssetsMissingError, PaddleOcrV5ModelAssetsValidationError) as exc:
+        raise P6Q01ProviderBaselineValidationError(
+            "approved PP-OCRv5 model assets are invalid"
+        ) from exc
+    if (
+        assets.detection_tree_sha256 != PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256
+        or assets.recognition_tree_sha256 != PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256
+    ):
+        raise P6Q01ProviderBaselineValidationError("approved PP-OCRv5 model identity drifted")
+    return {
+        "detection_model": PADDLEOCR_V5_DETECTION_MODEL,
+        "detection_tree_sha256": assets.detection_tree_sha256,
+        "model_manifest_sha256": assets.manifest_sha256,
+        "paddleocr_version": PADDLEOCR_V5_REQUIRED_VERSION,
+        "paddlepaddle_version": PADDLEOCR_V5_ENGINE_REQUIRED_VERSION,
+        "provider_id": P5_PADDLEOCR_PROVIDER_ID,
+        "provider_profile": PADDLEOCR_V5_PROFILE,
+        "recognition_model": PADDLEOCR_V5_RECOGNITION_MODEL,
+        "recognition_tree_sha256": assets.recognition_tree_sha256,
+    }
+
+
 def _run_observations(
     *,
     cases: Sequence[Mapping[str, object]],
@@ -723,13 +761,13 @@ def _run_observations(
     timeout_ms: int,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
     by_id = {cast("str", item["case_id"]): item for item in materialized}
+    provider_identity = _validated_provider_identity(model_root)
     config = enabled_p5_paddleocr_gate_config_v1(
         model_root=model_root,
         temp_root=temp_root,
         timeout_ms=timeout_ms,
     )
     case_reports: list[dict[str, object]] = []
-    provider_identity: dict[str, object] | None = None
     for case in cases:
         case_id = cast("str", case["case_id"])
         private = by_id.get(case_id)
@@ -768,11 +806,9 @@ def _run_observations(
                 task_ref=f"task:q01-{suffix}",
                 page_index=0,
             )
-            started = time.perf_counter_ns()
             try:
                 result = run_p5_paddleocr_candidate_v1(config=config, request=request)
                 prediction, candidate, evidence = _prediction_text(result, request)
-                elapsed_ms = round((time.perf_counter_ns() - started) / 1_000_000, 3)
                 metrics = compute_ocr_text_metrics_v1(truth, prediction)
                 status = "empty" if prediction == "" else "processed"
                 models = _plain_object(evidence.get("models"), label="provider models")
@@ -787,9 +823,7 @@ def _run_observations(
                     "recognition_model": models.get("recognition"),
                     "recognition_tree_sha256": models.get("recognition_tree_sha256"),
                 }
-                if provider_identity is None:
-                    provider_identity = observed_identity
-                elif provider_identity != observed_identity:
+                if provider_identity != observed_identity:
                     raise P6Q01ProviderBaselineExecutionError(
                         "PP-OCRv5 provider identity drifted across cases"
                     )
@@ -802,7 +836,6 @@ def _run_observations(
                                 maximum=20_000,
                             )
                         ),
-                        "latency_ms": elapsed_ms,
                         "metrics": metrics,
                         "prediction_text_sha256": _sha256_bytes(prediction.encode()),
                         "raw_output_sha256": _sha256(
@@ -817,10 +850,6 @@ def _run_observations(
                 repeat_reports.append(
                     {
                         "block_count": 0,
-                        "latency_ms": round(
-                            (time.perf_counter_ns() - started) / 1_000_000,
-                            3,
-                        ),
                         "metrics": None,
                         "prediction_text_sha256": None,
                         "raw_output_sha256": None,
@@ -832,10 +861,6 @@ def _run_observations(
                 repeat_reports.append(
                     {
                         "block_count": 0,
-                        "latency_ms": round(
-                            (time.perf_counter_ns() - started) / 1_000_000,
-                            3,
-                        ),
                         "metrics": None,
                         "prediction_text_sha256": None,
                         "raw_output_sha256": None,
@@ -867,18 +892,6 @@ def _run_observations(
                 "source_split": case["source_split"],
             }
         )
-    if provider_identity is None:
-        provider_identity = {
-            "detection_model": PADDLEOCR_V5_DETECTION_MODEL,
-            "detection_tree_sha256": PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
-            "model_manifest_sha256": None,
-            "paddleocr_version": PADDLEOCR_V5_REQUIRED_VERSION,
-            "paddlepaddle_version": PADDLEOCR_V5_ENGINE_REQUIRED_VERSION,
-            "provider_id": P5_PADDLEOCR_PROVIDER_ID,
-            "provider_profile": PADDLEOCR_V5_PROFILE,
-            "recognition_model": PADDLEOCR_V5_RECOGNITION_MODEL,
-            "recognition_tree_sha256": PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
-        }
     return case_reports, provider_identity
 
 
@@ -962,13 +975,33 @@ def _source_binding_payload() -> dict[str, object]:
         Path(uns_stream.__file__).resolve().parent / "_internal" / "paddleocr_v5_worker.py"
     )
     return {
+        "adapter_control_source_sha256": _sha256_file(
+            Path(cord_adapter_module.__file__),
+            maximum=2_000_000,
+        ),
         "adapter_worker_sha256": _sha256_file(P6_Q01_ADAPTER01_WORKER_PATH),
+        "corpus_authority_source_sha256": _sha256_file(
+            Path(ocr_corpus_authority_module.__file__),
+            maximum=2_000_000,
+        ),
         "materializer_source_sha256": _sha256_file(
             P6_Q01_PROVIDER01_MATERIALIZER_PATH,
             maximum=1_000_000,
         ),
+        "metric_source_sha256": _sha256_file(
+            Path(ocr_metric_module.__file__),
+            maximum=2_000_000,
+        ),
         "p5_provider_source_sha256": _sha256_file(
             Path(p5_paddleocr_module.__file__),
+            maximum=2_000_000,
+        ),
+        "p5_provider_gate_source_sha256": _sha256_file(
+            Path(p5_provider_gate_module.__file__),
+            maximum=2_000_000,
+        ),
+        "paddle_adapter_source_sha256": _sha256_file(
+            Path(paddleocr_candidate_module.__file__),
             maximum=2_000_000,
         ),
         "paddle_worker_source_sha256": _sha256_file(
@@ -1108,6 +1141,7 @@ def run_p6_q01_provider_baseline_v1(
         "schema_version": P6_Q01_PROVIDER01_REPORT_SCHEMA,
         "source_bindings": _source_binding_payload(),
         "thresholds_defined": False,
+        "timeout_ms": timeout_ms,
     }
     report["report_sha256"] = _sha256_bytes(_canonical_json_bytes(report))
     return validate_p6_q01_provider_baseline_report_v1(report)
@@ -1256,7 +1290,7 @@ def _validate_adapter_binding(value: object) -> None:
         raise P6Q01ProviderBaselineValidationError("provider adapter selection binding drifted")
 
 
-def _validate_provider_identity(value: object, *, provider_observed: bool) -> None:
+def _validate_provider_identity(value: object) -> None:
     provider = _plain_object(value, label="provider identity")
     _exact_keys(
         provider,
@@ -1287,22 +1321,21 @@ def _validate_provider_identity(value: object, *, provider_observed: bool) -> No
     }
     if any(provider.get(field) != expected_value for field, expected_value in expected.items()):
         raise P6Q01ProviderBaselineValidationError("provider identity drifted")
-    manifest_sha = provider["model_manifest_sha256"]
-    if provider_observed:
-        _sha256(manifest_sha, label="provider model_manifest_sha256")
-    elif manifest_sha is not None:
-        raise P6Q01ProviderBaselineValidationError(
-            "unobserved provider carries a model manifest claim"
-        )
+    _sha256(provider["model_manifest_sha256"], label="provider model_manifest_sha256")
 
 
 def _validate_source_bindings(value: object) -> None:
     bindings = _plain_object(value, label="provider source bindings")
     expected_keys = frozenset(
         {
+            "adapter_control_source_sha256",
             "adapter_worker_sha256",
+            "corpus_authority_source_sha256",
             "materializer_source_sha256",
+            "metric_source_sha256",
+            "p5_provider_gate_source_sha256",
             "p5_provider_source_sha256",
+            "paddle_adapter_source_sha256",
             "paddle_worker_source_sha256",
             "provider01_source_sha256",
         }
@@ -1310,8 +1343,8 @@ def _validate_source_bindings(value: object) -> None:
     _exact_keys(bindings, expected_keys, label="provider source bindings")
     for field in expected_keys:
         _sha256(bindings[field], label=f"provider source binding {field}")
-    if bindings["materializer_source_sha256"] != P6_Q01_PROVIDER01_MATERIALIZER_SHA256:
-        raise P6Q01ProviderBaselineValidationError("provider materializer binding drifted")
+    if bindings != _source_binding_payload():
+        raise P6Q01ProviderBaselineValidationError("provider current-source binding drifted")
 
 
 def _validate_metric_contract(value: object) -> None:
@@ -1333,7 +1366,7 @@ def _validate_metric_contract(value: object) -> None:
 def validate_p6_q01_provider_baseline_report_v1(
     payload: Mapping[str, object],
 ) -> dict[str, object]:
-    """Validate the closed, text-free PROVIDER01 report shape and seal."""
+    """Validate report structure, current-source bindings, and cross-field consistency."""
 
     report = dict(payload)
     _exact_keys(
@@ -1357,6 +1390,7 @@ def validate_p6_q01_provider_baseline_report_v1(
                 "schema_version",
                 "source_bindings",
                 "thresholds_defined",
+                "timeout_ms",
             }
         ),
         label="provider report",
@@ -1380,6 +1414,12 @@ def validate_p6_q01_provider_baseline_report_v1(
         label="provider report repetitions",
         minimum=3,
         maximum=5,
+    )
+    _integer(
+        report["timeout_ms"],
+        label="provider report timeout_ms",
+        minimum=1_000,
+        maximum=300_000,
     )
     _validate_adapter_binding(report["adapter_binding"])
     _validate_metric_contract(report["metric_contract"])
@@ -1422,7 +1462,6 @@ def validate_p6_q01_provider_baseline_report_v1(
     case_ids: set[str] = set()
     case_refs: set[str] = set()
     validated_cases: list[dict[str, object]] = []
-    provider_observed = False
     for raw_case in cases:
         case = _plain_object(raw_case, label="provider report case")
         _exact_keys(
@@ -1484,7 +1523,6 @@ def validate_p6_q01_provider_baseline_report_v1(
                 frozenset(
                     {
                         "block_count",
-                        "latency_ms",
                         "metrics",
                         "prediction_text_sha256",
                         "raw_output_sha256",
@@ -1496,7 +1534,6 @@ def validate_p6_q01_provider_baseline_report_v1(
             )
             if repeat.get("repeat_index") != repeat_index:
                 raise P6Q01ProviderBaselineValidationError("provider repeat order drifted")
-            _float(repeat.get("latency_ms"), label="provider repeat latency_ms")
             block_count = _integer(
                 repeat["block_count"],
                 label="provider repeat block_count",
@@ -1507,7 +1544,6 @@ def validate_p6_q01_provider_baseline_report_v1(
             if status not in {"empty", "failed", "processed", "timeout"}:
                 raise P6Q01ProviderBaselineValidationError("provider repeat status drifted")
             if status in {"processed", "empty"}:
-                provider_observed = True
                 _sha256(
                     repeat.get("prediction_text_sha256"),
                     label="provider prediction_text_sha256",
@@ -1551,7 +1587,7 @@ def validate_p6_q01_provider_baseline_report_v1(
         validated_cases.append(case)
     if roles != {"calibration", "candidate"}:
         raise P6Q01ProviderBaselineValidationError("provider report roles are incomplete")
-    _validate_provider_identity(report["provider"], provider_observed=provider_observed)
+    _validate_provider_identity(report["provider"])
     aggregate = _plain_object(report["aggregate"], label="provider aggregate")
     recomputed_aggregate = _aggregate(validated_cases)
     if aggregate != recomputed_aggregate:
@@ -1579,6 +1615,39 @@ def validate_p6_q01_provider_baseline_report_v1(
     del unsigned["report_sha256"]
     if seal != _sha256_bytes(_canonical_json_bytes(unsigned)):
         raise P6Q01ProviderBaselineValidationError("provider report seal drifted")
+    return report
+
+
+def revalidate_persisted_p6_q01_provider_baseline_report_v1(
+    payload: Mapping[str, object],
+    *,
+    corpus_root: Path,
+    external_runtime_root: Path,
+    work_root: Path,
+    model_root: Path,
+    temp_root: Path,
+) -> dict[str, object]:
+    """Re-execute the locked development protocol and compare complete stable evidence."""
+
+    report = validate_p6_q01_provider_baseline_report_v1(payload)
+    cases = cast("list[dict[str, object]]", report["cases"])
+    calibration_limit = sum(item["evaluation_role"] == "calibration" for item in cases)
+    candidate_limit = sum(item["evaluation_role"] == "candidate" for item in cases)
+    rebuilt = run_p6_q01_provider_baseline_v1(
+        corpus_root=corpus_root,
+        external_runtime_root=external_runtime_root,
+        work_root=work_root,
+        model_root=model_root,
+        temp_root=temp_root,
+        calibration_limit=calibration_limit,
+        candidate_limit=candidate_limit,
+        repetitions=cast("int", report["repetitions"]),
+        timeout_ms=cast("int", report["timeout_ms"]),
+    )
+    if rebuilt != report:
+        raise P6Q01ProviderBaselineValidationError(
+            "persisted provider report differs from current locked protocol reconstruction"
+        )
     return report
 
 
@@ -1633,6 +1702,7 @@ __all__ = [
     "P6_Q01_PROVIDER01_REPORT_SCHEMA",
     "P6Q01ProviderBaselineExecutionError",
     "P6Q01ProviderBaselineValidationError",
+    "revalidate_persisted_p6_q01_provider_baseline_report_v1",
     "run_p6_q01_provider_baseline_v1",
     "validate_p6_q01_provider_baseline_report_v1",
     "write_p6_q01_provider_baseline_report_v1",

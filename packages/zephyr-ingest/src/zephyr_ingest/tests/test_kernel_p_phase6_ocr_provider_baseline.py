@@ -13,6 +13,7 @@ import pytest
 from uns_stream.paddleocr_candidate import (
     PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
     PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
+    PaddleOcrV5ModelAssets,
 )
 from zephyr_ingest._internal.p5_provider_gate import (
     P5ProviderGateExecutionError,
@@ -28,6 +29,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
     P6_Q01_PROVIDER01_MATERIALIZER_PATH,
     P6Q01ProviderBaselineValidationError,
+    revalidate_persisted_p6_q01_provider_baseline_report_v1,
     run_p6_q01_provider_baseline_v1,
     validate_p6_q01_provider_baseline_report_v1,
     write_p6_q01_provider_baseline_report_v1,
@@ -206,6 +208,22 @@ def _patch_runtime(
 
     monkeypatch.setattr(provider_module, "_materialize_selected_cases", fake_materialize)
 
+    def fake_model_assets(model_root: Path) -> PaddleOcrV5ModelAssets:
+        return PaddleOcrV5ModelAssets(
+            model_root=model_root,
+            detection_model_dir=model_root / "server-det",
+            recognition_model_dir=model_root / "server-rec",
+            manifest_sha256=_sha256(b"model-manifest"),
+            detection_tree_sha256=PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+            recognition_tree_sha256=PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
+        )
+
+    monkeypatch.setattr(
+        provider_module,
+        "validate_paddleocr_v5_model_assets_v1",
+        fake_model_assets,
+    )
+
     def fake_provider(**_: object) -> P5ProviderGateResult:
         return cast("P5ProviderGateResult", object())
 
@@ -262,6 +280,7 @@ def test_provider_baseline_is_metrics_only_text_free_and_repeat_deterministic(
     assert report["quality_gate_status"] == "metrics_only_no_acceptance_threshold"
     assert report["release_readiness"] == "blocked"
     assert report["thresholds_defined"] is False
+    assert report["timeout_ms"] == 120_000
     aggregate = cast("dict[str, object]", report["aggregate"])
     assert aggregate["case_count"] == 2
     assert aggregate["repeat_count"] == 6
@@ -270,6 +289,7 @@ def test_provider_baseline_is_metrics_only_text_free_and_repeat_deterministic(
     assert aggregate["timeout_repeat_count"] == 0
     assert aggregate["empty_repeat_count"] == 0
     serialized = json.dumps(report, ensure_ascii=True, sort_keys=True)
+    assert "latency_ms" not in serialized
     assert "Zephyr Store" not in serialized
     assert "Kernel Market" not in serialized
     assert str(tmp_path) not in serialized
@@ -284,6 +304,9 @@ def test_provider_baseline_empty_output_is_not_false_success(
     report = _run_fake(tmp_path, monkeypatch, prediction="")
 
     assert report["execution_status"] == "observed_runtime_failed"
+    assert cast("dict[str, object]", report["provider"])["model_manifest_sha256"] == _sha256(
+        b"model-manifest"
+    )
     aggregate = cast("dict[str, object]", report["aggregate"])
     assert aggregate["empty_repeat_count"] == 6
     assert aggregate["processed_case_count"] == 0
@@ -396,7 +419,7 @@ _TAMPER_CASES: list[tuple[Callable[[dict[str, object]], None], str]] = [
     (_mutate_determinism, "determinism"),
     (_mutate_metric_rate, "metric rate"),
     (_mutate_provider_identity, "provider identity"),
-    (_mutate_materializer_binding, "materializer binding"),
+    (_mutate_materializer_binding, "current-source binding"),
 ]
 
 
@@ -416,6 +439,123 @@ def test_provider_report_rejects_resealed_cross_field_tampering(
 
     with pytest.raises(P6Q01ProviderBaselineValidationError, match=message):
         validate_p6_q01_provider_baseline_report_v1(report)
+
+
+_SOURCE_BINDING_FIELDS = (
+    "adapter_control_source_sha256",
+    "adapter_worker_sha256",
+    "corpus_authority_source_sha256",
+    "materializer_source_sha256",
+    "metric_source_sha256",
+    "p5_provider_gate_source_sha256",
+    "p5_provider_source_sha256",
+    "paddle_adapter_source_sha256",
+    "paddle_worker_source_sha256",
+    "provider01_source_sha256",
+)
+
+
+@pytest.mark.parametrize("binding_field", _SOURCE_BINDING_FIELDS)
+def test_provider_report_rejects_every_resealed_current_source_spoof(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    binding_field: str,
+) -> None:
+    report = cast(
+        "dict[str, object]",
+        json.loads(json.dumps(_run_fake(tmp_path, monkeypatch))),
+    )
+    cast("dict[str, object]", report["source_bindings"])[binding_field] = "0" * 64
+    _reseal(report)
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="current-source binding"):
+        validate_p6_q01_provider_baseline_report_v1(report)
+
+
+def _mutate_adapter_manifest_binding(report: dict[str, object]) -> None:
+    cast("dict[str, object]", report["adapter_binding"])["adapter_manifest_sha256"] = "0" * 64
+
+
+def _mutate_model_manifest_binding(report: dict[str, object]) -> None:
+    cast("dict[str, object]", report["provider"])["model_manifest_sha256"] = "1" * 64
+
+
+def _mutate_case_content_bindings(report: dict[str, object]) -> None:
+    first_case = cast("dict[str, object]", cast("list[object]", report["cases"])[0])
+    first_case["input_sha256"] = "2" * 64
+    first_case["ground_truth_sha256"] = "3" * 64
+
+
+def _mutate_metrics_while_retaining_prediction_hash(report: dict[str, object]) -> None:
+    first_case = cast("dict[str, object]", cast("list[object]", report["cases"])[0])
+    repeats = cast("list[dict[str, object]]", first_case["repeats"])
+    for repeat in repeats:
+        metrics = cast("dict[str, object]", repeat["metrics"])
+        character_error_count = cast("int", metrics["character_error_count"]) + 1
+        metrics["character_error_count"] = character_error_count
+        metrics["cer"] = round(
+            character_error_count / cast("int", metrics["reference_character_count"]),
+            12,
+        )
+    aggregate = cast("dict[str, object]", report["aggregate"])
+    aggregate_character_error_count = cast("int", aggregate["character_error_count"]) + len(repeats)
+    aggregate["character_error_count"] = aggregate_character_error_count
+    aggregate["cer"] = round(
+        aggregate_character_error_count / cast("int", aggregate["reference_character_count"]),
+        12,
+    )
+
+
+_RECONSTRUCTION_TAMPER_CASES: list[Callable[[dict[str, object]], None]] = [
+    _mutate_adapter_manifest_binding,
+    _mutate_model_manifest_binding,
+    _mutate_case_content_bindings,
+    _mutate_metrics_while_retaining_prediction_hash,
+]
+
+
+@pytest.mark.parametrize("mutate", _RECONSTRUCTION_TAMPER_CASES)
+def test_persisted_provider_revalidation_rejects_coherently_resealed_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mutate: Callable[[dict[str, object]], None],
+) -> None:
+    report = cast(
+        "dict[str, object]",
+        json.loads(json.dumps(_run_fake(tmp_path, monkeypatch))),
+    )
+    mutate(report)
+    _reseal(report)
+    assert validate_p6_q01_provider_baseline_report_v1(report) == report
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="reconstruction"):
+        revalidate_persisted_p6_q01_provider_baseline_report_v1(
+            report,
+            corpus_root=tmp_path / "corpus",
+            external_runtime_root=tmp_path / "runtime",
+            work_root=tmp_path / "work",
+            model_root=tmp_path / "models",
+            temp_root=tmp_path / "temp",
+        )
+
+
+def test_persisted_provider_revalidation_reexecutes_complete_stable_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = _run_fake(tmp_path, monkeypatch)
+
+    assert (
+        revalidate_persisted_p6_q01_provider_baseline_report_v1(
+            report,
+            corpus_root=tmp_path / "corpus",
+            external_runtime_root=tmp_path / "runtime",
+            work_root=tmp_path / "work",
+            model_root=tmp_path / "models",
+            temp_root=tmp_path / "temp",
+        )
+        == report
+    )
 
 
 def test_provider_writer_is_atomic_and_refuses_overwrite(

@@ -47,7 +47,11 @@ external CPython/PyArrow runtime. The PP-OCRv5 provider executes offline with Pa
 PaddlePaddle `3.3.1`, and the approved `PP-OCRv5_server_det` and
 `PP-OCRv5_server_rec` model trees. No dependency or lockfile changed.
 
-# Real Observed Runtime
+# Historical Pre-HF01 Real Observed Runtime
+
+The following v1 report was generated before the HF01 trust-boundary repair. It remains useful as
+a historical diagnostic, but HF01 intentionally invalidates it as current-source evidence because
+the old schema did not reconstruct source, adapter, model, case, and metric facts.
 
 The final development run used one calibration case and one candidate case, with three repeats per
 case and a 120-second per-invocation timeout. The sealed report SHA-256 is
@@ -80,6 +84,64 @@ on all three invocations. The report therefore correctly records
 These results are not accepted OCR quality. They expose a material CPU-runtime/timeout and
 repeatability problem that must be resolved before threshold or provider-promotion work.
 
+# HF01 Reconstructive Evidence Repair
+
+Independent source review at `c5896f3a2f716bd7568bed7c3bd9ce50a3e0dbdf` proved that the v1
+structural validator accepted coherently modified source, adapter, model, case, and metric facts
+after the caller recomputed the report seal. The seal established JSON self-consistency, not
+current-source observed-runtime authenticity.
+
+HF01 advances the report to
+`kernel_p_phase6_q01_provider_observed_baseline_v2` and closes that gap:
+
+- every direct provider, adapter, corpus-authority, metric, and worker source dependency is included
+  in the source closure and compared with the current checkout during structural validation;
+- the approved model manifest and tree identities are validated before provider execution and stay
+  present even when every invocation fails or times out;
+- the effective timeout is persisted;
+- per-repeat wall-clock latency is removed because it cannot be reproduced exactly and is not
+  authoritative in this development baseline;
+- persisted-report revalidation reruns the complete locked adapter/materializer/provider protocol
+  with the recorded case-role counts, repetition count, and timeout, then requires complete stable
+  report equality;
+- coherent adapter/model/case/metric changes that retain valid shapes and recompute the report seal
+  are rejected by locked-protocol reconstruction;
+- structural validation remains explicitly distinct from external supervisor attestation and
+  provider quality authority.
+
+# HF01 Real Observed Runtime
+
+HF01 ran the v2 protocol twice against the same accepted external CORD v2, PyArrow runtime, and
+approved PP-OCRv5 model assets. The first run persisted a metrics-only report in the external
+benchmark evidence plane; the second run was the reconstructive validator. Both produced the same
+report seal:
+
+`6e43af914586e0e702b0052c724bca489843a3cecc862abb5415c434166036e0`.
+
+The persisted pretty-printed evidence file SHA-256 is
+`d78d3bcdbaedf695030e35610020ec12299367be7275d233179a9f8b8a730067`.
+
+| Fact | HF01 observed value |
+| --- | ---: |
+| selected cases | 2 |
+| provider invocations per run | 6 |
+| reconstructive runs | 1 |
+| evaluated cases | 0 |
+| processed invocations | 0 / 6 |
+| timeout invocations | 6 / 6 |
+| failed invocations | 0 / 6 |
+| empty invocations | 0 / 6 |
+| reconstructed report equality | PASS |
+| current-source closure | PASS |
+| model manifest retained on all-timeout result | PASS |
+| execution status | `observed_runtime_failed` |
+| release readiness | `blocked` |
+
+This is valid current-source failure evidence, not an OCR quality baseline. No CER, WER, or numeric
+quality metric exists for the HF01 run because no invocation produced an evaluable output. The
+existing provider CPU runtime/timeout problem is now a separate blocking repair and is not hidden by
+HF01.
+
 # Evidence Boundaries
 
 - CORD `train` is calibration-only.
@@ -105,10 +167,21 @@ Focused source tests prove:
 - atomic report persistence refuses overwrite;
 - the materializer is source-bound, has no network imports, and does not widen `sys.path`;
 - the real external CORD and PP-OCRv5 integration executes the six-observation development protocol.
+- all ten direct current-source bindings reject report-only resealing;
+- persisted reconstruction rejects coherently resealed adapter, model, case-content, and metric
+  changes, including metric changes that retain the original prediction hash;
+- a deterministic persisted report is reproduced exactly by complete protocol re-execution;
+- the model manifest remains bound even when no invocation succeeds.
 
-Focused authority, adapter, ingest provider, and UNS PaddleOCR regressions passed with
-`89 passed, 3 skipped`. The PROVIDER01 unit suite passed with `12 passed, 1 deselected`; the
-separately enabled real integration passed.
+The HF01 PROVIDER01 unit suite passed with `27 passed, 1 deselected`. The separately enabled real
+integration executed all six invocations and correctly failed its minimum evaluated-case assertion
+because all six timed out. A separate complete reconstructive invocation then reproduced the sealed
+all-timeout report exactly. This preserves the distinction between evidence authenticity and
+provider usability.
+
+Focused HF01 authority, adapter, corpus, P5 OCR benchmark, ingest provider, and UNS PaddleOCR
+regressions passed with `125 passed, 2 skipped, 2 deselected`. Ruff, focused Pyright, and focused
+mypy passed.
 
 # Check Outcomes
 
@@ -138,9 +211,12 @@ triage passed. These repository-state failures are not changed or hidden by this
 | CER/WER/numeric metrics emitted for evaluated repeats | PASS |
 | timeout/failure/empty outcomes exposed | PASS |
 | aggregate-only masking rejected | PASS |
-| resealed cross-field tampering rejected | PASS |
+| every direct current-source binding checked | PASS |
+| resealed cross-field tampering rejected by reconstruction | PASS |
+| persisted report fully reconstructed with real runtime | PASS |
 | private image/OCR/ground-truth material absent from report | PASS |
 | private materializer output removed | PASS |
+| current v2 run produced evaluable OCR metrics | FAIL |
 | provider execution fully successful | FAIL |
 | repeat determinism fully proven | FAIL |
 | provider quality accepted | NOT_CLAIMED |
@@ -156,14 +232,17 @@ triage passed. These repository-state failures are not changed or hidden by this
 - clean, degraded, scan, Chinese, English, numeric-dense, or mixed-language quality
 - exact-line, exact-page, detection, bbox, memory, or throughput authority
 - frozen provider-promotion thresholds
+- external supervisor attestation
+- latency authority
 - production readiness
 - P6-Q01 completion
 - Kernel-P-Phase6 completion
 
 # Next Boundary
 
-Independent source review must verify the fixed-path materializer bootstrap, private-data cleanup,
-metric aggregation, timeout accounting, source/model bindings, report closure, and real-runtime
-evidence. After review, P6-Q01 still requires targeted provider runtime/performance repair, complete
-mandatory slice authority, threshold definition on development roles, and a separately authorized
-sealed holdout evaluation before provider promotion can be considered.
+Independent HF01 source review must verify current-source closure, pre-execution model binding,
+reconstructive equality, coherent reseal rejection, and the distinction between valid failure
+evidence and accepted quality. After review, P6-Q01 still requires targeted provider
+runtime/performance repair that produces evaluable deterministic outputs, complete mandatory slice
+authority, threshold definition on development roles, and a separately authorized sealed holdout
+evaluation before provider promotion can be considered.
