@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-PROVIDER01
 phase: Kernel-P-Phase6
 name: PP-OCRv5 Development Provider Observed Baseline
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 4f49e949e26e376e7ed54e79ccc8e016a7ab197b
-accepted_sha: pending_review
+accepted_sha: 00fe3e398c6cc758519ae42fddfad1340aa432c8
 record_only: false
 ---
 
@@ -372,6 +372,22 @@ The independent comparison preserves the same control plane but not the same obs
 This evidence closes only the HF05 descriptor-open boundary. It again proves that provider execution
 completeness, cross-run stability, numeric sequence accuracy, and provider quality acceptance remain
 blocked.
+
+# HF05 Independent Review And Acceptance
+
+Independent source review at
+`bd990b171e00bdd019b5d5b8661c74af8cc378d6` accepts the HF05 implementation commit
+`00fe3e398c6cc758519ae42fddfad1340aa432c8` for its bounded descriptor-open scope.
+
+The review verified that host-available safety flags reach the real descriptor open, opened-handle
+regular-file and single-link checks occur before the first read, bounded-read and post-read
+fd/path-identity checks remain active, and the persisted HF05 evidence validates against current
+source. Focused provider, adjacent OCR/provider, committed-source authority, Ruff, format, Pyright,
+and mypy checks pass.
+
+This acceptance does not promote the POSIX-only race test from source-defined to observed CI
+evidence. It remains `SOURCE_DEFINED_POSIX_CI_PENDING` until a compatible Linux CI result is
+available, and it does not change any provider quality, stability, release, or Phase6 nonclaim.
 
 # Evidence Boundaries
 
