@@ -66,7 +66,10 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 from zephyr_ingest.testing.p5_ocr_benchmark import compute_ocr_text_metrics_v1
 
 P6_Q01_PROVIDER01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-PROVIDER01"
-P6_Q01_PROVIDER01_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_q01_provider_observed_baseline_v2"
+P6_Q01_PROVIDER01_REPORT_SCHEMA: Final[str] = "kernel_p_phase6_q01_provider_observed_baseline_v3"
+P6_Q01_PROVIDER01_COMPARISON_SCHEMA: Final[str] = (
+    "kernel_p_phase6_q01_provider_reproduction_comparison_v1"
+)
 P6_Q01_PROVIDER01_MATERIALIZER_REQUEST_SCHEMA: Final[str] = (
     "kernel_p_phase6_q01_provider_materialize_request_v1"
 )
@@ -87,6 +90,7 @@ P6_Q01_PROVIDER01_DATASET_REVISION: Final[str] = "7f0115a4b758a71d6473b8d0857516
 P6_Q01_PROVIDER01_DEFAULT_REPETITIONS: Final[int] = 3
 
 _MAX_REPORT_BYTES: Final[int] = 8 * 1024 * 1024
+_MAX_COMPARISON_BYTES: Final[int] = 16 * 1024 * 1024
 _MAX_MATERIALIZER_REQUEST_BYTES: Final[int] = 64_000
 _MAX_MATERIALIZER_OUTPUT_BYTES: Final[int] = 64_000
 _MAX_MATERIALIZER_STDERR_BYTES: Final[int] = 4_096
@@ -99,8 +103,10 @@ _ABSOLUTE_PATH_RE: Final[re.Pattern[str]] = re.compile(
 )
 _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "complete_mandatory_ocr_slice_authority_not_claimed",
+    "cross_run_provider_determinism_not_claimed",
     "cord_test_holdout_evaluated_not_claimed",
     "external_supervisor_attestation_not_claimed",
+    "historical_runtime_attestation_not_claimed",
     "latency_authority_not_claimed",
     "mineru_comparison_not_claimed",
     "ocr_provider_promotion_not_claimed",
@@ -108,6 +114,14 @@ _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "phase6_complete_not_claimed",
     "production_readiness_not_claimed",
     "provider_thresholds_frozen_not_claimed",
+)
+_EXPECTED_COMPARISON_NONCLAIMS: Final[tuple[str, ...]] = (
+    "comparison_not_historical_runtime_attestation",
+    "cross_run_observation_equality_not_required",
+    "external_supervisor_attestation_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "phase6_complete_not_claimed",
+    "production_readiness_not_claimed",
 )
 
 
@@ -750,6 +764,17 @@ def _validated_provider_identity(model_root: Path) -> dict[str, object]:
     }
 
 
+def _assert_provider_identity_unchanged(
+    model_root: Path,
+    *,
+    expected: Mapping[str, object],
+) -> None:
+    if _validated_provider_identity(model_root) != expected:
+        raise P6Q01ProviderBaselineValidationError(
+            "approved PP-OCRv5 model closure changed during provider execution"
+        )
+
+
 def _run_observations(
     *,
     cases: Sequence[Mapping[str, object]],
@@ -806,29 +831,31 @@ def _run_observations(
                 task_ref=f"task:q01-{suffix}",
                 page_index=0,
             )
+            _assert_provider_identity_unchanged(model_root, expected=provider_identity)
+            repeat_report: dict[str, object]
             try:
-                result = run_p5_paddleocr_candidate_v1(config=config, request=request)
-                prediction, candidate, evidence = _prediction_text(result, request)
-                metrics = compute_ocr_text_metrics_v1(truth, prediction)
-                status = "empty" if prediction == "" else "processed"
-                models = _plain_object(evidence.get("models"), label="provider models")
-                observed_identity = {
-                    "detection_model": models.get("detection"),
-                    "detection_tree_sha256": models.get("detection_tree_sha256"),
-                    "model_manifest_sha256": models.get("model_manifest_sha256"),
-                    "paddleocr_version": evidence.get("paddleocr_version"),
-                    "paddlepaddle_version": evidence.get("paddlepaddle_version"),
-                    "provider_id": evidence.get("provider_id"),
-                    "provider_profile": evidence.get("provider_profile"),
-                    "recognition_model": models.get("recognition"),
-                    "recognition_tree_sha256": models.get("recognition_tree_sha256"),
-                }
-                if provider_identity != observed_identity:
-                    raise P6Q01ProviderBaselineExecutionError(
-                        "PP-OCRv5 provider identity drifted across cases"
-                    )
-                repeat_reports.append(
-                    {
+                try:
+                    result = run_p5_paddleocr_candidate_v1(config=config, request=request)
+                    prediction, candidate, evidence = _prediction_text(result, request)
+                    metrics = compute_ocr_text_metrics_v1(truth, prediction)
+                    status = "empty" if prediction == "" else "processed"
+                    models = _plain_object(evidence.get("models"), label="provider models")
+                    observed_identity = {
+                        "detection_model": models.get("detection"),
+                        "detection_tree_sha256": models.get("detection_tree_sha256"),
+                        "model_manifest_sha256": models.get("model_manifest_sha256"),
+                        "paddleocr_version": evidence.get("paddleocr_version"),
+                        "paddlepaddle_version": evidence.get("paddlepaddle_version"),
+                        "provider_id": evidence.get("provider_id"),
+                        "provider_profile": evidence.get("provider_profile"),
+                        "recognition_model": models.get("recognition"),
+                        "recognition_tree_sha256": models.get("recognition_tree_sha256"),
+                    }
+                    if provider_identity != observed_identity:
+                        raise P6Q01ProviderBaselineExecutionError(
+                            "PP-OCRv5 provider identity drifted across cases"
+                        )
+                    repeat_report = {
                         "block_count": len(
                             _plain_list(
                                 candidate["blocks"],
@@ -845,10 +872,8 @@ def _run_observations(
                         "repeat_index": repeat_index,
                         "status": status,
                     }
-                )
-            except P5ProviderGateTimeoutError:
-                repeat_reports.append(
-                    {
+                except P5ProviderGateTimeoutError:
+                    repeat_report = {
                         "block_count": 0,
                         "metrics": None,
                         "prediction_text_sha256": None,
@@ -856,10 +881,8 @@ def _run_observations(
                         "repeat_index": repeat_index,
                         "status": "timeout",
                     }
-                )
-            except (P5ProviderGateExecutionError, P5ProviderGateValidationError):
-                repeat_reports.append(
-                    {
+                except (P5ProviderGateExecutionError, P5ProviderGateValidationError):
+                    repeat_report = {
                         "block_count": 0,
                         "metrics": None,
                         "prediction_text_sha256": None,
@@ -867,7 +890,11 @@ def _run_observations(
                         "repeat_index": repeat_index,
                         "status": "failed",
                     }
-                )
+            finally:
+                _assert_provider_identity_unchanged(model_root, expected=provider_identity)
+            repeat_report["model_closure_verified"] = True
+            repeat_report["model_manifest_sha256"] = provider_identity["model_manifest_sha256"]
+            repeat_reports.append(repeat_report)
         stable_payloads = {
             _canonical_json_bytes(
                 {
@@ -885,13 +912,18 @@ def _run_observations(
                 "evaluation_role": case["evaluation_role"],
                 "ground_truth_sha256": case["ground_truth_sha256"],
                 "input_sha256": case["input_sha256"],
-                "repeat_deterministic": len(stable_payloads) == 1,
+                "processed_output_repeat_deterministic": (
+                    len(stable_payloads) == 1
+                    and all(item["status"] == "processed" for item in repeat_reports)
+                ),
+                "repeat_outcome_stable": len(stable_payloads) == 1,
                 "repeats": repeat_reports,
                 "slice_ids": case["slice_ids"],
                 "source_case_ref": case["source_case_ref"],
                 "source_split": case["source_split"],
             }
         )
+    _assert_provider_identity_unchanged(model_root, expected=provider_identity)
     return case_reports, provider_identity
 
 
@@ -960,8 +992,11 @@ def _aggregate(case_reports: Sequence[Mapping[str, object]]) -> dict[str, object
         "reference_numeric_token_count": total_reference_numbers,
         "reference_word_count": total_words,
         "repeat_count": repeat_count,
-        "repeat_deterministic_case_count": sum(
-            cast("bool", item["repeat_deterministic"]) for item in case_reports
+        "processed_output_deterministic_case_count": sum(
+            cast("bool", item["processed_output_repeat_deterministic"]) for item in case_reports
+        ),
+        "repeat_outcome_stable_case_count": sum(
+            cast("bool", item["repeat_outcome_stable"]) for item in case_reports
         ),
         "timeout_rate": round(timeout_repeat_count / repeat_count, 12),
         "timeout_repeat_count": timeout_repeat_count,
@@ -1088,7 +1123,7 @@ def run_p6_q01_provider_baseline_v1(
     aggregate = _aggregate(case_reports)
     execution_passed = (
         aggregate["processed_case_count"] == aggregate["case_count"]
-        and aggregate["repeat_deterministic_case_count"] == aggregate["case_count"]
+        and aggregate["processed_output_deterministic_case_count"] == aggregate["case_count"]
         and aggregate["empty_repeat_count"] == 0
         and aggregate["failed_repeat_count"] == 0
         and aggregate["timeout_repeat_count"] == 0
@@ -1472,7 +1507,8 @@ def validate_p6_q01_provider_baseline_report_v1(
                     "evaluation_role",
                     "ground_truth_sha256",
                     "input_sha256",
-                    "repeat_deterministic",
+                    "processed_output_repeat_deterministic",
+                    "repeat_outcome_stable",
                     "repeats",
                     "slice_ids",
                     "source_case_ref",
@@ -1506,8 +1542,11 @@ def validate_p6_q01_provider_baseline_report_v1(
         case_refs.add(source_ref)
         if case["slice_ids"] != ["receipt"]:
             raise P6Q01ProviderBaselineValidationError("provider case slice drifted")
-        if type(case["repeat_deterministic"]) is not bool:
-            raise P6Q01ProviderBaselineValidationError("provider repeat determinism fact drifted")
+        if (
+            type(case["processed_output_repeat_deterministic"]) is not bool
+            or type(case["repeat_outcome_stable"]) is not bool
+        ):
+            raise P6Q01ProviderBaselineValidationError("provider repeat stability fact drifted")
         repeats = _plain_list(
             case.get("repeats"),
             label="provider case repeats",
@@ -1524,6 +1563,8 @@ def validate_p6_q01_provider_baseline_report_v1(
                     {
                         "block_count",
                         "metrics",
+                        "model_closure_verified",
+                        "model_manifest_sha256",
                         "prediction_text_sha256",
                         "raw_output_sha256",
                         "repeat_index",
@@ -1534,6 +1575,12 @@ def validate_p6_q01_provider_baseline_report_v1(
             )
             if repeat.get("repeat_index") != repeat_index:
                 raise P6Q01ProviderBaselineValidationError("provider repeat order drifted")
+            if repeat["model_closure_verified"] is not True or repeat[
+                "model_manifest_sha256"
+            ] != _plain_object(report["provider"], label="provider identity").get(
+                "model_manifest_sha256"
+            ):
+                raise P6Q01ProviderBaselineValidationError("provider repeat model closure drifted")
             block_count = _integer(
                 repeat["block_count"],
                 label="provider repeat block_count",
@@ -1582,8 +1629,15 @@ def validate_p6_q01_provider_baseline_report_v1(
                     }
                 )
             )
-        if case["repeat_deterministic"] is not (len(stable_payloads) == 1):
-            raise P6Q01ProviderBaselineValidationError("provider repeat determinism fact drifted")
+        expected_outcome_stable = len(stable_payloads) == 1
+        expected_processed_deterministic = expected_outcome_stable and all(
+            cast("dict[str, object]", item)["status"] == "processed" for item in repeats
+        )
+        if (
+            case["repeat_outcome_stable"] is not expected_outcome_stable
+            or case["processed_output_repeat_deterministic"] is not expected_processed_deterministic
+        ):
+            raise P6Q01ProviderBaselineValidationError("provider repeat stability fact drifted")
         validated_cases.append(case)
     if roles != {"calibration", "candidate"}:
         raise P6Q01ProviderBaselineValidationError("provider report roles are incomplete")
@@ -1596,7 +1650,7 @@ def validate_p6_q01_provider_baseline_report_v1(
         "observed_runtime_pass"
         if (
             aggregate["processed_case_count"] == aggregate["case_count"]
-            and aggregate["repeat_deterministic_case_count"] == aggregate["case_count"]
+            and aggregate["processed_output_deterministic_case_count"] == aggregate["case_count"]
             and aggregate["empty_repeat_count"] == 0
             and aggregate["failed_repeat_count"] == 0
             and aggregate["timeout_repeat_count"] == 0
@@ -1618,7 +1672,177 @@ def validate_p6_q01_provider_baseline_report_v1(
     return report
 
 
-def revalidate_persisted_p6_q01_provider_baseline_report_v1(
+def _report_control_plane_payload(report: Mapping[str, object]) -> dict[str, object]:
+    cases = cast("list[dict[str, object]]", report["cases"])
+    return {
+        "adapter_binding": report["adapter_binding"],
+        "case_bindings": [
+            {
+                "case_id": case["case_id"],
+                "evaluation_role": case["evaluation_role"],
+                "ground_truth_sha256": case["ground_truth_sha256"],
+                "input_sha256": case["input_sha256"],
+                "slice_ids": case["slice_ids"],
+                "source_case_ref": case["source_case_ref"],
+                "source_split": case["source_split"],
+            }
+            for case in cases
+        ],
+        "dataset": report["dataset"],
+        "gate_id": report["gate_id"],
+        "metric_contract": report["metric_contract"],
+        "nonclaims": report["nonclaims"],
+        "private_material": report["private_material"],
+        "provider": report["provider"],
+        "quality_gate_status": report["quality_gate_status"],
+        "release_readiness": report["release_readiness"],
+        "repetitions": report["repetitions"],
+        "schema_version": report["schema_version"],
+        "source_bindings": report["source_bindings"],
+        "thresholds_defined": report["thresholds_defined"],
+        "timeout_ms": report["timeout_ms"],
+    }
+
+
+def _report_observation_payload(report: Mapping[str, object]) -> dict[str, object]:
+    cases = cast("list[dict[str, object]]", report["cases"])
+    return {
+        "aggregate": report["aggregate"],
+        "case_observations": [
+            {
+                "case_id": case["case_id"],
+                "processed_output_repeat_deterministic": case[
+                    "processed_output_repeat_deterministic"
+                ],
+                "repeat_outcome_stable": case["repeat_outcome_stable"],
+                "repeats": case["repeats"],
+            }
+            for case in cases
+        ],
+        "execution_status": report["execution_status"],
+    }
+
+
+def _report_changed_fields(
+    baseline: Mapping[str, object],
+    current: Mapping[str, object],
+) -> list[str]:
+    return sorted(
+        field
+        for field in baseline
+        if field != "report_sha256" and baseline[field] != current[field]
+    )
+
+
+def _build_reproduction_comparison(
+    *,
+    baseline: Mapping[str, object],
+    current: Mapping[str, object],
+) -> dict[str, object]:
+    return validate_p6_q01_provider_reproduction_comparison_v1(
+        _build_reproduction_comparison_unvalidated(baseline=baseline, current=current)
+    )
+
+
+def validate_p6_q01_provider_reproduction_comparison_v1(
+    payload: Mapping[str, object],
+) -> dict[str, object]:
+    """Validate a closed comparison without treating runtime drift as evidence forgery."""
+
+    comparison = dict(payload)
+    _exact_keys(
+        comparison,
+        frozenset(
+            {
+                "baseline_control_sha256",
+                "baseline_observation_sha256",
+                "baseline_report",
+                "changed_top_level_fields",
+                "comparison_sha256",
+                "comparison_status",
+                "control_plane_match",
+                "current_control_sha256",
+                "current_observation_sha256",
+                "current_report",
+                "gate_id",
+                "nonclaims",
+                "observation_match",
+                "schema_version",
+            }
+        ),
+        label="provider reproduction comparison",
+    )
+    if (
+        comparison["schema_version"] != P6_Q01_PROVIDER01_COMPARISON_SCHEMA
+        or comparison["gate_id"] != P6_Q01_PROVIDER01_GATE_ID
+        or comparison["nonclaims"] != list(_EXPECTED_COMPARISON_NONCLAIMS)
+    ):
+        raise P6Q01ProviderBaselineValidationError("provider comparison policy drifted")
+    baseline = validate_p6_q01_provider_baseline_report_v1(
+        _plain_object(comparison["baseline_report"], label="baseline provider report")
+    )
+    current = validate_p6_q01_provider_baseline_report_v1(
+        _plain_object(comparison["current_report"], label="current provider report")
+    )
+    expected = _build_reproduction_comparison_unvalidated(baseline=baseline, current=current)
+    if comparison != expected:
+        raise P6Q01ProviderBaselineValidationError("provider comparison closure drifted")
+    serialized = _canonical_json_bytes(comparison)
+    if len(serialized) > _MAX_COMPARISON_BYTES or _ABSOLUTE_PATH_RE.search(serialized.decode()):
+        raise P6Q01ProviderBaselineValidationError(
+            "provider comparison leaks an absolute path or exceeds its limit"
+        )
+    return comparison
+
+
+def _build_reproduction_comparison_unvalidated(
+    *,
+    baseline: Mapping[str, object],
+    current: Mapping[str, object],
+) -> dict[str, object]:
+    baseline_control_sha256 = _sha256_bytes(
+        _canonical_json_bytes(_report_control_plane_payload(baseline))
+    )
+    current_control_sha256 = _sha256_bytes(
+        _canonical_json_bytes(_report_control_plane_payload(current))
+    )
+    baseline_observation_sha256 = _sha256_bytes(
+        _canonical_json_bytes(_report_observation_payload(baseline))
+    )
+    current_observation_sha256 = _sha256_bytes(
+        _canonical_json_bytes(_report_observation_payload(current))
+    )
+    control_plane_match = baseline_control_sha256 == current_control_sha256
+    observation_match = baseline_observation_sha256 == current_observation_sha256
+    status = (
+        "control_plane_drifted"
+        if not control_plane_match
+        else (
+            "exact_observation_reproduction"
+            if observation_match
+            else "controls_match_observations_drifted"
+        )
+    )
+    comparison: dict[str, object] = {
+        "baseline_control_sha256": baseline_control_sha256,
+        "baseline_observation_sha256": baseline_observation_sha256,
+        "baseline_report": dict(baseline),
+        "changed_top_level_fields": _report_changed_fields(baseline, current),
+        "comparison_status": status,
+        "control_plane_match": control_plane_match,
+        "current_control_sha256": current_control_sha256,
+        "current_observation_sha256": current_observation_sha256,
+        "current_report": dict(current),
+        "gate_id": P6_Q01_PROVIDER01_GATE_ID,
+        "nonclaims": list(_EXPECTED_COMPARISON_NONCLAIMS),
+        "observation_match": observation_match,
+        "schema_version": P6_Q01_PROVIDER01_COMPARISON_SCHEMA,
+    }
+    comparison["comparison_sha256"] = _sha256_bytes(_canonical_json_bytes(comparison))
+    return comparison
+
+
+def compare_persisted_p6_q01_provider_baseline_report_v1(
     payload: Mapping[str, object],
     *,
     corpus_root: Path,
@@ -1627,13 +1851,13 @@ def revalidate_persisted_p6_q01_provider_baseline_report_v1(
     model_root: Path,
     temp_root: Path,
 ) -> dict[str, object]:
-    """Re-execute the locked development protocol and compare complete stable evidence."""
+    """Re-execute the locked protocol and separate control truth from observation drift."""
 
     report = validate_p6_q01_provider_baseline_report_v1(payload)
     cases = cast("list[dict[str, object]]", report["cases"])
     calibration_limit = sum(item["evaluation_role"] == "calibration" for item in cases)
     candidate_limit = sum(item["evaluation_role"] == "candidate" for item in cases)
-    rebuilt = run_p6_q01_provider_baseline_v1(
+    current = run_p6_q01_provider_baseline_v1(
         corpus_root=corpus_root,
         external_runtime_root=external_runtime_root,
         work_root=work_root,
@@ -1644,11 +1868,109 @@ def revalidate_persisted_p6_q01_provider_baseline_report_v1(
         repetitions=cast("int", report["repetitions"]),
         timeout_ms=cast("int", report["timeout_ms"]),
     )
-    if rebuilt != report:
-        raise P6Q01ProviderBaselineValidationError(
-            "persisted provider report differs from current locked protocol reconstruction"
-        )
-    return report
+    return _build_reproduction_comparison(baseline=report, current=current)
+
+
+def revalidate_persisted_p6_q01_provider_baseline_report_v1(
+    payload: Mapping[str, object],
+    *,
+    corpus_root: Path,
+    external_runtime_root: Path,
+    work_root: Path,
+    model_root: Path,
+    temp_root: Path,
+) -> dict[str, object]:
+    """Compatibility alias returning the explicit reproduction comparison artifact."""
+
+    return compare_persisted_p6_q01_provider_baseline_report_v1(
+        payload,
+        corpus_root=corpus_root,
+        external_runtime_root=external_runtime_root,
+        work_root=work_root,
+        model_root=model_root,
+        temp_root=temp_root,
+    )
+
+
+def load_p6_q01_provider_baseline_report_v1(report_path: Path) -> dict[str, object]:
+    """Load one bounded regular report file before validating its complete closure."""
+
+    try:
+        resolved = report_path.resolve(strict=True)
+        path_stat = report_path.lstat()
+    except OSError as exc:
+        raise P6Q01ProviderBaselineValidationError("provider report file is unavailable") from exc
+    if (
+        report_path.is_symlink()
+        or report_path.is_junction()
+        or not stat.S_ISREG(path_stat.st_mode)
+        or path_stat.st_nlink != 1
+        or path_stat.st_size > _MAX_REPORT_BYTES
+        or _path_has_link_component(resolved)
+    ):
+        raise P6Q01ProviderBaselineValidationError("provider report file boundary is invalid")
+    try:
+        encoded = resolved.read_bytes()
+        decoded: object = json.loads(encoded.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise P6Q01ProviderBaselineValidationError("provider report file is unreadable") from exc
+    if len(encoded) > _MAX_REPORT_BYTES:
+        raise P6Q01ProviderBaselineValidationError("provider report file exceeds its byte limit")
+    return validate_p6_q01_provider_baseline_report_v1(
+        _plain_object(decoded, label="persisted provider report")
+    )
+
+
+def _write_new_json_artifact(
+    output_path: Path,
+    *,
+    payload: Mapping[str, object],
+    label: str,
+) -> Path:
+    if output_path.exists() or output_path.is_symlink():
+        raise P6Q01ProviderBaselineValidationError(f"{label} output already exists")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if _path_has_link_component(output_path.parent):
+        raise P6Q01ProviderBaselineValidationError(f"{label} parent traverses a link")
+    encoded = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
+    temporary = output_path.with_suffix(output_path.suffix + ".tmp")
+    if temporary.exists() or temporary.is_symlink():
+        raise P6Q01ProviderBaselineValidationError(f"{label} staging path already exists")
+    try:
+        temporary.write_text(encoded, encoding="utf-8")
+        temporary.replace(output_path)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+    return output_path
+
+
+def write_p6_q01_provider_reproduction_comparison_v1(
+    output_path: Path,
+    *,
+    baseline_report_path: Path,
+    corpus_root: Path,
+    external_runtime_root: Path,
+    work_root: Path,
+    model_root: Path,
+    temp_root: Path,
+) -> Path:
+    """Persist a new observation comparison without rewriting the baseline report."""
+
+    baseline = load_p6_q01_provider_baseline_report_v1(baseline_report_path)
+    comparison = compare_persisted_p6_q01_provider_baseline_report_v1(
+        baseline,
+        corpus_root=corpus_root,
+        external_runtime_root=external_runtime_root,
+        work_root=work_root,
+        model_root=model_root,
+        temp_root=temp_root,
+    )
+    return _write_new_json_artifact(
+        output_path,
+        payload=comparison,
+        label="provider comparison",
+    )
 
 
 def write_p6_q01_provider_baseline_report_v1(
@@ -1666,11 +1988,6 @@ def write_p6_q01_provider_baseline_report_v1(
 ) -> Path:
     """Run PROVIDER01 and atomically persist its closed metrics-only report."""
 
-    if output_path.exists() or output_path.is_symlink():
-        raise P6Q01ProviderBaselineValidationError("provider report output already exists")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    if _path_has_link_component(output_path.parent):
-        raise P6Q01ProviderBaselineValidationError("provider report parent traverses a link")
     report = run_p6_q01_provider_baseline_v1(
         corpus_root=corpus_root,
         external_runtime_root=external_runtime_root,
@@ -1682,28 +1999,23 @@ def write_p6_q01_provider_baseline_report_v1(
         repetitions=repetitions,
         timeout_ms=timeout_ms,
     )
-    encoded = json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
-    temporary = output_path.with_suffix(output_path.suffix + ".tmp")
-    if temporary.exists() or temporary.is_symlink():
-        raise P6Q01ProviderBaselineValidationError("provider report staging path already exists")
-    try:
-        temporary.write_text(encoded, encoding="utf-8")
-        temporary.replace(output_path)
-    except Exception:
-        temporary.unlink(missing_ok=True)
-        raise
-    return output_path
+    return _write_new_json_artifact(output_path, payload=report, label="provider report")
 
 
 __all__ = [
+    "P6_Q01_PROVIDER01_COMPARISON_SCHEMA",
     "P6_Q01_PROVIDER01_DEFAULT_REPETITIONS",
     "P6_Q01_PROVIDER01_GATE_ID",
     "P6_Q01_PROVIDER01_MATERIALIZER_PATH",
     "P6_Q01_PROVIDER01_REPORT_SCHEMA",
     "P6Q01ProviderBaselineExecutionError",
     "P6Q01ProviderBaselineValidationError",
+    "compare_persisted_p6_q01_provider_baseline_report_v1",
+    "load_p6_q01_provider_baseline_report_v1",
     "revalidate_persisted_p6_q01_provider_baseline_report_v1",
     "run_p6_q01_provider_baseline_v1",
     "validate_p6_q01_provider_baseline_report_v1",
+    "validate_p6_q01_provider_reproduction_comparison_v1",
     "write_p6_q01_provider_baseline_report_v1",
+    "write_p6_q01_provider_reproduction_comparison_v1",
 ]

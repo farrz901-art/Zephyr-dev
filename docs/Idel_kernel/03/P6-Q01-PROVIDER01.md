@@ -137,10 +137,65 @@ The persisted pretty-printed evidence file SHA-256 is
 | execution status | `observed_runtime_failed` |
 | release readiness | `blocked` |
 
-This is valid current-source failure evidence, not an OCR quality baseline. No CER, WER, or numeric
+This was a valid current-source failure observation, not an OCR quality baseline. No CER, WER, or numeric
 quality metric exists for the HF01 run because no invocation produced an evaluable output. The
 existing provider CPU runtime/timeout problem is now a separate blocking repair and is not hidden by
 HF01.
+
+Subsequent independent HF01 source review did not accept the durable reconstructive-equality claim.
+A third real execution retained identical adapter, provider/model, and source bindings but produced
+five timeouts and one processed observation. Complete report equality therefore conflated runtime
+observation drift with evidence forgery. The v2 report remains historical evidence of that run; it
+is not a stable reconstruction authority.
+
+# HF02 Observation And Comparison Repair
+
+HF02 advances the observation report to
+`kernel_p_phase6_q01_provider_observed_baseline_v3` and adds the separate
+`kernel_p_phase6_q01_provider_reproduction_comparison_v1` artifact.
+
+- each provider invocation validates the approved model manifest and model-tree closure before and
+  after execution, including timeout and failed outcomes;
+- each repeat records the model manifest and successful pre/post closure without exposing model
+  paths;
+- `repeat_outcome_stable` describes only same-run outcome stability;
+- `processed_output_repeat_deterministic` is true only when every repeat produced the same processed
+  OCR evidence, so repeated timeouts are not called OCR determinism;
+- the comparison embeds independently valid baseline and current reports, hashes the deterministic
+  control plane separately from runtime observations, and records either exact reproduction,
+  observation drift, or control-plane drift;
+- observation drift is inspectable and sealed instead of being misclassified as historical report
+  forgery;
+- persisted report loading is bounded before JSON decoding and rejects links, junctions,
+  non-regular files, multi-link files, oversized files, and invalid report closure;
+- historical runtime attestation and external supervisor attestation remain explicitly not claimed.
+
+# HF02 Real Observed Runtime And Drift Comparison
+
+HF02 generated a v3 baseline and then a separate comparison run against the same accepted CORD v2,
+locked PyArrow runtime, current source closure, and approved PP-OCRv5 model closure.
+
+| Artifact | Seal | Persisted file SHA-256 |
+| --- | --- | --- |
+| v3 observed baseline | `8949c5c6dc3f54b9ecbf0e38b8ad33f53ff83aa617493d52ea76329448f4a9f3` | `9084d4eacfde1f9c8f9d60ab6518a8200702688b342c12d5629353eb2e4bc5c9` |
+| reproduction comparison | `2808096b14e3c471a27370abda5e315751868120ece6756cd4ca855fc1862042` | `40c7d00bc794431c8c09f28b7fe9321b24f9f012d93d863857af0197fa91369d` |
+
+The baseline processed all six invocations. Both cases had same-run processed-output determinism.
+Its bounded development metrics were CER `0.365482233503`, WER `0.515151515152`, numeric exact-token
+rate `0.888888888889`, and numeric sequence exact-case rate `0.0`.
+
+The comparison run timed out on all six invocations. Its control-plane hash still matched the
+baseline exactly, while the observation hashes differed. The comparison therefore records:
+
+- `comparison_status: controls_match_observations_drifted`;
+- `control_plane_match: true`;
+- `observation_match: false`;
+- changed top-level fields: `aggregate`, `cases`, and `execution_status`.
+
+This is the intended HF02 result: the artifact proves that source, adapter, selected cases, timeout,
+metric contract, and model controls stayed aligned while the provider runtime observation changed.
+It also proves that the current CPU provider is not cross-run stable and remains blocked from
+quality acceptance or promotion.
 
 # Evidence Boundaries
 
@@ -162,16 +217,20 @@ Focused source tests prove:
 
 - metrics-only, text-free, and path-free report behavior;
 - empty output and provider failure do not become false success;
-- resealed aggregate, status, determinism, metric, provider identity, and source-binding tampering
+- resealed aggregate, status, stability, metric, provider identity, and source-binding tampering
   fail closed;
 - atomic report persistence refuses overwrite;
 - the materializer is source-bound, has no network imports, and does not widen `sys.path`;
 - the real external CORD and PP-OCRv5 integration executes the six-observation development protocol.
 - all ten direct current-source bindings reject report-only resealing;
-- persisted reconstruction rejects coherently resealed adapter, model, case-content, and metric
-  changes, including metric changes that retain the original prediction hash;
-- a deterministic persisted report is reproduced exactly by complete protocol re-execution;
-- the model manifest remains bound even when no invocation succeeds.
+- model closure changes during an invocation fail closed;
+- timeout-only repeats remain outcome-stable but are not labeled processed-output deterministic;
+- exact deterministic fake observations produce an exact comparison;
+- changed runtime observations produce a sealed observation-drift comparison while preserving
+  control-plane equality;
+- coherently changed adapter, model, case, and metric facts are classified into control-plane or
+  observation drift instead of being misrepresented as historical attestation;
+- persisted input boundaries, comparison closure, and comparison tampering fail closed.
 
 The HF01 PROVIDER01 unit suite passed with `27 passed, 1 deselected`. The separately enabled real
 integration executed all six invocations and correctly failed its minimum evaluated-case assertion
@@ -182,6 +241,12 @@ provider usability.
 Focused HF01 authority, adapter, corpus, P5 OCR benchmark, ingest provider, and UNS PaddleOCR
 regressions passed with `125 passed, 2 skipped, 2 deselected`. Ruff, focused Pyright, and focused
 mypy passed.
+
+The HF02 PROVIDER01 unit suite passes with `31 passed, 1 skipped`; the skipped test is the explicit
+real external runtime test. Focused adapter, corpus, P5 OCR benchmark, ingest provider, and UNS
+PaddleOCR regressions pass with `98 passed, 3 skipped`. Ruff, Pyright, and mypy pass for both touched
+Python files. Authority-boundary tests must be rerun after commit because release authority correctly
+rejects runtime-relevant dirty source.
 
 # Check Outcomes
 
@@ -212,13 +277,17 @@ triage passed. These repository-state failures are not changed or hidden by this
 | timeout/failure/empty outcomes exposed | PASS |
 | aggregate-only masking rejected | PASS |
 | every direct current-source binding checked | PASS |
-| resealed cross-field tampering rejected by reconstruction | PASS |
-| persisted report fully reconstructed with real runtime | PASS |
+| per-invocation model pre/post closure | PASS |
+| timeout excluded from processed-output determinism | PASS |
+| deterministic control plane separated from runtime observations | PASS |
+| observation drift persisted without false forgery classification | PASS |
+| HF01 complete-report equality as durable authority | REJECTED_AND_SUPERSEDED |
 | private image/OCR/ground-truth material absent from report | PASS |
 | private materializer output removed | PASS |
-| current v2 run produced evaluable OCR metrics | FAIL |
-| provider execution fully successful | FAIL |
-| repeat determinism fully proven | FAIL |
+| current v3 baseline produced evaluable OCR metrics | PASS_BOUNDED_DEVELOPMENT_ONLY |
+| provider execution fully successful across repeated runs | FAIL |
+| cross-run provider determinism | FAIL |
+| historical runtime attestation | NOT_CLAIMED |
 | provider quality accepted | NOT_CLAIMED |
 | promotion thresholds frozen | NOT_CLAIMED |
 | release readiness | BLOCKED |
@@ -233,6 +302,8 @@ triage passed. These repository-state failures are not changed or hidden by this
 - exact-line, exact-page, detection, bbox, memory, or throughput authority
 - frozen provider-promotion thresholds
 - external supervisor attestation
+- historical runtime attestation
+- cross-run provider determinism
 - latency authority
 - production readiness
 - P6-Q01 completion
@@ -240,9 +311,9 @@ triage passed. These repository-state failures are not changed or hidden by this
 
 # Next Boundary
 
-Independent HF01 source review must verify current-source closure, pre-execution model binding,
-reconstructive equality, coherent reseal rejection, and the distinction between valid failure
-evidence and accepted quality. After review, P6-Q01 still requires targeted provider
-runtime/performance repair that produces evaluable deterministic outputs, complete mandatory slice
-authority, threshold definition on development roles, and a separately authorized sealed holdout
-evaluation before provider promotion can be considered.
+Independent HF02 source review must verify per-invocation model closure, v3 stability semantics,
+bounded persisted loading, comparison closure, control/observation separation, and real drift
+evidence. After review, P6-Q01 still requires targeted provider runtime/performance repair that
+produces cross-run stable outputs, complete mandatory slice authority, threshold definition on
+development roles, and a separately authorized sealed holdout evaluation before provider promotion
+can be considered.

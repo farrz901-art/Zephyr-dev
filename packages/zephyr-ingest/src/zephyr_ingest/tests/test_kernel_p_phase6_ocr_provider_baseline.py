@@ -18,6 +18,7 @@ from uns_stream.paddleocr_candidate import (
 from zephyr_ingest._internal.p5_provider_gate import (
     P5ProviderGateExecutionError,
     P5ProviderGateResult,
+    P5ProviderGateTimeoutError,
 )
 from zephyr_ingest.testing import kernel_p_phase6_ocr_provider_baseline as provider_module
 from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
@@ -29,10 +30,14 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
     P6_Q01_PROVIDER01_MATERIALIZER_PATH,
     P6Q01ProviderBaselineValidationError,
+    compare_persisted_p6_q01_provider_baseline_report_v1,
+    load_p6_q01_provider_baseline_report_v1,
     revalidate_persisted_p6_q01_provider_baseline_report_v1,
     run_p6_q01_provider_baseline_v1,
     validate_p6_q01_provider_baseline_report_v1,
+    validate_p6_q01_provider_reproduction_comparison_v1,
     write_p6_q01_provider_baseline_report_v1,
+    write_p6_q01_provider_reproduction_comparison_v1,
 )
 
 _REVISION = "7f0115a4b758a71d6473b8d085751692da2fef98"
@@ -48,6 +53,23 @@ def _reseal(report: dict[str, object]) -> None:
     unsigned = dict(report)
     del unsigned["report_sha256"]
     report["report_sha256"] = _sha256(
+        (
+            json.dumps(
+                unsigned,
+                ensure_ascii=True,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode()
+    )
+
+
+def _reseal_comparison(comparison: dict[str, object]) -> None:
+    unsigned = dict(comparison)
+    del unsigned["comparison_sha256"]
+    comparison["comparison_sha256"] = _sha256(
         (
             json.dumps(
                 unsigned,
@@ -284,7 +306,8 @@ def test_provider_baseline_is_metrics_only_text_free_and_repeat_deterministic(
     aggregate = cast("dict[str, object]", report["aggregate"])
     assert aggregate["case_count"] == 2
     assert aggregate["repeat_count"] == 6
-    assert aggregate["repeat_deterministic_case_count"] == 2
+    assert aggregate["processed_output_deterministic_case_count"] == 2
+    assert aggregate["repeat_outcome_stable_case_count"] == 2
     assert aggregate["failed_repeat_count"] == 0
     assert aggregate["timeout_repeat_count"] == 0
     assert aggregate["empty_repeat_count"] == 0
@@ -315,6 +338,8 @@ def test_provider_baseline_empty_output_is_not_false_success(
     assert aggregate["wer"] == 1.0
     assert aggregate["empty_output_rate"] == 1.0
     assert aggregate["provider_execution_success_rate"] == 1.0
+    assert aggregate["repeat_outcome_stable_case_count"] == 2
+    assert aggregate["processed_output_deterministic_case_count"] == 0
 
 
 def test_provider_baseline_provider_failure_is_recorded_without_success_metrics(
@@ -362,6 +387,97 @@ def test_provider_baseline_provider_failure_is_recorded_without_success_metrics(
             assert repeat["status"] == "failed"
             assert repeat["metrics"] is None
             assert repeat["prediction_text_sha256"] is None
+            assert repeat["model_closure_verified"] is True
+            assert repeat["model_manifest_sha256"] == _sha256(b"model-manifest")
+
+
+def test_provider_timeout_is_stable_failure_not_processed_output_determinism(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest, case_data = _adapter_manifest()
+
+    def fake_adapter(**_: object) -> dict[str, object]:
+        return manifest
+
+    monkeypatch.setattr(
+        provider_module,
+        "run_cord_v2_parquet_adapter_v1",
+        fake_adapter,
+    )
+    _patch_runtime(monkeypatch, case_data)
+
+    def timeout_provider(**_: object) -> P5ProviderGateResult:
+        raise P5ProviderGateTimeoutError("bounded timeout")
+
+    monkeypatch.setattr(provider_module, "run_p5_paddleocr_candidate_v1", timeout_provider)
+    roots = [tmp_path / name for name in ("corpus", "runtime", "work", "models", "temp")]
+    for root in roots:
+        root.mkdir()
+
+    report = run_p6_q01_provider_baseline_v1(
+        corpus_root=roots[0],
+        external_runtime_root=roots[1],
+        work_root=roots[2],
+        model_root=roots[3],
+        temp_root=roots[4],
+    )
+
+    aggregate = cast("dict[str, object]", report["aggregate"])
+    assert aggregate["timeout_repeat_count"] == 6
+    assert aggregate["repeat_outcome_stable_case_count"] == 2
+    assert aggregate["processed_output_deterministic_case_count"] == 0
+    for case in cast("list[dict[str, object]]", report["cases"]):
+        assert case["repeat_outcome_stable"] is True
+        assert case["processed_output_repeat_deterministic"] is False
+
+
+def test_provider_model_closure_change_during_invocation_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest, case_data = _adapter_manifest()
+
+    def fake_adapter(**_: object) -> dict[str, object]:
+        return manifest
+
+    monkeypatch.setattr(
+        provider_module,
+        "run_cord_v2_parquet_adapter_v1",
+        fake_adapter,
+    )
+    _patch_runtime(monkeypatch, case_data)
+    calls = 0
+
+    def changing_model_assets(model_root: Path) -> PaddleOcrV5ModelAssets:
+        nonlocal calls
+        calls += 1
+        return PaddleOcrV5ModelAssets(
+            model_root=model_root,
+            detection_model_dir=model_root / "server-det",
+            recognition_model_dir=model_root / "server-rec",
+            manifest_sha256=_sha256(b"model-manifest" if calls < 3 else b"changed-manifest"),
+            detection_tree_sha256=PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
+            recognition_tree_sha256=PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
+        )
+
+    monkeypatch.setattr(
+        provider_module,
+        "validate_paddleocr_v5_model_assets_v1",
+        changing_model_assets,
+    )
+    roots = [tmp_path / name for name in ("corpus", "runtime", "work", "models", "temp")]
+    for root in roots:
+        root.mkdir()
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="model closure changed"):
+        run_p6_q01_provider_baseline_v1(
+            corpus_root=roots[0],
+            external_runtime_root=roots[1],
+            work_root=roots[2],
+            model_root=roots[3],
+            temp_root=roots[4],
+        )
 
 
 def test_provider_report_tampering_and_absolute_path_leak_fail_closed(
@@ -391,7 +507,7 @@ def _mutate_execution_status(report: dict[str, object]) -> None:
 
 def _mutate_determinism(report: dict[str, object]) -> None:
     first_case = cast("dict[str, object]", cast("list[object]", report["cases"])[0])
-    first_case["repeat_deterministic"] = False
+    first_case["processed_output_repeat_deterministic"] = False
 
 
 def _mutate_metric_rate(report: dict[str, object]) -> None:
@@ -416,7 +532,7 @@ def _mutate_materializer_binding(report: dict[str, object]) -> None:
 _TAMPER_CASES: list[tuple[Callable[[dict[str, object]], None], str]] = [
     (_mutate_aggregate, "aggregate"),
     (_mutate_execution_status, "execution status"),
-    (_mutate_determinism, "determinism"),
+    (_mutate_determinism, "stability"),
     (_mutate_metric_rate, "metric rate"),
     (_mutate_provider_identity, "provider identity"),
     (_mutate_materializer_binding, "current-source binding"),
@@ -478,6 +594,9 @@ def _mutate_adapter_manifest_binding(report: dict[str, object]) -> None:
 
 def _mutate_model_manifest_binding(report: dict[str, object]) -> None:
     cast("dict[str, object]", report["provider"])["model_manifest_sha256"] = "1" * 64
+    for case in cast("list[dict[str, object]]", report["cases"]):
+        for repeat in cast("list[dict[str, object]]", case["repeats"]):
+            repeat["model_manifest_sha256"] = "1" * 64
 
 
 def _mutate_case_content_bindings(report: dict[str, object]) -> None:
@@ -506,19 +625,20 @@ def _mutate_metrics_while_retaining_prediction_hash(report: dict[str, object]) -
     )
 
 
-_RECONSTRUCTION_TAMPER_CASES: list[Callable[[dict[str, object]], None]] = [
-    _mutate_adapter_manifest_binding,
-    _mutate_model_manifest_binding,
-    _mutate_case_content_bindings,
-    _mutate_metrics_while_retaining_prediction_hash,
+_REPRODUCTION_DRIFT_CASES: list[tuple[Callable[[dict[str, object]], None], str]] = [
+    (_mutate_adapter_manifest_binding, "control_plane_drifted"),
+    (_mutate_model_manifest_binding, "control_plane_drifted"),
+    (_mutate_case_content_bindings, "control_plane_drifted"),
+    (_mutate_metrics_while_retaining_prediction_hash, "controls_match_observations_drifted"),
 ]
 
 
-@pytest.mark.parametrize("mutate", _RECONSTRUCTION_TAMPER_CASES)
-def test_persisted_provider_revalidation_rejects_coherently_resealed_evidence(
+@pytest.mark.parametrize(("mutate", "expected_status"), _REPRODUCTION_DRIFT_CASES)
+def test_provider_comparison_exposes_resealed_control_or_observation_drift(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mutate: Callable[[dict[str, object]], None],
+    expected_status: str,
 ) -> None:
     report = cast(
         "dict[str, object]",
@@ -528,34 +648,76 @@ def test_persisted_provider_revalidation_rejects_coherently_resealed_evidence(
     _reseal(report)
     assert validate_p6_q01_provider_baseline_report_v1(report) == report
 
-    with pytest.raises(P6Q01ProviderBaselineValidationError, match="reconstruction"):
-        revalidate_persisted_p6_q01_provider_baseline_report_v1(
-            report,
-            corpus_root=tmp_path / "corpus",
-            external_runtime_root=tmp_path / "runtime",
-            work_root=tmp_path / "work",
-            model_root=tmp_path / "models",
-            temp_root=tmp_path / "temp",
-        )
+    comparison = compare_persisted_p6_q01_provider_baseline_report_v1(
+        report,
+        corpus_root=tmp_path / "corpus",
+        external_runtime_root=tmp_path / "runtime",
+        work_root=tmp_path / "work",
+        model_root=tmp_path / "models",
+        temp_root=tmp_path / "temp",
+    )
+
+    assert comparison["comparison_status"] == expected_status
+    if expected_status == "controls_match_observations_drifted":
+        assert comparison["control_plane_match"] is True
+        assert comparison["observation_match"] is False
+    else:
+        assert comparison["control_plane_match"] is False
+    assert "comparison_not_historical_runtime_attestation" in cast(
+        "list[str]", comparison["nonclaims"]
+    )
 
 
-def test_persisted_provider_revalidation_reexecutes_complete_stable_evidence(
+def test_persisted_provider_revalidation_returns_exact_comparison_for_stable_observation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     report = _run_fake(tmp_path, monkeypatch)
 
-    assert (
-        revalidate_persisted_p6_q01_provider_baseline_report_v1(
-            report,
-            corpus_root=tmp_path / "corpus",
-            external_runtime_root=tmp_path / "runtime",
-            work_root=tmp_path / "work",
-            model_root=tmp_path / "models",
-            temp_root=tmp_path / "temp",
-        )
-        == report
+    comparison = revalidate_persisted_p6_q01_provider_baseline_report_v1(
+        report,
+        corpus_root=tmp_path / "corpus",
+        external_runtime_root=tmp_path / "runtime",
+        work_root=tmp_path / "work",
+        model_root=tmp_path / "models",
+        temp_root=tmp_path / "temp",
     )
+
+    assert comparison["comparison_status"] == "exact_observation_reproduction"
+    assert comparison["control_plane_match"] is True
+    assert comparison["observation_match"] is True
+    assert comparison["changed_top_level_fields"] == []
+    assert validate_p6_q01_provider_reproduction_comparison_v1(comparison) == comparison
+
+
+def test_provider_comparison_records_authentic_runtime_observation_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    baseline = _run_fake(tmp_path, monkeypatch)
+    _, case_data = _adapter_manifest()
+    _patch_runtime(monkeypatch, case_data, prediction="Changed Market 99.00")
+
+    comparison = compare_persisted_p6_q01_provider_baseline_report_v1(
+        baseline,
+        corpus_root=tmp_path / "corpus",
+        external_runtime_root=tmp_path / "runtime",
+        work_root=tmp_path / "work",
+        model_root=tmp_path / "models",
+        temp_root=tmp_path / "temp",
+    )
+
+    assert comparison["comparison_status"] == "controls_match_observations_drifted"
+    assert comparison["control_plane_match"] is True
+    assert comparison["observation_match"] is False
+    assert comparison["changed_top_level_fields"] == ["aggregate", "cases"]
+    assert validate_p6_q01_provider_reproduction_comparison_v1(comparison) == comparison
+
+    tampered = cast("dict[str, object]", json.loads(json.dumps(comparison)))
+    tampered["changed_top_level_fields"] = []
+    _reseal_comparison(tampered)
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="comparison closure"):
+        validate_p6_q01_provider_reproduction_comparison_v1(tampered)
 
 
 def test_provider_writer_is_atomic_and_refuses_overwrite(
@@ -588,6 +750,24 @@ def test_provider_writer_is_atomic_and_refuses_overwrite(
         validate_p6_q01_provider_baseline_report_v1(json.loads(output.read_text(encoding="utf-8")))
         == report
     )
+    assert load_p6_q01_provider_baseline_report_v1(output) == report
+    comparison_output = tmp_path / "evidence" / "provider01-comparison.json"
+    assert (
+        write_p6_q01_provider_reproduction_comparison_v1(
+            comparison_output,
+            baseline_report_path=output,
+            corpus_root=tmp_path,
+            external_runtime_root=tmp_path,
+            work_root=tmp_path,
+            model_root=tmp_path,
+            temp_root=tmp_path,
+        )
+        == comparison_output
+    )
+    comparison = validate_p6_q01_provider_reproduction_comparison_v1(
+        json.loads(comparison_output.read_text(encoding="utf-8"))
+    )
+    assert comparison["comparison_status"] == "exact_observation_reproduction"
     with pytest.raises(P6Q01ProviderBaselineValidationError, match="already exists"):
         write_p6_q01_provider_baseline_report_v1(
             output,
@@ -597,6 +777,14 @@ def test_provider_writer_is_atomic_and_refuses_overwrite(
             model_root=tmp_path,
             temp_root=tmp_path,
         )
+
+
+def test_persisted_report_loader_rejects_oversized_file_before_json_decode(tmp_path: Path) -> None:
+    oversized = tmp_path / "oversized.json"
+    oversized.write_bytes(b"{" + b" " * (8 * 1024 * 1024))
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="boundary|byte limit"):
+        load_p6_q01_provider_baseline_report_v1(oversized)
 
 
 def test_materializer_is_source_bound_and_delegates_to_locked_adapter_bootstrap() -> None:
@@ -646,6 +834,20 @@ def test_real_provider_baseline_when_external_runtime_is_enabled(tmp_path: Path)
     report = validate_p6_q01_provider_baseline_report_v1(
         json.loads(output.read_text(encoding="utf-8"))
     )
+    comparison_output = tmp_path / "provider01-real-comparison.json"
+    write_p6_q01_provider_reproduction_comparison_v1(
+        comparison_output,
+        baseline_report_path=output,
+        **{key: Path(cast("str", value)) for key, value in required.items()},
+    )
+    comparison = validate_p6_q01_provider_reproduction_comparison_v1(
+        json.loads(comparison_output.read_text(encoding="utf-8"))
+    )
+    assert comparison["control_plane_match"] is True
+    assert comparison["comparison_status"] in {
+        "exact_observation_reproduction",
+        "controls_match_observations_drifted",
+    }
     assert report["execution_status"] in {
         "observed_runtime_failed",
         "observed_runtime_pass",
