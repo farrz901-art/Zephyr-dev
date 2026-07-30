@@ -275,6 +275,36 @@ host. A real FIFO receives the same proof on POSIX hosts where `os.mkfifo` is av
 test is explicitly skipped on hosts without that primitive rather than substituting a weaker file
 kind.
 
+# HF04 Real Current-Source Evidence
+
+The HF04 implementation commit is `661590d`. Because `provider01_source_sha256` is a direct report
+binding, the HF03 evidence remains historical and HF04 generated a new baseline and comparison
+without overwriting it:
+
+| Artifact | Seal | Persisted file SHA-256 |
+| --- | --- | --- |
+| HF04 v4 observed baseline | `f6e916fc83dec5a5c26cba0156466c0444ed704ee60208c6358c2cdf8c7a7d5f` | `7880bba05c7252eed06fe2f9446f7ab97a5bf272398bc998a0e6d1ddb278ace1` |
+| HF04 reproduction comparison | `992a41980ddee223b668624f4d8cb3450934f41e60ab076d0a44ab4e9a261688` | `44d80b6cd7a7134a32154f8a4ad018ee871d4856c9bc9b98cef4145f24731b28` |
+
+Both files are under the external runtime plane at
+`benchmarks/evidence/p6-q01-provider01-hf04`; the record intentionally does not embed an absolute
+host path. The HF04 provider source binding is
+`7ee8bcf50ebde05c16205aac560b30d5ff1c61963b09bf7dab1bc409ec956d81`.
+
+The baseline processed one of six invocations and timed out five. It records
+`observed_runtime_failed`, CER `0.357142857143`, WER `0.388888888889`, numeric exact-token rate
+`1.0`, and numeric sequence exact-case rate `0.0`. The comparison processed two invocations and
+timed out four; it also records `observed_runtime_failed`. Its control plane matches while its
+observations differ:
+
+- `comparison_status: controls_match_observations_drifted`;
+- `control_plane_match: true`;
+- `observation_match: false`;
+- changed top-level fields: `aggregate` and `cases`.
+
+This evidence closes only the HF04 persisted-file boundary. It further confirms that provider
+execution completeness and cross-run stability remain blocked.
+
 # Evidence Boundaries
 
 - CORD `train` is calibration-only.
@@ -332,6 +362,15 @@ review host; the ordinary symlink test is explicitly skipped there because the a
 symlink-creation privilege. After the HF03 implementation commit, the provider plus
 committed-source authority suite passes with `46 passed, 2 skipped`.
 
+The HF04 provider suite passes with `37 passed, 3 skipped`; the directory pre-open sentinel executes
+on Windows, while the POSIX FIFO and unavailable ordinary-symlink paths are explicit host skips.
+The separately enabled real external provider proof passes and emits the HF04 baseline and
+comparison after twelve bounded provider invocations. Corpus/adapter regressions pass with
+`44 passed, 2 skipped`; P5 and UNS provider/PaddleOCR regressions pass with `124 passed, 1 skipped`.
+Four committed-source authority tests pass, including clean-source release decision and rejection
+of dirty or stale runtime source. Ruff, format, focused Pyright, focused mypy, and targeted
+pre-commit hooks pass.
+
 # Check Outcomes
 
 The full repository `make check` passes formatting, Ruff, Pyright, mypy over 909 source files, and
@@ -342,6 +381,14 @@ Phase6 master-plan edit changes the expected legacy-reference count from 742 to 
 unrelated MIG01 inventory drift. One is the pre-existing repository boundary assertion that expects
 five `make install-ci` workflow entries while the current workflow contains six. No HF03 test
 fails, and PROVIDER01 adds no `p6k` or `P4.5` inventory entry.
+
+For HF04, `make check` again passes package formatting, Ruff, Pyright, mypy over 909 source files,
+and tool compilation before the same user-owned master-plan edit causes the MIG01 `742` to `743`
+inventory failure. `make test` completes with `8390 passed, 28 skipped, 5 failed`: three failures
+are that MIG01 drift, one is the existing six-versus-five CI install-target assertion, and one is an
+unrelated MinerU worker-launch timing assertion under the full xdist load. The MinerU test passes
+when rerun in isolation with `1 passed`. No HF04 provider, loader, corpus, adapter, authority, P5
+provider, or UNS PaddleOCR test fails.
 
 # Acceptance Matrix
 
@@ -363,6 +410,8 @@ fails, and PROVIDER01 adds no `p6k` or `P4.5` inventory entry.
 | deterministic control plane separated from runtime observations | PASS |
 | observation drift persisted without false forgery classification | PASS |
 | parent junction path rejected before report decode | PASS |
+| non-regular path rejected before open | PASS |
+| real FIFO rejected before open on POSIX | PASS_HOST_GATED |
 | bounded report and comparison disk loaders | PASS |
 | hardlink and file-identity drift rejected | PASS |
 | oversized persisted JSON rejected before decode | PASS |
@@ -370,7 +419,7 @@ fails, and PROVIDER01 adds no `p6k` or `P4.5` inventory entry.
 | HF01 complete-report equality as durable authority | REJECTED_AND_SUPERSEDED |
 | private image/OCR/ground-truth material absent from report | PASS |
 | private materializer output removed | PASS |
-| current v3 baseline produced evaluable OCR metrics | PASS_BOUNDED_DEVELOPMENT_ONLY |
+| current v4 baseline produced evaluable OCR metrics | PASS_BOUNDED_DEVELOPMENT_ONLY |
 | provider execution fully successful across repeated runs | FAIL |
 | cross-run provider determinism | FAIL |
 | historical runtime attestation | NOT_CLAIMED |
@@ -397,10 +446,9 @@ fails, and PROVIDER01 adds no `p6k` or `P4.5` inventory entry.
 
 # Next Boundary
 
-Independent HF03 source review must verify unresolved-path link rejection, bounded handle reads,
-path/handle identity stability, report and comparison loaders, complete closure validation, and the
-fresh current-source evidence. After review, P6-Q01 still requires targeted provider
-runtime/performance repair that
-produces cross-run stable outputs, complete mandatory slice authority, threshold definition on
-development roles, and a separately authorized sealed holdout evaluation before provider promotion
-can be considered.
+Independent HF04 source review must verify that initial path type, link count, and size checks happen
+before `resolve()` or `open()`, while opened-handle identity and bounded-read defenses remain intact.
+It must also verify the directory/FIFO sentinel tests and fresh HF04 current-source evidence. After
+review, P6-Q01 still requires targeted provider runtime/performance repair that produces cross-run
+stable outputs, complete mandatory slice authority, threshold definition on development roles, and
+a separately authorized sealed holdout evaluation before provider promotion can be considered.
