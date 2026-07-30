@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -32,6 +33,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
     P6Q01ProviderBaselineValidationError,
     compare_persisted_p6_q01_provider_baseline_report_v1,
     load_p6_q01_provider_baseline_report_v1,
+    load_p6_q01_provider_reproduction_comparison_v1,
     revalidate_persisted_p6_q01_provider_baseline_report_v1,
     run_p6_q01_provider_baseline_v1,
     validate_p6_q01_provider_baseline_report_v1,
@@ -764,9 +766,7 @@ def test_provider_writer_is_atomic_and_refuses_overwrite(
         )
         == comparison_output
     )
-    comparison = validate_p6_q01_provider_reproduction_comparison_v1(
-        json.loads(comparison_output.read_text(encoding="utf-8"))
-    )
+    comparison = load_p6_q01_provider_reproduction_comparison_v1(comparison_output)
     assert comparison["comparison_status"] == "exact_observation_reproduction"
     with pytest.raises(P6Q01ProviderBaselineValidationError, match="already exists"):
         write_p6_q01_provider_baseline_report_v1(
@@ -779,12 +779,143 @@ def test_provider_writer_is_atomic_and_refuses_overwrite(
         )
 
 
-def test_persisted_report_loader_rejects_oversized_file_before_json_decode(tmp_path: Path) -> None:
+def test_persisted_report_loader_rejects_oversized_file_before_json_decode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     oversized = tmp_path / "oversized.json"
     oversized.write_bytes(b"{" + b" " * (8 * 1024 * 1024))
 
+    def fail_json_decode(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("oversized input reached JSON decoding")
+
+    monkeypatch.setattr(
+        provider_module.json,
+        "loads",
+        fail_json_decode,
+    )
+
     with pytest.raises(P6Q01ProviderBaselineValidationError, match="boundary|byte limit"):
         load_p6_q01_provider_baseline_report_v1(oversized)
+
+
+def test_persisted_comparison_loader_rejects_oversized_file_before_json_decode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    oversized = tmp_path / "oversized-comparison.json"
+    oversized.write_bytes(b"{" + b" " * (16 * 1024 * 1024))
+
+    def fail_json_decode(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("oversized input reached JSON decoding")
+
+    monkeypatch.setattr(
+        provider_module.json,
+        "loads",
+        fail_json_decode,
+    )
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="boundary|byte limit"):
+        load_p6_q01_provider_reproduction_comparison_v1(oversized)
+
+
+def test_persisted_report_loader_rejects_duplicate_json_keys(tmp_path: Path) -> None:
+    duplicate = tmp_path / "duplicate.json"
+    duplicate.write_text('{"schema_version": 1, "schema_version": 1}\n', encoding="utf-8")
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="duplicate JSON key"):
+        load_p6_q01_provider_baseline_report_v1(duplicate)
+
+
+def test_persisted_report_loader_rejects_parent_symlink(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = _run_fake(tmp_path / "fixture", monkeypatch)
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "report.json").write_text(
+        json.dumps(report, ensure_ascii=True),
+        encoding="utf-8",
+    )
+    linked_parent = tmp_path / "linked-parent"
+    try:
+        linked_parent.symlink_to(real, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="traverses a link"):
+        load_p6_q01_provider_baseline_report_v1(linked_parent / "report.json")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction behavior")
+def test_persisted_report_loader_rejects_parent_junction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = _run_fake(tmp_path / "fixture", monkeypatch)
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "report.json").write_text(
+        json.dumps(report, ensure_ascii=True),
+        encoding="utf-8",
+    )
+    linked_parent = tmp_path / "linked-parent"
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/J", str(linked_parent), str(real)],
+        check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if completed.returncode != 0:
+        pytest.skip("Windows junction creation is unavailable")
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="traverses a link"):
+        load_p6_q01_provider_baseline_report_v1(linked_parent / "report.json")
+
+
+def test_persisted_report_loader_rejects_hardlink(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = _run_fake(tmp_path / "fixture", monkeypatch)
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps(report, ensure_ascii=True), encoding="utf-8")
+    hardlink = tmp_path / "hardlink.json"
+    try:
+        os.link(source, hardlink)
+    except OSError as exc:
+        pytest.skip(f"hardlink creation is unavailable: {exc}")
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="single-link"):
+        load_p6_q01_provider_baseline_report_v1(hardlink)
+
+
+def test_persisted_report_loader_rejects_file_identity_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = _run_fake(tmp_path / "fixture", monkeypatch)
+    persisted = tmp_path / "report.json"
+    persisted.write_text(json.dumps(report, ensure_ascii=True), encoding="utf-8")
+    real_fstat = os.fstat
+    fstat_calls = 0
+
+    def drifting_fstat(fd: int) -> os.stat_result:
+        nonlocal fstat_calls
+        observed = real_fstat(fd)
+        fstat_calls += 1
+        if fstat_calls != 2:
+            return observed
+        fields = list(observed)
+        fields[6] = observed.st_size + 1
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(provider_module.os, "fstat", drifting_fstat)
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="identity drifted"):
+        load_p6_q01_provider_baseline_report_v1(persisted)
 
 
 def test_materializer_is_source_bound_and_delegates_to_locked_adapter_bootstrap() -> None:
@@ -840,9 +971,7 @@ def test_real_provider_baseline_when_external_runtime_is_enabled(tmp_path: Path)
         baseline_report_path=output,
         **{key: Path(cast("str", value)) for key, value in required.items()},
     )
-    comparison = validate_p6_q01_provider_reproduction_comparison_v1(
-        json.loads(comparison_output.read_text(encoding="utf-8"))
-    )
+    comparison = load_p6_q01_provider_reproduction_comparison_v1(comparison_output)
     assert comparison["control_plane_match"] is True
     assert comparison["comparison_status"] in {
         "exact_observation_reproduction",

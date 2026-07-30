@@ -234,6 +234,90 @@ def _path_has_link_component(path: Path) -> bool:
         current = parent
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise P6Q01ProviderBaselineValidationError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _stable_open_file_identity(before: os.stat_result, after: os.stat_result) -> bool:
+    return (
+        os.path.samestat(before, after)
+        and before.st_mode == after.st_mode
+        and before.st_nlink == after.st_nlink
+        and before.st_size == after.st_size
+        and before.st_mtime_ns == after.st_mtime_ns
+        and before.st_ctime_ns == after.st_ctime_ns
+    )
+
+
+def _same_path_file_identity(opened: os.stat_result, observed: os.stat_result) -> bool:
+    return (
+        os.path.samestat(opened, observed)
+        and opened.st_mode == observed.st_mode
+        and opened.st_nlink == observed.st_nlink
+        and opened.st_size == observed.st_size
+    )
+
+
+def _load_bounded_regular_json_object(
+    path: Path,
+    *,
+    maximum: int,
+    label: str,
+) -> dict[str, object]:
+    if ".." in path.parts:
+        raise P6Q01ProviderBaselineValidationError(f"{label} path boundary is invalid")
+    try:
+        unresolved = path.absolute()
+    except OSError as exc:
+        raise P6Q01ProviderBaselineValidationError(f"{label} file is unavailable") from exc
+    if _path_has_link_component(unresolved):
+        raise P6Q01ProviderBaselineValidationError(f"{label} path traverses a link")
+    try:
+        path_stat_before = unresolved.lstat()
+        resolved_before = unresolved.resolve(strict=True)
+        with unresolved.open("rb") as stream:
+            opened_stat_before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_stat_before.st_mode) or opened_stat_before.st_nlink != 1:
+                raise P6Q01ProviderBaselineValidationError(
+                    f"{label} must be a bounded single-link regular file"
+                )
+            if opened_stat_before.st_size > maximum:
+                raise P6Q01ProviderBaselineValidationError(f"{label} file exceeds its byte limit")
+            encoded = stream.read(maximum + 1)
+            opened_stat_after = os.fstat(stream.fileno())
+        path_stat_after = unresolved.lstat()
+        resolved_after = unresolved.resolve(strict=True)
+    except OSError as exc:
+        raise P6Q01ProviderBaselineValidationError(f"{label} file is unreadable") from exc
+    if (
+        _path_has_link_component(unresolved)
+        or not stat.S_ISREG(path_stat_before.st_mode)
+        or path_stat_before.st_nlink != 1
+        or not stat.S_ISREG(path_stat_after.st_mode)
+        or path_stat_after.st_nlink != 1
+        or not _stable_open_file_identity(opened_stat_before, opened_stat_after)
+        or not _same_path_file_identity(opened_stat_before, path_stat_before)
+        or not _same_path_file_identity(opened_stat_after, path_stat_after)
+        or resolved_before != resolved_after
+    ):
+        raise P6Q01ProviderBaselineValidationError(f"{label} path identity drifted while read")
+    if not encoded or len(encoded) > maximum:
+        raise P6Q01ProviderBaselineValidationError(f"{label} file exceeds its byte limit")
+    try:
+        decoded: object = json.loads(
+            encoded.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise P6Q01ProviderBaselineValidationError(f"{label} file is unreadable") from exc
+    return _plain_object(decoded, label=f"persisted {label}")
+
+
 def _safe_relative_ref(value: object, *, label: str) -> str:
     raw = _string(value, label=label)
     pure = PurePosixPath(raw)
@@ -1895,29 +1979,26 @@ def revalidate_persisted_p6_q01_provider_baseline_report_v1(
 def load_p6_q01_provider_baseline_report_v1(report_path: Path) -> dict[str, object]:
     """Load one bounded regular report file before validating its complete closure."""
 
-    try:
-        resolved = report_path.resolve(strict=True)
-        path_stat = report_path.lstat()
-    except OSError as exc:
-        raise P6Q01ProviderBaselineValidationError("provider report file is unavailable") from exc
-    if (
-        report_path.is_symlink()
-        or report_path.is_junction()
-        or not stat.S_ISREG(path_stat.st_mode)
-        or path_stat.st_nlink != 1
-        or path_stat.st_size > _MAX_REPORT_BYTES
-        or _path_has_link_component(resolved)
-    ):
-        raise P6Q01ProviderBaselineValidationError("provider report file boundary is invalid")
-    try:
-        encoded = resolved.read_bytes()
-        decoded: object = json.loads(encoded.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise P6Q01ProviderBaselineValidationError("provider report file is unreadable") from exc
-    if len(encoded) > _MAX_REPORT_BYTES:
-        raise P6Q01ProviderBaselineValidationError("provider report file exceeds its byte limit")
     return validate_p6_q01_provider_baseline_report_v1(
-        _plain_object(decoded, label="persisted provider report")
+        _load_bounded_regular_json_object(
+            report_path,
+            maximum=_MAX_REPORT_BYTES,
+            label="provider report",
+        )
+    )
+
+
+def load_p6_q01_provider_reproduction_comparison_v1(
+    comparison_path: Path,
+) -> dict[str, object]:
+    """Load one bounded regular comparison file before validating its complete closure."""
+
+    return validate_p6_q01_provider_reproduction_comparison_v1(
+        _load_bounded_regular_json_object(
+            comparison_path,
+            maximum=_MAX_COMPARISON_BYTES,
+            label="provider comparison",
+        )
     )
 
 
@@ -2012,6 +2093,7 @@ __all__ = [
     "P6Q01ProviderBaselineValidationError",
     "compare_persisted_p6_q01_provider_baseline_report_v1",
     "load_p6_q01_provider_baseline_report_v1",
+    "load_p6_q01_provider_reproduction_comparison_v1",
     "revalidate_persisted_p6_q01_provider_baseline_report_v1",
     "run_p6_q01_provider_baseline_v1",
     "validate_p6_q01_provider_baseline_report_v1",

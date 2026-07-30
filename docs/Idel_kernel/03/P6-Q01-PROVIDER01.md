@@ -197,6 +197,64 @@ metric contract, and model controls stayed aligned while the provider runtime ob
 It also proves that the current CPU provider is not cross-run stable and remains blocked from
 quality acceptance or promotion.
 
+# HF03 Persisted Evidence Boundary Repair
+
+Independent HF02 source review reproduced two persisted-evidence boundary defects:
+
+- a valid report reached through a Windows parent junction was accepted because the loader checked
+  link components only after `resolve()` had removed the junction from the path;
+- the new comparison artifact had an object validator but no bounded regular-file loader, so callers
+  had to decode persisted JSON before applying its comparison byte limit and path boundary.
+
+HF03 replaces both disk-entry paths with one strict bounded JSON loader:
+
+- the unresolved absolute path is checked before opening, including every parent component;
+- parent and leaf symlinks or junctions, parent traversal, non-regular files, and multi-link files
+  are rejected;
+- the opened handle is checked with `fstat` before and after a `limit + 1` bounded read;
+- the opened handle and path identity must remain the same single-link regular file across the read;
+- oversized input is rejected before UTF-8 or JSON decoding;
+- duplicate JSON object keys are rejected;
+- report and comparison files use separate 8 MiB and 16 MiB limits and then pass their complete
+  existing semantic/seal validators.
+
+Focused tests reproduce the Windows parent-junction path from the independent review and now reject
+it. They also cover parent symlink behavior where the host permits symlink creation, hardlinks,
+oversized report and comparison files before decode, duplicate keys, file-identity drift, valid
+report loading, and valid comparison loading. The real integration test now uses the bounded
+comparison loader instead of direct `read_text`/`json.loads`.
+
+# HF03 Real Current-Source Evidence
+
+Because the report binds the PROVIDER01 source file, HF02 evidence became historical as soon as HF03
+changed the loader. HF03 therefore generated a fresh baseline and comparison under the same
+accepted CORD v2 revision, locked PyArrow runtime, approved PP-OCRv5 model closure, and 120-second
+per-invocation timeout.
+
+| Artifact | Seal | Persisted file SHA-256 |
+| --- | --- | --- |
+| HF03 v3 observed baseline | `a045af754b6dc1170bbb3a8fddcdb568c66ca7036ddc52326d51eb266797850e` | `74daaf81ba99257b579b29b3e76a59c7dc5474d42c5ad2c53daec8ab6968eb2f` |
+| HF03 reproduction comparison | `46758b76b008493822f4355fc8577479b469f4295bbc1bbda94cda9df075f9a8` | `8ac4f72de1d5d11063a9f52b916fda21ba55c80f6284647608eb936974aa8d88` |
+
+The HF03 source binding is
+`faf248ede50e9368d22336b0b1e4f37a0574960d93354666e7ccfc5fc941c73d`.
+The baseline produced five processed observations and one timeout, so it correctly recorded
+`observed_runtime_failed`; its bounded development metrics were CER `0.363821138211`, WER
+`0.488095238095`, numeric exact-token rate `0.911111111111`, and numeric sequence exact-case rate
+`0.0`.
+
+The comparison run produced six processed observations and recorded `observed_runtime_pass`. Its
+bounded development metrics were CER `0.365482233503`, WER `0.515151515152`, numeric exact-token
+rate `0.888888888889`, and numeric sequence exact-case rate `0.0`. The comparison result is:
+
+- `comparison_status: controls_match_observations_drifted`;
+- `control_plane_match: true`;
+- `observation_match: false`;
+- changed top-level fields: `aggregate`, `cases`, and `execution_status`.
+
+Both persisted artifacts load through the HF03 bounded loaders. The differing baseline/comparison
+outcomes preserve the existing conclusion that cross-run provider stability is not proven.
+
 # Evidence Boundaries
 
 - CORD `train` is calibration-only.
@@ -248,6 +306,12 @@ PaddleOCR regressions pass with `98 passed, 3 skipped`. Ruff, Pyright, and mypy 
 Python files. Authority-boundary tests must be rerun after commit because release authority correctly
 rejects runtime-relevant dirty source.
 
+The HF03 focused provider and affected OCR regression suite passes with `134 passed, 5 skipped`.
+Ruff, focused Pyright, and focused mypy pass. The Windows junction test executes and passes on the
+review host; the ordinary symlink test is explicitly skipped there because the account lacks
+symlink-creation privilege. The committed-source authority boundary must be rerun after the HF03
+commit.
+
 # Check Outcomes
 
 `make tidy` completed without modifying any tracked package file. `make check` passed package
@@ -281,6 +345,11 @@ triage passed. These repository-state failures are not changed or hidden by this
 | timeout excluded from processed-output determinism | PASS |
 | deterministic control plane separated from runtime observations | PASS |
 | observation drift persisted without false forgery classification | PASS |
+| parent junction path rejected before report decode | PASS |
+| bounded report and comparison disk loaders | PASS |
+| hardlink and file-identity drift rejected | PASS |
+| oversized persisted JSON rejected before decode | PASS |
+| duplicate persisted JSON keys rejected | PASS |
 | HF01 complete-report equality as durable authority | REJECTED_AND_SUPERSEDED |
 | private image/OCR/ground-truth material absent from report | PASS |
 | private materializer output removed | PASS |
@@ -311,9 +380,10 @@ triage passed. These repository-state failures are not changed or hidden by this
 
 # Next Boundary
 
-Independent HF02 source review must verify per-invocation model closure, v3 stability semantics,
-bounded persisted loading, comparison closure, control/observation separation, and real drift
-evidence. After review, P6-Q01 still requires targeted provider runtime/performance repair that
+Independent HF03 source review must verify unresolved-path link rejection, bounded handle reads,
+path/handle identity stability, report and comparison loaders, complete closure validation, and the
+fresh current-source evidence. After review, P6-Q01 still requires targeted provider
+runtime/performance repair that
 produces cross-run stable outputs, complete mandatory slice authority, threshold definition on
 development roles, and a separately authorized sealed holdout evaluation before provider promotion
 can be considered.
