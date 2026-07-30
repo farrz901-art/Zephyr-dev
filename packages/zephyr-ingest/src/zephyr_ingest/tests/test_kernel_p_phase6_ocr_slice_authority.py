@@ -1,18 +1,34 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
+    P6_Q01_DATA01_CORD_SELECTOR_ID,
+    OcrCaseCandidateV1,
+    build_ocr_selection_manifest_v1,
+    select_ocr_cases_v1,
+)
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     P6_Q01_SLICE01_AUTHORITY_STATUS,
     P6_Q01_SLICE01_GATE_ID,
+    P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION,
     P6_Q01_SLICE01_REGISTRY_PATH,
+    OcrSliceAuthorityRegistryV1,
     OcrSliceAuthorityValidationError,
+    OcrSliceDefinitionV1,
+    OcrSliceLabeledCaseV1,
+    OcrSliceLabelEvidenceV1,
+    build_ocr_slice_label_manifest_v1,
     load_ocr_slice_authority_registry_v1,
+    validate_ocr_slice_assignment_v1,
+    validate_ocr_slice_label_manifest_payload_v1,
 )
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
@@ -39,6 +55,56 @@ def _slice_payload(payload: dict[str, object], slice_id: str) -> dict[str, objec
     return next(item for item in definitions if item["slice_id"] == slice_id)
 
 
+def _sha(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _selection_and_labeled_case() -> tuple[dict[str, object], OcrSliceLabeledCaseV1]:
+    candidate = OcrCaseCandidateV1(
+        dataset_id="cord-v2",
+        revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
+        source_split="validation",
+        source_case_ref="data/validation-00000.parquet#row=0",
+        input_sha256=_sha("receipt-input"),
+        ground_truth_sha256=_sha("receipt-ground-truth"),
+        slice_ids=("receipt",),
+    )
+    selected = select_ocr_cases_v1(
+        (candidate,),
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=1,
+    )[0]
+    selection_manifest = build_ocr_selection_manifest_v1(
+        (selected,),
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+    labeled_case = OcrSliceLabeledCaseV1(
+        case_id=selected.case_id,
+        dataset_id=selected.dataset_id,
+        revision_or_release=selected.revision_or_release,
+        source_split=selected.source_split,
+        source_case_ref=selected.source_case_ref,
+        evaluation_role=selected.evaluation_role,
+        input_sha256=selected.input_sha256,
+        ground_truth_sha256=selected.ground_truth_sha256,
+        slice_labels=(
+            OcrSliceLabelEvidenceV1(
+                slice_id="receipt",
+                evidence_kind="corpus_native_domain_label",
+                evidence_ref_sha256=_sha("cord-v2-receipt-domain-label"),
+                classifier_policy_id="cord_v2_receipt_native_v1",
+            ),
+        ),
+    )
+    return selection_manifest, labeled_case
+
+
+def _json_clone(value: dict[str, object]) -> dict[str, object]:
+    return cast("dict[str, object]", json.loads(json.dumps(value)))
+
+
 def test_registry_freezes_multidimensional_mandatory_slice_taxonomy() -> None:
     registry = load_ocr_slice_authority_registry_v1()
 
@@ -55,6 +121,10 @@ def test_registry_freezes_multidimensional_mandatory_slice_taxonomy() -> None:
         "mixed_language",
     )
     assert registry.label_policy.multi_label is True
+    assert registry.label_policy.mutually_exclusive_slice_sets == (
+        ("clean", "degraded"),
+        ("chinese", "english", "mixed_language"),
+    )
     assert registry.slice("clean").axis == "acquisition_quality"
     assert registry.slice("scan").axis == "acquisition_mode"
     assert registry.slice("receipt").axis == "document_domain"
@@ -126,6 +196,9 @@ def test_registry_freezes_hash_only_holdout_and_role_count_boundary() -> None:
         "dataset_id",
         "evaluation_role",
         "case_count",
+        "slice_authority_registry_sha256",
+        "corpus_authority_registry_sha256",
+        "slice_policy_sha256",
         "selection_manifest_sha256",
         "label_manifest_sha256",
     )
@@ -148,9 +221,22 @@ def test_registry_blocks_private_and_provider_material_from_public_manifest() ->
         "secret",
         "token",
     )
-    assert "ground_truth_sha256" in policy.label_manifest_required_fields
-    assert "label_evidence_refs" in policy.label_manifest_required_fields
-    assert "classifier_policy_ids" in policy.label_manifest_required_fields
+    assert "slice_authority_registry_sha256" in policy.label_manifest_required_fields
+    assert "corpus_authority_registry_sha256" in policy.label_manifest_required_fields
+    assert "slice_policy_sha256" in policy.label_manifest_required_fields
+    assert policy.label_case_required_fields == (
+        "case_id",
+        "source_case_ref",
+        "input_sha256",
+        "ground_truth_sha256",
+        "slice_labels",
+    )
+    assert policy.label_evidence_required_fields == (
+        "slice_id",
+        "evidence_kind",
+        "evidence_ref_sha256",
+        "classifier_policy_id",
+    )
 
 
 @pytest.mark.parametrize(
@@ -305,3 +391,307 @@ def test_registry_keeps_quality_promotion_and_phase6_nonclaims() -> None:
         "production_readiness_not_claimed",
         "phase6_complete_not_claimed",
     )
+
+
+@pytest.mark.parametrize(
+    "slice_ids",
+    [
+        ("clean", "degraded"),
+        ("chinese", "english"),
+        ("chinese", "mixed_language"),
+        ("english", "mixed_language"),
+    ],
+)
+def test_slice_assignment_rejects_same_axis_conflicts(
+    slice_ids: tuple[str, ...],
+) -> None:
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="mutually exclusive labels",
+    ):
+        validate_ocr_slice_assignment_v1(slice_ids)
+
+
+def test_slice_assignment_allows_explicit_cross_axis_multi_labels() -> None:
+    assert validate_ocr_slice_assignment_v1(
+        ("degraded", "scan", "receipt", "chinese", "numeric_dense")
+    ) == ("degraded", "scan", "receipt", "chinese", "numeric_dense")
+
+
+def test_label_manifest_binds_selection_slice_corpus_policy_and_case_seals() -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+
+    payload = build_ocr_slice_label_manifest_v1(
+        (labeled_case,),
+        selection_manifest_payload=selection,
+    )
+
+    assert payload["schema_version"] == P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION
+    assert payload["authority_gate_id"] == P6_Q01_SLICE01_GATE_ID
+    assert payload["selection_manifest_sha256"] == selection["selection_manifest_sha256"]
+    assert payload["selection_case_set_sha256"] == selection["case_set_sha256"]
+    assert payload["corpus_authority_registry_sha256"] == (selection["authority_registry_sha256"])
+    assert (
+        payload["slice_authority_registry_sha256"]
+        == hashlib.sha256(P6_Q01_SLICE01_REGISTRY_PATH.read_bytes()).hexdigest()
+    )
+    assert all(
+        len(cast("str", payload[field])) == 64
+        for field in (
+            "slice_policy_sha256",
+            "case_set_sha256",
+            "label_manifest_sha256",
+        )
+    )
+    encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True)
+    assert "receipt-ground-truth" not in encoded
+    assert "provider_output" not in encoded
+    assert (
+        validate_ocr_slice_label_manifest_payload_v1(
+            payload,
+            selection_manifest_payload=selection,
+        )
+        == payload
+    )
+
+
+def test_label_manifest_case_bound_matches_corpus_selection_above_registry_item_limit() -> None:
+    candidates = tuple(
+        OcrCaseCandidateV1(
+            dataset_id="cord-v2",
+            revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
+            source_split="validation",
+            source_case_ref=f"data/validation-00000.parquet#row={index}",
+            input_sha256=_sha(f"receipt-input:{index}"),
+            ground_truth_sha256=_sha(f"receipt-ground-truth:{index}"),
+            slice_ids=("receipt",),
+        )
+        for index in range(129)
+    )
+    selected = select_ocr_cases_v1(
+        candidates,
+        dataset_id="cord-v2",
+        evaluation_role="candidate",
+        purpose="development",
+        limit=129,
+    )
+    selection = build_ocr_selection_manifest_v1(
+        selected,
+        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
+    )
+    labeled_cases = tuple(
+        OcrSliceLabeledCaseV1(
+            case_id=item.case_id,
+            dataset_id=item.dataset_id,
+            revision_or_release=item.revision_or_release,
+            source_split=item.source_split,
+            source_case_ref=item.source_case_ref,
+            evaluation_role=item.evaluation_role,
+            input_sha256=item.input_sha256,
+            ground_truth_sha256=item.ground_truth_sha256,
+            slice_labels=(
+                OcrSliceLabelEvidenceV1(
+                    slice_id="receipt",
+                    evidence_kind="corpus_native_domain_label",
+                    evidence_ref_sha256=_sha(f"receipt-label:{item.case_id}"),
+                    classifier_policy_id="cord_v2_receipt_native_v1",
+                ),
+            ),
+        )
+        for item in selected
+    )
+
+    payload = build_ocr_slice_label_manifest_v1(
+        labeled_cases,
+        selection_manifest_payload=selection,
+    )
+
+    assert payload["case_count"] == 129
+    assert (
+        validate_ocr_slice_label_manifest_payload_v1(
+            payload,
+            selection_manifest_payload=selection,
+        )
+        == payload
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("evidence_kind", "provider_output", "evidence kind is not authorized"),
+        (
+            "classifier_policy_id",
+            "forged_receipt_policy_v1",
+            "classifier policy drifted",
+        ),
+    ],
+)
+def test_label_manifest_rejects_provider_or_classifier_derived_labels(
+    field: str,
+    value: str,
+    message: str,
+) -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+    label = labeled_case.slice_labels[0]
+    forged_label = replace(label, **{field: value})
+    forged_case = replace(labeled_case, slice_labels=(forged_label,))
+
+    with pytest.raises(OcrSliceAuthorityValidationError, match=message):
+        build_ocr_slice_label_manifest_v1(
+            (forged_case,),
+            selection_manifest_payload=selection,
+        )
+
+
+def test_label_manifest_rejects_blocked_or_selection_mismatched_slice() -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+    forged_case = replace(
+        labeled_case,
+        slice_labels=(
+            OcrSliceLabelEvidenceV1(
+                slice_id="english",
+                evidence_kind="ground_truth_script_statistics",
+                evidence_ref_sha256=_sha("english-label"),
+                classifier_policy_id="english_v1_pending_data_gate",
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="sealed slice assignment",
+    ):
+        build_ocr_slice_label_manifest_v1(
+            (forged_case,),
+            selection_manifest_payload=selection,
+        )
+
+
+def test_label_manifest_rejects_contradictory_slice_assignment_before_authority() -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+    forged_case = replace(
+        labeled_case,
+        slice_labels=(
+            OcrSliceLabelEvidenceV1(
+                slice_id="clean",
+                evidence_kind="independent_quality_annotation",
+                evidence_ref_sha256=_sha("clean"),
+                classifier_policy_id="clean_v1_pending_data_gate",
+            ),
+            OcrSliceLabelEvidenceV1(
+                slice_id="degraded",
+                evidence_kind="independent_quality_annotation",
+                evidence_ref_sha256=_sha("degraded"),
+                classifier_policy_id="degraded_v1_pending_data_gate",
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="mutually exclusive labels",
+    ):
+        build_ocr_slice_label_manifest_v1(
+            (forged_case,),
+            selection_manifest_payload=selection,
+        )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "slice_authority_registry_sha256",
+        "corpus_authority_registry_sha256",
+        "slice_policy_sha256",
+        "selection_manifest_sha256",
+        "selection_case_set_sha256",
+        "case_set_sha256",
+        "label_manifest_sha256",
+    ],
+)
+def test_label_manifest_rejects_forged_or_stale_seals(field: str) -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+    valid = build_ocr_slice_label_manifest_v1(
+        (labeled_case,),
+        selection_manifest_payload=selection,
+    )
+    forged = _json_clone(valid)
+    forged[field] = "0" * 64
+
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="does not match checked-in authority or sealed selection",
+    ):
+        validate_ocr_slice_label_manifest_payload_v1(
+            forged,
+            selection_manifest_payload=selection,
+        )
+
+
+def test_label_manifest_rejects_case_identity_tamper_and_nested_unknown_fields() -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+    valid = build_ocr_slice_label_manifest_v1(
+        (labeled_case,),
+        selection_manifest_payload=selection,
+    )
+    tampered = _json_clone(valid)
+    cases = cast("list[dict[str, object]]", tampered["cases"])
+    cases[0]["input_sha256"] = "0" * 64
+    with pytest.raises(OcrSliceAuthorityValidationError, match="sealed selection case"):
+        validate_ocr_slice_label_manifest_payload_v1(
+            tampered,
+            selection_manifest_payload=selection,
+        )
+
+    unknown = _json_clone(valid)
+    unknown_cases = cast("list[dict[str, object]]", unknown["cases"])
+    labels = cast("list[dict[str, object]]", unknown_cases[0]["slice_labels"])
+    labels[0]["provider_output"] = "forged"
+    with pytest.raises(OcrSliceAuthorityValidationError, match="keys drifted"):
+        validate_ocr_slice_label_manifest_payload_v1(
+            unknown,
+            selection_manifest_payload=selection,
+        )
+
+
+def test_label_manifest_rejects_stale_selection_manifest() -> None:
+    selection, labeled_case = _selection_and_labeled_case()
+    valid = build_ocr_slice_label_manifest_v1(
+        (labeled_case,),
+        selection_manifest_payload=selection,
+    )
+    stale_selection = _json_clone(selection)
+    stale_selection["selection_manifest_sha256"] = "0" * 64
+
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="selection authority is invalid",
+    ):
+        validate_ocr_slice_label_manifest_payload_v1(
+            valid,
+            selection_manifest_payload=stale_selection,
+        )
+
+
+def test_direct_registry_construction_cannot_bypass_closed_policy() -> None:
+    registry = load_ocr_slice_authority_registry_v1()
+
+    with pytest.raises(OcrSliceAuthorityValidationError, match="identity drifted"):
+        replace(registry, revision="forged")
+
+    with pytest.raises(OcrSliceAuthorityValidationError, match="exact immutable"):
+        OcrSliceAuthorityRegistryV1(
+            schema_version=registry.schema_version,
+            gate_id=registry.gate_id,
+            revision=registry.revision,
+            authority_status=registry.authority_status,
+            corpus_authority_registry_sha256=registry.corpus_authority_registry_sha256,
+            slice_definitions=cast(
+                "tuple[OcrSliceDefinitionV1, ...]",
+                [*registry.slice_definitions],
+            ),
+            label_policy=registry.label_policy,
+            coverage_contract=registry.coverage_contract,
+            nonclaims=registry.nonclaims,
+        )

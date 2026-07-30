@@ -38,24 +38,53 @@
     ],
     "selection_and_label_manifest_hashes_required": true
   },
-  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF01",
   "label_policy": {
     "development_ground_truth_derived_labels_allowed": true,
     "ground_truth_text_persisted_in_public_manifest": false,
     "holdout_labels_precomputed_and_sealed_required": true,
+    "label_case_required_fields": [
+      "case_id",
+      "source_case_ref",
+      "input_sha256",
+      "ground_truth_sha256",
+      "slice_labels"
+    ],
+    "label_evidence_required_fields": [
+      "slice_id",
+      "evidence_kind",
+      "evidence_ref_sha256",
+      "classifier_policy_id"
+    ],
     "label_manifest_required_fields": [
+      "schema_version",
+      "authority_gate_id",
+      "slice_authority_registry_sha256",
+      "corpus_authority_registry_sha256",
+      "slice_policy_sha256",
+      "selection_manifest_sha256",
+      "selection_case_set_sha256",
       "dataset_id",
       "revision_or_release",
       "evaluation_role",
       "source_split",
-      "source_case_ref",
-      "input_sha256",
-      "ground_truth_sha256",
-      "slice_ids",
-      "label_evidence_refs",
-      "classifier_policy_ids"
+      "case_count",
+      "cases",
+      "case_set_sha256",
+      "label_manifest_sha256"
     ],
     "multi_label": true,
+    "mutually_exclusive_slice_sets": [
+      [
+        "clean",
+        "degraded"
+      ],
+      [
+        "chinese",
+        "english",
+        "mixed_language"
+      ]
+    ],
     "provider_failure_may_influence_labels": false,
     "provider_output_may_influence_labels": false,
     "public_manifest_forbidden_fields": [
@@ -77,6 +106,9 @@
       "dataset_id",
       "evaluation_role",
       "case_count",
+      "slice_authority_registry_sha256",
+      "corpus_authority_registry_sha256",
+      "slice_policy_sha256",
       "selection_manifest_sha256",
       "label_manifest_sha256"
     ],
@@ -94,8 +126,8 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "1",
-  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v1",
+  "revision": "2",
+  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v2",
   "slice_definitions": [
     {
       "allowed_positive_evidence_kinds": [

@@ -5,13 +5,15 @@ import json
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
     P6_Q01_DATA01_REGISTRY_PATH,
+    OcrCorpusAuthorityValidationError,
+    validate_ocr_selection_manifest_payload_v1,
 )
 
 OcrSliceAxis = Literal[
@@ -26,8 +28,11 @@ OcrSliceCoverageStatus = Literal[
     "blocked_pending_authority_data",
 ]
 
-P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01"
-P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v1"
+P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF01"
+P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v2"
+P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_ocr_slice_label_manifest_v1"
+)
 P6_Q01_SLICE01_AUTHORITY_STATUS: Final[str] = "contract_defined_coverage_incomplete"
 P6_Q01_SLICE01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_SLICE01_REGISTRY_PATH: Final[Path] = (
@@ -39,6 +44,7 @@ P6_Q01_SLICE01_REGISTRY_PATH: Final[Path] = (
 
 _MAX_REGISTRY_BYTES: Final[int] = 256_000
 _MAX_ITEMS: Final[int] = 128
+_MAX_CASES: Final[int] = 100_000
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _REQUIRED_SLICES: Final[tuple[str, ...]] = (
@@ -72,24 +78,49 @@ _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "phase6_complete_not_claimed",
 )
 _LABEL_MANIFEST_FIELDS: Final[tuple[str, ...]] = (
+    "schema_version",
+    "authority_gate_id",
+    "slice_authority_registry_sha256",
+    "corpus_authority_registry_sha256",
+    "slice_policy_sha256",
+    "selection_manifest_sha256",
+    "selection_case_set_sha256",
     "dataset_id",
     "revision_or_release",
     "evaluation_role",
     "source_split",
+    "case_count",
+    "cases",
+    "case_set_sha256",
+    "label_manifest_sha256",
+)
+_LABEL_CASE_FIELDS: Final[tuple[str, ...]] = (
+    "case_id",
     "source_case_ref",
     "input_sha256",
     "ground_truth_sha256",
-    "slice_ids",
-    "label_evidence_refs",
-    "classifier_policy_ids",
+    "slice_labels",
+)
+_LABEL_EVIDENCE_FIELDS: Final[tuple[str, ...]] = (
+    "slice_id",
+    "evidence_kind",
+    "evidence_ref_sha256",
+    "classifier_policy_id",
 )
 _ROLE_COUNT_FIELDS: Final[tuple[str, ...]] = (
     "slice_id",
     "dataset_id",
     "evaluation_role",
     "case_count",
+    "slice_authority_registry_sha256",
+    "corpus_authority_registry_sha256",
+    "slice_policy_sha256",
     "selection_manifest_sha256",
     "label_manifest_sha256",
+)
+_MUTUALLY_EXCLUSIVE_SLICE_SETS: Final[tuple[tuple[str, ...], ...]] = (
+    ("clean", "degraded"),
+    ("chinese", "english", "mixed_language"),
 )
 _PUBLIC_FORBIDDEN_FIELDS: Final[tuple[str, ...]] = (
     "absolute_path",
@@ -192,6 +223,15 @@ def _expect_list(value: object, *, label: str) -> list[object]:
     return result
 
 
+def _expect_case_list(value: object, *, label: str) -> list[object]:
+    if type(value) is not list:
+        raise OcrSliceAuthorityValidationError(f"{label} must be a plain JSON array")
+    result = cast("list[object]", value)
+    if not result or len(result) > _MAX_CASES:
+        raise OcrSliceAuthorityValidationError(f"{label} must be a bounded non-empty case array")
+    return result
+
+
 def _expect_string(value: object, *, label: str) -> str:
     if type(value) is not str:
         raise OcrSliceAuthorityValidationError(f"{label} must be a plain JSON string")
@@ -221,6 +261,25 @@ def _expect_bool(value: object, *, label: str) -> bool:
     return value
 
 
+def _expect_int(value: object, *, label: str, minimum: int, maximum: int) -> int:
+    if type(value) is not int:
+        raise OcrSliceAuthorityValidationError(f"{label} must be a plain JSON integer")
+    result = value
+    if result < minimum or result > maximum:
+        raise OcrSliceAuthorityValidationError(f"{label} is outside its allowed range")
+    return result
+
+
+def _canonical_json_sha256(value: object) -> str:
+    encoded = json.dumps(
+        value,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _expect_string_tuple(
     value: object,
     *,
@@ -238,6 +297,22 @@ def _expect_string_tuple(
     )
     if len(result) != len(set(result)):
         raise OcrSliceAuthorityValidationError(f"{label} must contain unique values")
+    return result
+
+
+def _expect_string_tuple_groups(
+    value: object,
+    *,
+    label: str,
+) -> tuple[tuple[str, ...], ...]:
+    groups = _expect_list(value, label=label)
+    result = tuple(
+        _expect_string_tuple(group, label=f"{label}[{index}]") for index, group in enumerate(groups)
+    )
+    if any(len(group) < 2 for group in result) or len(result) != len(set(result)):
+        raise OcrSliceAuthorityValidationError(
+            f"{label} must contain unique groups with at least two slice ids"
+        )
     return result
 
 
@@ -286,7 +361,10 @@ class OcrSliceLabelPolicyV1:
     synthetic_degraded_satisfies_real_degraded: bool
     unlabeled_means_clean: bool
     label_manifest_required_fields: tuple[str, ...]
+    label_case_required_fields: tuple[str, ...]
+    label_evidence_required_fields: tuple[str, ...]
     role_count_required_fields: tuple[str, ...]
+    mutually_exclusive_slice_sets: tuple[tuple[str, ...], ...]
     public_manifest_forbidden_fields: tuple[str, ...]
 
 
@@ -318,11 +396,93 @@ class OcrSliceAuthorityRegistryV1:
     coverage_contract: OcrSliceCoverageContractV1
     nonclaims: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        if type(self) is not OcrSliceAuthorityRegistryV1:
+            raise OcrSliceAuthorityValidationError(
+                "registry must be an exact OcrSliceAuthorityRegistryV1"
+            )
+        if (
+            type(self.slice_definitions) is not tuple
+            or type(self.label_policy) is not OcrSliceLabelPolicyV1
+            or type(self.coverage_contract) is not OcrSliceCoverageContractV1
+            or type(self.nonclaims) is not tuple
+            or any(type(item) is not OcrSliceDefinitionV1 for item in self.slice_definitions)
+        ):
+            raise OcrSliceAuthorityValidationError(
+                "registry must use exact immutable slice authority shapes"
+            )
+        _validate_closed_policy(self)
+
     def slice(self, slice_id: str) -> OcrSliceDefinitionV1:
         for definition in self.slice_definitions:
             if definition.slice_id == slice_id:
                 return definition
         raise OcrSliceAuthorityValidationError(f"unknown OCR slice: {slice_id}")
+
+
+@dataclass(frozen=True, slots=True)
+class OcrSliceLabelEvidenceV1:
+    slice_id: str
+    evidence_kind: str
+    evidence_ref_sha256: str
+    classifier_policy_id: str
+
+    def __post_init__(self) -> None:
+        if type(self) is not OcrSliceLabelEvidenceV1:
+            raise OcrSliceAuthorityValidationError(
+                "slice label evidence must be an exact OcrSliceLabelEvidenceV1"
+            )
+        _expect_identifier(self.slice_id, label="slice_label.slice_id")
+        _expect_identifier(self.evidence_kind, label="slice_label.evidence_kind")
+        _expect_sha256(self.evidence_ref_sha256, label="slice_label.evidence_ref_sha256")
+        _expect_identifier(
+            self.classifier_policy_id,
+            label="slice_label.classifier_policy_id",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OcrSliceLabeledCaseV1:
+    case_id: str
+    dataset_id: str
+    revision_or_release: str
+    source_split: str
+    source_case_ref: str
+    evaluation_role: str
+    input_sha256: str
+    ground_truth_sha256: str
+    slice_labels: tuple[OcrSliceLabelEvidenceV1, ...]
+
+    def __post_init__(self) -> None:
+        if type(self) is not OcrSliceLabeledCaseV1:
+            raise OcrSliceAuthorityValidationError(
+                "labeled case must be an exact OcrSliceLabeledCaseV1"
+            )
+        if type(self.slice_labels) is not tuple or any(
+            type(item) is not OcrSliceLabelEvidenceV1 for item in self.slice_labels
+        ):
+            raise OcrSliceAuthorityValidationError(
+                "labeled case slice_labels must contain exact immutable evidence shapes"
+            )
+        _expect_identifier(self.case_id, label="labeled_case.case_id")
+        _expect_identifier(self.dataset_id, label="labeled_case.dataset_id")
+        _expect_string(
+            self.revision_or_release,
+            label="labeled_case.revision_or_release",
+        )
+        _expect_identifier(self.source_split, label="labeled_case.source_split")
+        _expect_string(self.source_case_ref, label="labeled_case.source_case_ref")
+        if self.evaluation_role not in _REQUIRED_ROLES:
+            raise OcrSliceAuthorityValidationError("labeled_case.evaluation_role is unsupported")
+        _expect_sha256(self.input_sha256, label="labeled_case.input_sha256")
+        _expect_sha256(
+            self.ground_truth_sha256,
+            label="labeled_case.ground_truth_sha256",
+        )
+        if not self.slice_labels or len(self.slice_labels) > len(_REQUIRED_SLICES):
+            raise OcrSliceAuthorityValidationError(
+                "labeled case slice_labels must be bounded and non-empty"
+            )
 
 
 def _parse_slice_definition(value: object, *, index: int) -> OcrSliceDefinitionV1:
@@ -391,8 +551,11 @@ def _parse_label_policy(value: object) -> OcrSliceLabelPolicyV1:
                 "development_ground_truth_derived_labels_allowed",
                 "ground_truth_text_persisted_in_public_manifest",
                 "holdout_labels_precomputed_and_sealed_required",
+                "label_case_required_fields",
+                "label_evidence_required_fields",
                 "label_manifest_required_fields",
                 "multi_label",
+                "mutually_exclusive_slice_sets",
                 "provider_failure_may_influence_labels",
                 "provider_output_may_influence_labels",
                 "public_manifest_forbidden_fields",
@@ -446,9 +609,21 @@ def _parse_label_policy(value: object) -> OcrSliceLabelPolicyV1:
             payload["label_manifest_required_fields"],
             label="label_policy.label_manifest_required_fields",
         ),
+        label_case_required_fields=_expect_string_tuple(
+            payload["label_case_required_fields"],
+            label="label_policy.label_case_required_fields",
+        ),
+        label_evidence_required_fields=_expect_string_tuple(
+            payload["label_evidence_required_fields"],
+            label="label_policy.label_evidence_required_fields",
+        ),
         role_count_required_fields=_expect_string_tuple(
             payload["role_count_required_fields"],
             label="label_policy.role_count_required_fields",
+        ),
+        mutually_exclusive_slice_sets=_expect_string_tuple_groups(
+            payload["mutually_exclusive_slice_sets"],
+            label="label_policy.mutually_exclusive_slice_sets",
         ),
         public_manifest_forbidden_fields=_expect_string_tuple(
             payload["public_manifest_forbidden_fields"],
@@ -636,7 +811,7 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
         or registry.gate_id != P6_Q01_SLICE01_GATE_ID
-        or registry.revision != "1"
+        or registry.revision != "2"
     ):
         raise OcrSliceAuthorityValidationError("OCR slice authority identity drifted")
     if registry.authority_status != P6_Q01_SLICE01_AUTHORITY_STATUS:
@@ -708,7 +883,10 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
         raise OcrSliceAuthorityValidationError("OCR slice label policy drifted")
     if (
         label_policy.label_manifest_required_fields != _LABEL_MANIFEST_FIELDS
+        or label_policy.label_case_required_fields != _LABEL_CASE_FIELDS
+        or label_policy.label_evidence_required_fields != _LABEL_EVIDENCE_FIELDS
         or label_policy.role_count_required_fields != _ROLE_COUNT_FIELDS
+        or label_policy.mutually_exclusive_slice_sets != _MUTUALLY_EXCLUSIVE_SLICE_SETS
         or label_policy.public_manifest_forbidden_fields != _PUBLIC_FORBIDDEN_FIELDS
     ):
         raise OcrSliceAuthorityValidationError("OCR slice manifest field policy drifted")
@@ -784,19 +962,395 @@ def load_ocr_slice_authority_registry_v1(
         coverage_contract=_parse_coverage_contract(payload["coverage_contract"]),
         nonclaims=_expect_string_tuple(payload["nonclaims"], label="registry.nonclaims"),
     )
-    _validate_closed_policy(registry)
     return registry
+
+
+def validate_ocr_slice_assignment_v1(slice_ids: tuple[str, ...]) -> tuple[str, ...]:
+    if type(slice_ids) is not tuple:
+        raise OcrSliceAuthorityValidationError("slice assignment must be an exact builtin tuple")
+    if (
+        not slice_ids
+        or len(slice_ids) > len(_REQUIRED_SLICES)
+        or len(slice_ids) != len(set(slice_ids))
+    ):
+        raise OcrSliceAuthorityValidationError(
+            "slice assignment must be bounded, non-empty, and unique"
+        )
+    unknown = frozenset(slice_ids) - frozenset(_REQUIRED_SLICES)
+    if unknown:
+        raise OcrSliceAuthorityValidationError(
+            f"slice assignment contains unknown slices: {sorted(unknown)}"
+        )
+    assignment = frozenset(slice_ids)
+    for exclusive_set in _MUTUALLY_EXCLUSIVE_SLICE_SETS:
+        conflicts = assignment & frozenset(exclusive_set)
+        if len(conflicts) > 1:
+            raise OcrSliceAuthorityValidationError(
+                f"slice assignment contains mutually exclusive labels: {sorted(conflicts)}"
+            )
+    return slice_ids
+
+
+def _snapshot_labeled_cases_v1(
+    values: Sequence[OcrSliceLabeledCaseV1],
+) -> tuple[OcrSliceLabeledCaseV1, ...]:
+    snapshot: list[OcrSliceLabeledCaseV1] = []
+    for item in values:
+        if len(snapshot) >= _MAX_CASES:
+            raise OcrSliceAuthorityValidationError("slice label manifest is oversized")
+        if type(item) is not OcrSliceLabeledCaseV1:
+            raise OcrSliceAuthorityValidationError(
+                "slice label manifest must contain exact OcrSliceLabeledCaseV1 values"
+            )
+        if type(item.slice_labels) is not tuple or any(
+            type(label) is not OcrSliceLabelEvidenceV1 for label in item.slice_labels
+        ):
+            raise OcrSliceAuthorityValidationError(
+                "slice label manifest must use exact immutable evidence shapes"
+            )
+        labels = tuple(
+            OcrSliceLabelEvidenceV1(
+                slice_id=label.slice_id,
+                evidence_kind=label.evidence_kind,
+                evidence_ref_sha256=label.evidence_ref_sha256,
+                classifier_policy_id=label.classifier_policy_id,
+            )
+            for label in item.slice_labels
+        )
+        snapshot.append(
+            OcrSliceLabeledCaseV1(
+                case_id=item.case_id,
+                dataset_id=item.dataset_id,
+                revision_or_release=item.revision_or_release,
+                source_split=item.source_split,
+                source_case_ref=item.source_case_ref,
+                evaluation_role=item.evaluation_role,
+                input_sha256=item.input_sha256,
+                ground_truth_sha256=item.ground_truth_sha256,
+                slice_labels=labels,
+            )
+        )
+    if not snapshot:
+        raise OcrSliceAuthorityValidationError("slice label manifest cannot be empty")
+    return tuple(snapshot)
+
+
+def _slice_policy_payload_v1(registry_payload: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "coverage_contract": registry_payload["coverage_contract"],
+        "gate_id": registry_payload["gate_id"],
+        "label_policy": registry_payload["label_policy"],
+        "revision": registry_payload["revision"],
+        "schema_version": registry_payload["schema_version"],
+        "slice_definitions": registry_payload["slice_definitions"],
+    }
+
+
+def _load_checked_in_slice_authority_v1() -> tuple[OcrSliceAuthorityRegistryV1, str, str]:
+    registry = load_ocr_slice_authority_registry_v1()
+    payload, raw = _read_json_object(
+        P6_Q01_SLICE01_REGISTRY_PATH,
+        label="P6-Q01 SLICE01 registry",
+    )
+    return (
+        registry,
+        hashlib.sha256(raw).hexdigest(),
+        _canonical_json_sha256(_slice_policy_payload_v1(payload)),
+    )
+
+
+def _slice_label_payload_v1(label: OcrSliceLabelEvidenceV1) -> dict[str, object]:
+    return {
+        "classifier_policy_id": label.classifier_policy_id,
+        "evidence_kind": label.evidence_kind,
+        "evidence_ref_sha256": label.evidence_ref_sha256,
+        "slice_id": label.slice_id,
+    }
+
+
+def _labeled_case_payload_v1(case: OcrSliceLabeledCaseV1) -> dict[str, object]:
+    return {
+        "case_id": case.case_id,
+        "ground_truth_sha256": case.ground_truth_sha256,
+        "input_sha256": case.input_sha256,
+        "slice_labels": [_slice_label_payload_v1(label) for label in case.slice_labels],
+        "source_case_ref": case.source_case_ref,
+    }
+
+
+def _validate_labeled_case_against_selection(
+    case: OcrSliceLabeledCaseV1,
+    *,
+    selected_case: Mapping[str, object],
+    registry: OcrSliceAuthorityRegistryV1,
+) -> None:
+    expected_identity = (
+        selected_case["case_id"],
+        selected_case["dataset_id"],
+        selected_case["revision_or_release"],
+        selected_case["source_split"],
+        selected_case["source_case_ref"],
+        selected_case["evaluation_role"],
+        selected_case["input_sha256"],
+        selected_case["ground_truth_sha256"],
+    )
+    actual_identity = (
+        case.case_id,
+        case.dataset_id,
+        case.revision_or_release,
+        case.source_split,
+        case.source_case_ref,
+        case.evaluation_role,
+        case.input_sha256,
+        case.ground_truth_sha256,
+    )
+    if actual_identity != expected_identity:
+        raise OcrSliceAuthorityValidationError(
+            f"labeled case {case.case_id} does not match the sealed selection case"
+        )
+    label_ids = tuple(label.slice_id for label in case.slice_labels)
+    validate_ocr_slice_assignment_v1(label_ids)
+    selected_slice_ids = tuple(
+        _expect_identifier(item, label=f"selected_case.slice_ids[{index}]")
+        for index, item in enumerate(
+            _expect_list(selected_case["slice_ids"], label="selected_case.slice_ids")
+        )
+    )
+    expected_order = tuple(slice_id for slice_id in _REQUIRED_SLICES if slice_id in label_ids)
+    if label_ids != expected_order or label_ids != selected_slice_ids:
+        raise OcrSliceAuthorityValidationError(
+            f"labeled case {case.case_id} does not preserve the sealed slice assignment"
+        )
+    for label in case.slice_labels:
+        definition = registry.slice(label.slice_id)
+        if (
+            definition.coverage_status != "authorized_bounded_candidate"
+            or case.dataset_id not in definition.authorized_dataset_ids
+        ):
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} is not authorized for dataset {case.dataset_id}"
+            )
+        if (
+            label.evidence_kind not in definition.allowed_positive_evidence_kinds
+            or label.evidence_kind in definition.forbidden_evidence_kinds
+        ):
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} evidence kind is not authorized"
+            )
+        if label.classifier_policy_id != definition.classifier_policy_id:
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} classifier policy drifted"
+            )
+
+
+def build_ocr_slice_label_manifest_v1(
+    cases: Sequence[OcrSliceLabeledCaseV1],
+    *,
+    selection_manifest_payload: object,
+) -> dict[str, object]:
+    try:
+        selection = validate_ocr_selection_manifest_payload_v1(selection_manifest_payload)
+    except OcrCorpusAuthorityValidationError as exc:
+        raise OcrSliceAuthorityValidationError(
+            "slice label manifest selection authority is invalid"
+        ) from exc
+    registry, registry_sha256, policy_sha256 = _load_checked_in_slice_authority_v1()
+    if selection["authority_registry_sha256"] != registry.corpus_authority_registry_sha256:
+        raise OcrSliceAuthorityValidationError(
+            "slice and selection corpus authority bindings do not match"
+        )
+    case_snapshot = _snapshot_labeled_cases_v1(cases)
+    selected_cases = _expect_case_list(
+        selection["cases"],
+        label="selection_manifest.cases",
+    )
+    if len(case_snapshot) != len(selected_cases):
+        raise OcrSliceAuthorityValidationError(
+            "slice label manifest case count does not match selection"
+        )
+    for case, selected_case_raw in zip(case_snapshot, selected_cases, strict=True):
+        selected_case = _expect_object(selected_case_raw, label="selection_manifest.case")
+        _validate_labeled_case_against_selection(
+            case,
+            selected_case=selected_case,
+            registry=registry,
+        )
+
+    cases_payload = [_labeled_case_payload_v1(case) for case in case_snapshot]
+    manifest: dict[str, object] = {
+        "authority_gate_id": P6_Q01_SLICE01_GATE_ID,
+        "case_count": len(cases_payload),
+        "case_set_sha256": _canonical_json_sha256(cases_payload),
+        "cases": cases_payload,
+        "corpus_authority_registry_sha256": registry.corpus_authority_registry_sha256,
+        "dataset_id": selection["dataset_id"],
+        "evaluation_role": selection["evaluation_role"],
+        "revision_or_release": selection["corpus_revision_or_release"],
+        "schema_version": P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION,
+        "selection_case_set_sha256": selection["case_set_sha256"],
+        "selection_manifest_sha256": selection["selection_manifest_sha256"],
+        "slice_authority_registry_sha256": registry_sha256,
+        "slice_policy_sha256": policy_sha256,
+        "source_split": selection["source_split"],
+    }
+    manifest["label_manifest_sha256"] = _canonical_json_sha256(manifest)
+    return manifest
+
+
+def _parse_slice_label_payload(
+    value: object,
+    *,
+    case_index: int,
+    label_index: int,
+) -> OcrSliceLabelEvidenceV1:
+    label = f"slice_label_manifest.cases[{case_index}].slice_labels[{label_index}]"
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(payload, expected=frozenset(_LABEL_EVIDENCE_FIELDS), label=label)
+    return OcrSliceLabelEvidenceV1(
+        slice_id=_expect_identifier(payload["slice_id"], label=f"{label}.slice_id"),
+        evidence_kind=_expect_identifier(
+            payload["evidence_kind"],
+            label=f"{label}.evidence_kind",
+        ),
+        evidence_ref_sha256=_expect_sha256(
+            payload["evidence_ref_sha256"],
+            label=f"{label}.evidence_ref_sha256",
+        ),
+        classifier_policy_id=_expect_identifier(
+            payload["classifier_policy_id"],
+            label=f"{label}.classifier_policy_id",
+        ),
+    )
+
+
+def _parse_labeled_case_payload(
+    value: object,
+    *,
+    index: int,
+    manifest: Mapping[str, object],
+) -> OcrSliceLabeledCaseV1:
+    label = f"slice_label_manifest.cases[{index}]"
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(payload, expected=frozenset(_LABEL_CASE_FIELDS), label=label)
+    labels = tuple(
+        _parse_slice_label_payload(item, case_index=index, label_index=label_index)
+        for label_index, item in enumerate(
+            _expect_list(payload["slice_labels"], label=f"{label}.slice_labels")
+        )
+    )
+    return OcrSliceLabeledCaseV1(
+        case_id=_expect_identifier(payload["case_id"], label=f"{label}.case_id"),
+        dataset_id=_expect_identifier(
+            manifest["dataset_id"],
+            label="slice_label_manifest.dataset_id",
+        ),
+        revision_or_release=_expect_string(
+            manifest["revision_or_release"],
+            label="slice_label_manifest.revision_or_release",
+        ),
+        source_split=_expect_identifier(
+            manifest["source_split"],
+            label="slice_label_manifest.source_split",
+        ),
+        source_case_ref=_expect_string(
+            payload["source_case_ref"],
+            label=f"{label}.source_case_ref",
+        ),
+        evaluation_role=_expect_identifier(
+            manifest["evaluation_role"],
+            label="slice_label_manifest.evaluation_role",
+        ),
+        input_sha256=_expect_sha256(
+            payload["input_sha256"],
+            label=f"{label}.input_sha256",
+        ),
+        ground_truth_sha256=_expect_sha256(
+            payload["ground_truth_sha256"],
+            label=f"{label}.ground_truth_sha256",
+        ),
+        slice_labels=labels,
+    )
+
+
+def validate_ocr_slice_label_manifest_payload_v1(
+    value: object,
+    *,
+    selection_manifest_payload: object,
+) -> dict[str, object]:
+    payload = _expect_object(value, label="slice_label_manifest")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(_LABEL_MANIFEST_FIELDS),
+        label="slice_label_manifest",
+    )
+    if (
+        _expect_identifier(
+            payload["schema_version"],
+            label="slice_label_manifest.schema_version",
+        )
+        != P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION
+    ):
+        raise OcrSliceAuthorityValidationError("slice label manifest schema drifted")
+    if (
+        _expect_string(
+            payload["authority_gate_id"],
+            label="slice_label_manifest.authority_gate_id",
+        )
+        != P6_Q01_SLICE01_GATE_ID
+    ):
+        raise OcrSliceAuthorityValidationError("slice label manifest authority gate drifted")
+    for field in (
+        "slice_authority_registry_sha256",
+        "corpus_authority_registry_sha256",
+        "slice_policy_sha256",
+        "selection_manifest_sha256",
+        "selection_case_set_sha256",
+        "case_set_sha256",
+        "label_manifest_sha256",
+    ):
+        _expect_sha256(payload[field], label=f"slice_label_manifest.{field}")
+    cases_payload = _expect_case_list(
+        payload["cases"],
+        label="slice_label_manifest.cases",
+    )
+    case_count = _expect_int(
+        payload["case_count"],
+        label="slice_label_manifest.case_count",
+        minimum=1,
+        maximum=_MAX_CASES,
+    )
+    if case_count != len(cases_payload):
+        raise OcrSliceAuthorityValidationError("slice label manifest case count drifted")
+    cases = tuple(
+        _parse_labeled_case_payload(item, index=index, manifest=payload)
+        for index, item in enumerate(cases_payload)
+    )
+    expected = build_ocr_slice_label_manifest_v1(
+        cases,
+        selection_manifest_payload=selection_manifest_payload,
+    )
+    if payload != expected:
+        raise OcrSliceAuthorityValidationError(
+            "slice label manifest does not match checked-in authority or sealed selection"
+        )
+    return dict(payload)
 
 
 __all__ = [
     "P6_Q01_SLICE01_AUTHORITY_STATUS",
     "P6_Q01_SLICE01_GATE_ID",
+    "P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION",
     "P6_Q01_SLICE01_REGISTRY_PATH",
     "P6_Q01_SLICE01_SCHEMA_VERSION",
     "OcrSliceAuthorityRegistryV1",
     "OcrSliceAuthorityValidationError",
     "OcrSliceCoverageContractV1",
     "OcrSliceDefinitionV1",
+    "OcrSliceLabelEvidenceV1",
     "OcrSliceLabelPolicyV1",
+    "OcrSliceLabeledCaseV1",
+    "build_ocr_slice_label_manifest_v1",
     "load_ocr_slice_authority_registry_v1",
+    "validate_ocr_slice_assignment_v1",
+    "validate_ocr_slice_label_manifest_payload_v1",
 ]

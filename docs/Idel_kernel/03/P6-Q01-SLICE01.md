@@ -1,10 +1,10 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01
+goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF01
 phase: Kernel-P-Phase6
 name: OCR Mandatory Slice Authority Contract
 mode: Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 6946536889e7ed1779505895654d40d48c6c72bd
+baseline_sha: 16c3d6022ebfb92c337846a8716b9d3e97caaccf
 accepted_sha: pending_review
 record_only: false
 ---
@@ -48,15 +48,23 @@ registry. It is byte-bound to the accepted OCR corpus authority registry and rec
 - hash-only public label evidence and required per-role count evidence;
 - fail-closed aggregate, missing-slice, holdout, synthetic-degradation, and inferred-clean rules.
 
-`zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority` provides a strict typed loader and
-closed-policy validator. It rejects unknown or duplicate keys, invalid JSON containers, malformed
+`zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority` provides a strict typed loader,
+closed-policy validator, slice-assignment validator, and authority-bound label-manifest
+builder/validator. The label manifest revalidates the accepted selection manifest and binds the
+slice registry bytes, corpus authority bytes, frozen slice policy, selection seal, selection case
+set, labeled case set, and canonical label-manifest seal. Per-case evidence must use the exact
+authorized evidence kind and classifier policy for its dataset and slice.
+
+The implementation rejects unknown or duplicate keys, invalid JSON containers, malformed
 identifiers and hashes, links, non-regular or multi-link files, oversized registries, path-identity
 drift, corpus-registry binding drift, taxonomy reorder, definition drift, evidence-policy drift,
-coverage elevation, label-policy relaxation, manifest-field drift, and nonclaim removal.
+coverage elevation, label-policy relaxation, manifest-field drift, nonclaim removal, direct
+registry-construction bypass, stale selection manifests, provider-derived evidence, blocked slice
+elevation, contradictory same-axis labels, and forged authority or content seals.
 
 # Taxonomy And Overlap
 
-The slices are multi-dimensional labels, not one mutually exclusive class:
+The slices are multi-dimensional labels, not one globally mutually exclusive class:
 
 | Slice | Axis | Current authority |
 | --- | --- | --- |
@@ -69,9 +77,12 @@ The slices are multi-dimensional labels, not one mutually exclusive class:
 | `numeric_dense` | content risk | blocked pending authority data |
 | `mixed_language` | language | blocked pending authority data |
 
-Future dataset gates must freeze classifier thresholds and overlap semantics before provider
-evaluation. Absence of a `degraded` label is not evidence for `clean`. Synthetic-only degradation
-cannot satisfy real degraded authority.
+Cross-axis combinations are allowed, but `clean` and `degraded` are mutually exclusive.
+`chinese`, `english`, and `mixed_language` are also mutually exclusive authority labels:
+`mixed_language` is the explicit multi-language class rather than an alias for assigning both
+single-language labels. Future dataset gates must still freeze the quantitative classifier
+thresholds before provider evaluation. Absence of a `degraded` label is not evidence for `clean`.
+Synthetic-only degradation cannot satisfy real degraded authority.
 
 # Label And Holdout Policy
 
@@ -104,6 +115,13 @@ Focused tests prove:
 - synthetic-only degraded rejection;
 - sealed holdout and hash-only public evidence policy;
 - role-count evidence field requirements;
+- authority-bound label-manifest construction and strict round-trip validation;
+- exact selection case, source, input hash, ground-truth hash, and slice assignment binding;
+- label-manifest case bounds aligned with the corpus selection contract beyond registry item limits;
+- same-axis conflict rejection with valid cross-axis multi-label behavior;
+- provider evidence, wrong classifier, blocked slice, and stale selection rejection;
+- slice-registry, corpus-registry, policy, selection, case-set, and manifest seal tamper rejection;
+- nested unknown-field and direct registry-construction bypass rejection;
 - coverage elevation, aggregate masking, and missing-slice relaxation rejection;
 - definition, evidence, taxonomy, nonclaim, and unknown-key drift rejection;
 - duplicate-key, multi-link, and oversized registry rejection.
@@ -113,8 +131,8 @@ Focused tests prove:
 The maximum claim after independent review is:
 
 ```yaml
-P6_Q01_SLICE01_CONTRACT01:
-  status: mandatory_slice_taxonomy_and_anti_gaming_contract_source_defined_and_focused_test_proven
+P6_Q01_SLICE01_CONTRACT01_HF01:
+  status: mandatory_slice_taxonomy_and_authority_bound_label_manifest_contract_source_defined_and_focused_test_proven
   authorized_slice_authority:
     - receipt
   blocked_pending_authority_data:
@@ -142,8 +160,9 @@ P6_Q01_SLICE01_CONTRACT01:
 
 # Next Boundary
 
-Independent source review must verify that the taxonomy is non-circular, provider-independent,
-fail-closed, corpus-bound, holdout-safe, and resistant to coverage elevation.
+Independent source review must verify that the taxonomy and executable label-manifest path are
+non-circular, provider-independent, fail-closed, corpus-bound, holdout-safe, resistant to coverage
+elevation, and unable to accept stale or contradictory labels.
 
 After review, a separate slice-data scan and legal/acquisition sequence must identify
 release-authority corpora for the seven missing slices. Dataset-specific adapter gates must then
