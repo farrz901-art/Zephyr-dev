@@ -1,0 +1,239 @@
+{
+  "authority_status": "contract_defined_coverage_incomplete",
+  "corpus_authority_registry_sha256": "2d42f4f9f78b7b2b26d9dd74dcf955b285dcba5fdf9ea2e01990a74ba234ae3f",
+  "coverage_contract": {
+    "aggregate_may_mask_slice_failure": false,
+    "authorized_slices": [
+      "receipt"
+    ],
+    "blocked_slices": [
+      "clean",
+      "degraded",
+      "scan",
+      "chinese",
+      "english",
+      "numeric_dense",
+      "mixed_language"
+    ],
+    "case_level_labels_hash_only": true,
+    "holdout_count_visibility": "count_and_hash_only_before_release_authorization",
+    "minimum_count_rule": "positive_for_each_required_role_before_promotion",
+    "minimum_counts_status": "pending_dataset_authority_gates",
+    "missing_mandatory_slice_blocks_promotion": true,
+    "per_slice_counts_required": true,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "required_slices": [
+      "clean",
+      "degraded",
+      "scan",
+      "receipt",
+      "chinese",
+      "english",
+      "numeric_dense",
+      "mixed_language"
+    ],
+    "selection_and_label_manifest_hashes_required": true
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01",
+  "label_policy": {
+    "development_ground_truth_derived_labels_allowed": true,
+    "ground_truth_text_persisted_in_public_manifest": false,
+    "holdout_labels_precomputed_and_sealed_required": true,
+    "label_manifest_required_fields": [
+      "dataset_id",
+      "revision_or_release",
+      "evaluation_role",
+      "source_split",
+      "source_case_ref",
+      "input_sha256",
+      "ground_truth_sha256",
+      "slice_ids",
+      "label_evidence_refs",
+      "classifier_policy_ids"
+    ],
+    "multi_label": true,
+    "provider_failure_may_influence_labels": false,
+    "provider_output_may_influence_labels": false,
+    "public_manifest_forbidden_fields": [
+      "absolute_path",
+      "api_key",
+      "authorization",
+      "cookie",
+      "ground_truth_text",
+      "password",
+      "private_key",
+      "provider_output",
+      "provider_response",
+      "raw_backend_evidence",
+      "secret",
+      "token"
+    ],
+    "role_count_required_fields": [
+      "slice_id",
+      "dataset_id",
+      "evaluation_role",
+      "case_count",
+      "selection_manifest_sha256",
+      "label_manifest_sha256"
+    ],
+    "sealed_holdout_ground_truth_access_allowed": false,
+    "slice_labels_frozen_before_provider_evaluation": true,
+    "synthetic_degraded_satisfies_real_degraded": false,
+    "unlabeled_means_clean": false
+  },
+  "nonclaims": [
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "ocr_provider_promotion_not_claimed",
+    "thresholds_frozen_not_claimed",
+    "holdout_evaluated_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "revision": "1",
+  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v1",
+  "slice_definitions": [
+    {
+      "allowed_positive_evidence_kinds": [
+        "independent_quality_annotation",
+        "frozen_image_measurement_profile"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "acquisition_quality",
+      "classifier_policy_id": "clean_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "independently evidenced high-quality input under a frozen measurement or annotation profile; absence of degradation is insufficient",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_error",
+        "absence_of_degraded_label"
+      ],
+      "slice_id": "clean"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "independent_quality_annotation",
+        "frozen_image_measurement_profile"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "acquisition_quality",
+      "classifier_policy_id": "degraded_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "real degraded input established by independent annotation or a frozen pre-provider image measurement profile",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_error",
+        "synthetic_only_evidence"
+      ],
+      "slice_id": "degraded"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "source_acquisition_metadata",
+        "independent_document_annotation"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "acquisition_mode",
+      "classifier_policy_id": "scan_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "raster scan input established by source acquisition provenance or independent document annotation",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_error",
+        "image_failure_heuristic_only"
+      ],
+      "slice_id": "scan"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "corpus_native_domain_label",
+        "independent_document_annotation"
+      ],
+      "authorized_dataset_ids": [
+        "cord-v2"
+      ],
+      "axis": "document_domain",
+      "classifier_policy_id": "cord_v2_receipt_native_v1",
+      "coverage_status": "authorized_bounded_candidate",
+      "definition": "receipt-domain input established by corpus-native domain identity or independent document annotation",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_error",
+        "text_content_heuristic_only"
+      ],
+      "slice_id": "receipt"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "ground_truth_script_statistics",
+        "independent_language_annotation"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "language",
+      "classifier_policy_id": "chinese_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "Chinese-script input classified from ground-truth script statistics or independent language annotation under a frozen policy",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_language_detection",
+        "provider_error"
+      ],
+      "slice_id": "chinese"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "ground_truth_script_statistics",
+        "independent_language_annotation"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "language",
+      "classifier_policy_id": "english_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "English-language input classified from ground-truth script statistics or independent language annotation under a frozen policy",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_language_detection",
+        "provider_error"
+      ],
+      "slice_id": "english"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "ground_truth_numeric_statistics",
+        "independent_content_annotation"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "content_risk",
+      "classifier_policy_id": "numeric_dense_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "numeric-dense input classified from reference-side numeric statistics or independent content annotation under a frozen policy",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_numeric_output",
+        "provider_error"
+      ],
+      "slice_id": "numeric_dense"
+    },
+    {
+      "allowed_positive_evidence_kinds": [
+        "ground_truth_script_statistics",
+        "independent_language_annotation"
+      ],
+      "authorized_dataset_ids": [],
+      "axis": "language",
+      "classifier_policy_id": "mixed_language_v1_pending_data_gate",
+      "coverage_status": "blocked_pending_authority_data",
+      "definition": "mixed-language input where multiple language or script groups satisfy a frozen reference-side minimum-presence policy",
+      "forbidden_evidence_kinds": [
+        "provider_output",
+        "provider_language_detection",
+        "provider_error"
+      ],
+      "slice_id": "mixed_language"
+    }
+  ]
+}
