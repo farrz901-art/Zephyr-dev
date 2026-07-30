@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-DATA-SCAN01
 phase: Kernel-P-Phase6
 name: OCR Mandatory Slice Data Scan And Acquisition Planning
 mode: Read_Only_Data_Scan_And_Acquisition_Planning_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: c874d46fb2c62c0ec7a229c2988c166a080be238
-accepted_sha: pending_review
+accepted_sha: 688be87b3764bf93e4914a76a8d27f5ef2e69ca9
 record_only: true
 ---
 
