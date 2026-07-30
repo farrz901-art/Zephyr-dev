@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03
 phase: Kernel-P-Phase6
 name: OCR Mandatory Slice Authority Contract
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 8432abd544cb8cf5866d325363617ab34087556c
-accepted_sha: pending_review
+accepted_sha: 42309fffd73449e4eb45444360c52a9544e3724c
 record_only: false
 ---
 
