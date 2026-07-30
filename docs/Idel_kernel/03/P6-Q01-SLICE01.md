@@ -1,10 +1,10 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF02
+goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03
 phase: Kernel-P-Phase6
 name: OCR Mandatory Slice Authority Contract
 mode: Implementation_Gate
 status: implemented_pending_review
-baseline_sha: f5536b8f837f0d2c22e441336e17024955935407
+baseline_sha: 8432abd544cb8cf5866d325363617ab34087556c
 accepted_sha: pending_review
 record_only: false
 ---
@@ -52,16 +52,31 @@ registry. It is byte-bound to the accepted OCR corpus authority registry and rec
 closed-policy validator, canonical slice-assignment validator, authority-bound label-manifest
 builder/validator, private evidence resolver, and role-count manifest builder/validator. The label
 manifest revalidates the accepted selection manifest and binds the slice registry bytes, corpus
-authority bytes, frozen slice policy, selection seal, selection case set, labeled case set, and
-canonical label-manifest seal.
+authority bytes, frozen slice policy, checked-in case-membership authority, selection seal,
+selection case set, labeled case set, and canonical label-manifest seal.
 
 Every public `evidence_ref_sha256` is derived from an exact private evidence record rather than
 accepted from an opaque caller assertion. The private record binds case, dataset, revision, role,
 split, source ref, input hash, ground-truth hash, slice, evidence kind, classifier policy, evidence
 source kind, and evidence source hash. Private records are supplied to validation but are not
-persisted in the public label manifest. The only implemented resolver is
-`corpus_file_manifest` for the corpus-native CORD receipt label; independent annotation and future
-classifier evidence remain fail-closed until separately implemented.
+persisted in the public label manifest.
+
+HF03 adds
+`benchmarks/registry/kernel_p_phase6_ocr_slice_case_membership.json`, a hash-only membership
+authority derived from the locked CORD parquet adapter. Its source evidence was generated from the
+authorized external runtime plane with adapter manifest seal
+`22422945e127f45661e4a9d05093ea0ac1af9cf47d6823f5b57aa09a776ad672`, candidate-set seal
+`83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1`, 900 observed CORD rows,
+and one selected calibration plus one selected candidate membership case. The checked-in
+authority contains no input bytes, ground-truth text, absolute path, provider output, or holdout
+membership.
+
+The resolver now requires exact membership across case id, role, split, source row ref, input hash,
+ground-truth hash, slice assignment, selector rank, and selection-manifest seal. Binding only a
+corpus file-manifest hash is no longer sufficient. A separate reconstruction validator checks the
+external evidence bytes, invokes the locked adapter runtime, and compares the rebuilt adapter,
+candidate, file, profile, and selection seals to the checked-in membership authority. Independent
+annotation and future classifier evidence remain fail-closed until separately implemented.
 
 The role-count manifest is derived only after label-manifest revalidation. It emits canonical rows
 for all eight mandatory slices, binds the same authority/policy/selection/label seals, and reports
@@ -72,7 +87,8 @@ identifiers and hashes, links, non-regular or multi-link files, oversized regist
 drift, corpus-registry binding drift, taxonomy reorder, definition drift, evidence-policy drift,
 coverage elevation, label-policy relaxation, manifest-field drift, nonclaim removal, direct
 registry-construction bypass, stale selection manifests, provider-derived evidence, blocked slice
-elevation, contradictory same-axis labels, unresolved or all-zero evidence refs, missing,
+elevation, contradictory same-axis labels, fabricated or absent corpus rows, input or ground-truth
+hashes not present in checked membership, unresolved or all-zero evidence refs, missing,
 duplicate, or unreferenced private evidence, unauthorized evidence resolvers, forged role counts,
 and forged authority or content seals.
 
@@ -132,10 +148,16 @@ Focused tests prove:
 - role-count evidence field requirements;
 - authority-bound label-manifest construction and strict round-trip validation;
 - private evidence identity/source resolution and derived public evidence refs;
+- real-adapter membership binding for case/source/input/ground-truth/selection identity;
+- fabricated row, input hash, and ground-truth hash rejection;
+- checked-in membership authority source/adaptor/candidate/file/profile seal binding;
+- unapproved external source-evidence byte rejection;
+- opt-in `auth_local_real` reconstruction of checked-in membership from the authorized external
+  CORD corpus, locked adapter runtime, and sealed source-evidence file;
 - all-zero, missing, duplicate, unreferenced, and unauthorized-resolver evidence rejection;
 - exact selection case, source, input hash, ground-truth hash, and slice assignment binding;
 - canonical order normalization independent of selection input order;
-- label-manifest case bounds aligned with the corpus selection contract beyond registry item limits;
+- calibration and candidate membership remain bounded to the checked-in adapter-derived case set;
 - same-axis conflict rejection with valid cross-axis multi-label behavior;
 - provider evidence, wrong classifier, blocked slice, and stale selection rejection;
 - slice-registry, corpus-registry, policy, selection, case-set, and manifest seal tamper rejection;
@@ -150,8 +172,8 @@ Focused tests prove:
 The maximum claim after independent review is:
 
 ```yaml
-P6_Q01_SLICE01_CONTRACT01_HF02:
-  status: mandatory_slice_taxonomy_private_evidence_resolution_and_role_count_contract_source_defined_and_focused_test_proven
+P6_Q01_SLICE01_CONTRACT01_HF03:
+  status: mandatory_slice_taxonomy_real_adapter_case_membership_resolution_and_role_count_contract_source_defined_and_focused_test_proven
   authorized_slice_authority:
     - receipt
   blocked_pending_authority_data:
@@ -174,15 +196,17 @@ P6_Q01_SLICE01_CONTRACT01_HF02:
 - OCR metric registry completion
 - frozen provider-promotion thresholds
 - sealed holdout evaluation
+- holdout case membership authority
 - production readiness
 - Kernel-P-Phase6 completion
 
 # Next Boundary
 
-Independent source review must verify that the taxonomy, private evidence resolver, executable
-label-manifest path, and role-count derivation are non-circular, provider-independent, fail-closed,
-corpus-bound, holdout-safe, resistant to coverage elevation, and unable to accept stale,
-contradictory, unresolved, or fabricated evidence.
+Independent source review must verify that the taxonomy, checked-in case-membership authority,
+private evidence resolver, executable label-manifest path, source reconstruction validator, and
+role-count derivation are non-circular, provider-independent, fail-closed, corpus-bound,
+holdout-safe, resistant to coverage elevation, and unable to accept stale, contradictory,
+unresolved, or fabricated evidence.
 
 After review, a separate slice-data scan and legal/acquisition sequence must identify
 release-authority corpora for the seven missing slices. Dataset-specific adapter gates must then

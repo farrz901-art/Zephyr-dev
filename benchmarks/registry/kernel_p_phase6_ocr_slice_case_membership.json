@@ -1,0 +1,93 @@
+{
+  "adapter_evidence": {
+    "adapter_id": "p6-q01-cord-v2-parquet-ocr-v1",
+    "adapter_manifest_sha256": "22422945e127f45661e4a9d05093ea0ac1af9cf47d6823f5b57aa09a776ad672",
+    "candidate_count": 900,
+    "candidate_set_sha256": "83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1",
+    "corpus_file_manifest_sha256": "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78",
+    "profile_id": "p6-q01-cord-v2-pyarrow25-py312-v3",
+    "profile_sha256": "44ed9499337b8e8f23e7f71c34abe16c1b14cc56e3ca1c10430f2acf433cabcc",
+    "source_evidence_ref": "p6-q01-adapter01/hf03-slice-membership-development.json",
+    "source_evidence_sha256": "6ad0db863642d613c891787377358505e3c117ad52f279ceb58e21512b0b783f"
+  },
+  "authority_gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03",
+  "dataset_id": "cord-v2",
+  "membership_authority_sha256": "574fbf0da21452c953931117dd2566c988b99c762ca1af68e5f5a73091f1847b",
+  "membership_case_count": 2,
+  "membership_case_set_sha256": "beb615d7894dd76b16713336223c2ba100936139426492ca4d0ea6f8d17f5117",
+  "nonclaims": [
+    "holdout_membership_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+  "schema_version": "kernel_p_phase6_ocr_slice_case_membership_authority_v1",
+  "selection_manifests": [
+    {
+      "authority_gate_id": "Kernel-P-Phase6-P6-Q01-DATA01",
+      "authority_registry_sha256": "2d42f4f9f78b7b2b26d9dd74dcf955b285dcba5fdf9ea2e01990a74ba234ae3f",
+      "case_count": 1,
+      "case_set_sha256": "6ffb9d72e95b8985c6733f49bd36514f00c0292ce436a3c5e313a44b2259a9cc",
+      "cases": [
+        {
+          "case_id": "cord-v2-00ce0d482d493ab8c89afed5",
+          "dataset_id": "cord-v2",
+          "evaluation_role": "calibration",
+          "ground_truth_sha256": "4014f918a2b240f2eba5ed8b809ddccb8e990e3b9cb8628c5997ebee1ab1d30f",
+          "input_sha256": "aa02a4033a07d612cd027d7397289955f3a03831dfec86191658d67683302ba2",
+          "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+          "selector_rank_sha256": "00ce0d482d493ab8c89afed555311bd1332cddc110755da1649830fbc5e9ef38",
+          "slice_ids": [
+            "receipt"
+          ],
+          "source_case_ref": "data/train-00000-of-00004-b4aaeceff1d90ecb.parquet#row=136",
+          "source_split": "train"
+        }
+      ],
+      "corpus_file_manifest_sha256": "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78",
+      "corpus_revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+      "data01_registry_sha256": "fb7a0f6fca0514d758e126e76bc8b141e336bb0609b9012a000a82bef07cf56c",
+      "dataset_id": "cord-v2",
+      "evaluation_role": "calibration",
+      "schema_version": "kernel_p_phase6_ocr_case_selection_v1",
+      "selection_manifest_sha256": "d9f1079df54715e0cabb45df5d65a900893c7da3b514ec723704ab0783e404e9",
+      "selector_id": "p6-q01-cord-v2-sha256-rank-v1",
+      "selector_policy_sha256": "32ec16178fb0823192b11ba1596b5c3949d2f851d435186d8afa47e9749432dd",
+      "source_split": "train"
+    },
+    {
+      "authority_gate_id": "Kernel-P-Phase6-P6-Q01-DATA01",
+      "authority_registry_sha256": "2d42f4f9f78b7b2b26d9dd74dcf955b285dcba5fdf9ea2e01990a74ba234ae3f",
+      "case_count": 1,
+      "case_set_sha256": "fa9959e560a04336fabf080ccb70c8db09f4ba490d2f301a512a795979cc5aa9",
+      "cases": [
+        {
+          "case_id": "cord-v2-02749820e4baa2bb70f9557d",
+          "dataset_id": "cord-v2",
+          "evaluation_role": "candidate",
+          "ground_truth_sha256": "5e90b6bc1eaf0c4acc01948da9292be7fc5d24dc671edb6d312714294d52e79a",
+          "input_sha256": "2423ea6be07e0d8a8c0d041c70f6880e68b424f5efb02b0568a517074af04db7",
+          "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+          "selector_rank_sha256": "02749820e4baa2bb70f9557d9cd93412bffd15649e35281e53e9fe8f962cd599",
+          "slice_ids": [
+            "receipt"
+          ],
+          "source_case_ref": "data/validation-00000-of-00001-cc3c5779fe22e8ca.parquet#row=0",
+          "source_split": "validation"
+        }
+      ],
+      "corpus_file_manifest_sha256": "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78",
+      "corpus_revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+      "data01_registry_sha256": "fb7a0f6fca0514d758e126e76bc8b141e336bb0609b9012a000a82bef07cf56c",
+      "dataset_id": "cord-v2",
+      "evaluation_role": "candidate",
+      "schema_version": "kernel_p_phase6_ocr_case_selection_v1",
+      "selection_manifest_sha256": "1f1261210901db67921fcb5e2088a2b8f78573812f8fa5d7b671f46c3159a545",
+      "selector_id": "p6-q01-cord-v2-sha256-rank-v1",
+      "selector_policy_sha256": "32ec16178fb0823192b11ba1596b5c3949d2f851d435186d8afa47e9749432dd",
+      "source_split": "validation"
+    }
+  ]
+}

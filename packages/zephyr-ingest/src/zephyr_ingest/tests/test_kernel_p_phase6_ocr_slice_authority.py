@@ -17,6 +17,8 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     P6_Q01_SLICE01_AUTHORITY_STATUS,
+    P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH,
+    P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION,
     P6_Q01_SLICE01_EVIDENCE_RECORD_SCHEMA_VERSION,
     P6_Q01_SLICE01_GATE_ID,
     P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION,
@@ -29,9 +31,13 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     OcrSlicePrivateEvidenceRecordV1,
     build_ocr_slice_label_evidence_v1,
     build_ocr_slice_label_manifest_v1,
+    build_ocr_slice_private_receipt_evidence_v1,
     build_ocr_slice_role_count_manifest_v1,
     load_ocr_slice_authority_registry_v1,
+    load_ocr_slice_case_membership_authority_v1,
+    load_ocr_slice_case_membership_selection_v1,
     validate_ocr_slice_assignment_v1,
+    validate_ocr_slice_case_membership_source_v1,
     validate_ocr_slice_label_manifest_payload_v1,
     validate_ocr_slice_role_count_manifest_payload_v1,
 )
@@ -55,6 +61,22 @@ def _write_registry(tmp_path: Path, payload: dict[str, object]) -> Path:
     return path
 
 
+def _membership_payload() -> dict[str, object]:
+    return cast(
+        "dict[str, object]",
+        json.loads(P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH.read_text(encoding="utf-8")),
+    )
+
+
+def _write_membership(tmp_path: Path, payload: dict[str, object]) -> Path:
+    path = tmp_path / "ocr-slice-case-membership.json"
+    path.write_text(
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def _slice_payload(payload: dict[str, object], slice_id: str) -> dict[str, object]:
     definitions = cast("list[dict[str, object]]", payload["slice_definitions"])
     return next(item for item in definitions if item["slice_id"] == slice_id)
@@ -69,53 +91,19 @@ def _selection_labeled_case_and_evidence() -> tuple[
     OcrSliceLabeledCaseV1,
     OcrSlicePrivateEvidenceRecordV1,
 ]:
-    candidate = OcrCaseCandidateV1(
-        dataset_id="cord-v2",
-        revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
-        source_split="validation",
-        source_case_ref="data/validation-00000.parquet#row=0",
-        input_sha256=_sha("receipt-input"),
-        ground_truth_sha256=_sha("receipt-ground-truth"),
-        slice_ids=("receipt",),
-    )
-    selected = select_ocr_cases_v1(
-        (candidate,),
-        dataset_id="cord-v2",
-        evaluation_role="candidate",
-        purpose="development",
-        limit=1,
-    )[0]
-    selection_manifest = build_ocr_selection_manifest_v1(
-        (selected,),
-        selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
-    )
-    evidence = OcrSlicePrivateEvidenceRecordV1(
-        case_id=selected.case_id,
-        dataset_id=selected.dataset_id,
-        revision_or_release=selected.revision_or_release,
-        source_split=selected.source_split,
-        source_case_ref=selected.source_case_ref,
-        evaluation_role=selected.evaluation_role,
-        input_sha256=selected.input_sha256,
-        ground_truth_sha256=selected.ground_truth_sha256,
-        slice_id="receipt",
-        evidence_kind="corpus_native_domain_label",
-        classifier_policy_id="cord_v2_receipt_native_v1",
-        evidence_source_kind="corpus_file_manifest",
-        evidence_source_sha256=cast(
-            "str",
-            selection_manifest["corpus_file_manifest_sha256"],
-        ),
-    )
+    selection_manifest = load_ocr_slice_case_membership_selection_v1("candidate")
+    selected_cases = cast("list[dict[str, object]]", selection_manifest["cases"])
+    selected = selected_cases[0]
+    evidence = build_ocr_slice_private_receipt_evidence_v1(selection_manifest)[0]
     labeled_case = OcrSliceLabeledCaseV1(
-        case_id=selected.case_id,
-        dataset_id=selected.dataset_id,
-        revision_or_release=selected.revision_or_release,
-        source_split=selected.source_split,
-        source_case_ref=selected.source_case_ref,
-        evaluation_role=selected.evaluation_role,
-        input_sha256=selected.input_sha256,
-        ground_truth_sha256=selected.ground_truth_sha256,
+        case_id=cast("str", selected["case_id"]),
+        dataset_id=cast("str", selected["dataset_id"]),
+        revision_or_release=cast("str", selected["revision_or_release"]),
+        source_split=cast("str", selected["source_split"]),
+        source_case_ref=cast("str", selected["source_case_ref"]),
+        evaluation_role=cast("str", selected["evaluation_role"]),
+        input_sha256=cast("str", selected["input_sha256"]),
+        ground_truth_sha256=cast("str", selected["ground_truth_sha256"]),
         slice_labels=(build_ocr_slice_label_evidence_v1(evidence),),
     )
     return selection_manifest, labeled_case, evidence
@@ -288,7 +276,7 @@ def test_registry_blocks_private_and_provider_material_from_public_manifest() ->
         "evidence_source_kind",
         "evidence_source_sha256",
     )
-    assert policy.supported_evidence_source_kinds == ("corpus_file_manifest",)
+    assert policy.supported_evidence_source_kinds == ("cord_adapter_case_membership_authority",)
 
 
 def test_registry_language_definitions_match_mutual_exclusion_policy() -> None:
@@ -297,6 +285,111 @@ def test_registry_language_definitions_match_mutual_exclusion_policy() -> None:
     assert "does not satisfy mixed-language criteria" in registry.slice("chinese").definition
     assert "does not satisfy mixed-language criteria" in registry.slice("english").definition
     assert "multiple language or script groups" in registry.slice("mixed_language").definition
+
+
+def test_checked_in_case_membership_is_real_adapter_derived_and_holdout_closed() -> None:
+    registry = load_ocr_slice_authority_registry_v1()
+    binding = registry.case_membership_authority
+    authority = load_ocr_slice_case_membership_authority_v1()
+
+    assert P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH.is_file()
+    assert authority.schema_version == P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION
+    assert authority.adapter_manifest_sha256 == binding.adapter_manifest_sha256
+    assert authority.membership_authority_sha256 == binding.authority_sha256
+    assert authority.source_evidence_sha256 == binding.source_evidence_sha256
+    assert authority.corpus_file_manifest_sha256 == binding.corpus_file_manifest_sha256
+    assert authority.candidate_count == 900
+    assert authority.membership_case_count == 2
+    assert tuple(case.evaluation_role for case in authority.cases) == (
+        "calibration",
+        "candidate",
+    )
+    assert binding.authorized_evaluation_roles == ("calibration", "candidate")
+    assert binding.holdout_membership_status == "not_authorized"
+    with pytest.raises(OcrSliceAuthorityValidationError, match="no checked-in case membership"):
+        load_ocr_slice_case_membership_selection_v1("holdout")
+
+
+def test_registry_rejects_case_membership_binding_drift(tmp_path: Path) -> None:
+    payload = _registry_payload()
+    binding = cast("dict[str, object]", payload["case_membership_authority"])
+    binding["adapter_manifest_sha256"] = "0" * 64
+
+    with pytest.raises(OcrSliceAuthorityValidationError, match="membership binding drifted"):
+        load_ocr_slice_authority_registry_v1(_write_registry(tmp_path, payload))
+
+
+def test_case_membership_source_rejects_unapproved_evidence_bytes(tmp_path: Path) -> None:
+    source = tmp_path / "adapter-evidence.json"
+    source.write_text('{"adapter_manifest_sha256":"' + "0" * 64 + '"}\n', encoding="utf-8")
+
+    with pytest.raises(OcrSliceAuthorityValidationError, match="source evidence bytes drifted"):
+        validate_ocr_slice_case_membership_source_v1(
+            source,
+            corpus_root=tmp_path,
+            external_runtime_root=tmp_path,
+            work_root=tmp_path,
+        )
+
+
+@pytest.mark.auth_local_real
+def test_real_case_membership_source_reconstructs_checked_in_authority(
+    tmp_path: Path,
+) -> None:
+    corpus_root_raw = os.environ.get("ZEPHYR_P6_Q01_CORD_CORPUS_ROOT")
+    runtime_root_raw = os.environ.get("ZEPHYR_P6_Q01_ADAPTER_RUNTIME_ROOT")
+    source_evidence_raw = os.environ.get("ZEPHYR_P6_Q01_SLICE_MEMBERSHIP_EVIDENCE_PATH")
+    if corpus_root_raw is None or runtime_root_raw is None or source_evidence_raw is None:
+        pytest.skip("real slice membership proof requires explicit external runtime opt-in")
+
+    authority = validate_ocr_slice_case_membership_source_v1(
+        Path(source_evidence_raw),
+        corpus_root=Path(corpus_root_raw),
+        external_runtime_root=Path(runtime_root_raw),
+        work_root=tmp_path,
+    )
+
+    assert authority == load_ocr_slice_case_membership_authority_v1()
+    assert authority.membership_case_count == 2
+    assert tuple(case.evaluation_role for case in authority.cases) == (
+        "calibration",
+        "candidate",
+    )
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    ["source_evidence_sha256", "membership_authority_sha256", "source_case_ref", "unknown_key"],
+)
+def test_case_membership_authority_rejects_content_or_schema_tamper(
+    tmp_path: Path,
+    tamper: str,
+) -> None:
+    payload = _membership_payload()
+    if tamper == "source_evidence_sha256":
+        adapter = cast("dict[str, object]", payload["adapter_evidence"])
+        adapter["source_evidence_sha256"] = "0" * 64
+    elif tamper == "membership_authority_sha256":
+        payload["membership_authority_sha256"] = "0" * 64
+    elif tamper == "source_case_ref":
+        selections = cast("list[dict[str, object]]", payload["selection_manifests"])
+        cases = cast("list[dict[str, object]]", selections[1]["cases"])
+        cases[0]["source_case_ref"] = (
+            "data/validation-00000-of-00001-cc3c5779fe22e8ca.parquet#row=999999999"
+        )
+    else:
+        payload["trusted"] = True
+
+    with pytest.raises(OcrSliceAuthorityValidationError):
+        load_ocr_slice_case_membership_authority_v1(_write_membership(tmp_path, payload))
+
+
+def test_case_membership_authority_rejects_whitespace_byte_drift(tmp_path: Path) -> None:
+    path = tmp_path / "ocr-slice-case-membership.json"
+    path.write_bytes(P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH.read_bytes() + b"\n")
+
+    with pytest.raises(OcrSliceAuthorityValidationError, match="registry bytes drifted"):
+        load_ocr_slice_case_membership_authority_v1(path)
 
 
 @pytest.mark.parametrize(
@@ -545,81 +638,78 @@ def test_label_manifest_binds_selection_slice_corpus_policy_and_case_seals() -> 
     )
 
 
-def test_label_manifest_case_bound_matches_corpus_selection_above_registry_item_limit() -> None:
-    candidates = tuple(
-        OcrCaseCandidateV1(
-            dataset_id="cord-v2",
-            revision_or_release="7f0115a4b758a71d6473b8d085751692da2fef98",
-            source_split="validation",
-            source_case_ref=f"data/validation-00000.parquet#row={index}",
-            input_sha256=_sha(f"receipt-input:{index}"),
-            ground_truth_sha256=_sha(f"receipt-ground-truth:{index}"),
-            slice_ids=("receipt",),
-        )
-        for index in range(129)
+@pytest.mark.parametrize("tamper", ["source_ref", "input_sha256", "ground_truth_sha256"])
+def test_label_manifest_rejects_selection_case_absent_from_adapter_membership(
+    tamper: str,
+) -> None:
+    valid_selection = load_ocr_slice_case_membership_selection_v1("candidate")
+    valid_case = cast("list[dict[str, object]]", valid_selection["cases"])[0]
+    source_case_ref = cast("str", valid_case["source_case_ref"])
+    input_sha256 = cast("str", valid_case["input_sha256"])
+    ground_truth_sha256 = cast("str", valid_case["ground_truth_sha256"])
+    if tamper == "source_ref":
+        source_case_ref = "data/validation-00000-of-00001-cc3c5779fe22e8ca.parquet#row=999999999"
+    elif tamper == "input_sha256":
+        input_sha256 = _sha("fabricated-input-not-in-corpus")
+    else:
+        ground_truth_sha256 = _sha("fabricated-ground-truth-not-in-corpus")
+    candidate = OcrCaseCandidateV1(
+        dataset_id="cord-v2",
+        revision_or_release=cast("str", valid_case["revision_or_release"]),
+        source_split="validation",
+        source_case_ref=source_case_ref,
+        input_sha256=input_sha256,
+        ground_truth_sha256=ground_truth_sha256,
+        slice_ids=("receipt",),
     )
     selected = select_ocr_cases_v1(
-        candidates,
+        (candidate,),
         dataset_id="cord-v2",
         evaluation_role="candidate",
         purpose="development",
-        limit=129,
-    )
+        limit=1,
+    )[0]
     selection = build_ocr_selection_manifest_v1(
-        selected,
+        (selected,),
         selector_id=P6_Q01_DATA01_CORD_SELECTOR_ID,
     )
-    evidence_records = tuple(
-        OcrSlicePrivateEvidenceRecordV1(
-            case_id=item.case_id,
-            dataset_id=item.dataset_id,
-            revision_or_release=item.revision_or_release,
-            source_split=item.source_split,
-            source_case_ref=item.source_case_ref,
-            evaluation_role=item.evaluation_role,
-            input_sha256=item.input_sha256,
-            ground_truth_sha256=item.ground_truth_sha256,
-            slice_id="receipt",
-            evidence_kind="corpus_native_domain_label",
-            classifier_policy_id="cord_v2_receipt_native_v1",
-            evidence_source_kind="corpus_file_manifest",
-            evidence_source_sha256=cast(
-                "str",
-                selection["corpus_file_manifest_sha256"],
-            ),
-        )
-        for item in selected
+    authority = load_ocr_slice_case_membership_authority_v1()
+    evidence = OcrSlicePrivateEvidenceRecordV1(
+        case_id=selected.case_id,
+        dataset_id=selected.dataset_id,
+        revision_or_release=selected.revision_or_release,
+        source_split=selected.source_split,
+        source_case_ref=selected.source_case_ref,
+        evaluation_role=selected.evaluation_role,
+        input_sha256=selected.input_sha256,
+        ground_truth_sha256=selected.ground_truth_sha256,
+        slice_id="receipt",
+        evidence_kind="corpus_native_domain_label",
+        classifier_policy_id="cord_v2_receipt_native_v1",
+        evidence_source_kind="cord_adapter_case_membership_authority",
+        evidence_source_sha256=authority.membership_authority_sha256,
     )
-    labeled_cases = tuple(
-        OcrSliceLabeledCaseV1(
-            case_id=item.case_id,
-            dataset_id=item.dataset_id,
-            revision_or_release=item.revision_or_release,
-            source_split=item.source_split,
-            source_case_ref=item.source_case_ref,
-            evaluation_role=item.evaluation_role,
-            input_sha256=item.input_sha256,
-            ground_truth_sha256=item.ground_truth_sha256,
-            slice_labels=(build_ocr_slice_label_evidence_v1(evidence),),
-        )
-        for item, evidence in zip(selected, evidence_records, strict=True)
+    labeled_case = OcrSliceLabeledCaseV1(
+        case_id=selected.case_id,
+        dataset_id=selected.dataset_id,
+        revision_or_release=selected.revision_or_release,
+        source_split=selected.source_split,
+        source_case_ref=selected.source_case_ref,
+        evaluation_role=selected.evaluation_role,
+        input_sha256=selected.input_sha256,
+        ground_truth_sha256=selected.ground_truth_sha256,
+        slice_labels=(build_ocr_slice_label_evidence_v1(evidence),),
     )
 
-    payload = build_ocr_slice_label_manifest_v1(
-        labeled_cases,
-        selection_manifest_payload=selection,
-        private_evidence_records=evidence_records,
-    )
-
-    assert payload["case_count"] == 129
-    assert (
-        validate_ocr_slice_label_manifest_payload_v1(
-            payload,
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="checked-in (adapter membership evidence|membership authority)",
+    ):
+        build_ocr_slice_label_manifest_v1(
+            (labeled_case,),
             selection_manifest_payload=selection,
-            private_evidence_records=evidence_records,
+            private_evidence_records=(evidence,),
         )
-        == payload
-    )
 
 
 def test_private_evidence_record_derives_ref_and_stays_out_of_public_manifest() -> None:
@@ -1004,6 +1094,7 @@ def test_direct_registry_construction_cannot_bypass_closed_policy() -> None:
             gate_id=registry.gate_id,
             revision=registry.revision,
             authority_status=registry.authority_status,
+            case_membership_authority=registry.case_membership_authority,
             corpus_authority_registry_sha256=registry.corpus_authority_registry_sha256,
             slice_definitions=cast(
                 "tuple[OcrSliceDefinitionV1, ...]",

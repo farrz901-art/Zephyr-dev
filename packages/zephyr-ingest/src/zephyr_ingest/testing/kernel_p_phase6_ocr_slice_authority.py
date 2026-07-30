@@ -10,6 +10,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal, cast
 
+from zephyr_ingest.testing.kernel_p_phase6_cord_v2_parquet_adapter import (
+    CordV2ParquetAdapterValidationError,
+    validate_cord_v2_parquet_adapter_manifest_v1,
+)
 from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
     P6_Q01_DATA01_REGISTRY_PATH,
     OcrCorpusAuthorityValidationError,
@@ -28,8 +32,8 @@ OcrSliceCoverageStatus = Literal[
     "blocked_pending_authority_data",
 ]
 
-P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF02"
-P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v3"
+P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03"
+P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v4"
 P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION: Final[str] = (
     "kernel_p_phase6_ocr_slice_label_manifest_v1"
 )
@@ -47,8 +51,18 @@ P6_Q01_SLICE01_REGISTRY_PATH: Final[Path] = (
     / "registry"
     / "kernel_p_phase6_ocr_slice_authority.json"
 )
+P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_ocr_slice_case_membership_authority_v1"
+)
+P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH: Final[Path] = (
+    P6_Q01_SLICE01_REPOSITORY_ROOT
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_ocr_slice_case_membership.json"
+)
 
 _MAX_REGISTRY_BYTES: Final[int] = 256_000
+_MAX_SOURCE_EVIDENCE_BYTES: Final[int] = 1_000_000
 _MAX_ITEMS: Final[int] = 128
 _MAX_CASES: Final[int] = 100_000
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
@@ -173,6 +187,42 @@ _PUBLIC_FORBIDDEN_FIELDS: Final[tuple[str, ...]] = (
     "secret",
     "token",
 )
+_CASE_MEMBERSHIP_AUTHORITY_RELATIVE_PATH: Final[str] = (
+    "benchmarks/registry/kernel_p_phase6_ocr_slice_case_membership.json"
+)
+_CASE_MEMBERSHIP_REGISTRY_SHA256: Final[str] = (
+    "106f36d0ff4d808499cfb7c18ec4d24ab2c96a6102cfc28788307e8b127e269b"
+)
+_CASE_MEMBERSHIP_AUTHORITY_SHA256: Final[str] = (
+    "574fbf0da21452c953931117dd2566c988b99c762ca1af68e5f5a73091f1847b"
+)
+_CASE_MEMBERSHIP_SOURCE_EVIDENCE_SHA256: Final[str] = (
+    "6ad0db863642d613c891787377358505e3c117ad52f279ceb58e21512b0b783f"
+)
+_CASE_MEMBERSHIP_ADAPTER_MANIFEST_SHA256: Final[str] = (
+    "22422945e127f45661e4a9d05093ea0ac1af9cf47d6823f5b57aa09a776ad672"
+)
+_CASE_MEMBERSHIP_CANDIDATE_SET_SHA256: Final[str] = (
+    "83f0409308abedc02a574777e4fef8a44706802df6c467b4813c57d4e3aadda1"
+)
+_CASE_MEMBERSHIP_CORPUS_FILE_MANIFEST_SHA256: Final[str] = (
+    "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78"
+)
+_CASE_MEMBERSHIP_PROFILE_SHA256: Final[str] = (
+    "44ed9499337b8e8f23e7f71c34abe16c1b14cc56e3ca1c10430f2acf433cabcc"
+)
+_CASE_MEMBERSHIP_CASE_SET_SHA256: Final[str] = (
+    "beb615d7894dd76b16713336223c2ba100936139426492ca4d0ea6f8d17f5117"
+)
+_CASE_MEMBERSHIP_EVIDENCE_SOURCE_KIND: Final[str] = "cord_adapter_case_membership_authority"
+_CASE_MEMBERSHIP_ROLES: Final[tuple[str, ...]] = ("calibration", "candidate")
+_CASE_MEMBERSHIP_NONCLAIMS: Final[tuple[str, ...]] = (
+    "holdout_membership_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed",
+)
 
 
 class OcrSliceAuthorityValidationError(ValueError):
@@ -188,7 +238,12 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
-def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], bytes]:
+def _read_json_object(
+    path: Path,
+    *,
+    label: str,
+    maximum: int = _MAX_REGISTRY_BYTES,
+) -> tuple[dict[str, object], bytes]:
     try:
         resolved = path.resolve(strict=True)
         path_stat = path.lstat()
@@ -208,7 +263,7 @@ def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], byt
                 raise OcrSliceAuthorityValidationError(
                     f"{label} must be a single-link regular file"
                 )
-            raw = stream.read(_MAX_REGISTRY_BYTES + 1)
+            raw = stream.read(maximum + 1)
         current_stat = path.lstat()
     except OSError as exc:
         raise OcrSliceAuthorityValidationError(f"{label} cannot be read") from exc
@@ -220,7 +275,7 @@ def _read_json_object(path: Path, *, label: str) -> tuple[dict[str, object], byt
         or not os.path.samestat(opened_stat, current_stat)
     ):
         raise OcrSliceAuthorityValidationError(f"{label} path identity drifted while read")
-    if not raw or len(raw) > _MAX_REGISTRY_BYTES:
+    if not raw or len(raw) > maximum:
         raise OcrSliceAuthorityValidationError(f"{label} has an invalid byte size")
     try:
         value = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
@@ -386,6 +441,85 @@ class OcrSliceDefinitionV1:
 
 
 @dataclass(frozen=True, slots=True)
+class OcrSliceCaseMembershipBindingV1:
+    authority_path: str
+    registry_sha256: str
+    authority_sha256: str
+    source_evidence_sha256: str
+    adapter_manifest_sha256: str
+    corpus_file_manifest_sha256: str
+    authorized_evaluation_roles: tuple[str, ...]
+    holdout_membership_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class OcrSliceCaseMembershipCaseV1:
+    case_id: str
+    dataset_id: str
+    revision_or_release: str
+    evaluation_role: str
+    source_split: str
+    source_case_ref: str
+    input_sha256: str
+    ground_truth_sha256: str
+    slice_ids: tuple[str, ...]
+    selector_rank_sha256: str
+    selection_manifest_sha256: str
+
+    def identity(self) -> tuple[object, ...]:
+        return (
+            self.case_id,
+            self.dataset_id,
+            self.revision_or_release,
+            self.evaluation_role,
+            self.source_split,
+            self.source_case_ref,
+            self.input_sha256,
+            self.ground_truth_sha256,
+            self.slice_ids,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OcrSliceCaseMembershipAuthorityV1:
+    schema_version: str
+    authority_gate_id: str
+    dataset_id: str
+    revision_or_release: str
+    source_evidence_ref: str
+    source_evidence_sha256: str
+    adapter_id: str
+    adapter_manifest_sha256: str
+    profile_id: str
+    profile_sha256: str
+    candidate_count: int
+    candidate_set_sha256: str
+    corpus_file_manifest_sha256: str
+    membership_case_count: int
+    membership_case_set_sha256: str
+    membership_authority_sha256: str
+    cases: tuple[OcrSliceCaseMembershipCaseV1, ...]
+    nonclaims: tuple[str, ...]
+
+    def resolve(
+        self,
+        *,
+        case_id: str,
+        evaluation_role: str,
+    ) -> OcrSliceCaseMembershipCaseV1:
+        matches = tuple(
+            case
+            for case in self.cases
+            if case.case_id == case_id and case.evaluation_role == evaluation_role
+        )
+        if len(matches) != 1:
+            raise OcrSliceAuthorityValidationError(
+                f"case {case_id} is not uniquely present in checked-in membership authority"
+            )
+        return matches[0]
+
+
+@dataclass(frozen=True, slots=True)
 class OcrSliceLabelPolicyV1:
     multi_label: bool
     provider_output_may_influence_labels: bool
@@ -430,6 +564,7 @@ class OcrSliceAuthorityRegistryV1:
     gate_id: str
     revision: str
     authority_status: str
+    case_membership_authority: OcrSliceCaseMembershipBindingV1
     corpus_authority_registry_sha256: str
     slice_definitions: tuple[OcrSliceDefinitionV1, ...]
     label_policy: OcrSliceLabelPolicyV1
@@ -443,6 +578,7 @@ class OcrSliceAuthorityRegistryV1:
             )
         if (
             type(self.slice_definitions) is not tuple
+            or type(self.case_membership_authority) is not OcrSliceCaseMembershipBindingV1
             or type(self.label_policy) is not OcrSliceLabelPolicyV1
             or type(self.coverage_contract) is not OcrSliceCoverageContractV1
             or type(self.nonclaims) is not tuple
@@ -741,6 +877,60 @@ def _parse_label_policy(value: object) -> OcrSliceLabelPolicyV1:
     )
 
 
+def _parse_case_membership_binding(value: object) -> OcrSliceCaseMembershipBindingV1:
+    payload = _expect_object(value, label="case_membership_authority")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "adapter_manifest_sha256",
+                "authorized_evaluation_roles",
+                "authority_path",
+                "authority_sha256",
+                "corpus_file_manifest_sha256",
+                "holdout_membership_status",
+                "registry_sha256",
+                "source_evidence_sha256",
+            }
+        ),
+        label="case_membership_authority",
+    )
+    return OcrSliceCaseMembershipBindingV1(
+        authority_path=_expect_string(
+            payload["authority_path"],
+            label="case_membership_authority.authority_path",
+        ),
+        registry_sha256=_expect_sha256(
+            payload["registry_sha256"],
+            label="case_membership_authority.registry_sha256",
+        ),
+        authority_sha256=_expect_sha256(
+            payload["authority_sha256"],
+            label="case_membership_authority.authority_sha256",
+        ),
+        source_evidence_sha256=_expect_sha256(
+            payload["source_evidence_sha256"],
+            label="case_membership_authority.source_evidence_sha256",
+        ),
+        adapter_manifest_sha256=_expect_sha256(
+            payload["adapter_manifest_sha256"],
+            label="case_membership_authority.adapter_manifest_sha256",
+        ),
+        corpus_file_manifest_sha256=_expect_sha256(
+            payload["corpus_file_manifest_sha256"],
+            label="case_membership_authority.corpus_file_manifest_sha256",
+        ),
+        authorized_evaluation_roles=_expect_string_tuple(
+            payload["authorized_evaluation_roles"],
+            label="case_membership_authority.authorized_evaluation_roles",
+        ),
+        holdout_membership_status=_expect_identifier(
+            payload["holdout_membership_status"],
+            label="case_membership_authority.holdout_membership_status",
+        ),
+    )
+
+
 def _parse_coverage_contract(value: object) -> OcrSliceCoverageContractV1:
     payload = _expect_object(value, label="coverage_contract")
     _expect_exact_keys(
@@ -918,11 +1108,353 @@ def _expected_slice_definitions() -> Mapping[str, str]:
     }
 
 
+def _load_case_membership_authority_v1(
+    path: Path,
+) -> tuple[OcrSliceCaseMembershipAuthorityV1, bytes, dict[str, object]]:
+    payload, raw = _read_json_object(path, label="P6-Q01 slice case membership authority")
+    if hashlib.sha256(raw).hexdigest() != _CASE_MEMBERSHIP_REGISTRY_SHA256:
+        raise OcrSliceAuthorityValidationError("slice case membership registry bytes drifted")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "adapter_evidence",
+                "authority_gate_id",
+                "dataset_id",
+                "membership_authority_sha256",
+                "membership_case_count",
+                "membership_case_set_sha256",
+                "nonclaims",
+                "revision_or_release",
+                "schema_version",
+                "selection_manifests",
+            }
+        ),
+        label="slice case membership authority",
+    )
+    adapter = _expect_object(payload["adapter_evidence"], label="adapter_evidence")
+    _expect_exact_keys(
+        adapter,
+        expected=frozenset(
+            {
+                "adapter_id",
+                "adapter_manifest_sha256",
+                "candidate_count",
+                "candidate_set_sha256",
+                "corpus_file_manifest_sha256",
+                "profile_id",
+                "profile_sha256",
+                "source_evidence_ref",
+                "source_evidence_sha256",
+            }
+        ),
+        label="adapter_evidence",
+    )
+    adapter_id = _expect_identifier(adapter["adapter_id"], label="adapter_evidence.adapter_id")
+    adapter_manifest_sha256 = _expect_sha256(
+        adapter["adapter_manifest_sha256"],
+        label="adapter_evidence.adapter_manifest_sha256",
+    )
+    candidate_count = _expect_int(
+        adapter["candidate_count"],
+        label="adapter_evidence.candidate_count",
+        minimum=1,
+        maximum=_MAX_CASES,
+    )
+    candidate_set_sha256 = _expect_sha256(
+        adapter["candidate_set_sha256"],
+        label="adapter_evidence.candidate_set_sha256",
+    )
+    corpus_file_manifest_sha256 = _expect_sha256(
+        adapter["corpus_file_manifest_sha256"],
+        label="adapter_evidence.corpus_file_manifest_sha256",
+    )
+    profile_id = _expect_identifier(
+        adapter["profile_id"],
+        label="adapter_evidence.profile_id",
+    )
+    profile_sha256 = _expect_sha256(
+        adapter["profile_sha256"],
+        label="adapter_evidence.profile_sha256",
+    )
+    source_evidence_ref = _expect_string(
+        adapter["source_evidence_ref"],
+        label="adapter_evidence.source_evidence_ref",
+    )
+    source_evidence_sha256 = _expect_sha256(
+        adapter["source_evidence_sha256"],
+        label="adapter_evidence.source_evidence_sha256",
+    )
+    if (
+        adapter_id != "p6-q01-cord-v2-parquet-ocr-v1"
+        or adapter_manifest_sha256 != _CASE_MEMBERSHIP_ADAPTER_MANIFEST_SHA256
+        or candidate_count != 900
+        or candidate_set_sha256 != _CASE_MEMBERSHIP_CANDIDATE_SET_SHA256
+        or corpus_file_manifest_sha256 != _CASE_MEMBERSHIP_CORPUS_FILE_MANIFEST_SHA256
+        or profile_id != "p6-q01-cord-v2-pyarrow25-py312-v3"
+        or profile_sha256 != _CASE_MEMBERSHIP_PROFILE_SHA256
+        or source_evidence_ref != "p6-q01-adapter01/hf03-slice-membership-development.json"
+        or source_evidence_sha256 != _CASE_MEMBERSHIP_SOURCE_EVIDENCE_SHA256
+    ):
+        raise OcrSliceAuthorityValidationError("CORD membership adapter evidence drifted")
+
+    selection_values = _expect_list(
+        payload["selection_manifests"],
+        label="slice case membership selection_manifests",
+    )
+    if len(selection_values) != len(_CASE_MEMBERSHIP_ROLES):
+        raise OcrSliceAuthorityValidationError("slice case membership selection inventory drifted")
+    cases: list[OcrSliceCaseMembershipCaseV1] = []
+    case_rows: list[dict[str, object]] = []
+    seen_case_keys: set[tuple[str, str]] = set()
+    for index, (selection_value, expected_role) in enumerate(
+        zip(selection_values, _CASE_MEMBERSHIP_ROLES, strict=True)
+    ):
+        try:
+            selection = validate_ocr_selection_manifest_payload_v1(selection_value)
+        except OcrCorpusAuthorityValidationError as exc:
+            raise OcrSliceAuthorityValidationError(
+                f"slice case membership selection {index} is invalid"
+            ) from exc
+        if (
+            selection["dataset_id"] != "cord-v2"
+            or selection["evaluation_role"] != expected_role
+            or selection["corpus_revision_or_release"] != "7f0115a4b758a71d6473b8d085751692da2fef98"
+            or selection["corpus_file_manifest_sha256"]
+            != _CASE_MEMBERSHIP_CORPUS_FILE_MANIFEST_SHA256
+            or selection["case_count"] != 1
+        ):
+            raise OcrSliceAuthorityValidationError("slice case membership selection policy drifted")
+        selection_sha256 = _expect_sha256(
+            selection["selection_manifest_sha256"],
+            label=f"selection_manifests[{index}].selection_manifest_sha256",
+        )
+        for case_value in _expect_case_list(
+            selection["cases"],
+            label=f"selection_manifests[{index}].cases",
+        ):
+            case = _expect_object(
+                case_value,
+                label=f"selection_manifests[{index}].case",
+            )
+            membership_case = OcrSliceCaseMembershipCaseV1(
+                case_id=_expect_identifier(case["case_id"], label="membership_case.case_id"),
+                dataset_id=_expect_identifier(
+                    case["dataset_id"],
+                    label="membership_case.dataset_id",
+                ),
+                revision_or_release=_expect_string(
+                    case["revision_or_release"],
+                    label="membership_case.revision_or_release",
+                ),
+                evaluation_role=_expect_identifier(
+                    case["evaluation_role"],
+                    label="membership_case.evaluation_role",
+                ),
+                source_split=_expect_identifier(
+                    case["source_split"],
+                    label="membership_case.source_split",
+                ),
+                source_case_ref=_expect_string(
+                    case["source_case_ref"],
+                    label="membership_case.source_case_ref",
+                ),
+                input_sha256=_expect_sha256(
+                    case["input_sha256"],
+                    label="membership_case.input_sha256",
+                ),
+                ground_truth_sha256=_expect_sha256(
+                    case["ground_truth_sha256"],
+                    label="membership_case.ground_truth_sha256",
+                ),
+                slice_ids=tuple(
+                    _expect_identifier(item, label="membership_case.slice_id")
+                    for item in _expect_list(
+                        case["slice_ids"],
+                        label="membership_case.slice_ids",
+                    )
+                ),
+                selector_rank_sha256=_expect_sha256(
+                    case["selector_rank_sha256"],
+                    label="membership_case.selector_rank_sha256",
+                ),
+                selection_manifest_sha256=selection_sha256,
+            )
+            case_key = (membership_case.case_id, membership_case.evaluation_role)
+            if case_key in seen_case_keys:
+                raise OcrSliceAuthorityValidationError(
+                    "slice case membership contains duplicate cases"
+                )
+            seen_case_keys.add(case_key)
+            cases.append(membership_case)
+            case_rows.append(
+                {
+                    "case": dict(case),
+                    "evaluation_role": expected_role,
+                    "selection_manifest_sha256": selection_sha256,
+                }
+            )
+
+    membership_case_count = _expect_int(
+        payload["membership_case_count"],
+        label="slice case membership membership_case_count",
+        minimum=1,
+        maximum=_MAX_CASES,
+    )
+    membership_case_set_sha256 = _expect_sha256(
+        payload["membership_case_set_sha256"],
+        label="slice case membership membership_case_set_sha256",
+    )
+    if (
+        membership_case_count != len(cases)
+        or membership_case_set_sha256 != _canonical_json_sha256(case_rows)
+        or membership_case_set_sha256 != _CASE_MEMBERSHIP_CASE_SET_SHA256
+    ):
+        raise OcrSliceAuthorityValidationError("slice case membership case set drifted")
+
+    membership_authority_sha256 = _expect_sha256(
+        payload["membership_authority_sha256"],
+        label="slice case membership membership_authority_sha256",
+    )
+    unsigned = dict(payload)
+    del unsigned["membership_authority_sha256"]
+    if (
+        membership_authority_sha256 != _canonical_json_sha256(unsigned)
+        or membership_authority_sha256 != _CASE_MEMBERSHIP_AUTHORITY_SHA256
+    ):
+        raise OcrSliceAuthorityValidationError("slice case membership authority seal drifted")
+    nonclaims = _expect_string_tuple(
+        payload["nonclaims"],
+        label="slice case membership nonclaims",
+    )
+    authority = OcrSliceCaseMembershipAuthorityV1(
+        schema_version=_expect_identifier(
+            payload["schema_version"],
+            label="slice case membership schema_version",
+        ),
+        authority_gate_id=_expect_string(
+            payload["authority_gate_id"],
+            label="slice case membership authority_gate_id",
+        ),
+        dataset_id=_expect_identifier(
+            payload["dataset_id"],
+            label="slice case membership dataset_id",
+        ),
+        revision_or_release=_expect_string(
+            payload["revision_or_release"],
+            label="slice case membership revision_or_release",
+        ),
+        source_evidence_ref=source_evidence_ref,
+        source_evidence_sha256=source_evidence_sha256,
+        adapter_id=adapter_id,
+        adapter_manifest_sha256=adapter_manifest_sha256,
+        profile_id=profile_id,
+        profile_sha256=profile_sha256,
+        candidate_count=candidate_count,
+        candidate_set_sha256=candidate_set_sha256,
+        corpus_file_manifest_sha256=corpus_file_manifest_sha256,
+        membership_case_count=membership_case_count,
+        membership_case_set_sha256=membership_case_set_sha256,
+        membership_authority_sha256=membership_authority_sha256,
+        cases=tuple(cases),
+        nonclaims=nonclaims,
+    )
+    if (
+        authority.schema_version != P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION
+        or authority.authority_gate_id != P6_Q01_SLICE01_GATE_ID
+        or authority.dataset_id != "cord-v2"
+        or authority.revision_or_release != "7f0115a4b758a71d6473b8d085751692da2fef98"
+        or authority.nonclaims != _CASE_MEMBERSHIP_NONCLAIMS
+    ):
+        raise OcrSliceAuthorityValidationError("slice case membership authority drifted")
+    return authority, raw, payload
+
+
+def load_ocr_slice_case_membership_authority_v1(
+    path: Path = P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH,
+) -> OcrSliceCaseMembershipAuthorityV1:
+    authority, _, _ = _load_case_membership_authority_v1(path)
+    return authority
+
+
+def load_ocr_slice_case_membership_selection_v1(
+    evaluation_role: str,
+    *,
+    path: Path = P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH,
+) -> dict[str, object]:
+    if evaluation_role not in _CASE_MEMBERSHIP_ROLES:
+        raise OcrSliceAuthorityValidationError(
+            f"evaluation role {evaluation_role} has no checked-in case membership"
+        )
+    _, _, payload = _load_case_membership_authority_v1(path)
+    for selection_value in _expect_list(
+        payload["selection_manifests"],
+        label="slice case membership selection_manifests",
+    ):
+        selection = validate_ocr_selection_manifest_payload_v1(selection_value)
+        if selection["evaluation_role"] == evaluation_role:
+            return cast(
+                "dict[str, object]",
+                json.loads(json.dumps(selection, ensure_ascii=True)),
+            )
+    raise OcrSliceAuthorityValidationError(
+        f"evaluation role {evaluation_role} has no checked-in case membership"
+    )
+
+
+def validate_ocr_slice_case_membership_source_v1(
+    source_evidence_path: Path,
+    *,
+    corpus_root: Path,
+    external_runtime_root: Path,
+    work_root: Path,
+) -> OcrSliceCaseMembershipAuthorityV1:
+    source_payload, source_raw = _read_json_object(
+        source_evidence_path,
+        label="CORD membership source evidence",
+        maximum=_MAX_SOURCE_EVIDENCE_BYTES,
+    )
+    if hashlib.sha256(source_raw).hexdigest() != _CASE_MEMBERSHIP_SOURCE_EVIDENCE_SHA256:
+        raise OcrSliceAuthorityValidationError("CORD membership source evidence bytes drifted")
+    try:
+        validated_source = validate_cord_v2_parquet_adapter_manifest_v1(
+            source_payload,
+            corpus_root=corpus_root,
+            external_runtime_root=external_runtime_root,
+            work_root=work_root,
+        )
+    except CordV2ParquetAdapterValidationError as exc:
+        raise OcrSliceAuthorityValidationError(
+            "CORD membership source evidence failed locked adapter reconstruction"
+        ) from exc
+    authority, _, authority_payload = _load_case_membership_authority_v1(
+        P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH
+    )
+    adapter = _expect_object(
+        authority_payload["adapter_evidence"],
+        label="adapter_evidence",
+    )
+    if (
+        validated_source["adapter_manifest_sha256"] != authority.adapter_manifest_sha256
+        or validated_source["candidate_count"] != authority.candidate_count
+        or validated_source["candidate_set_sha256"] != authority.candidate_set_sha256
+        or validated_source["file_manifest_sha256"] != authority.corpus_file_manifest_sha256
+        or validated_source["profile_id"] != authority.profile_id
+        or validated_source["profile_sha256"] != authority.profile_sha256
+        or validated_source["selection_manifests"] != authority_payload["selection_manifests"]
+        or adapter["source_evidence_sha256"] != hashlib.sha256(source_raw).hexdigest()
+    ):
+        raise OcrSliceAuthorityValidationError(
+            "checked-in membership authority does not match reconstructed adapter evidence"
+        )
+    return authority
+
+
 def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
         or registry.gate_id != P6_Q01_SLICE01_GATE_ID
-        or registry.revision != "3"
+        or registry.revision != "4"
     ):
         raise OcrSliceAuthorityValidationError("OCR slice authority identity drifted")
     if registry.authority_status != P6_Q01_SLICE01_AUTHORITY_STATUS:
@@ -933,6 +1465,42 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     )
     if hashlib.sha256(corpus_registry_raw).hexdigest() != registry.corpus_authority_registry_sha256:
         raise OcrSliceAuthorityValidationError("bound OCR corpus authority bytes drifted")
+    membership_binding = registry.case_membership_authority
+    expected_membership_binding = (
+        _CASE_MEMBERSHIP_AUTHORITY_RELATIVE_PATH,
+        _CASE_MEMBERSHIP_REGISTRY_SHA256,
+        _CASE_MEMBERSHIP_AUTHORITY_SHA256,
+        _CASE_MEMBERSHIP_SOURCE_EVIDENCE_SHA256,
+        _CASE_MEMBERSHIP_ADAPTER_MANIFEST_SHA256,
+        _CASE_MEMBERSHIP_CORPUS_FILE_MANIFEST_SHA256,
+        _CASE_MEMBERSHIP_ROLES,
+        "not_authorized",
+    )
+    actual_membership_binding = (
+        membership_binding.authority_path,
+        membership_binding.registry_sha256,
+        membership_binding.authority_sha256,
+        membership_binding.source_evidence_sha256,
+        membership_binding.adapter_manifest_sha256,
+        membership_binding.corpus_file_manifest_sha256,
+        membership_binding.authorized_evaluation_roles,
+        membership_binding.holdout_membership_status,
+    )
+    if actual_membership_binding != expected_membership_binding:
+        raise OcrSliceAuthorityValidationError("OCR slice case membership binding drifted")
+    membership_authority, membership_raw, _ = _load_case_membership_authority_v1(
+        P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH
+    )
+    if (
+        hashlib.sha256(membership_raw).hexdigest() != membership_binding.registry_sha256
+        or membership_authority.membership_authority_sha256 != membership_binding.authority_sha256
+        or membership_authority.source_evidence_sha256 != membership_binding.source_evidence_sha256
+        or membership_authority.adapter_manifest_sha256
+        != membership_binding.adapter_manifest_sha256
+        or membership_authority.corpus_file_manifest_sha256
+        != membership_binding.corpus_file_manifest_sha256
+    ):
+        raise OcrSliceAuthorityValidationError("bound OCR case membership authority drifted")
 
     slice_ids = tuple(item.slice_id for item in registry.slice_definitions)
     if slice_ids != _REQUIRED_SLICES or len(slice_ids) != len(set(slice_ids)):
@@ -999,7 +1567,7 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
         or label_policy.private_evidence_record_required_fields != _PRIVATE_EVIDENCE_RECORD_FIELDS
         or label_policy.role_count_required_fields != _ROLE_COUNT_FIELDS
         or label_policy.role_count_manifest_required_fields != _ROLE_COUNT_MANIFEST_FIELDS
-        or label_policy.supported_evidence_source_kinds != ("corpus_file_manifest",)
+        or label_policy.supported_evidence_source_kinds != (_CASE_MEMBERSHIP_EVIDENCE_SOURCE_KIND,)
         or label_policy.mutually_exclusive_slice_sets != _MUTUALLY_EXCLUSIVE_SLICE_SETS
         or label_policy.public_manifest_forbidden_fields != _PUBLIC_FORBIDDEN_FIELDS
     ):
@@ -1041,6 +1609,7 @@ def load_ocr_slice_authority_registry_v1(
         expected=frozenset(
             {
                 "authority_status",
+                "case_membership_authority",
                 "corpus_authority_registry_sha256",
                 "coverage_contract",
                 "gate_id",
@@ -1061,6 +1630,9 @@ def load_ocr_slice_authority_registry_v1(
         revision=_expect_string(payload["revision"], label="registry.revision"),
         authority_status=_expect_identifier(
             payload["authority_status"], label="registry.authority_status"
+        ),
+        case_membership_authority=_parse_case_membership_binding(
+            payload["case_membership_authority"]
         ),
         corpus_authority_registry_sha256=_expect_sha256(
             payload["corpus_authority_registry_sha256"],
@@ -1185,6 +1757,7 @@ def _snapshot_private_evidence_v1(
 
 def _slice_policy_payload_v1(registry_payload: Mapping[str, object]) -> dict[str, object]:
     return {
+        "case_membership_authority": registry_payload["case_membership_authority"],
         "coverage_contract": registry_payload["coverage_contract"],
         "gate_id": registry_payload["gate_id"],
         "label_policy": registry_payload["label_policy"],
@@ -1263,17 +1836,127 @@ def _labeled_case_payload_v1(case: OcrSliceLabeledCaseV1) -> dict[str, object]:
     }
 
 
+def _resolve_selected_case_membership(
+    selected_case: Mapping[str, object],
+    *,
+    selection_manifest: Mapping[str, object],
+    membership_authority: OcrSliceCaseMembershipAuthorityV1,
+) -> OcrSliceCaseMembershipCaseV1:
+    case_id = _expect_identifier(selected_case["case_id"], label="selected_case.case_id")
+    evaluation_role = _expect_identifier(
+        selected_case["evaluation_role"],
+        label="selected_case.evaluation_role",
+    )
+    membership_case = membership_authority.resolve(
+        case_id=case_id,
+        evaluation_role=evaluation_role,
+    )
+    selected_identity = (
+        case_id,
+        _expect_identifier(selected_case["dataset_id"], label="selected_case.dataset_id"),
+        _expect_string(
+            selected_case["revision_or_release"],
+            label="selected_case.revision_or_release",
+        ),
+        evaluation_role,
+        _expect_identifier(
+            selected_case["source_split"],
+            label="selected_case.source_split",
+        ),
+        _expect_string(
+            selected_case["source_case_ref"],
+            label="selected_case.source_case_ref",
+        ),
+        _expect_sha256(selected_case["input_sha256"], label="selected_case.input_sha256"),
+        _expect_sha256(
+            selected_case["ground_truth_sha256"],
+            label="selected_case.ground_truth_sha256",
+        ),
+        tuple(
+            _expect_identifier(item, label=f"selected_case.slice_ids[{index}]")
+            for index, item in enumerate(
+                _expect_list(selected_case["slice_ids"], label="selected_case.slice_ids")
+            )
+        ),
+    )
+    selection_manifest_sha256 = _expect_sha256(
+        selection_manifest["selection_manifest_sha256"],
+        label="selection_manifest.selection_manifest_sha256",
+    )
+    if (
+        membership_case.identity() != selected_identity
+        or membership_case.selection_manifest_sha256 != selection_manifest_sha256
+    ):
+        raise OcrSliceAuthorityValidationError(
+            f"case {case_id} does not match checked-in adapter membership evidence"
+        )
+    return membership_case
+
+
+def build_ocr_slice_private_receipt_evidence_v1(
+    selection_manifest_payload: object,
+) -> tuple[OcrSlicePrivateEvidenceRecordV1, ...]:
+    try:
+        selection = validate_ocr_selection_manifest_payload_v1(selection_manifest_payload)
+    except OcrCorpusAuthorityValidationError as exc:
+        raise OcrSliceAuthorityValidationError(
+            "receipt evidence selection authority is invalid"
+        ) from exc
+    membership_authority = load_ocr_slice_case_membership_authority_v1()
+    records: list[OcrSlicePrivateEvidenceRecordV1] = []
+    for case_value in _expect_case_list(
+        selection["cases"],
+        label="selection_manifest.cases",
+    ):
+        case = _expect_object(case_value, label="selection_manifest.case")
+        membership_case = _resolve_selected_case_membership(
+            case,
+            selection_manifest=selection,
+            membership_authority=membership_authority,
+        )
+        if membership_case.slice_ids != ("receipt",):
+            raise OcrSliceAuthorityValidationError(
+                f"case {membership_case.case_id} is not a receipt-only membership case"
+            )
+        records.append(
+            OcrSlicePrivateEvidenceRecordV1(
+                case_id=membership_case.case_id,
+                dataset_id=membership_case.dataset_id,
+                revision_or_release=membership_case.revision_or_release,
+                evaluation_role=membership_case.evaluation_role,
+                source_split=membership_case.source_split,
+                source_case_ref=membership_case.source_case_ref,
+                input_sha256=membership_case.input_sha256,
+                ground_truth_sha256=membership_case.ground_truth_sha256,
+                slice_id="receipt",
+                evidence_kind="corpus_native_domain_label",
+                classifier_policy_id="cord_v2_receipt_native_v1",
+                evidence_source_kind=_CASE_MEMBERSHIP_EVIDENCE_SOURCE_KIND,
+                evidence_source_sha256=membership_authority.membership_authority_sha256,
+            )
+        )
+    if not records:
+        raise OcrSliceAuthorityValidationError("receipt evidence selection cannot be empty")
+    return tuple(records)
+
+
 def _validate_labeled_case_against_selection(
     case: OcrSliceLabeledCaseV1,
     *,
     selected_case: Mapping[str, object],
     selection_manifest: Mapping[str, object],
     registry: OcrSliceAuthorityRegistryV1,
+    membership_authority: OcrSliceCaseMembershipAuthorityV1,
     evidence_by_key: Mapping[
         tuple[str, str],
         OcrSlicePrivateEvidenceRecordV1,
     ],
 ) -> None:
+    membership_case = _resolve_selected_case_membership(
+        selected_case,
+        selection_manifest=selection_manifest,
+        membership_authority=membership_authority,
+    )
     expected_identity = (
         selected_case["case_id"],
         selected_case["dataset_id"],
@@ -1373,10 +2056,22 @@ def _validate_labeled_case_against_selection(
                 f"slice {label.slice_id} private evidence identity drifted"
             )
         if (
-            private_evidence.evidence_source_kind != "corpus_file_manifest"
+            private_evidence.evidence_source_kind != _CASE_MEMBERSHIP_EVIDENCE_SOURCE_KIND
             or private_evidence.evidence_source_sha256
-            != selection_manifest["corpus_file_manifest_sha256"]
+            != membership_authority.membership_authority_sha256
             or private_evidence.evidence_kind != "corpus_native_domain_label"
+            or membership_case.identity()
+            != (
+                private_evidence.case_id,
+                private_evidence.dataset_id,
+                private_evidence.revision_or_release,
+                private_evidence.evaluation_role,
+                private_evidence.source_split,
+                private_evidence.source_case_ref,
+                private_evidence.input_sha256,
+                private_evidence.ground_truth_sha256,
+                (private_evidence.slice_id,),
+            )
         ):
             raise OcrSliceAuthorityValidationError(
                 f"slice {label.slice_id} private evidence resolver is not authorized"
@@ -1401,6 +2096,7 @@ def build_ocr_slice_label_manifest_v1(
             "slice label manifest selection authority is invalid"
         ) from exc
     registry, registry_sha256, policy_sha256 = _load_checked_in_slice_authority_v1()
+    membership_authority = load_ocr_slice_case_membership_authority_v1()
     if selection["authority_registry_sha256"] != registry.corpus_authority_registry_sha256:
         raise OcrSliceAuthorityValidationError(
             "slice and selection corpus authority bindings do not match"
@@ -1437,6 +2133,7 @@ def build_ocr_slice_label_manifest_v1(
             selected_case=selected_case,
             selection_manifest=selection,
             registry=registry,
+            membership_authority=membership_authority,
             evidence_by_key=evidence_by_key,
         )
 
@@ -1753,6 +2450,8 @@ def validate_ocr_slice_role_count_manifest_payload_v1(
 
 __all__ = [
     "P6_Q01_SLICE01_AUTHORITY_STATUS",
+    "P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH",
+    "P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION",
     "P6_Q01_SLICE01_EVIDENCE_RECORD_SCHEMA_VERSION",
     "P6_Q01_SLICE01_GATE_ID",
     "P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION",
@@ -1761,6 +2460,9 @@ __all__ = [
     "P6_Q01_SLICE01_SCHEMA_VERSION",
     "OcrSliceAuthorityRegistryV1",
     "OcrSliceAuthorityValidationError",
+    "OcrSliceCaseMembershipAuthorityV1",
+    "OcrSliceCaseMembershipBindingV1",
+    "OcrSliceCaseMembershipCaseV1",
     "OcrSliceCoverageContractV1",
     "OcrSliceDefinitionV1",
     "OcrSliceLabelEvidenceV1",
@@ -1769,9 +2471,13 @@ __all__ = [
     "OcrSlicePrivateEvidenceRecordV1",
     "build_ocr_slice_label_evidence_v1",
     "build_ocr_slice_label_manifest_v1",
+    "build_ocr_slice_private_receipt_evidence_v1",
     "build_ocr_slice_role_count_manifest_v1",
     "load_ocr_slice_authority_registry_v1",
+    "load_ocr_slice_case_membership_authority_v1",
+    "load_ocr_slice_case_membership_selection_v1",
     "validate_ocr_slice_assignment_v1",
+    "validate_ocr_slice_case_membership_source_v1",
     "validate_ocr_slice_label_manifest_payload_v1",
     "validate_ocr_slice_role_count_manifest_payload_v1",
 ]

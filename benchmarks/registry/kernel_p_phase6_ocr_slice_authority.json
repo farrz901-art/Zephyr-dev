@@ -1,5 +1,18 @@
 {
   "authority_status": "contract_defined_coverage_incomplete",
+  "case_membership_authority": {
+    "adapter_manifest_sha256": "22422945e127f45661e4a9d05093ea0ac1af9cf47d6823f5b57aa09a776ad672",
+    "authorized_evaluation_roles": [
+      "calibration",
+      "candidate"
+    ],
+    "authority_path": "benchmarks/registry/kernel_p_phase6_ocr_slice_case_membership.json",
+    "authority_sha256": "574fbf0da21452c953931117dd2566c988b99c762ca1af68e5f5a73091f1847b",
+    "corpus_file_manifest_sha256": "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78",
+    "holdout_membership_status": "not_authorized",
+    "registry_sha256": "106f36d0ff4d808499cfb7c18ec4d24ab2c96a6102cfc28788307e8b127e269b",
+    "source_evidence_sha256": "6ad0db863642d613c891787377358505e3c117ad52f279ceb58e21512b0b783f"
+  },
   "corpus_authority_registry_sha256": "2d42f4f9f78b7b2b26d9dd74dcf955b285dcba5fdf9ea2e01990a74ba234ae3f",
   "coverage_contract": {
     "aggregate_may_mask_slice_failure": false,
@@ -38,7 +51,7 @@
     ],
     "selection_and_label_manifest_hashes_required": true
   },
-  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF02",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03",
   "label_policy": {
     "development_ground_truth_derived_labels_allowed": true,
     "ground_truth_text_persisted_in_public_manifest": false,
@@ -146,7 +159,7 @@
     "sealed_holdout_ground_truth_access_allowed": false,
     "slice_labels_frozen_before_provider_evaluation": true,
     "supported_evidence_source_kinds": [
-      "corpus_file_manifest"
+      "cord_adapter_case_membership_authority"
     ],
     "synthetic_degraded_satisfies_real_degraded": false,
     "unlabeled_means_clean": false
@@ -160,8 +173,8 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "3",
-  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v3",
+  "revision": "4",
+  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v4",
   "slice_definitions": [
     {
       "allowed_positive_evidence_kinds": [
