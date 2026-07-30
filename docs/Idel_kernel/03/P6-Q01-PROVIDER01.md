@@ -309,22 +309,19 @@ rejects runtime-relevant dirty source.
 The HF03 focused provider and affected OCR regression suite passes with `134 passed, 5 skipped`.
 Ruff, focused Pyright, and focused mypy pass. The Windows junction test executes and passes on the
 review host; the ordinary symlink test is explicitly skipped there because the account lacks
-symlink-creation privilege. The committed-source authority boundary must be rerun after the HF03
-commit.
+symlink-creation privilege. After the HF03 implementation commit, the provider plus
+committed-source authority suite passes with `46 passed, 2 skipped`.
 
 # Check Outcomes
 
-`make tidy` completed without modifying any tracked package file. `make check` passed package
-formatting, Ruff, full Pyright, full mypy over 909 source files, and tool compilation. Its final
-MIG01 inventory check remains blocked by the pre-existing dirty Phase6 master-plan record, whose
-legacy-reference content hash differs from the accepted inventory; PROVIDER01 adds no `p6k` or
-`P4.5` inventory entry.
+The full repository `make check` passes formatting, Ruff, Pyright, mypy over 909 source files, and
+tool compilation. Only the existing MIG01 inventory check fails because an unrelated user-owned
+Phase6 master-plan edit changes the expected legacy-reference count from 742 to 743.
 
-A serial full core run reached approximately 78 percent under a 20-minute command limit before
-timing out. Focused failure triage produced `4 failed, 332 passed, 2 skipped, 1 deselected`: one
-pre-existing CI workflow-count guard expects five lean-install jobs while current CI contains six,
-and three MIG01 failures have the same dirty master-plan hash cause. All PROVIDER01 tests in that
-triage passed. These repository-state failures are not changed or hidden by this gate.
+`make test` completes with 8390 passed, 27 skipped, and 4 failed. Three failures are the same
+unrelated MIG01 inventory drift. One is the pre-existing repository boundary assertion that expects
+five `make install-ci` workflow entries while the current workflow contains six. No HF03 test
+fails, and PROVIDER01 adds no `p6k` or `P4.5` inventory entry.
 
 # Acceptance Matrix
 
