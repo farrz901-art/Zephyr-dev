@@ -892,6 +892,48 @@ def test_persisted_report_loader_rejects_hardlink(
         load_p6_q01_provider_baseline_report_v1(hardlink)
 
 
+def test_persisted_report_loader_rejects_directory_before_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = tmp_path / "report.json"
+    directory.mkdir()
+    open_called = False
+
+    def fail_open(*_args: object, **_kwargs: object) -> None:
+        nonlocal open_called
+        open_called = True
+        pytest.fail("non-regular path reached Path.open")
+
+    monkeypatch.setattr(Path, "open", fail_open)
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="single-link regular file"):
+        load_p6_q01_provider_baseline_report_v1(directory)
+    assert not open_called
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO behavior")
+def test_persisted_report_loader_rejects_fifo_before_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fifo = tmp_path / "report.json"
+    mkfifo = cast("Callable[[Path], None]", getattr(os, "mkfifo"))
+    mkfifo(fifo)
+    open_called = False
+
+    def fail_open(*_args: object, **_kwargs: object) -> None:
+        nonlocal open_called
+        open_called = True
+        pytest.fail("FIFO reached Path.open")
+
+    monkeypatch.setattr(Path, "open", fail_open)
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="single-link regular file"):
+        load_p6_q01_provider_baseline_report_v1(fifo)
+    assert not open_called
+
+
 def test_persisted_report_loader_rejects_file_identity_drift(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

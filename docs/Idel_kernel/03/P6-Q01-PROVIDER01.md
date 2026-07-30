@@ -255,6 +255,26 @@ rate `0.888888888889`, and numeric sequence exact-case rate `0.0`. The compariso
 Both persisted artifacts load through the HF03 bounded loaders. The differing baseline/comparison
 outcomes preserve the existing conclusion that cross-run provider stability is not proven.
 
+# HF04 Pre-Open Non-Regular File Rejection
+
+Independent HF03 source review found that the shared persisted-evidence loader obtained the
+unresolved path `lstat` before opening but deferred its regular-file check until after opening the
+path. On POSIX, opening a FIFO for reading can block while waiting for a writer; opening a device
+node may also have effects before the later opened-handle rejection.
+
+HF04 makes the unresolved-path check fail closed before `resolve()` or `open()`:
+
+- the initial `lstat` must identify a single-link regular file;
+- the initial size must fit the report or comparison byte limit;
+- only then may the loader resolve and open the path;
+- the existing pre/post `fstat`, path identity, link-component, bounded-read, duplicate-key, and
+  complete semantic/seal validation remain unchanged.
+
+Focused tests use an `open()` sentinel to prove that a directory is rejected before opening on every
+host. A real FIFO receives the same proof on POSIX hosts where `os.mkfifo` is available. The FIFO
+test is explicitly skipped on hosts without that primitive rather than substituting a weaker file
+kind.
+
 # Evidence Boundaries
 
 - CORD `train` is calibration-only.

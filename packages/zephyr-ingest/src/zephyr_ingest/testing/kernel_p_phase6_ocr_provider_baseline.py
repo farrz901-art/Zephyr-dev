@@ -279,6 +279,12 @@ def _load_bounded_regular_json_object(
         raise P6Q01ProviderBaselineValidationError(f"{label} path traverses a link")
     try:
         path_stat_before = unresolved.lstat()
+        if not stat.S_ISREG(path_stat_before.st_mode) or path_stat_before.st_nlink != 1:
+            raise P6Q01ProviderBaselineValidationError(
+                f"{label} must be a bounded single-link regular file"
+            )
+        if path_stat_before.st_size > maximum:
+            raise P6Q01ProviderBaselineValidationError(f"{label} file exceeds its byte limit")
         resolved_before = unresolved.resolve(strict=True)
         with unresolved.open("rb") as stream:
             opened_stat_before = os.fstat(stream.fileno())
