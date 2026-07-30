@@ -326,6 +326,53 @@ open seam, requires `O_NONBLOCK` and `O_NOFOLLOW`, and proves the loader rejects
 without reading it. Hosts without the required POSIX primitives skip that platform-specific test;
 the cross-platform initial directory/FIFO pre-open sentinels remain in place.
 
+# HF05 Real Current-Source Evidence
+
+The HF05 implementation commit is
+`00fe3e398c6cc758519ae42fddfad1340aa432c8`. Because the report binds the PROVIDER01
+source file directly, HF04 evidence became historical when HF05 changed the persisted-evidence
+loader. HF05 therefore generated a fresh baseline and comparison under the same accepted external
+CORD v2 and PP-OCRv5 runtime controls.
+
+The stable external evidence location, relative to the authorized benchmark runtime root, is
+`benchmarks/evidence/p6-q01-provider01-hf05`:
+
+| Artifact | File SHA-256 | Sealed payload SHA-256 |
+| --- | --- | --- |
+| `provider01-observed-v5.json` | `93b093487c85e211c3a85016916c81cf2fa6d0ff1364731edd37d5610cdafdb8` | `c7a649ee6944f326bd1fbd928fdc6471ad70503c37d0c7fcbd1bc0a9e6367788` |
+| `provider01-reproduction-comparison-v3.json` | `5669721ef4173a0b470b0f5e60f17845e2fefefda973605688bb4ba8e9d6e578` | `0934678725bfe228502c2a76c33fa8ae721ce0cbd5ab7e787422d1b898099e31` |
+
+Both artifacts load through the HF05 descriptor-level bounded loaders. Their direct PROVIDER01
+source binding is
+`c53254d12958de4bb722145a89cf2d55deb522646cd9091db6cea759a376ab99`.
+
+The baseline remains bounded development evidence:
+
+- `execution_status: observed_runtime_failed`;
+- five of six selected observations produced evaluated output and one timed out;
+- success rate `0.833333333333`;
+- CER `0.363821138211`;
+- WER `0.488095238095`;
+- numeric exact-token rate `0.911111111111`;
+- numeric sequence exact-case rate `0.0`.
+
+The independent comparison preserves the same control plane but not the same observations:
+
+- `comparison_status: controls_match_observations_drifted`;
+- `control_plane_match: true`;
+- `observation_match: false`;
+- changed top-level fields: `aggregate` and `cases`;
+- four of six observations produced evaluated output and two timed out;
+- success rate `0.666666666667`;
+- CER `0.369620253165`;
+- WER `0.587301587302`;
+- numeric exact-token rate `0.833333333333`;
+- numeric sequence exact-case rate `0.0`.
+
+This evidence closes only the HF05 descriptor-open boundary. It again proves that provider execution
+completeness, cross-run stability, numeric sequence accuracy, and provider quality acceptance remain
+blocked.
+
 # Evidence Boundaries
 
 - CORD `train` is calibration-only.
@@ -392,6 +439,16 @@ Four committed-source authority tests pass, including clean-source release decis
 of dirty or stale runtime source. Ruff, format, focused Pyright, focused mypy, and targeted
 pre-commit hooks pass.
 
+The HF05 provider suite passes with `38 passed, 4 skipped`. The added descriptor-opener test proves
+that every safety flag available on the host is applied. The regular-to-FIFO replacement test is
+source-defined and explicitly skipped on Windows because the required POSIX FIFO/open flags are not
+available; it must execute on a compatible POSIX CI host before a cross-platform runtime claim.
+Corpus/adapter regressions pass with `44 passed, 2 skipped`; P5 and UNS provider/PaddleOCR
+regressions pass with `124 passed, 1 skipped`. Four committed-source authority tests pass. The
+separately enabled current-source real provider proof passes with `1 passed` in 26 minutes 16
+seconds and emits the HF05 baseline and comparison above. Ruff, format, focused Pyright, focused
+mypy, targeted `git diff --check`, and targeted pre-commit hooks pass.
+
 # Check Outcomes
 
 The full repository `make check` passes formatting, Ruff, Pyright, mypy over 909 source files, and
@@ -410,6 +467,14 @@ are that MIG01 drift, one is the existing six-versus-five CI install-target asse
 unrelated MinerU worker-launch timing assertion under the full xdist load. The MinerU test passes
 when rerun in isolation with `1 passed`. No HF04 provider, loader, corpus, adapter, authority, P5
 provider, or UNS PaddleOCR test fails.
+
+For HF05, `make check` passes formatting over 908 files, Ruff, Pyright, mypy over 909 source files,
+and tool compilation before the same user-owned master-plan edit causes the MIG01 `742` to `743`
+inventory failure. `make test` completes with `8392 passed, 29 skipped, 4 failed`: three failures
+are that MIG01 drift and one is the existing six-versus-five CI install-target assertion. No HF05
+provider, loader, corpus, adapter, authority, P5 provider, or UNS PaddleOCR test fails. GitHub's
+commit-status and pull-request workflow-run interfaces expose no status for the HF05 implementation
+commit at record time, so POSIX CI execution is not claimed.
 
 # Acceptance Matrix
 
@@ -433,6 +498,8 @@ provider, or UNS PaddleOCR test fails.
 | parent junction path rejected before report decode | PASS |
 | non-regular path rejected before open | PASS |
 | real FIFO rejected before open on POSIX | PASS_HOST_GATED |
+| descriptor opener applies all host-available safety flags | PASS |
+| regular-to-FIFO replacement cannot block before rejection | SOURCE_DEFINED_POSIX_CI_PENDING |
 | bounded report and comparison disk loaders | PASS |
 | hardlink and file-identity drift rejected | PASS |
 | oversized persisted JSON rejected before decode | PASS |
@@ -468,7 +535,8 @@ provider, or UNS PaddleOCR test fails.
 # Next Boundary
 
 Independent HF05 source review must verify descriptor flags, regular-to-FIFO replacement behavior,
-opened-handle identity and bounded-read defenses, and fresh current-source evidence. After review,
-P6-Q01 still requires targeted provider runtime/performance repair that produces cross-run stable
-outputs, complete mandatory slice authority, threshold definition on development roles, and a
-separately authorized sealed holdout evaluation before provider promotion can be considered.
+opened-handle identity and bounded-read defenses, fresh current-source evidence, and execution of
+the POSIX race test on a compatible CI host. After review, P6-Q01 still requires targeted provider
+runtime/performance repair that produces cross-run stable outputs, complete mandatory slice
+authority, threshold definition on development roles, and a separately authorized sealed holdout
+evaluation before provider promotion can be considered.
