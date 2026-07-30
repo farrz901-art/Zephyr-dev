@@ -305,6 +305,27 @@ observations differ:
 This evidence closes only the HF04 persisted-file boundary. It further confirms that provider
 execution completeness and cross-run stability remain blocked.
 
+# HF05 Descriptor-Level Open Race Boundary
+
+Independent HF04 source review confirmed the pre-existing directory/FIFO rejection but found a
+remaining race between initial `lstat` and path-based `open()`. A regular file could be replaced
+with a FIFO after the check, causing a blocking open before the opened-handle `fstat` could reject
+the replacement.
+
+HF05 replaces `Path.open()` with a descriptor opener that adds every applicable host safety flag:
+
+- POSIX opens add `O_NONBLOCK`, `O_NOFOLLOW`, `O_NOCTTY`, and `O_CLOEXEC`;
+- Windows opens retain binary and non-inheritable descriptor behavior;
+- opened-handle regular-file, single-link, size, pre/post identity, and bounded-read checks remain
+  mandatory;
+- a replacement FIFO therefore opens without waiting for a writer and is rejected by the immediate
+  `fstat` before any read.
+
+The focused race test starts with a regular file, replaces it with a real FIFO inside the descriptor
+open seam, requires `O_NONBLOCK` and `O_NOFOLLOW`, and proves the loader rejects the replacement
+without reading it. Hosts without the required POSIX primitives skip that platform-specific test;
+the cross-platform initial directory/FIFO pre-open sentinels remain in place.
+
 # Evidence Boundaries
 
 - CORD `train` is calibration-only.
@@ -446,9 +467,8 @@ provider, or UNS PaddleOCR test fails.
 
 # Next Boundary
 
-Independent HF04 source review must verify that initial path type, link count, and size checks happen
-before `resolve()` or `open()`, while opened-handle identity and bounded-read defenses remain intact.
-It must also verify the directory/FIFO sentinel tests and fresh HF04 current-source evidence. After
-review, P6-Q01 still requires targeted provider runtime/performance repair that produces cross-run
-stable outputs, complete mandatory slice authority, threshold definition on development roles, and
-a separately authorized sealed holdout evaluation before provider promotion can be considered.
+Independent HF05 source review must verify descriptor flags, regular-to-FIFO replacement behavior,
+opened-handle identity and bounded-read defenses, and fresh current-source evidence. After review,
+P6-Q01 still requires targeted provider runtime/performance repair that produces cross-run stable
+outputs, complete mandatory slice authority, threshold definition on development roles, and a
+separately authorized sealed holdout evaluation before provider promotion can be considered.

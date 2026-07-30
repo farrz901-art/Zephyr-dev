@@ -263,6 +263,21 @@ def _same_path_file_identity(opened: os.stat_result, observed: os.stat_result) -
     )
 
 
+def _bounded_evidence_file_opener(path: str, flags: int) -> int:
+    for flag_name in (
+        "O_BINARY",
+        "O_CLOEXEC",
+        "O_NOINHERIT",
+        "O_NOCTTY",
+        "O_NOFOLLOW",
+        "O_NONBLOCK",
+    ):
+        flag = getattr(os, flag_name, None)
+        if type(flag) is int:
+            flags |= flag
+    return os.open(path, flags)
+
+
 def _load_bounded_regular_json_object(
     path: Path,
     *,
@@ -286,7 +301,7 @@ def _load_bounded_regular_json_object(
         if path_stat_before.st_size > maximum:
             raise P6Q01ProviderBaselineValidationError(f"{label} file exceeds its byte limit")
         resolved_before = unresolved.resolve(strict=True)
-        with unresolved.open("rb") as stream:
+        with open(unresolved, "rb", opener=_bounded_evidence_file_opener) as stream:
             opened_stat_before = os.fstat(stream.fileno())
             if not stat.S_ISREG(opened_stat_before.st_mode) or opened_stat_before.st_nlink != 1:
                 raise P6Q01ProviderBaselineValidationError(

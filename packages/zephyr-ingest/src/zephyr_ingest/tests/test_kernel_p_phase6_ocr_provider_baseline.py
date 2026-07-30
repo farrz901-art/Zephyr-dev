@@ -892,6 +892,37 @@ def test_persisted_report_loader_rejects_hardlink(
         load_p6_q01_provider_baseline_report_v1(hardlink)
 
 
+def test_bounded_evidence_opener_adds_available_host_safety_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed_flags = 0
+
+    def capture_open(path: str, flags: int) -> int:
+        nonlocal observed_flags
+        assert path == "report.json"
+        observed_flags = flags
+        return 101
+
+    monkeypatch.setattr(provider_module.os, "open", capture_open)
+
+    opener = cast(
+        "Callable[[str, int], int]",
+        getattr(provider_module, "_bounded_evidence_file_opener"),
+    )
+    assert opener("report.json", os.O_RDONLY) == 101
+    for flag_name in (
+        "O_BINARY",
+        "O_CLOEXEC",
+        "O_NOINHERIT",
+        "O_NOCTTY",
+        "O_NOFOLLOW",
+        "O_NONBLOCK",
+    ):
+        flag = getattr(os, flag_name, None)
+        if type(flag) is int:
+            assert observed_flags & flag == flag
+
+
 def test_persisted_report_loader_rejects_directory_before_open(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -900,12 +931,12 @@ def test_persisted_report_loader_rejects_directory_before_open(
     directory.mkdir()
     open_called = False
 
-    def fail_open(*_args: object, **_kwargs: object) -> None:
+    def fail_open(_path: str, _flags: int) -> int:
         nonlocal open_called
         open_called = True
-        pytest.fail("non-regular path reached Path.open")
+        pytest.fail("non-regular path reached os.open")
 
-    monkeypatch.setattr(Path, "open", fail_open)
+    monkeypatch.setattr(provider_module.os, "open", fail_open)
 
     with pytest.raises(P6Q01ProviderBaselineValidationError, match="single-link regular file"):
         load_p6_q01_provider_baseline_report_v1(directory)
@@ -922,16 +953,51 @@ def test_persisted_report_loader_rejects_fifo_before_open(
     mkfifo(fifo)
     open_called = False
 
-    def fail_open(*_args: object, **_kwargs: object) -> None:
+    def fail_open(_path: str, _flags: int) -> int:
         nonlocal open_called
         open_called = True
-        pytest.fail("FIFO reached Path.open")
+        pytest.fail("FIFO reached os.open")
 
-    monkeypatch.setattr(Path, "open", fail_open)
+    monkeypatch.setattr(provider_module.os, "open", fail_open)
 
     with pytest.raises(P6Q01ProviderBaselineValidationError, match="single-link regular file"):
         load_p6_q01_provider_baseline_report_v1(fifo)
     assert not open_called
+
+
+@pytest.mark.skipif(
+    not all(hasattr(os, name) for name in ("mkfifo", "O_NONBLOCK", "O_NOFOLLOW")),
+    reason="POSIX nonblocking no-follow FIFO behavior",
+)
+def test_persisted_report_loader_rejects_fifo_replacement_without_blocking(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    persisted = tmp_path / "report.json"
+    persisted.write_text("{}\n", encoding="utf-8")
+    absolute = persisted.absolute()
+    mkfifo = cast("Callable[[Path], None]", getattr(os, "mkfifo"))
+    real_os_open = os.open
+    observed_flags = 0
+    swapped = False
+
+    def swap_before_descriptor_open(path: str, flags: int) -> int:
+        nonlocal observed_flags, swapped
+        assert Path(path) == absolute
+        observed_flags = flags
+        persisted.unlink()
+        mkfifo(persisted)
+        swapped = True
+        assert flags & cast("int", getattr(os, "O_NONBLOCK"))
+        assert flags & cast("int", getattr(os, "O_NOFOLLOW"))
+        return real_os_open(path, flags)
+
+    monkeypatch.setattr(provider_module.os, "open", swap_before_descriptor_open)
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="single-link regular file"):
+        load_p6_q01_provider_baseline_report_v1(persisted)
+    assert swapped
+    assert observed_flags != 0
 
 
 def test_persisted_report_loader_rejects_file_identity_drift(
