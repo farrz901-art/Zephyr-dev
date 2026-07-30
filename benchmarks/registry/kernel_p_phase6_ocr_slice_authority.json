@@ -38,7 +38,7 @@
     ],
     "selection_and_label_manifest_hashes_required": true
   },
-  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF01",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF02",
   "label_policy": {
     "development_ground_truth_derived_labels_allowed": true,
     "ground_truth_text_persisted_in_public_manifest": false,
@@ -101,6 +101,37 @@
       "secret",
       "token"
     ],
+    "private_evidence_record_required_fields": [
+      "schema_version",
+      "authority_gate_id",
+      "case_id",
+      "dataset_id",
+      "revision_or_release",
+      "evaluation_role",
+      "source_split",
+      "source_case_ref",
+      "input_sha256",
+      "ground_truth_sha256",
+      "slice_id",
+      "evidence_kind",
+      "classifier_policy_id",
+      "evidence_source_kind",
+      "evidence_source_sha256"
+    ],
+    "role_count_manifest_required_fields": [
+      "schema_version",
+      "authority_gate_id",
+      "slice_authority_registry_sha256",
+      "corpus_authority_registry_sha256",
+      "slice_policy_sha256",
+      "selection_manifest_sha256",
+      "label_manifest_sha256",
+      "dataset_id",
+      "evaluation_role",
+      "counts",
+      "count_set_sha256",
+      "role_count_manifest_sha256"
+    ],
     "role_count_required_fields": [
       "slice_id",
       "dataset_id",
@@ -114,6 +145,9 @@
     ],
     "sealed_holdout_ground_truth_access_allowed": false,
     "slice_labels_frozen_before_provider_evaluation": true,
+    "supported_evidence_source_kinds": [
+      "corpus_file_manifest"
+    ],
     "synthetic_degraded_satisfies_real_degraded": false,
     "unlabeled_means_clean": false
   },
@@ -126,8 +160,8 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "2",
-  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v2",
+  "revision": "3",
+  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v3",
   "slice_definitions": [
     {
       "allowed_positive_evidence_kinds": [
@@ -208,7 +242,7 @@
       "axis": "language",
       "classifier_policy_id": "chinese_v1_pending_data_gate",
       "coverage_status": "blocked_pending_authority_data",
-      "definition": "Chinese-script input classified from ground-truth script statistics or independent language annotation under a frozen policy",
+      "definition": "predominantly Chinese single-language input that does not satisfy mixed-language criteria, classified from ground-truth script statistics or independent language annotation under a frozen policy",
       "forbidden_evidence_kinds": [
         "provider_output",
         "provider_language_detection",
@@ -225,7 +259,7 @@
       "axis": "language",
       "classifier_policy_id": "english_v1_pending_data_gate",
       "coverage_status": "blocked_pending_authority_data",
-      "definition": "English-language input classified from ground-truth script statistics or independent language annotation under a frozen policy",
+      "definition": "predominantly English single-language input that does not satisfy mixed-language criteria, classified from ground-truth script statistics or independent language annotation under a frozen policy",
       "forbidden_evidence_kinds": [
         "provider_output",
         "provider_language_detection",

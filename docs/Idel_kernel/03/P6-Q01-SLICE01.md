@@ -1,10 +1,10 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF01
+goal_id: Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF02
 phase: Kernel-P-Phase6
 name: OCR Mandatory Slice Authority Contract
 mode: Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 16c3d6022ebfb92c337846a8716b9d3e97caaccf
+baseline_sha: f5536b8f837f0d2c22e441336e17024955935407
 accepted_sha: pending_review
 record_only: false
 ---
@@ -49,18 +49,32 @@ registry. It is byte-bound to the accepted OCR corpus authority registry and rec
 - fail-closed aggregate, missing-slice, holdout, synthetic-degradation, and inferred-clean rules.
 
 `zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority` provides a strict typed loader,
-closed-policy validator, slice-assignment validator, and authority-bound label-manifest
-builder/validator. The label manifest revalidates the accepted selection manifest and binds the
-slice registry bytes, corpus authority bytes, frozen slice policy, selection seal, selection case
-set, labeled case set, and canonical label-manifest seal. Per-case evidence must use the exact
-authorized evidence kind and classifier policy for its dataset and slice.
+closed-policy validator, canonical slice-assignment validator, authority-bound label-manifest
+builder/validator, private evidence resolver, and role-count manifest builder/validator. The label
+manifest revalidates the accepted selection manifest and binds the slice registry bytes, corpus
+authority bytes, frozen slice policy, selection seal, selection case set, labeled case set, and
+canonical label-manifest seal.
+
+Every public `evidence_ref_sha256` is derived from an exact private evidence record rather than
+accepted from an opaque caller assertion. The private record binds case, dataset, revision, role,
+split, source ref, input hash, ground-truth hash, slice, evidence kind, classifier policy, evidence
+source kind, and evidence source hash. Private records are supplied to validation but are not
+persisted in the public label manifest. The only implemented resolver is
+`corpus_file_manifest` for the corpus-native CORD receipt label; independent annotation and future
+classifier evidence remain fail-closed until separately implemented.
+
+The role-count manifest is derived only after label-manifest revalidation. It emits canonical rows
+for all eight mandatory slices, binds the same authority/policy/selection/label seals, and reports
+zero for currently uncovered slices instead of omitting them.
 
 The implementation rejects unknown or duplicate keys, invalid JSON containers, malformed
 identifiers and hashes, links, non-regular or multi-link files, oversized registries, path-identity
 drift, corpus-registry binding drift, taxonomy reorder, definition drift, evidence-policy drift,
 coverage elevation, label-policy relaxation, manifest-field drift, nonclaim removal, direct
 registry-construction bypass, stale selection manifests, provider-derived evidence, blocked slice
-elevation, contradictory same-axis labels, and forged authority or content seals.
+elevation, contradictory same-axis labels, unresolved or all-zero evidence refs, missing,
+duplicate, or unreferenced private evidence, unauthorized evidence resolvers, forged role counts,
+and forged authority or content seals.
 
 # Taxonomy And Overlap
 
@@ -78,11 +92,12 @@ The slices are multi-dimensional labels, not one globally mutually exclusive cla
 | `mixed_language` | language | blocked pending authority data |
 
 Cross-axis combinations are allowed, but `clean` and `degraded` are mutually exclusive.
-`chinese`, `english`, and `mixed_language` are also mutually exclusive authority labels:
-`mixed_language` is the explicit multi-language class rather than an alias for assigning both
-single-language labels. Future dataset gates must still freeze the quantitative classifier
-thresholds before provider evaluation. Absence of a `degraded` label is not evidence for `clean`.
-Synthetic-only degradation cannot satisfy real degraded authority.
+`chinese`, `english`, and `mixed_language` are also mutually exclusive authority labels.
+`chinese` and `english` now explicitly mean predominantly single-language inputs that do not
+satisfy mixed-language criteria; `mixed_language` is the explicit multiple-language/script class.
+Future dataset gates must still freeze the quantitative classifier thresholds before provider
+evaluation. Absence of a `degraded` label is not evidence for `clean`. Synthetic-only degradation
+cannot satisfy real degraded authority.
 
 # Label And Holdout Policy
 
@@ -116,12 +131,16 @@ Focused tests prove:
 - sealed holdout and hash-only public evidence policy;
 - role-count evidence field requirements;
 - authority-bound label-manifest construction and strict round-trip validation;
+- private evidence identity/source resolution and derived public evidence refs;
+- all-zero, missing, duplicate, unreferenced, and unauthorized-resolver evidence rejection;
 - exact selection case, source, input hash, ground-truth hash, and slice assignment binding;
+- canonical order normalization independent of selection input order;
 - label-manifest case bounds aligned with the corpus selection contract beyond registry item limits;
 - same-axis conflict rejection with valid cross-axis multi-label behavior;
 - provider evidence, wrong classifier, blocked slice, and stale selection rejection;
 - slice-registry, corpus-registry, policy, selection, case-set, and manifest seal tamper rejection;
 - nested unknown-field and direct registry-construction bypass rejection;
+- eight-slice role-count derivation, zero-count visibility, seal binding, and tamper rejection;
 - coverage elevation, aggregate masking, and missing-slice relaxation rejection;
 - definition, evidence, taxonomy, nonclaim, and unknown-key drift rejection;
 - duplicate-key, multi-link, and oversized registry rejection.
@@ -131,8 +150,8 @@ Focused tests prove:
 The maximum claim after independent review is:
 
 ```yaml
-P6_Q01_SLICE01_CONTRACT01_HF01:
-  status: mandatory_slice_taxonomy_and_authority_bound_label_manifest_contract_source_defined_and_focused_test_proven
+P6_Q01_SLICE01_CONTRACT01_HF02:
+  status: mandatory_slice_taxonomy_private_evidence_resolution_and_role_count_contract_source_defined_and_focused_test_proven
   authorized_slice_authority:
     - receipt
   blocked_pending_authority_data:
@@ -160,9 +179,10 @@ P6_Q01_SLICE01_CONTRACT01_HF01:
 
 # Next Boundary
 
-Independent source review must verify that the taxonomy and executable label-manifest path are
-non-circular, provider-independent, fail-closed, corpus-bound, holdout-safe, resistant to coverage
-elevation, and unable to accept stale or contradictory labels.
+Independent source review must verify that the taxonomy, private evidence resolver, executable
+label-manifest path, and role-count derivation are non-circular, provider-independent, fail-closed,
+corpus-bound, holdout-safe, resistant to coverage elevation, and unable to accept stale,
+contradictory, unresolved, or fabricated evidence.
 
 After review, a separate slice-data scan and legal/acquisition sequence must identify
 release-authority corpora for the seven missing slices. Dataset-specific adapter gates must then

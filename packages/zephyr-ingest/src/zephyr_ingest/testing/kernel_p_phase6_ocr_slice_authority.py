@@ -28,10 +28,16 @@ OcrSliceCoverageStatus = Literal[
     "blocked_pending_authority_data",
 ]
 
-P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF01"
-P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v2"
+P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF02"
+P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v3"
 P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION: Final[str] = (
     "kernel_p_phase6_ocr_slice_label_manifest_v1"
+)
+P6_Q01_SLICE01_EVIDENCE_RECORD_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_ocr_slice_private_evidence_v1"
+)
+P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION: Final[str] = (
+    "kernel_p_phase6_ocr_slice_role_count_manifest_v1"
 )
 P6_Q01_SLICE01_AUTHORITY_STATUS: Final[str] = "contract_defined_coverage_incomplete"
 P6_Q01_SLICE01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
@@ -107,6 +113,23 @@ _LABEL_EVIDENCE_FIELDS: Final[tuple[str, ...]] = (
     "evidence_ref_sha256",
     "classifier_policy_id",
 )
+_PRIVATE_EVIDENCE_RECORD_FIELDS: Final[tuple[str, ...]] = (
+    "schema_version",
+    "authority_gate_id",
+    "case_id",
+    "dataset_id",
+    "revision_or_release",
+    "evaluation_role",
+    "source_split",
+    "source_case_ref",
+    "input_sha256",
+    "ground_truth_sha256",
+    "slice_id",
+    "evidence_kind",
+    "classifier_policy_id",
+    "evidence_source_kind",
+    "evidence_source_sha256",
+)
 _ROLE_COUNT_FIELDS: Final[tuple[str, ...]] = (
     "slice_id",
     "dataset_id",
@@ -117,6 +140,20 @@ _ROLE_COUNT_FIELDS: Final[tuple[str, ...]] = (
     "slice_policy_sha256",
     "selection_manifest_sha256",
     "label_manifest_sha256",
+)
+_ROLE_COUNT_MANIFEST_FIELDS: Final[tuple[str, ...]] = (
+    "schema_version",
+    "authority_gate_id",
+    "slice_authority_registry_sha256",
+    "corpus_authority_registry_sha256",
+    "slice_policy_sha256",
+    "selection_manifest_sha256",
+    "label_manifest_sha256",
+    "dataset_id",
+    "evaluation_role",
+    "counts",
+    "count_set_sha256",
+    "role_count_manifest_sha256",
 )
 _MUTUALLY_EXCLUSIVE_SLICE_SETS: Final[tuple[tuple[str, ...], ...]] = (
     ("clean", "degraded"),
@@ -363,7 +400,10 @@ class OcrSliceLabelPolicyV1:
     label_manifest_required_fields: tuple[str, ...]
     label_case_required_fields: tuple[str, ...]
     label_evidence_required_fields: tuple[str, ...]
+    private_evidence_record_required_fields: tuple[str, ...]
     role_count_required_fields: tuple[str, ...]
+    role_count_manifest_required_fields: tuple[str, ...]
+    supported_evidence_source_kinds: tuple[str, ...]
     mutually_exclusive_slice_sets: tuple[tuple[str, ...], ...]
     public_manifest_forbidden_fields: tuple[str, ...]
 
@@ -438,6 +478,60 @@ class OcrSliceLabelEvidenceV1:
         _expect_identifier(
             self.classifier_policy_id,
             label="slice_label.classifier_policy_id",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OcrSlicePrivateEvidenceRecordV1:
+    case_id: str
+    dataset_id: str
+    revision_or_release: str
+    evaluation_role: str
+    source_split: str
+    source_case_ref: str
+    input_sha256: str
+    ground_truth_sha256: str
+    slice_id: str
+    evidence_kind: str
+    classifier_policy_id: str
+    evidence_source_kind: str
+    evidence_source_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self) is not OcrSlicePrivateEvidenceRecordV1:
+            raise OcrSliceAuthorityValidationError(
+                "private evidence must be an exact OcrSlicePrivateEvidenceRecordV1"
+            )
+        _expect_identifier(self.case_id, label="private_evidence.case_id")
+        _expect_identifier(self.dataset_id, label="private_evidence.dataset_id")
+        _expect_string(
+            self.revision_or_release,
+            label="private_evidence.revision_or_release",
+        )
+        if self.evaluation_role not in _REQUIRED_ROLES:
+            raise OcrSliceAuthorityValidationError(
+                "private_evidence.evaluation_role is unsupported"
+            )
+        _expect_identifier(self.source_split, label="private_evidence.source_split")
+        _expect_string(self.source_case_ref, label="private_evidence.source_case_ref")
+        _expect_sha256(self.input_sha256, label="private_evidence.input_sha256")
+        _expect_sha256(
+            self.ground_truth_sha256,
+            label="private_evidence.ground_truth_sha256",
+        )
+        _expect_identifier(self.slice_id, label="private_evidence.slice_id")
+        _expect_identifier(self.evidence_kind, label="private_evidence.evidence_kind")
+        _expect_identifier(
+            self.classifier_policy_id,
+            label="private_evidence.classifier_policy_id",
+        )
+        _expect_identifier(
+            self.evidence_source_kind,
+            label="private_evidence.evidence_source_kind",
+        )
+        _expect_sha256(
+            self.evidence_source_sha256,
+            label="private_evidence.evidence_source_sha256",
         )
 
 
@@ -556,12 +650,15 @@ def _parse_label_policy(value: object) -> OcrSliceLabelPolicyV1:
                 "label_manifest_required_fields",
                 "multi_label",
                 "mutually_exclusive_slice_sets",
+                "private_evidence_record_required_fields",
                 "provider_failure_may_influence_labels",
                 "provider_output_may_influence_labels",
                 "public_manifest_forbidden_fields",
+                "role_count_manifest_required_fields",
                 "role_count_required_fields",
                 "sealed_holdout_ground_truth_access_allowed",
                 "slice_labels_frozen_before_provider_evaluation",
+                "supported_evidence_source_kinds",
                 "synthetic_degraded_satisfies_real_degraded",
                 "unlabeled_means_clean",
             }
@@ -617,9 +714,21 @@ def _parse_label_policy(value: object) -> OcrSliceLabelPolicyV1:
             payload["label_evidence_required_fields"],
             label="label_policy.label_evidence_required_fields",
         ),
+        private_evidence_record_required_fields=_expect_string_tuple(
+            payload["private_evidence_record_required_fields"],
+            label="label_policy.private_evidence_record_required_fields",
+        ),
         role_count_required_fields=_expect_string_tuple(
             payload["role_count_required_fields"],
             label="label_policy.role_count_required_fields",
+        ),
+        role_count_manifest_required_fields=_expect_string_tuple(
+            payload["role_count_manifest_required_fields"],
+            label="label_policy.role_count_manifest_required_fields",
+        ),
+        supported_evidence_source_kinds=_expect_string_tuple(
+            payload["supported_evidence_source_kinds"],
+            label="label_policy.supported_evidence_source_kinds",
         ),
         mutually_exclusive_slice_sets=_expect_string_tuple_groups(
             payload["mutually_exclusive_slice_sets"],
@@ -789,12 +898,14 @@ def _expected_slice_definitions() -> Mapping[str, str]:
             "document annotation"
         ),
         "chinese": (
-            "Chinese-script input classified from ground-truth script statistics or independent "
-            "language annotation under a frozen policy"
+            "predominantly Chinese single-language input that does not satisfy mixed-language "
+            "criteria, classified from ground-truth script statistics or independent language "
+            "annotation under a frozen policy"
         ),
         "english": (
-            "English-language input classified from ground-truth script statistics or independent "
-            "language annotation under a frozen policy"
+            "predominantly English single-language input that does not satisfy mixed-language "
+            "criteria, classified from ground-truth script statistics or independent language "
+            "annotation under a frozen policy"
         ),
         "numeric_dense": (
             "numeric-dense input classified from reference-side numeric statistics or independent "
@@ -811,7 +922,7 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
         or registry.gate_id != P6_Q01_SLICE01_GATE_ID
-        or registry.revision != "2"
+        or registry.revision != "3"
     ):
         raise OcrSliceAuthorityValidationError("OCR slice authority identity drifted")
     if registry.authority_status != P6_Q01_SLICE01_AUTHORITY_STATUS:
@@ -885,7 +996,10 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
         label_policy.label_manifest_required_fields != _LABEL_MANIFEST_FIELDS
         or label_policy.label_case_required_fields != _LABEL_CASE_FIELDS
         or label_policy.label_evidence_required_fields != _LABEL_EVIDENCE_FIELDS
+        or label_policy.private_evidence_record_required_fields != _PRIVATE_EVIDENCE_RECORD_FIELDS
         or label_policy.role_count_required_fields != _ROLE_COUNT_FIELDS
+        or label_policy.role_count_manifest_required_fields != _ROLE_COUNT_MANIFEST_FIELDS
+        or label_policy.supported_evidence_source_kinds != ("corpus_file_manifest",)
         or label_policy.mutually_exclusive_slice_sets != _MUTUALLY_EXCLUSIVE_SLICE_SETS
         or label_policy.public_manifest_forbidden_fields != _PUBLIC_FORBIDDEN_FIELDS
     ):
@@ -988,7 +1102,7 @@ def validate_ocr_slice_assignment_v1(slice_ids: tuple[str, ...]) -> tuple[str, .
             raise OcrSliceAuthorityValidationError(
                 f"slice assignment contains mutually exclusive labels: {sorted(conflicts)}"
             )
-    return slice_ids
+    return tuple(slice_id for slice_id in _REQUIRED_SLICES if slice_id in assignment)
 
 
 def _snapshot_labeled_cases_v1(
@@ -1035,6 +1149,40 @@ def _snapshot_labeled_cases_v1(
     return tuple(snapshot)
 
 
+def _snapshot_private_evidence_v1(
+    values: Sequence[OcrSlicePrivateEvidenceRecordV1],
+) -> tuple[OcrSlicePrivateEvidenceRecordV1, ...]:
+    snapshot: list[OcrSlicePrivateEvidenceRecordV1] = []
+    for item in values:
+        if len(snapshot) >= _MAX_CASES * len(_REQUIRED_SLICES):
+            raise OcrSliceAuthorityValidationError("private evidence inventory is oversized")
+        if type(item) is not OcrSlicePrivateEvidenceRecordV1:
+            raise OcrSliceAuthorityValidationError(
+                "private evidence inventory must contain exact "
+                "OcrSlicePrivateEvidenceRecordV1 values"
+            )
+        snapshot.append(
+            OcrSlicePrivateEvidenceRecordV1(
+                case_id=item.case_id,
+                dataset_id=item.dataset_id,
+                revision_or_release=item.revision_or_release,
+                evaluation_role=item.evaluation_role,
+                source_split=item.source_split,
+                source_case_ref=item.source_case_ref,
+                input_sha256=item.input_sha256,
+                ground_truth_sha256=item.ground_truth_sha256,
+                slice_id=item.slice_id,
+                evidence_kind=item.evidence_kind,
+                classifier_policy_id=item.classifier_policy_id,
+                evidence_source_kind=item.evidence_source_kind,
+                evidence_source_sha256=item.evidence_source_sha256,
+            )
+        )
+    if not snapshot:
+        raise OcrSliceAuthorityValidationError("private evidence inventory cannot be empty")
+    return tuple(snapshot)
+
+
 def _slice_policy_payload_v1(registry_payload: Mapping[str, object]) -> dict[str, object]:
     return {
         "coverage_contract": registry_payload["coverage_contract"],
@@ -1068,6 +1216,43 @@ def _slice_label_payload_v1(label: OcrSliceLabelEvidenceV1) -> dict[str, object]
     }
 
 
+def _private_evidence_record_payload_v1(
+    record: OcrSlicePrivateEvidenceRecordV1,
+) -> dict[str, object]:
+    return {
+        "authority_gate_id": P6_Q01_SLICE01_GATE_ID,
+        "case_id": record.case_id,
+        "classifier_policy_id": record.classifier_policy_id,
+        "dataset_id": record.dataset_id,
+        "evaluation_role": record.evaluation_role,
+        "evidence_kind": record.evidence_kind,
+        "evidence_source_kind": record.evidence_source_kind,
+        "evidence_source_sha256": record.evidence_source_sha256,
+        "ground_truth_sha256": record.ground_truth_sha256,
+        "input_sha256": record.input_sha256,
+        "revision_or_release": record.revision_or_release,
+        "schema_version": P6_Q01_SLICE01_EVIDENCE_RECORD_SCHEMA_VERSION,
+        "slice_id": record.slice_id,
+        "source_case_ref": record.source_case_ref,
+        "source_split": record.source_split,
+    }
+
+
+def build_ocr_slice_label_evidence_v1(
+    record: OcrSlicePrivateEvidenceRecordV1,
+) -> OcrSliceLabelEvidenceV1:
+    if type(record) is not OcrSlicePrivateEvidenceRecordV1:
+        raise OcrSliceAuthorityValidationError(
+            "label evidence requires an exact private evidence record"
+        )
+    return OcrSliceLabelEvidenceV1(
+        slice_id=record.slice_id,
+        evidence_kind=record.evidence_kind,
+        evidence_ref_sha256=_canonical_json_sha256(_private_evidence_record_payload_v1(record)),
+        classifier_policy_id=record.classifier_policy_id,
+    )
+
+
 def _labeled_case_payload_v1(case: OcrSliceLabeledCaseV1) -> dict[str, object]:
     return {
         "case_id": case.case_id,
@@ -1082,7 +1267,12 @@ def _validate_labeled_case_against_selection(
     case: OcrSliceLabeledCaseV1,
     *,
     selected_case: Mapping[str, object],
+    selection_manifest: Mapping[str, object],
     registry: OcrSliceAuthorityRegistryV1,
+    evidence_by_key: Mapping[
+        tuple[str, str],
+        OcrSlicePrivateEvidenceRecordV1,
+    ],
 ) -> None:
     expected_identity = (
         selected_case["case_id"],
@@ -1109,15 +1299,19 @@ def _validate_labeled_case_against_selection(
             f"labeled case {case.case_id} does not match the sealed selection case"
         )
     label_ids = tuple(label.slice_id for label in case.slice_labels)
-    validate_ocr_slice_assignment_v1(label_ids)
+    canonical_label_ids = validate_ocr_slice_assignment_v1(label_ids)
+    if label_ids != canonical_label_ids:
+        raise OcrSliceAuthorityValidationError(
+            f"labeled case {case.case_id} slice labels are not in canonical order"
+        )
     selected_slice_ids = tuple(
         _expect_identifier(item, label=f"selected_case.slice_ids[{index}]")
         for index, item in enumerate(
             _expect_list(selected_case["slice_ids"], label="selected_case.slice_ids")
         )
     )
-    expected_order = tuple(slice_id for slice_id in _REQUIRED_SLICES if slice_id in label_ids)
-    if label_ids != expected_order or label_ids != selected_slice_ids:
+    canonical_selected_slice_ids = validate_ocr_slice_assignment_v1(selected_slice_ids)
+    if canonical_label_ids != canonical_selected_slice_ids:
         raise OcrSliceAuthorityValidationError(
             f"labeled case {case.case_id} does not preserve the sealed slice assignment"
         )
@@ -1141,12 +1335,64 @@ def _validate_labeled_case_against_selection(
             raise OcrSliceAuthorityValidationError(
                 f"slice {label.slice_id} classifier policy drifted"
             )
+        evidence_key = (case.case_id, label.slice_id)
+        try:
+            private_evidence = evidence_by_key[evidence_key]
+        except KeyError as exc:
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} has no private evidence record"
+            ) from exc
+        evidence_identity = (
+            private_evidence.case_id,
+            private_evidence.dataset_id,
+            private_evidence.revision_or_release,
+            private_evidence.evaluation_role,
+            private_evidence.source_split,
+            private_evidence.source_case_ref,
+            private_evidence.input_sha256,
+            private_evidence.ground_truth_sha256,
+            private_evidence.slice_id,
+            private_evidence.evidence_kind,
+            private_evidence.classifier_policy_id,
+        )
+        expected_evidence_identity = (
+            case.case_id,
+            case.dataset_id,
+            case.revision_or_release,
+            case.evaluation_role,
+            case.source_split,
+            case.source_case_ref,
+            case.input_sha256,
+            case.ground_truth_sha256,
+            label.slice_id,
+            label.evidence_kind,
+            label.classifier_policy_id,
+        )
+        if evidence_identity != expected_evidence_identity:
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} private evidence identity drifted"
+            )
+        if (
+            private_evidence.evidence_source_kind != "corpus_file_manifest"
+            or private_evidence.evidence_source_sha256
+            != selection_manifest["corpus_file_manifest_sha256"]
+            or private_evidence.evidence_kind != "corpus_native_domain_label"
+        ):
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} private evidence resolver is not authorized"
+            )
+        expected_label = build_ocr_slice_label_evidence_v1(private_evidence)
+        if label != expected_label:
+            raise OcrSliceAuthorityValidationError(
+                f"slice {label.slice_id} evidence reference does not resolve"
+            )
 
 
 def build_ocr_slice_label_manifest_v1(
     cases: Sequence[OcrSliceLabeledCaseV1],
     *,
     selection_manifest_payload: object,
+    private_evidence_records: Sequence[OcrSlicePrivateEvidenceRecordV1],
 ) -> dict[str, object]:
     try:
         selection = validate_ocr_selection_manifest_payload_v1(selection_manifest_payload)
@@ -1160,6 +1406,22 @@ def build_ocr_slice_label_manifest_v1(
             "slice and selection corpus authority bindings do not match"
         )
     case_snapshot = _snapshot_labeled_cases_v1(cases)
+    evidence_snapshot = _snapshot_private_evidence_v1(private_evidence_records)
+    evidence_by_key: dict[tuple[str, str], OcrSlicePrivateEvidenceRecordV1] = {}
+    for record in evidence_snapshot:
+        key = (record.case_id, record.slice_id)
+        if key in evidence_by_key:
+            raise OcrSliceAuthorityValidationError(
+                f"duplicate private evidence record for case={key[0]}, slice={key[1]}"
+            )
+        evidence_by_key[key] = record
+    expected_evidence_keys = {
+        (case.case_id, label.slice_id) for case in case_snapshot for label in case.slice_labels
+    }
+    if frozenset(evidence_by_key) != frozenset(expected_evidence_keys):
+        raise OcrSliceAuthorityValidationError(
+            "private evidence inventory has missing or unreferenced records"
+        )
     selected_cases = _expect_case_list(
         selection["cases"],
         label="selection_manifest.cases",
@@ -1173,7 +1435,9 @@ def build_ocr_slice_label_manifest_v1(
         _validate_labeled_case_against_selection(
             case,
             selected_case=selected_case,
+            selection_manifest=selection,
             registry=registry,
+            evidence_by_key=evidence_by_key,
         )
 
     cases_payload = [_labeled_case_payload_v1(case) for case in case_snapshot]
@@ -1276,6 +1540,7 @@ def validate_ocr_slice_label_manifest_payload_v1(
     value: object,
     *,
     selection_manifest_payload: object,
+    private_evidence_records: Sequence[OcrSlicePrivateEvidenceRecordV1],
 ) -> dict[str, object]:
     payload = _expect_object(value, label="slice_label_manifest")
     _expect_exact_keys(
@@ -1328,6 +1593,7 @@ def validate_ocr_slice_label_manifest_payload_v1(
     expected = build_ocr_slice_label_manifest_v1(
         cases,
         selection_manifest_payload=selection_manifest_payload,
+        private_evidence_records=private_evidence_records,
     )
     if payload != expected:
         raise OcrSliceAuthorityValidationError(
@@ -1336,11 +1602,162 @@ def validate_ocr_slice_label_manifest_payload_v1(
     return dict(payload)
 
 
+def build_ocr_slice_role_count_manifest_v1(
+    label_manifest_payload: object,
+    *,
+    selection_manifest_payload: object,
+    private_evidence_records: Sequence[OcrSlicePrivateEvidenceRecordV1],
+) -> dict[str, object]:
+    label_manifest = validate_ocr_slice_label_manifest_payload_v1(
+        label_manifest_payload,
+        selection_manifest_payload=selection_manifest_payload,
+        private_evidence_records=private_evidence_records,
+    )
+    counts_by_slice = cast("dict[str, int]", dict.fromkeys(_REQUIRED_SLICES, 0))
+    for case_raw in _expect_case_list(
+        label_manifest["cases"],
+        label="slice_label_manifest.cases",
+    ):
+        case = _expect_object(case_raw, label="slice_label_manifest.case")
+        for label_raw in _expect_list(
+            case["slice_labels"],
+            label="slice_label_manifest.case.slice_labels",
+        ):
+            label = _expect_object(
+                label_raw,
+                label="slice_label_manifest.case.slice_label",
+            )
+            slice_id = _expect_identifier(
+                label["slice_id"],
+                label="slice_label_manifest.case.slice_label.slice_id",
+            )
+            counts_by_slice[slice_id] += 1
+    count_rows = [
+        {
+            "case_count": counts_by_slice[slice_id],
+            "corpus_authority_registry_sha256": label_manifest["corpus_authority_registry_sha256"],
+            "dataset_id": label_manifest["dataset_id"],
+            "evaluation_role": label_manifest["evaluation_role"],
+            "label_manifest_sha256": label_manifest["label_manifest_sha256"],
+            "selection_manifest_sha256": label_manifest["selection_manifest_sha256"],
+            "slice_authority_registry_sha256": label_manifest["slice_authority_registry_sha256"],
+            "slice_id": slice_id,
+            "slice_policy_sha256": label_manifest["slice_policy_sha256"],
+        }
+        for slice_id in _REQUIRED_SLICES
+    ]
+    manifest: dict[str, object] = {
+        "authority_gate_id": P6_Q01_SLICE01_GATE_ID,
+        "corpus_authority_registry_sha256": label_manifest["corpus_authority_registry_sha256"],
+        "count_set_sha256": _canonical_json_sha256(count_rows),
+        "counts": count_rows,
+        "dataset_id": label_manifest["dataset_id"],
+        "evaluation_role": label_manifest["evaluation_role"],
+        "label_manifest_sha256": label_manifest["label_manifest_sha256"],
+        "schema_version": P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION,
+        "selection_manifest_sha256": label_manifest["selection_manifest_sha256"],
+        "slice_authority_registry_sha256": label_manifest["slice_authority_registry_sha256"],
+        "slice_policy_sha256": label_manifest["slice_policy_sha256"],
+    }
+    manifest["role_count_manifest_sha256"] = _canonical_json_sha256(manifest)
+    return manifest
+
+
+def _validate_role_count_row(value: object, *, index: int) -> None:
+    label = f"slice_role_count_manifest.counts[{index}]"
+    payload = _expect_object(value, label=label)
+    _expect_exact_keys(payload, expected=frozenset(_ROLE_COUNT_FIELDS), label=label)
+    _expect_identifier(payload["slice_id"], label=f"{label}.slice_id")
+    _expect_identifier(payload["dataset_id"], label=f"{label}.dataset_id")
+    role = _expect_identifier(payload["evaluation_role"], label=f"{label}.evaluation_role")
+    if role not in _REQUIRED_ROLES:
+        raise OcrSliceAuthorityValidationError(f"{label}.evaluation_role is unsupported")
+    _expect_int(
+        payload["case_count"],
+        label=f"{label}.case_count",
+        minimum=0,
+        maximum=_MAX_CASES,
+    )
+    for field in (
+        "slice_authority_registry_sha256",
+        "corpus_authority_registry_sha256",
+        "slice_policy_sha256",
+        "selection_manifest_sha256",
+        "label_manifest_sha256",
+    ):
+        _expect_sha256(payload[field], label=f"{label}.{field}")
+
+
+def validate_ocr_slice_role_count_manifest_payload_v1(
+    value: object,
+    *,
+    label_manifest_payload: object,
+    selection_manifest_payload: object,
+    private_evidence_records: Sequence[OcrSlicePrivateEvidenceRecordV1],
+) -> dict[str, object]:
+    payload = _expect_object(value, label="slice_role_count_manifest")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(_ROLE_COUNT_MANIFEST_FIELDS),
+        label="slice_role_count_manifest",
+    )
+    if (
+        _expect_identifier(
+            payload["schema_version"],
+            label="slice_role_count_manifest.schema_version",
+        )
+        != P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION
+    ):
+        raise OcrSliceAuthorityValidationError("slice role-count manifest schema drifted")
+    if (
+        _expect_string(
+            payload["authority_gate_id"],
+            label="slice_role_count_manifest.authority_gate_id",
+        )
+        != P6_Q01_SLICE01_GATE_ID
+    ):
+        raise OcrSliceAuthorityValidationError("slice role-count manifest authority gate drifted")
+    _expect_identifier(payload["dataset_id"], label="slice_role_count_manifest.dataset_id")
+    role = _expect_identifier(
+        payload["evaluation_role"],
+        label="slice_role_count_manifest.evaluation_role",
+    )
+    if role not in _REQUIRED_ROLES:
+        raise OcrSliceAuthorityValidationError(
+            "slice_role_count_manifest.evaluation_role is unsupported"
+        )
+    for field in (
+        "slice_authority_registry_sha256",
+        "corpus_authority_registry_sha256",
+        "slice_policy_sha256",
+        "selection_manifest_sha256",
+        "label_manifest_sha256",
+        "count_set_sha256",
+        "role_count_manifest_sha256",
+    ):
+        _expect_sha256(payload[field], label=f"slice_role_count_manifest.{field}")
+    rows = _expect_list(payload["counts"], label="slice_role_count_manifest.counts")
+    for index, row in enumerate(rows):
+        _validate_role_count_row(row, index=index)
+    expected = build_ocr_slice_role_count_manifest_v1(
+        label_manifest_payload,
+        selection_manifest_payload=selection_manifest_payload,
+        private_evidence_records=private_evidence_records,
+    )
+    if payload != expected:
+        raise OcrSliceAuthorityValidationError(
+            "slice role-count manifest does not match its validated label evidence"
+        )
+    return dict(payload)
+
+
 __all__ = [
     "P6_Q01_SLICE01_AUTHORITY_STATUS",
+    "P6_Q01_SLICE01_EVIDENCE_RECORD_SCHEMA_VERSION",
     "P6_Q01_SLICE01_GATE_ID",
     "P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION",
     "P6_Q01_SLICE01_REGISTRY_PATH",
+    "P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION",
     "P6_Q01_SLICE01_SCHEMA_VERSION",
     "OcrSliceAuthorityRegistryV1",
     "OcrSliceAuthorityValidationError",
@@ -1349,8 +1766,12 @@ __all__ = [
     "OcrSliceLabelEvidenceV1",
     "OcrSliceLabelPolicyV1",
     "OcrSliceLabeledCaseV1",
+    "OcrSlicePrivateEvidenceRecordV1",
+    "build_ocr_slice_label_evidence_v1",
     "build_ocr_slice_label_manifest_v1",
+    "build_ocr_slice_role_count_manifest_v1",
     "load_ocr_slice_authority_registry_v1",
     "validate_ocr_slice_assignment_v1",
     "validate_ocr_slice_label_manifest_payload_v1",
+    "validate_ocr_slice_role_count_manifest_payload_v1",
 ]
