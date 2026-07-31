@@ -1,5 +1,12 @@
 {
   "acquisition_authorized": false,
+  "acquisition_enforcement": {
+    "bypass_test_required_before_integration": true,
+    "future_integration_gate": "Kernel-P-Phase6-P6-Q01-OCRD-ACQUISITION01",
+    "repository_acquisition_callsite_present": false,
+    "required_before_download": true,
+    "scope": "helper_level"
+  },
   "blockers": [
     "image_rights_per_asset_unresolved",
     "corpus_archive_sha256_not_published",
@@ -8,7 +15,8 @@
     "mixed_language_positive_document_groups_absent",
     "degraded_positive_document_groups_absent",
     "clean_positive_document_groups_absent",
-    "evaluation_role_assignment_not_authorized"
+    "evaluation_role_assignment_not_authorized",
+    "acquisition_entrypoint_not_integrated"
   ],
   "corpus_downloaded": false,
   "dataset_id": "ocr-d-gt-structure-text",
@@ -84,8 +92,8 @@
     {"archive_asset_id":240646271,"archive_name":"weigel_gnothi02_1618.ocrd.zip","archive_sha256":null,"archive_sha256_status":"upstream_not_published","archive_size_bytes":49731412,"document_id":"weigel_gnothi02_1618","languages":["deu"],"mets_blob_sha":"bcfa2e9c248d68b3961d156925989daa76c0608a","page_count":4},
     {"archive_asset_id":240646262,"archive_name":"witzstat_buchszbaum_1540.ocrd.zip","archive_sha256":null,"archive_sha256_status":"upstream_not_published","archive_size_bytes":9319554,"document_id":"witzstat_buchszbaum_1540","languages":["deu"],"mets_blob_sha":"706335e602d3c36d851e5f2f12423d986380ad28","page_count":2}
   ],
-  "evidence_sha256": "2e50b1811e0a79e2a5f57f90c6d2d09e6985be2cdf55b32b364ebf3628e4e339",
-  "gate_id": "Kernel-P-Phase6-P6-Q01-OCRD-TERMS-SELECTOR01-HF01",
+  "evidence_sha256": "ad0ea5598448e2d47b18f9e4d215ddf8fb2ef06a43d3d50bffec7e284e68f258",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-OCRD-TERMS-SELECTOR01-HF02",
   "main_slice_authority_changed": false,
   "metadata_asset_persisted": false,
   "metadata_only_scan": true,
@@ -102,6 +110,7 @@
     "mixed_language_slice_authority_not_claimed",
     "evaluation_role_membership_not_claimed",
     "holdout_membership_not_claimed",
+    "repository_wide_acquisition_enforcement_not_claimed",
     "ocr_provider_executed_not_claimed",
     "ocr_provider_quality_not_claimed",
     "production_readiness_not_claimed",
@@ -109,8 +118,18 @@
   ],
   "observed_at": "2026-07-31",
   "official_sources": {
-    "data_notice_url": "https://ocr-d.de/en/data.html",
-    "image_rights_caveat_observed": true,
+    "data_notice_receipt": {
+      "blob_sha": "d93c6f07198a896104b22d6569e8f5ae9739b604",
+      "commit_sha": "c1f6439c6f2e02f6388a2f46785bbaa2499191ba",
+      "ground_truth_license_statement": "CC-BY-SA",
+      "image_rights_caveat": "different_licenses_may_exist_contact_project_or_owning_library",
+      "path": "site/en/data.md",
+      "rendered_url": "https://ocr-d.de/en/data.html",
+      "repository_url": "https://github.com/OCR-D/ocrd-website",
+      "sha256": "156d68c157d1213a7b974ab99c2a8a93b4961dcfbb6513e62dbf86204f686d9a",
+      "size_bytes": 3463,
+      "source_url": "https://raw.githubusercontent.com/OCR-D/ocrd-website/c1f6439c6f2e02f6388a2f46785bbaa2499191ba/site/en/data.md"
+    },
     "license_file_sha256": "187442db4df3afd21f2f0525739fd4beac28a62daaba3ee8d3533f60e7c33ec7",
     "license_file_url": "https://raw.githubusercontent.com/OCR-D/gt_structure_text/839415462579c0f2fc049afbcdd3a87dcd699970/LICENSE.md",
     "metadata_file_sha256": "27251c614129c31c1175d4e0505323438683cd8609feb57ede448ac8e956be13",
@@ -137,7 +156,7 @@
     "release_api_url": "https://api.github.com/repos/OCR-D/gt_structure_text/releases/168024534",
     "release_id": 168024534,
     "release_url": "https://github.com/OCR-D/gt_structure_text/releases/tag/v1.5.0",
-    "source_tree_sha": "9035633703e75cfaadec64c4ec648f9bda25509d",
+    "data_tree_sha": "9035633703e75cfaadec64c4ec648f9bda25509d",
     "tag_commit_sha": "839415462579c0f2fc049afbcdd3a87dcd699970",
     "tag_name": "v1.5.0",
     "updated_at": "2025-03-25T14:04:26Z"
@@ -148,7 +167,7 @@
     "holdout_membership_disclosed": false,
     "overlap_check_status": "not_applicable_until_authorized"
   },
-  "schema_version": "kernel_p_phase6_ocrd_terms_selector_decision_v1",
+  "schema_version": "kernel_p_phase6_ocrd_terms_selector_decision_v2",
   "slice_inventory": [
     {
       "authority_document_group_count": 0,

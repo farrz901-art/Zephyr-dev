@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final, NoReturn, cast
 
-P6_Q01_OCRD_TERMS_SELECTOR_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-OCRD-TERMS-SELECTOR01-HF01"
-P6_Q01_OCRD_TERMS_SELECTOR_SCHEMA: Final[str] = "kernel_p_phase6_ocrd_terms_selector_decision_v1"
+P6_Q01_OCRD_TERMS_SELECTOR_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-OCRD-TERMS-SELECTOR01-HF02"
+P6_Q01_OCRD_TERMS_SELECTOR_SCHEMA: Final[str] = "kernel_p_phase6_ocrd_terms_selector_decision_v2"
 P6_Q01_OCRD_DATASET_ID: Final[str] = "ocr-d-gt-structure-text"
 P6_Q01_OCRD_RELEASE_TAG: Final[str] = "v1.5.0"
 P6_Q01_OCRD_RELEASE_COMMIT: Final[str] = "839415462579c0f2fc049afbcdd3a87dcd699970"
@@ -22,10 +22,10 @@ P6_Q01_OCRD_DOCUMENT_GROUPS_SHA256: Final[str] = (
     "29616807f6c3f809a08af16c7bf946769b543af67b22bc68f60ef015ff550248"
 )
 P6_Q01_OCRD_TERMS_SELECTOR_EVIDENCE_SHA256: Final[str] = (
-    "2e50b1811e0a79e2a5f57f90c6d2d09e6985be2cdf55b32b364ebf3628e4e339"
+    "ad0ea5598448e2d47b18f9e4d215ddf8fb2ef06a43d3d50bffec7e284e68f258"
 )
 P6_Q01_OCRD_TERMS_SELECTOR_FILE_SHA256: Final[str] = (
-    "33e6a1940d1edf00ed4f1b3d0ff88af9095bd9ecc513f887eac9d368a7b39d0e"
+    "9613d585a43c82dd0f3d12709ff70d30a7b771352be8a6e3c18e461d9aa4c146"
 )
 
 _MAX_DECISION_BYTES: Final[int] = 2 * 1024 * 1024
@@ -45,6 +45,7 @@ _EXPECTED_BLOCKERS: Final[tuple[str, ...]] = (
     "degraded_positive_document_groups_absent",
     "clean_positive_document_groups_absent",
     "evaluation_role_assignment_not_authorized",
+    "acquisition_entrypoint_not_integrated",
 )
 _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "ocrd_dataset_authority_not_claimed",
@@ -59,6 +60,7 @@ _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "mixed_language_slice_authority_not_claimed",
     "evaluation_role_membership_not_claimed",
     "holdout_membership_not_claimed",
+    "repository_wide_acquisition_enforcement_not_claimed",
     "ocr_provider_executed_not_claimed",
     "ocr_provider_quality_not_claimed",
     "production_readiness_not_claimed",
@@ -218,8 +220,7 @@ def _validate_official_sources(value: object) -> None:
         sources,
         frozenset(
             {
-                "data_notice_url",
-                "image_rights_caveat_observed",
+                "data_notice_receipt",
                 "license_file_sha256",
                 "license_file_url",
                 "metadata_file_sha256",
@@ -230,9 +231,46 @@ def _validate_official_sources(value: object) -> None:
         ),
         label="official_sources",
     )
+    data_notice = _object(
+        sources["data_notice_receipt"],
+        label="official_sources.data_notice_receipt",
+    )
+    _exact_keys(
+        data_notice,
+        frozenset(
+            {
+                "blob_sha",
+                "commit_sha",
+                "ground_truth_license_statement",
+                "image_rights_caveat",
+                "path",
+                "rendered_url",
+                "repository_url",
+                "sha256",
+                "size_bytes",
+                "source_url",
+            }
+        ),
+        label="official_sources.data_notice_receipt",
+    )
+    if data_notice != {
+        "blob_sha": "d93c6f07198a896104b22d6569e8f5ae9739b604",
+        "commit_sha": "c1f6439c6f2e02f6388a2f46785bbaa2499191ba",
+        "ground_truth_license_statement": "CC-BY-SA",
+        "image_rights_caveat": ("different_licenses_may_exist_contact_project_or_owning_library"),
+        "path": "site/en/data.md",
+        "rendered_url": "https://ocr-d.de/en/data.html",
+        "repository_url": "https://github.com/OCR-D/ocrd-website",
+        "sha256": "156d68c157d1213a7b974ab99c2a8a93b4961dcfbb6513e62dbf86204f686d9a",
+        "size_bytes": 3463,
+        "source_url": (
+            "https://raw.githubusercontent.com/OCR-D/ocrd-website/"
+            "c1f6439c6f2e02f6388a2f46785bbaa2499191ba/site/en/data.md"
+        ),
+    }:
+        raise OcrdTermsSelectorValidationError("OCR-D data notice receipt drifted")
     if sources != {
-        "data_notice_url": "https://ocr-d.de/en/data.html",
-        "image_rights_caveat_observed": True,
+        "data_notice_receipt": data_notice,
         "license_file_sha256": ("187442db4df3afd21f2f0525739fd4beac28a62daaba3ee8d3533f60e7c33ec7"),
         "license_file_url": (
             "https://raw.githubusercontent.com/OCR-D/gt_structure_text/"
@@ -267,7 +305,7 @@ def _validate_release(value: object) -> None:
                 "release_api_url",
                 "release_id",
                 "release_url",
-                "source_tree_sha",
+                "data_tree_sha",
                 "tag_commit_sha",
                 "tag_name",
                 "updated_at",
@@ -314,7 +352,7 @@ def _validate_release(value: object) -> None:
         ),
         "release_id": 168024534,
         "release_url": ("https://github.com/OCR-D/gt_structure_text/releases/tag/v1.5.0"),
-        "source_tree_sha": "9035633703e75cfaadec64c4ec648f9bda25509d",
+        "data_tree_sha": "9035633703e75cfaadec64c4ec648f9bda25509d",
         "tag_commit_sha": P6_Q01_OCRD_RELEASE_COMMIT,
         "tag_name": P6_Q01_OCRD_RELEASE_TAG,
         "updated_at": "2025-03-25T14:04:26Z",
@@ -461,7 +499,32 @@ def _validate_slice_inventory(value: object) -> None:
         raise OcrdTermsSelectorValidationError("OCR-D slice inventory drifted")
 
 
-def validate_ocrd_terms_selector_decision_v1(
+def _validate_acquisition_enforcement(value: object) -> None:
+    enforcement = _object(value, label="acquisition_enforcement")
+    _exact_keys(
+        enforcement,
+        frozenset(
+            {
+                "bypass_test_required_before_integration",
+                "future_integration_gate",
+                "repository_acquisition_callsite_present",
+                "required_before_download",
+                "scope",
+            }
+        ),
+        label="acquisition_enforcement",
+    )
+    if enforcement != {
+        "bypass_test_required_before_integration": True,
+        "future_integration_gate": "Kernel-P-Phase6-P6-Q01-OCRD-ACQUISITION01",
+        "repository_acquisition_callsite_present": False,
+        "required_before_download": True,
+        "scope": "helper_level",
+    }:
+        raise OcrdTermsSelectorValidationError("OCR-D acquisition enforcement scope drifted")
+
+
+def validate_ocrd_terms_selector_decision_v2(
     value: Mapping[str, object],
 ) -> dict[str, object]:
     payload = dict(value)
@@ -470,6 +533,7 @@ def validate_ocrd_terms_selector_decision_v1(
         frozenset(
             {
                 "acquisition_authorized",
+                "acquisition_enforcement",
                 "blockers",
                 "corpus_downloaded",
                 "dataset_id",
@@ -507,6 +571,7 @@ def validate_ocrd_terms_selector_decision_v1(
         or payload["main_slice_authority_changed"] is not False
     ):
         raise OcrdTermsSelectorValidationError("OCR-D decision boundary drifted")
+    _validate_acquisition_enforcement(payload["acquisition_enforcement"])
     _validate_official_sources(payload["official_sources"])
     _validate_release(payload["release"])
     _validate_terms(payload["terms"])
@@ -537,7 +602,7 @@ def validate_ocrd_terms_selector_decision_v1(
     return payload
 
 
-def load_ocrd_terms_selector_decision_v1(
+def load_ocrd_terms_selector_decision_v2(
     path: Path = P6_Q01_OCRD_TERMS_SELECTOR_PATH,
 ) -> dict[str, object]:
     payload, raw = _read_json(path)
@@ -546,13 +611,13 @@ def load_ocrd_terms_selector_decision_v1(
         and _sha256_bytes(raw) != P6_Q01_OCRD_TERMS_SELECTOR_FILE_SHA256
     ):
         raise OcrdTermsSelectorValidationError("checked-in OCR-D decision bytes drifted")
-    return validate_ocrd_terms_selector_decision_v1(payload)
+    return validate_ocrd_terms_selector_decision_v2(payload)
 
 
-def assert_ocrd_acquisition_authorized_v1(
+def assert_ocrd_acquisition_authorized_v2(
     path: Path = P6_Q01_OCRD_TERMS_SELECTOR_PATH,
 ) -> NoReturn:
-    decision = load_ocrd_terms_selector_decision_v1(path)
+    decision = load_ocrd_terms_selector_decision_v2(path)
     blockers = ", ".join(cast("list[str]", decision["blockers"]))
     raise OcrdAcquisitionNotAuthorizedError(
         f"OCR-D acquisition is not authorized by the pinned terms/selector decision: {blockers}"
@@ -571,7 +636,7 @@ __all__ = [
     "P6_Q01_OCRD_TERMS_SELECTOR_SCHEMA",
     "OcrdAcquisitionNotAuthorizedError",
     "OcrdTermsSelectorValidationError",
-    "assert_ocrd_acquisition_authorized_v1",
-    "load_ocrd_terms_selector_decision_v1",
-    "validate_ocrd_terms_selector_decision_v1",
+    "assert_ocrd_acquisition_authorized_v2",
+    "load_ocrd_terms_selector_decision_v2",
+    "validate_ocrd_terms_selector_decision_v2",
 ]
