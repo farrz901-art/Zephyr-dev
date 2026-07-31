@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-OCRD-TERMS-SELECTOR01-HF02
 phase: Kernel-P-Phase6
 name: OCR-D Terms Receipt And Guard Scope Repair
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 1431f24cb19f67c252b6bd2aa534fcc2415ceea8
-accepted_sha: pending_review
+accepted_sha: 5688c7180e50a0887a5f9a9a0f86ace359ba9210
 record_only: false
 ---
 
