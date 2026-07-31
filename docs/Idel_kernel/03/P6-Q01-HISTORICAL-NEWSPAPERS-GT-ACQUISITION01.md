@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ACQUISITION01-HF03
 phase: Kernel-P-Phase6
 name: Historical Newspapers Promoted Root Identity Hardening
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: c01a8e8ceb59db53ca2665a5fce046ee0cbdd84c
-accepted_sha: pending_review
+accepted_sha: 7087aaa49cd0c6ec94664a0ea0845c34435a0cf3
 record_only: false
 parent_gate: Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ACQUISITION01-HF02
 ---
