@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ADAPTER-CLASSIFIER01-HF
 phase: Kernel-P-Phase6
 name: Historical Newspapers Binding Snapshot And V2 Contract Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: c01a8e8ceb59db53ca2665a5fce046ee0cbdd84c
-accepted_sha: pending_review
+accepted_sha: 5951bf87d8d29f60024435840cd5198e64ea2e90
 record_only: false
 ---
 
