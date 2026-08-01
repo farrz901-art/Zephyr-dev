@@ -994,6 +994,13 @@ def _validate_manifest_shape(value: Mapping[str, object]) -> dict[str, object]:
     return payload
 
 
+def validate_historical_newspapers_gt_adapter_classifier_manifest_v2(
+    value: Mapping[str, object],
+) -> dict[str, object]:
+    """Validate a supplied adapter manifest without trusting claimed seals."""
+    return _validate_manifest_shape(value)
+
+
 def _resolve_path(path: Path, *, strict: bool, label: str) -> Path:
     try:
         return path.resolve(strict=strict)
@@ -1194,6 +1201,7 @@ __all__ = [
     "HistoricalNewspapersAdapterClassifierValidationError",
     "load_historical_newspapers_gt_adapter_classifier_policy_v2",
     "run_historical_newspapers_gt_adapter_classifier_v2",
+    "validate_historical_newspapers_gt_adapter_classifier_manifest_v2",
     "verify_historical_newspapers_gt_adapter_classifier_manifest_v2",
     "write_historical_newspapers_gt_adapter_classifier_manifest_v2",
 ]

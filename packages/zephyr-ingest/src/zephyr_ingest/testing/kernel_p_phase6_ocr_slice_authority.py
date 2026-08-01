@@ -61,6 +61,11 @@ P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH: Final[Path] = (
     / "kernel_p_phase6_ocr_slice_case_membership.json"
 )
 
+_HISTORICAL_NEWSPAPERS_DATASET_ID: Final[str] = "historical-newspapers-ground-truth-v1"
+_HISTORICAL_NEWSPAPERS_ROLE_DECISION_SHA256: Final[str] = (
+    "4491b5dccfe848f51525ea201bae5c5bdeb5da4dfe2cc65854e387062eac3e5b"
+)
+
 _MAX_REGISTRY_BYTES: Final[int] = 256_000
 _MAX_SOURCE_EVIDENCE_BYTES: Final[int] = 1_000_000
 _MAX_ITEMS: Final[int] = 128
@@ -370,6 +375,18 @@ def _canonical_json_sha256(value: object) -> str:
         sort_keys=True,
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _canonical_json_file_bytes(value: object) -> bytes:
+    return (
+        json.dumps(
+            value,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode("utf-8")
 
 
 def _expect_string_tuple(
@@ -1450,6 +1467,65 @@ def validate_ocr_slice_case_membership_source_v1(
     return authority
 
 
+def _validate_historical_newspapers_role_blocker_v1(
+    *,
+    slice_definitions: tuple[OcrSliceDefinitionV1, ...],
+    membership_authority: OcrSliceCaseMembershipAuthorityV1,
+) -> None:
+    from zephyr_ingest.testing.kernel_p_phase6_historical_newspapers_gt_role_authority import (
+        P6_Q01_HISTORICAL_NEWSPAPERS_ROLE_AUTHORITY_PATH,
+        HistoricalNewspapersRoleAuthorityValidationError,
+        validate_historical_newspapers_role_authority_decision_v1,
+    )
+
+    try:
+        payload, raw = _read_json_object(
+            P6_Q01_HISTORICAL_NEWSPAPERS_ROLE_AUTHORITY_PATH,
+            label="Historical Newspapers role-authority blocker",
+        )
+        if raw != _canonical_json_file_bytes(payload):
+            raise OcrSliceAuthorityValidationError(
+                "Historical Newspapers role-authority blocker is not canonical JSON"
+            )
+        decision = validate_historical_newspapers_role_authority_decision_v1(payload)
+    except (
+        OcrSliceAuthorityValidationError,
+        HistoricalNewspapersRoleAuthorityValidationError,
+    ) as exc:
+        raise OcrSliceAuthorityValidationError(
+            "Historical Newspapers role-authority blocker failed validation"
+        ) from exc
+    role = _expect_object(
+        decision["role_authority"],
+        label="Historical Newspapers role-authority blocker.role_authority",
+    )
+    if (
+        decision["dataset_id"] != _HISTORICAL_NEWSPAPERS_DATASET_ID
+        or decision["decision_sha256"] != _HISTORICAL_NEWSPAPERS_ROLE_DECISION_SHA256
+        or role.get("status") != "blocked_missing_authoritative_document_work_identity"
+        or role.get("release_slice_authority") != "blocked"
+        or role.get("assigned_case_count") != 0
+        or role.get("page_level_random_split_allowed") is not False
+    ):
+        raise OcrSliceAuthorityValidationError(
+            "Historical Newspapers role-authority blocker drifted"
+        )
+    if (
+        membership_authority.dataset_id == _HISTORICAL_NEWSPAPERS_DATASET_ID
+        or any(
+            case.dataset_id == _HISTORICAL_NEWSPAPERS_DATASET_ID
+            for case in membership_authority.cases
+        )
+        or any(
+            _HISTORICAL_NEWSPAPERS_DATASET_ID in definition.authorized_dataset_ids
+            for definition in slice_definitions
+        )
+    ):
+        raise OcrSliceAuthorityValidationError(
+            "OCR slice authority conflicts with the Historical Newspapers role blocker"
+        )
+
+
 def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
@@ -1598,6 +1674,10 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
         raise OcrSliceAuthorityValidationError("OCR slice coverage partition is invalid")
     if registry.nonclaims != _EXPECTED_NONCLAIMS:
         raise OcrSliceAuthorityValidationError("OCR slice authority nonclaims drifted")
+    _validate_historical_newspapers_role_blocker_v1(
+        slice_definitions=registry.slice_definitions,
+        membership_authority=membership_authority,
+    )
 
 
 def load_ocr_slice_authority_registry_v1(
