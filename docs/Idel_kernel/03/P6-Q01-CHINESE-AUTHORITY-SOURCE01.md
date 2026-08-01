@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-CHINESE-AUTHORITY-SOURCE01
 phase: Kernel-P-Phase6
 name: Chinese OCR Authority Source Policy
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: bef2fb8652250b4d941e3dbd92ed36af6a4a81de
-accepted_sha: pending_review
+accepted_sha: b115ef841d16df8e3494675bf48365e40ea2a1d5
 record_only: false
 ---
 
