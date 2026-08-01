@@ -5,6 +5,7 @@ name: Controlled Synthetic Chinese OCR Regression Corpus
 mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
+implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
 accepted_sha: pending_review
 record_only: false
 ---
@@ -91,7 +92,11 @@ release authority.
 - Pre-commit `make test` on the intentionally dirty implementation tree: `8596 passed, 35
   skipped, 25 failed`; 21 failures are the release-authority clean-source guard rejecting these
   uncommitted runtime-relevant files, while the remaining four are the pre-existing CI install
-  `6/5` and MIG01 `743/742` debts. A clean-HEAD post-commit rerun is required.
+  `6/5` and MIG01 `743/742` debts.
+- Post-implementation-commit `make test` reached 99% before the 903-second command timeout and
+  emitted exactly four failures. A focused rerun confirmed all four are the same pre-existing CI
+  install `6/5` failure and three MIG01 `743/742` failures; the 21 dirty-source guard failures were
+  eliminated on committed source.
 - Real external construction: PASS, including two-run byte comparison.
 - Independent external re-read verification: PASS.
 - Visual inspection of Simplified, Traditional, and degraded numeric-dense PNGs: PASS; no missing
