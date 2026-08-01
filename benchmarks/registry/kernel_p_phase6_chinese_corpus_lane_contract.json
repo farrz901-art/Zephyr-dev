@@ -5,7 +5,7 @@
     "single_reviewer_pilot_satisfies_real_world_authority": false,
     "synthetic_lane_satisfies_real_world_authority": false
   },
-  "contract_sha256": "0f5f409b9a0aa4d2e12a40962cc142da98a7d16e4a34eef8fb3601f3b16d18de",
+  "contract_sha256": "7eda393e9a01f0d4cf454f66dae58138ae6457722598d1d09536e77a5a994a94",
   "gate_id": "Kernel-P-Phase6-P6-Q01-CHINESE-CORPUS01-CONTRACT-AMENDMENT01",
   "holdout_policy": {
     "document_group_role_isolation_required": true,
@@ -63,8 +63,12 @@
       "blind_previous_pass_required": true,
       "ground_truth_source": "single_reviewer_time_separated_double_pass",
       "lane_id": "single_reviewer_pilot",
-      "minimum_independent_transcribers": 1,
+      "minimum_independent_transcribers": 0,
+      "minimum_pass_separation_seconds": 86400,
+      "minimum_reviewers": 1,
       "minimum_transcription_passes": 2,
+      "pass_content_sha256_required": true,
+      "pass_timestamp_evidence_required": true,
       "provider_output_allowed_in_ground_truth": false,
       "status": "authorized_for_internal_pilot"
     }
@@ -96,9 +100,18 @@
   },
   "status": "lane_contract_defined_corpora_not_constructed",
   "storage_policy": {
+    "allowed_repository_artifacts": [
+      "aggregate_role_counts",
+      "hash_only_receipt_manifest",
+      "policy_registry"
+    ],
+    "authority_source_storage_policy_inherited": true,
+    "encryption_at_rest_required": true,
     "external_root_environment_variable": "ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT",
     "private_content_in_repository_allowed": false,
+    "private_image_or_ground_truth_in_repository_allowed": false,
     "raw_absolute_path_in_control_plane_allowed": false,
+    "raw_locator_in_registry_allowed": false,
     "runtime_root_authorized_by_operator_required": true
   },
   "synthetic_construction_requirements": {

@@ -44,7 +44,9 @@ simplified/traditional coverage, numeric-dense coverage, and mixed-language
 coverage are mandatory. It proves controlled synthetic regression only.
 
 `single_reviewer_pilot` permits one reviewer to perform at least two blind,
-time-separated passes for internal error discovery. It cannot claim independent
+time-separated passes for internal error discovery. The contract records zero
+independent transcribers, one reviewer, a minimum 24-hour separation, and
+requires timestamp and pass-content hash evidence. It cannot claim independent
 transcription, independent holdout custody, mandatory Chinese slice completion,
 or real-world release authority.
 
@@ -65,6 +67,27 @@ absolute runtime path, document content, ground-truth text, provider output, or
 secret. Private content remains in the operator-authorized external runtime
 plane and is not checked into the repository.
 
+# HF01 Source-Review Remediation
+
+HF01 baseline: `b0c71eb9f16f997927e5d62509fc83ef2bbc2a08`.
+
+HF01 closes the independent source-review findings by:
+
+- freezing the complete status, allowed-claim, blocked-claim, annotation, and
+  reviewer payload for every lane;
+- rejecting a re-signed lane that injects a positive authority claim or changes
+  a lane status;
+- representing the single-reviewer pilot as zero independent transcribers and
+  one reviewer with two blind passes separated by at least 24 hours;
+- requiring timestamp and per-pass content-hash evidence for that pilot;
+- explicitly inheriting encryption-at-rest and the original repository
+  artifact whitelist for the external runtime plane;
+- rejecting `..`, parent symlink, parent junction, leaf link, and hardlink
+  contract paths.
+
+HF01 does not construct either corpus lane and does not authorize the Chinese
+mandatory slice.
+
 # Tests
 
 Focused tests prove:
@@ -74,10 +97,14 @@ Focused tests prove:
 - the strict two-transcriber/adjudication rule cannot be weakened;
 - synthetic evidence cannot become real-world authority;
 - single-reviewer double-pass evidence remains pilot-only;
+- complete lane status and claim payloads reject re-signed drift;
+- pilot pass separation, timestamps, and content hashes are required;
 - provider output is forbidden from all ground-truth lanes;
 - absolute runtime paths remain absent from the control plane;
+- external content remains encrypted and repository output stays whitelisted;
 - the Chinese authority slice remains blocked;
-- duplicate-key, symlink, hardlink, and resealed-overclaim inputs fail closed.
+- duplicate-key, parent-link, junction, hardlink, traversal, and
+  resealed-overclaim inputs fail closed.
 
 # Acceptance Matrix
 
@@ -86,13 +113,18 @@ Focused tests prove:
 | original independent-human authority policy preserved | PASS |
 | synthetic controlled-regression lane defined | PASS |
 | single-reviewer pilot lane defined | PASS |
+| single reviewer is not represented as an independent transcriber | PASS |
+| pilot two-pass timing and hash evidence frozen | PASS |
 | provider output forbidden from ground truth | PASS |
+| complete status and claim vocabulary frozen by lane | PASS |
 | synthetic real-world authority overclaim blocked | PASS |
 | single-reviewer independence overclaim blocked | PASS |
 | document-group role isolation preserved | PASS |
 | independent holdout custody not fabricated | PASS |
 | external runtime root remains environment-bound | PASS |
+| encryption-at-rest and repository whitelist inherited | PASS |
 | authorized absolute path absent from repository | PASS |
+| parent link/junction and traversal rejected | PASS |
 | Chinese corpus constructed | NOT_CLAIMED |
 | Chinese mandatory slice complete | NOT_CLAIMED |
 | real-world Chinese release authority | NOT_CLAIMED |

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 from copy import deepcopy
 from pathlib import Path
 from typing import cast
@@ -92,9 +93,14 @@ def test_single_reviewer_double_pass_is_pilot_not_independent_authority() -> Non
     pilot = load_chinese_corpus_lane_contract_v1().lane("single_reviewer_pilot")
 
     assert pilot.status == "authorized_for_internal_pilot"
-    assert pilot.minimum_independent_transcribers == 1
+    assert pilot.minimum_independent_transcribers == 0
+    assert pilot.minimum_reviewers == 1
     assert pilot_payload["minimum_transcription_passes"] == 2
+    assert pilot.minimum_transcription_passes == 2
+    assert pilot.minimum_pass_separation_seconds == 86_400
     assert pilot_payload["blind_previous_pass_required"] is True
+    assert pilot.pass_content_sha256_required is True
+    assert pilot.pass_timestamp_evidence_required is True
     assert "independent_human_transcription" in pilot.blocked_claims
     assert "real_world_chinese_release_authority" in pilot.blocked_claims
 
@@ -114,6 +120,27 @@ def test_control_plane_contains_no_authorized_absolute_runtime_path() -> None:
     assert "ground_truth_text" not in serialized
 
 
+def test_storage_policy_inherits_encryption_and_repository_whitelist() -> None:
+    payload = _payload()
+    storage = cast("dict[str, object]", payload["storage_policy"])
+
+    assert storage == {
+        "allowed_repository_artifacts": [
+            "aggregate_role_counts",
+            "hash_only_receipt_manifest",
+            "policy_registry",
+        ],
+        "authority_source_storage_policy_inherited": True,
+        "encryption_at_rest_required": True,
+        "external_root_environment_variable": "ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT",
+        "private_content_in_repository_allowed": False,
+        "private_image_or_ground_truth_in_repository_allowed": False,
+        "raw_absolute_path_in_control_plane_allowed": False,
+        "raw_locator_in_registry_allowed": False,
+        "runtime_root_authorized_by_operator_required": True,
+    }
+
+
 def test_chinese_real_world_authority_remains_blocked() -> None:
     contract = load_chinese_corpus_lane_contract_v1()
     registry = load_ocr_slice_authority_registry_v1()
@@ -130,19 +157,19 @@ def test_chinese_real_world_authority_remains_blocked() -> None:
             "independent_human_real_world_authority",
             "minimum_independent_transcribers",
             1,
-            "strict human authority lane weakened",
+            "lane content drifted",
         ),
         (
             "synthetic_controlled_regression",
             "provider_output_allowed_in_ground_truth",
             True,
-            "provider output cannot enter ground truth",
+            "lane content drifted",
         ),
         (
             "single_reviewer_pilot",
             "blocked_claims",
             ["real_world_chinese_release_authority"],
-            "single-reviewer independence overclaim",
+            "lane content drifted",
         ),
     ],
 )
@@ -204,8 +231,38 @@ def test_resealed_contract_cannot_weaken_single_reviewer_double_pass(
 
     with pytest.raises(
         ChineseCorpusLaneValidationError,
-        match="single-reviewer double-pass boundary drifted",
+        match="lane content drifted",
     ):
+        validate_chinese_corpus_lane_contract_v1(payload)
+
+
+@pytest.mark.parametrize(
+    ("lane_id", "status"),
+    [
+        ("independent_human_real_world_authority", "real_world_authority_verified"),
+        ("synthetic_controlled_regression", "real_world_authority_verified"),
+        ("single_reviewer_pilot", "real_world_authority_verified"),
+    ],
+)
+def test_resealed_contract_rejects_positive_authority_claim_injection(
+    monkeypatch: pytest.MonkeyPatch,
+    lane_id: str,
+    status: str,
+) -> None:
+    payload = _payload()
+    lanes = cast("list[dict[str, object]]", payload["lanes"])
+    lane = next(item for item in lanes if item["lane_id"] == lane_id)
+    allowed_claims = cast("list[str]", lane["allowed_claims"])
+    allowed_claims.append("real_world_chinese_release_authority")
+    lane["status"] = status
+    resealed = _reseal(payload)
+    monkeypatch.setattr(
+        chinese_corpus_lanes,
+        "P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256",
+        resealed,
+    )
+
+    with pytest.raises(ChineseCorpusLaneValidationError, match="lane content drifted"):
         validate_chinese_corpus_lane_contract_v1(payload)
 
 
@@ -224,8 +281,52 @@ def test_loader_rejects_symlink(tmp_path: Path) -> None:
     except OSError as exc:
         pytest.skip(f"symlink creation is unavailable: {exc}")
 
-    with pytest.raises(ChineseCorpusLaneValidationError, match="non-link"):
+    with pytest.raises(ChineseCorpusLaneValidationError, match="traverses a link"):
         load_chinese_corpus_lane_contract_v1(link)
+
+
+def test_loader_rejects_parent_symlink(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "contract.json").write_bytes(P6_Q01_CHINESE_CORPUS_LANE_PATH.read_bytes())
+    linked_parent = tmp_path / "linked-parent"
+    try:
+        linked_parent.symlink_to(real, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+    with pytest.raises(ChineseCorpusLaneValidationError, match="traverses a link"):
+        load_chinese_corpus_lane_contract_v1(linked_parent / "contract.json")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction behavior")
+def test_loader_rejects_parent_junction(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "contract.json").write_bytes(P6_Q01_CHINESE_CORPUS_LANE_PATH.read_bytes())
+    linked_parent = tmp_path / "linked-parent"
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/J", str(linked_parent), str(real)],
+        check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if completed.returncode != 0:
+        pytest.skip("Windows junction creation is unavailable")
+
+    with pytest.raises(ChineseCorpusLaneValidationError, match="traverses a link"):
+        load_chinese_corpus_lane_contract_v1(linked_parent / "contract.json")
+
+
+def test_loader_rejects_parent_traversal(tmp_path: Path) -> None:
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    contract = tmp_path / "contract.json"
+    contract.write_bytes(P6_Q01_CHINESE_CORPUS_LANE_PATH.read_bytes())
+
+    with pytest.raises(ChineseCorpusLaneValidationError, match="path boundary"):
+        load_chinese_corpus_lane_contract_v1(nested / ".." / "contract.json")
 
 
 def test_loader_rejects_hardlink(tmp_path: Path) -> None:

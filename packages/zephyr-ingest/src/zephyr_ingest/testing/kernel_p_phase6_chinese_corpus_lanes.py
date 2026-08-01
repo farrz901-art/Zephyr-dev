@@ -27,10 +27,10 @@ P6_Q01_CHINESE_CORPUS_LANE_PATH: Final[Path] = (
     / "kernel_p_phase6_chinese_corpus_lane_contract.json"
 )
 P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256: Final[str] = (
-    "0f5f409b9a0aa4d2e12a40962cc142da98a7d16e4a34eef8fb3601f3b16d18de"
+    "7eda393e9a01f0d4cf454f66dae58138ae6457722598d1d09536e77a5a994a94"
 )
 P6_Q01_CHINESE_CORPUS_LANE_FILE_SHA256: Final[str] = (
-    "055264ed6b0d1316bcfbfbc7170eb1f713424419bb3899b80b5f6adb23dc5931"
+    "d45dfa86e3372da89b15cee653f714f73876912732ac5510a465fcb4648a06de"
 )
 
 _MAX_CONTRACT_BYTES: Final[int] = 64_000
@@ -51,6 +51,12 @@ class ChineseCorpusLane:
     provider_output_allowed_in_ground_truth: bool
     allowed_claims: tuple[str, ...]
     blocked_claims: tuple[str, ...]
+    blind_previous_pass_required: bool | None
+    minimum_pass_separation_seconds: int | None
+    minimum_reviewers: int | None
+    minimum_transcription_passes: int | None
+    pass_content_sha256_required: bool | None
+    pass_timestamp_evidence_required: bool | None
 
 
 @dataclass(frozen=True)
@@ -88,24 +94,77 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
+def _path_has_link_component(path: Path) -> bool:
+    current = path
+    while True:
+        if current.is_symlink() or current.is_junction():
+            return True
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+
+
+def _stable_open_file_identity(before: os.stat_result, after: os.stat_result) -> bool:
+    return (
+        os.path.samestat(before, after)
+        and before.st_mode == after.st_mode
+        and before.st_nlink == after.st_nlink
+        and before.st_size == after.st_size
+        and before.st_mtime_ns == after.st_mtime_ns
+        and before.st_ctime_ns == after.st_ctime_ns
+    )
+
+
+def _same_path_file_identity(opened: os.stat_result, observed: os.stat_result) -> bool:
+    return (
+        os.path.samestat(opened, observed)
+        and opened.st_mode == observed.st_mode
+        and opened.st_nlink == observed.st_nlink
+        and opened.st_size == observed.st_size
+    )
+
+
+def _bounded_contract_file_opener(path: str, flags: int) -> int:
+    for flag_name in (
+        "O_BINARY",
+        "O_CLOEXEC",
+        "O_NOINHERIT",
+        "O_NOCTTY",
+        "O_NOFOLLOW",
+        "O_NONBLOCK",
+    ):
+        flag = getattr(os, flag_name, None)
+        if type(flag) is int:
+            flags |= flag
+    return os.open(path, flags)
+
+
 def _read_contract(path: Path) -> tuple[dict[str, object], bytes]:
+    if ".." in path.parts:
+        raise ChineseCorpusLaneValidationError("lane contract path boundary is invalid")
     try:
-        observed = path.lstat()
+        unresolved = path.absolute()
+    except OSError as exc:
+        raise ChineseCorpusLaneValidationError("lane contract path cannot be resolved") from exc
+    if _path_has_link_component(unresolved):
+        raise ChineseCorpusLaneValidationError("lane contract path traverses a link")
+    try:
+        observed_before = unresolved.lstat()
     except OSError as exc:
         raise ChineseCorpusLaneValidationError(f"cannot stat lane contract: {exc}") from exc
-    if stat.S_ISLNK(observed.st_mode) or not stat.S_ISREG(observed.st_mode):
-        raise ChineseCorpusLaneValidationError("lane contract must be a regular non-link file")
-    if observed.st_nlink != 1:
-        raise ChineseCorpusLaneValidationError("lane contract must be a single-link regular file")
-    if observed.st_size <= 0 or observed.st_size > _MAX_CONTRACT_BYTES:
-        raise ChineseCorpusLaneValidationError("lane contract size is invalid")
+    if (
+        not stat.S_ISREG(observed_before.st_mode)
+        or observed_before.st_nlink != 1
+        or observed_before.st_size <= 0
+        or observed_before.st_size > _MAX_CONTRACT_BYTES
+    ):
+        raise ChineseCorpusLaneValidationError(
+            "lane contract must be a bounded single-link regular file"
+        )
 
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
-    if isinstance(nofollow, int):
-        flags |= nofollow
     try:
-        descriptor = os.open(path, flags)
+        descriptor = _bounded_contract_file_opener(str(unresolved), os.O_RDONLY)
     except OSError as exc:
         raise ChineseCorpusLaneValidationError(f"cannot open lane contract: {exc}") from exc
     try:
@@ -116,19 +175,17 @@ def _read_contract(path: Path) -> tuple[dict[str, object], bytes]:
     finally:
         os.close(descriptor)
     try:
-        observed_after = path.lstat()
+        observed_after = unresolved.lstat()
     except OSError as exc:
         raise ChineseCorpusLaneValidationError(
             f"lane contract changed while reading: {exc}"
         ) from exc
-    identities = (opened_before, opened_after, observed_after)
-    if any(item.st_nlink != 1 or not stat.S_ISREG(item.st_mode) for item in identities):
-        raise ChineseCorpusLaneValidationError("lane contract identity is unsafe")
-    if not (
-        opened_before.st_dev == opened_after.st_dev == observed_after.st_dev
-        and opened_before.st_ino == opened_after.st_ino == observed_after.st_ino
-        and opened_before.st_size == opened_after.st_size == observed_after.st_size == len(raw)
-        and opened_before.st_mtime_ns == opened_after.st_mtime_ns == observed_after.st_mtime_ns
+    if (
+        _path_has_link_component(unresolved)
+        or not _stable_open_file_identity(opened_before, opened_after)
+        or not _same_path_file_identity(opened_after, observed_after)
+        or not _same_path_file_identity(observed_before, observed_after)
+        or len(raw) != opened_after.st_size
     ):
         raise ChineseCorpusLaneValidationError("lane contract changed while reading")
     if len(raw) > _MAX_CONTRACT_BYTES:
@@ -193,6 +250,68 @@ def _validate_source_policy_binding(payload: Mapping[str, object]) -> None:
     load_chinese_authority_source_policy_v1()
 
 
+def _expected_lane_payloads() -> tuple[dict[str, object], ...]:
+    return (
+        {
+            "adjudication_required": True,
+            "allowed_claims": [
+                "real_world_chinese_release_authority_candidate_after_future_verification"
+            ],
+            "blocked_claims": [
+                "real_world_chinese_release_authority_currently_proven",
+                "mandatory_chinese_slice_complete",
+            ],
+            "ground_truth_source": "independent_human_transcription",
+            "lane_id": "independent_human_real_world_authority",
+            "minimum_independent_transcribers": 2,
+            "provider_output_allowed_in_ground_truth": False,
+            "status": "deferred_external_annotation_resources_required",
+        },
+        {
+            "adjudication_required": False,
+            "allowed_claims": [
+                "controlled_synthetic_chinese_ocr_regression",
+                "deterministic_render_and_degradation_evidence",
+            ],
+            "blocked_claims": [
+                "real_world_chinese_release_authority",
+                "natural_document_distribution_quality",
+                "mandatory_chinese_slice_complete",
+                "independent_holdout_custody",
+            ],
+            "ground_truth_source": "pre_render_programmatic_source_text",
+            "lane_id": "synthetic_controlled_regression",
+            "minimum_independent_transcribers": 0,
+            "provider_output_allowed_in_ground_truth": False,
+            "status": "authorized_for_construction",
+        },
+        {
+            "adjudication_required": False,
+            "allowed_claims": [
+                "single_reviewer_chinese_ocr_pilot_evidence",
+                "development_error_discovery",
+            ],
+            "blocked_claims": [
+                "independent_human_transcription",
+                "real_world_chinese_release_authority",
+                "mandatory_chinese_slice_complete",
+                "independent_holdout_custody",
+            ],
+            "blind_previous_pass_required": True,
+            "ground_truth_source": "single_reviewer_time_separated_double_pass",
+            "lane_id": "single_reviewer_pilot",
+            "minimum_independent_transcribers": 0,
+            "minimum_pass_separation_seconds": 86_400,
+            "minimum_reviewers": 1,
+            "minimum_transcription_passes": 2,
+            "pass_content_sha256_required": True,
+            "pass_timestamp_evidence_required": True,
+            "provider_output_allowed_in_ground_truth": False,
+            "status": "authorized_for_internal_pilot",
+        },
+    )
+
+
 def _parse_lane(value: object) -> ChineseCorpusLane:
     payload = _object(value, label="lane")
     required = {
@@ -205,7 +324,14 @@ def _parse_lane(value: object) -> ChineseCorpusLane:
         "provider_output_allowed_in_ground_truth",
         "status",
     }
-    optional = {"blind_previous_pass_required", "minimum_transcription_passes"}
+    optional = {
+        "blind_previous_pass_required",
+        "minimum_pass_separation_seconds",
+        "minimum_reviewers",
+        "minimum_transcription_passes",
+        "pass_content_sha256_required",
+        "pass_timestamp_evidence_required",
+    }
     if not required.issubset(payload):
         raise ChineseCorpusLaneValidationError("lane fields drifted")
     lane_id = _string(payload["lane_id"], label="lane.lane_id")
@@ -223,6 +349,22 @@ def _parse_lane(value: object) -> ChineseCorpusLane:
                 label="lane.minimum_transcription_passes",
             )
             != 2
+            or _integer(
+                payload["minimum_pass_separation_seconds"],
+                label="lane.minimum_pass_separation_seconds",
+            )
+            != 86_400
+            or _integer(payload["minimum_reviewers"], label="lane.minimum_reviewers") != 1
+            or _boolean(
+                payload["pass_content_sha256_required"],
+                label="lane.pass_content_sha256_required",
+            )
+            is not True
+            or _boolean(
+                payload["pass_timestamp_evidence_required"],
+                label="lane.pass_timestamp_evidence_required",
+            )
+            is not True
         ):
             raise ChineseCorpusLaneValidationError("single-reviewer double-pass boundary drifted")
     elif set(payload) != required:
@@ -246,6 +388,51 @@ def _parse_lane(value: object) -> ChineseCorpusLane:
         ),
         allowed_claims=_strings(payload["allowed_claims"], label="lane.allowed_claims"),
         blocked_claims=_strings(payload["blocked_claims"], label="lane.blocked_claims"),
+        blind_previous_pass_required=(
+            _boolean(
+                payload["blind_previous_pass_required"],
+                label="lane.blind_previous_pass_required",
+            )
+            if lane_id == "single_reviewer_pilot"
+            else None
+        ),
+        minimum_pass_separation_seconds=(
+            _integer(
+                payload["minimum_pass_separation_seconds"],
+                label="lane.minimum_pass_separation_seconds",
+            )
+            if lane_id == "single_reviewer_pilot"
+            else None
+        ),
+        minimum_reviewers=(
+            _integer(payload["minimum_reviewers"], label="lane.minimum_reviewers")
+            if lane_id == "single_reviewer_pilot"
+            else None
+        ),
+        minimum_transcription_passes=(
+            _integer(
+                payload["minimum_transcription_passes"],
+                label="lane.minimum_transcription_passes",
+            )
+            if lane_id == "single_reviewer_pilot"
+            else None
+        ),
+        pass_content_sha256_required=(
+            _boolean(
+                payload["pass_content_sha256_required"],
+                label="lane.pass_content_sha256_required",
+            )
+            if lane_id == "single_reviewer_pilot"
+            else None
+        ),
+        pass_timestamp_evidence_required=(
+            _boolean(
+                payload["pass_timestamp_evidence_required"],
+                label="lane.pass_timestamp_evidence_required",
+            )
+            if lane_id == "single_reviewer_pilot"
+            else None
+        ),
     )
 
 
@@ -294,6 +481,9 @@ def validate_chinese_corpus_lane_contract_v1(
     if not isinstance(lanes_value, list):
         raise ChineseCorpusLaneValidationError("lanes must be a list")
     lane_items = cast("list[object]", lanes_value)
+    lane_payloads = tuple(_object(item, label="lane") for item in lane_items)
+    if lane_payloads != _expected_lane_payloads():
+        raise ChineseCorpusLaneValidationError("lane content drifted")
     lanes = tuple(_parse_lane(item) for item in lane_items)
     if tuple(lane.lane_id for lane in lanes) != (
         "independent_human_real_world_authority",
@@ -307,6 +497,7 @@ def validate_chinese_corpus_lane_contract_v1(
         strict.minimum_independent_transcribers == 2
         and strict.adjudication_required
         and strict.ground_truth_source == "independent_human_transcription"
+        and strict.status == "deferred_external_annotation_resources_required"
     ):
         raise ChineseCorpusLaneValidationError("strict human authority lane weakened")
     if any(lane.provider_output_allowed_in_ground_truth for lane in lanes):
@@ -315,6 +506,18 @@ def validate_chinese_corpus_lane_contract_v1(
         raise ChineseCorpusLaneValidationError("synthetic authority boundary weakened")
     if "independent_human_transcription" not in pilot.blocked_claims:
         raise ChineseCorpusLaneValidationError("single-reviewer independence overclaim")
+    if not (
+        pilot.minimum_independent_transcribers == 0
+        and pilot.minimum_reviewers == 1
+        and pilot.minimum_transcription_passes == 2
+        and pilot.minimum_pass_separation_seconds == 86_400
+        and pilot.blind_previous_pass_required is True
+        and pilot.pass_content_sha256_required is True
+        and pilot.pass_timestamp_evidence_required is True
+    ):
+        raise ChineseCorpusLaneValidationError("single-reviewer pilot evidence boundary drifted")
+    if any(set(lane.allowed_claims) & set(lane.blocked_claims) for lane in lanes):
+        raise ChineseCorpusLaneValidationError("lane allowed and blocked claims overlap")
 
     reconciliation = _object(payload["authority_reconciliation"], label="authority_reconciliation")
     if reconciliation != {
@@ -337,9 +540,18 @@ def validate_chinese_corpus_lane_contract_v1(
 
     storage = _object(payload["storage_policy"], label="storage_policy")
     if storage != {
+        "allowed_repository_artifacts": [
+            "aggregate_role_counts",
+            "hash_only_receipt_manifest",
+            "policy_registry",
+        ],
+        "authority_source_storage_policy_inherited": True,
+        "encryption_at_rest_required": True,
         "external_root_environment_variable": "ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT",
         "private_content_in_repository_allowed": False,
+        "private_image_or_ground_truth_in_repository_allowed": False,
         "raw_absolute_path_in_control_plane_allowed": False,
+        "raw_locator_in_registry_allowed": False,
         "runtime_root_authorized_by_operator_required": True,
     }:
         raise ChineseCorpusLaneValidationError("storage boundary drifted")
