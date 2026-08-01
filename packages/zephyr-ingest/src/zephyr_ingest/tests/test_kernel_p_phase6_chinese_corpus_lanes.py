@@ -271,8 +271,37 @@ def test_loader_rejects_duplicate_keys(tmp_path: Path) -> None:
     path = tmp_path / "duplicate.json"
     path.write_text('{"schema_version":"a","schema_version":"b"}\n', encoding="utf-8")
 
-    with pytest.raises(ChineseCorpusLaneValidationError, match="duplicate JSON key"):
+    with pytest.raises(
+        ChineseCorpusLaneValidationError,
+        match="^lane contract contains duplicate JSON keys$",
+    ):
         load_chinese_corpus_lane_contract_v1(path)
+
+
+@pytest.mark.parametrize(
+    "sensitive_key",
+    [
+        r"D:\Secret_Corpus\tenant-alpha",
+        "/srv/private/chinese-corpus/tenant-alpha",
+        "api_key=private-control-plane-value",
+    ],
+)
+def test_loader_redacts_duplicate_key_content(
+    tmp_path: Path,
+    sensitive_key: str,
+) -> None:
+    path = tmp_path / "sensitive-duplicate.json"
+    encoded_key = json.dumps(sensitive_key)
+    path.write_text(f"{{{encoded_key}:1,{encoded_key}:2}}\n", encoding="utf-8")
+
+    with pytest.raises(
+        ChineseCorpusLaneValidationError,
+        match="^lane contract contains duplicate JSON keys$",
+    ) as raised:
+        load_chinese_corpus_lane_contract_v1(path)
+
+    rendered = "".join(traceback.format_exception(raised.value))
+    assert sensitive_key not in rendered
 
 
 def test_loader_rejects_symlink(tmp_path: Path) -> None:

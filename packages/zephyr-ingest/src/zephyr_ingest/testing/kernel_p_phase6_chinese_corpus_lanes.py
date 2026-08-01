@@ -89,7 +89,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise ChineseCorpusLaneValidationError(f"duplicate JSON key: {key}")
+            raise ChineseCorpusLaneValidationError("lane contract contains duplicate JSON keys")
         result[key] = value
     return result
 

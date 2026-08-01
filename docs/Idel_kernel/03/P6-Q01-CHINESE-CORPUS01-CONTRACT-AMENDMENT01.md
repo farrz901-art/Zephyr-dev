@@ -99,6 +99,15 @@ contains neither the caller-supplied absolute path nor the underlying private
 I/O diagnostic. Existing link, traversal, hardlink, contract-seal, and lane
 semantics remain unchanged.
 
+# HF03 Source-Review Remediation
+
+HF03 baseline: `2c50084fb33e49bdee64d6164ece8274ca6994e3`.
+
+HF03 closes the remaining content-controlled error reflection. Duplicate JSON
+keys now produce a fixed validation message without echoing the key. Focused
+red-team cases cover Windows and Unix absolute-path keys plus a secret-like key.
+The underlying duplicate-key rejection remains fail-closed.
+
 # Tests
 
 Focused tests prove:
@@ -116,6 +125,8 @@ Focused tests prove:
 - the Chinese authority slice remains blocked;
 - missing private paths and injected identity I/O failures produce sanitized
   domain errors without an underlying displayed exception chain;
+- duplicate keys containing path or secret-like content are rejected without
+  reflecting the key into the displayed error;
 - duplicate-key, parent-link, junction, hardlink, traversal, and
   resealed-overclaim inputs fail closed.
 
@@ -138,6 +149,7 @@ Focused tests prove:
 | encryption-at-rest and repository whitelist inherited | PASS |
 | authorized absolute path absent from repository | PASS |
 | loader errors redact paths and private I/O diagnostics | PASS |
+| duplicate-key errors do not reflect input content | PASS |
 | parent link/junction and traversal rejected | PASS |
 | Chinese corpus constructed | NOT_CLAIMED |
 | Chinese mandatory slice complete | NOT_CLAIMED |
