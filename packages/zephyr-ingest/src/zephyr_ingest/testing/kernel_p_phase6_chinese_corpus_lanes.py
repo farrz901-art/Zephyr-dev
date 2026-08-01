@@ -145,43 +145,33 @@ def _read_contract(path: Path) -> tuple[dict[str, object], bytes]:
         raise ChineseCorpusLaneValidationError("lane contract path boundary is invalid")
     try:
         unresolved = path.absolute()
-    except OSError as exc:
-        raise ChineseCorpusLaneValidationError("lane contract path cannot be resolved") from exc
-    if _path_has_link_component(unresolved):
-        raise ChineseCorpusLaneValidationError("lane contract path traverses a link")
-    try:
+        if _path_has_link_component(unresolved):
+            raise ChineseCorpusLaneValidationError("lane contract path traverses a link")
         observed_before = unresolved.lstat()
-    except OSError as exc:
-        raise ChineseCorpusLaneValidationError(f"cannot stat lane contract: {exc}") from exc
-    if (
-        not stat.S_ISREG(observed_before.st_mode)
-        or observed_before.st_nlink != 1
-        or observed_before.st_size <= 0
-        or observed_before.st_size > _MAX_CONTRACT_BYTES
-    ):
-        raise ChineseCorpusLaneValidationError(
-            "lane contract must be a bounded single-link regular file"
-        )
+        if (
+            not stat.S_ISREG(observed_before.st_mode)
+            or observed_before.st_nlink != 1
+            or observed_before.st_size <= 0
+            or observed_before.st_size > _MAX_CONTRACT_BYTES
+        ):
+            raise ChineseCorpusLaneValidationError(
+                "lane contract must be a bounded single-link regular file"
+            )
 
-    try:
         descriptor = _bounded_contract_file_opener(str(unresolved), os.O_RDONLY)
-    except OSError as exc:
-        raise ChineseCorpusLaneValidationError(f"cannot open lane contract: {exc}") from exc
-    try:
-        opened_before = os.fstat(descriptor)
-        with os.fdopen(descriptor, "rb", closefd=False) as stream:
-            raw = stream.read(_MAX_CONTRACT_BYTES + 1)
-        opened_after = os.fstat(descriptor)
-    finally:
-        os.close(descriptor)
-    try:
+        try:
+            opened_before = os.fstat(descriptor)
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                raw = stream.read(_MAX_CONTRACT_BYTES + 1)
+            opened_after = os.fstat(descriptor)
+        finally:
+            os.close(descriptor)
         observed_after = unresolved.lstat()
-    except OSError as exc:
-        raise ChineseCorpusLaneValidationError(
-            f"lane contract changed while reading: {exc}"
-        ) from exc
+        has_link_after = _path_has_link_component(unresolved)
+    except OSError:
+        raise ChineseCorpusLaneValidationError("lane contract cannot be read") from None
     if (
-        _path_has_link_component(unresolved)
+        has_link_after
         or not _stable_open_file_identity(opened_before, opened_after)
         or not _same_path_file_identity(opened_after, observed_after)
         or not _same_path_file_identity(observed_before, observed_after)

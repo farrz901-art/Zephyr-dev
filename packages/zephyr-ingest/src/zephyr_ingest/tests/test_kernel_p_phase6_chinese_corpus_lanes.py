@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import traceback
 from copy import deepcopy
 from pathlib import Path
 from typing import cast
@@ -327,6 +328,39 @@ def test_loader_rejects_parent_traversal(tmp_path: Path) -> None:
 
     with pytest.raises(ChineseCorpusLaneValidationError, match="path boundary"):
         load_chinese_corpus_lane_contract_v1(nested / ".." / "contract.json")
+
+
+def test_loader_redacts_absolute_path_from_io_error(tmp_path: Path) -> None:
+    private_path = (tmp_path / "private-corpus" / "missing-contract.json").absolute()
+
+    with pytest.raises(
+        ChineseCorpusLaneValidationError,
+        match="^lane contract cannot be read$",
+    ) as raised:
+        load_chinese_corpus_lane_contract_v1(private_path)
+
+    rendered = "".join(traceback.format_exception(raised.value))
+    assert str(private_path) not in rendered
+    assert raised.value.__cause__ is None
+
+
+def test_loader_normalizes_identity_io_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_fstat(_descriptor: int) -> os.stat_result:
+        raise OSError("private identity diagnostic")
+
+    monkeypatch.setattr(chinese_corpus_lanes.os, "fstat", fail_fstat)
+
+    with pytest.raises(
+        ChineseCorpusLaneValidationError,
+        match="^lane contract cannot be read$",
+    ) as raised:
+        load_chinese_corpus_lane_contract_v1()
+
+    rendered = "".join(traceback.format_exception(raised.value))
+    assert "private identity diagnostic" not in rendered
+    assert raised.value.__cause__ is None
 
 
 def test_loader_rejects_hardlink(tmp_path: Path) -> None:

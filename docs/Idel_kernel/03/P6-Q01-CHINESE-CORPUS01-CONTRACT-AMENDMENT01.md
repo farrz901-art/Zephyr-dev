@@ -88,6 +88,17 @@ HF01 closes the independent source-review findings by:
 HF01 does not construct either corpus lane and does not authorize the Chinese
 mandatory slice.
 
+# HF02 Source-Review Remediation
+
+HF02 baseline: `f61260be257a6fb4a6e4e7fd413acfbe8994c5e7`.
+
+HF02 closes the remaining loader error-channel findings. All path inspection,
+open, identity, read, close, and post-read filesystem failures are normalized
+to a fixed `ChineseCorpusLaneValidationError` message. The displayed exception
+contains neither the caller-supplied absolute path nor the underlying private
+I/O diagnostic. Existing link, traversal, hardlink, contract-seal, and lane
+semantics remain unchanged.
+
 # Tests
 
 Focused tests prove:
@@ -103,6 +114,8 @@ Focused tests prove:
 - absolute runtime paths remain absent from the control plane;
 - external content remains encrypted and repository output stays whitelisted;
 - the Chinese authority slice remains blocked;
+- missing private paths and injected identity I/O failures produce sanitized
+  domain errors without an underlying displayed exception chain;
 - duplicate-key, parent-link, junction, hardlink, traversal, and
   resealed-overclaim inputs fail closed.
 
@@ -124,6 +137,7 @@ Focused tests prove:
 | external runtime root remains environment-bound | PASS |
 | encryption-at-rest and repository whitelist inherited | PASS |
 | authorized absolute path absent from repository | PASS |
+| loader errors redact paths and private I/O diagnostics | PASS |
 | parent link/junction and traversal rejected | PASS |
 | Chinese corpus constructed | NOT_CLAIMED |
 | Chinese mandatory slice complete | NOT_CLAIMED |
