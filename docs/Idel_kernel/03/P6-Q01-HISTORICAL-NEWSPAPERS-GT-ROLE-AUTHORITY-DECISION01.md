@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ROLE-AUTHORITY-DECISION
 phase: Kernel-P-Phase6
 name: Historical Newspapers Slice Authority Blocker Integration
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 78775ef18632f6a1b27ea1ffdc5f80609d0a61be
-accepted_sha: pending_review
+accepted_sha: 2078848bbd4f49b58ac3721607801bd4ad92fd25
 record_only: false
 parent_gate: Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ROLE-AUTHORITY-DECISION01-HF03
 ---
