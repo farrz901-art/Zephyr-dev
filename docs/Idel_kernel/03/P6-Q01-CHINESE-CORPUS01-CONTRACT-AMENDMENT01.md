@@ -1,0 +1,116 @@
+---
+goal_id: Kernel-P-Phase6-P6-Q01-CHINESE-CORPUS01-CONTRACT-AMENDMENT01
+phase: Kernel-P-Phase6
+name: Chinese Corpus Evidence Lane Contract Amendment
+mode: Implementation_Gate
+status: implemented_pending_review
+baseline_sha: 56f98db1b1f51ce97169b266e36ab212929b6387
+accepted_sha: pending_review
+record_only: false
+---
+
+# Scope
+
+This gate adapts Chinese corpus construction to a single-human project without
+weakening or rewriting the accepted real-world authority policy. It defines
+three separate evidence lanes and keeps their claims non-interchangeable.
+
+No corpus is constructed by this gate. The operator-authorized external root is
+provided through `ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT`; its absolute path and all
+private corpus content remain outside the repository.
+
+# Source Reality
+
+The accepted source policy requires at least two independent human
+transcribers and adjudication. One reviewer performing multiple passes is not
+independent transcription. Existing OmniDocBench assets are restricted to
+internal research and CORD v2 is not Chinese document OCR authority data.
+
+The original source policy, policy SHA, receipt contract, and strict human
+annotation requirements remain unchanged and are bound into the new lane
+contract.
+
+# Evidence Lanes
+
+`independent_human_real_world_authority` remains the only lane capable of
+becoming a real-world Chinese release-authority candidate. It is deferred until
+qualified independent annotation resources or a qualifying pre-annotated
+dataset exists.
+
+`synthetic_controlled_regression` permits deterministic construction from
+rights-cleared source text and fonts. Ground truth must exist before rendering;
+render and degradation seeds, input/ground-truth hashes, document grouping,
+simplified/traditional coverage, numeric-dense coverage, and mixed-language
+coverage are mandatory. It proves controlled synthetic regression only.
+
+`single_reviewer_pilot` permits one reviewer to perform at least two blind,
+time-separated passes for internal error discovery. It cannot claim independent
+transcription, independent holdout custody, mandatory Chinese slice completion,
+or real-world release authority.
+
+# Authority Boundary
+
+Provider/model output is forbidden from ground truth in every lane. Synthetic
+and pilot evidence cannot authorize the checked-in Chinese mandatory slice.
+That slice remains `blocked_pending_authority_data` with no authorized dataset.
+
+Document groups, not pages, remain the role-isolation unit. Synthetic and
+single-reviewer holdouts may be hidden from provider and threshold tuning, but
+independent custody is explicitly not claimed in a single-human project.
+
+# Storage Boundary
+
+The lane contract records only the environment-variable name. It contains no
+absolute runtime path, document content, ground-truth text, provider output, or
+secret. Private content remains in the operator-authorized external runtime
+plane and is not checked into the repository.
+
+# Tests
+
+Focused tests prove:
+
+- the lane contract is contract-hash and file-hash bound;
+- the accepted source policy and its SHA remain unchanged;
+- the strict two-transcriber/adjudication rule cannot be weakened;
+- synthetic evidence cannot become real-world authority;
+- single-reviewer double-pass evidence remains pilot-only;
+- provider output is forbidden from all ground-truth lanes;
+- absolute runtime paths remain absent from the control plane;
+- the Chinese authority slice remains blocked;
+- duplicate-key, symlink, hardlink, and resealed-overclaim inputs fail closed.
+
+# Acceptance Matrix
+
+| Requirement | Result |
+| --- | --- |
+| original independent-human authority policy preserved | PASS |
+| synthetic controlled-regression lane defined | PASS |
+| single-reviewer pilot lane defined | PASS |
+| provider output forbidden from ground truth | PASS |
+| synthetic real-world authority overclaim blocked | PASS |
+| single-reviewer independence overclaim blocked | PASS |
+| document-group role isolation preserved | PASS |
+| independent holdout custody not fabricated | PASS |
+| external runtime root remains environment-bound | PASS |
+| authorized absolute path absent from repository | PASS |
+| Chinese corpus constructed | NOT_CLAIMED |
+| Chinese mandatory slice complete | NOT_CLAIMED |
+| real-world Chinese release authority | NOT_CLAIMED |
+
+# Nonclaims
+
+- No synthetic or real-world Chinese corpus is constructed.
+- No single-reviewer transcription is performed.
+- No Chinese mandatory slice is authorized.
+- No real-world Chinese OCR quality or release authority is claimed.
+- No independent holdout custody is claimed.
+- No OCR provider is executed.
+- No production readiness or Kernel-P-Phase6 completion is claimed.
+
+# Next Boundary
+
+After independent source review and record acceptance, proceed first to
+`Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01`. The single-reviewer pilot
+is optional and remains non-authoritative. The independent-human real-world
+authority lane stays deferred until its original resource requirements can be
+met.
