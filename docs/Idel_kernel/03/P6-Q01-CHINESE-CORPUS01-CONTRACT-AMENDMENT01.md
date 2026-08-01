@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-CHINESE-CORPUS01-CONTRACT-AMENDMENT01
 phase: Kernel-P-Phase6
 name: Chinese Corpus Evidence Lane Contract Amendment
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 56f98db1b1f51ce97169b266e36ab212929b6387
-accepted_sha: pending_review
+accepted_sha: d0e407a933ddff62d466b94255fd4afeb2d911c2
 record_only: false
 ---
 
