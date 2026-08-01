@@ -6,6 +6,10 @@ mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF01
+hotfix_status: implemented_pending_review
+hotfix_baseline_sha: 5964af3861419c022ab6c54abb9afb1071d376e9
+hotfix_implementation_sha: 75aa4ccbbfd3ff8ac9e1bf7ba72dc8f96cb3a660
 accepted_sha: pending_review
 record_only: false
 ---
@@ -33,11 +37,14 @@ release authority.
 - `kernel_p_phase6_chinese_synthetic_corpus.py` defines the immutable case inventory, source text,
   role/group assignment, font pins, path/encryption boundaries, construction manifest, verifier,
   repeated-run comparison, and public receipt validation.
-- `kernel_p_phase6_chinese_synthetic_corpus.py` under `tools/` renders deterministic grayscale PNGs
-  with Pillow and the pinned Noto CJK fonts. The degraded variant uses fixed contrast, blur, noise,
-  and rotation parameters seeded per case.
+- The testing module owns the fixed canonical Pillow renderer. The public constructor no longer
+  accepts renderer injection, and the manifest pins Pillow `12.1.1`, FreeType `2.14.1`, zlib
+  `1.3.1`, and renderer id `pillow-noto-cjk-png-v2`.
+- The tool is limited to construct/reconstruct/verify orchestration. The degraded variant uses fixed
+  contrast, blur, noise, and rotation parameters seeded per case.
 - Ground-truth bytes are created and fsynced before the renderer is invoked. The verifier later
-  reconstructs every expected case row from source-defined specs and rechecks GT and image bytes.
+  reconstructs every expected case row from source-defined specs, fully decodes every PNG, requires
+  the canonical dimensions/mode and non-empty rendered signal, and rechecks GT and image bytes.
 - The checked-in receipt contains only aggregate counts, policy facts, rights pins, and hashes. It
   contains no image, GT text, runtime path, or private locator.
 
@@ -57,34 +64,36 @@ release authority.
 # Corpus Shape
 
 - 24 cases in 12 document groups.
-- Roles: 8 calibration, 8 candidate, 8 holdout cases.
+- Roles: 8 calibration, 8 candidate, and 8 `synthetic_holdback` cases.
 - Profiles: 6 Simplified Chinese, 6 Traditional Chinese, 6 numeric-dense, and 6
   mixed-language cases.
 - Every role/profile pair has one clean and one deterministically degraded rendering in the same
   document group.
-- Holdout GT is stored under the external `holdout_sealed` partition. Independent custody is not
-  claimed.
+- `synthetic_holdback` is explicitly source-reconstructable regression content. It is not a release
+  holdout, is not threshold-tuning eligible, and has no independent custody claim.
 
 # Evidence And Determinism
 
 - External manifest seal:
-  `14c06c32ca86bee326fa39dfb9fcce601bcea9e9aab40708f98efc9e4929f332`.
-- Repeated-run complete-manifest SHA256:
-  `23cfd1e94430ec63b4ea33bb3a54724949a49a41bfb7c0498ad5fdf4c3ce2cfc`.
+  `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b`.
+- Sealed two-run determinism proof:
+  `e84f6c1bd9fa246175fc3fd9947b4d4babb88cf7a7aa795ac4f6307cb7ba77f5`.
+- Both complete run-manifest hashes:
+  `d031c1d21a980bede5f6e55a7cc588a70aacc37cc2b6f0ff6f73b8103754eebe`.
 - Case-set SHA256:
-  `a8f7466a52bff25ed1ffb8359c1e427786c8c9ce30f10dfff4bd677179717288`.
+  `d7addf3c848d012fd59d737d6d2dab2a3a3c74c7e8a26bad04d3f0fb8e055439`.
 - Artifact-set SHA256:
-  `27f54d4d2bbf2a07bc1bd9a6beed9f3e7eb8c01053f0eedc5f5092ff8383aa02`.
+  `61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec`.
 - Public receipt seal:
-  `b7ebfc664312716b3de028e9b27cb47b8da82bc9f7ebe06e5f54f915f4c551a1`.
+  `de281de9cd672eed84a4cbe97c59b22437232fc0dd585722fe8424813f17d077`.
 - The external verifier rechecks EFS, font/license pins, all artifact sizes/hashes, every case's
   semantic binding, and the unregistered-output set. The checked-in receipt is then validated
   against the verified external manifest.
 
 # Tests And Checks
 
-- Focused synthetic/lane tests: `36 passed, 2 skipped`.
-- Chinese/corpus/slice authority regression: `182 passed, 4 skipped`.
+- HF01 focused synthetic/lane tests: `40 passed, 2 skipped`.
+- Chinese/corpus/slice/provider authority regression: `224 passed, 8 skipped`.
 - `make tidy`: PASS; 926 existing package files unchanged.
 - Full Ruff, Pyright, mypy (927 source files), and tools bytecode compilation: PASS.
 - `make check` remains blocked only by the pre-existing MIG01 inventory drift
@@ -97,6 +106,11 @@ release authority.
   emitted exactly four failures. A focused rerun confirmed all four are the same pre-existing CI
   install `6/5` failure and three MIG01 `743/742` failures; the 21 dirty-source guard failures were
   eliminated on committed source.
+- HF01 committed-source `make test`: `8621 passed, 35 skipped, 4 failed` in 947.75 seconds. The
+  failures remain the pre-existing CI install `6/5` assertion and three MIG01 `743/742`
+  inventory/CLI assertions; no HF01 test failed.
+- HF01 `make check`: Ruff, Pyright, mypy, and tools compilation passed before the same pre-existing
+  MIG01 `743/742` inventory check stopped the target.
 - Real external construction: PASS, including two-run byte comparison.
 - Independent external re-read verification: PASS.
 - Visual inspection of Simplified, Traditional, and degraded numeric-dense PNGs: PASS; no missing
@@ -110,11 +124,13 @@ release authority.
 | content/font rights evidence pinned | PASS |
 | Simplified and Traditional Chinese represented | PASS |
 | numeric-dense and mixed-language represented | PASS |
-| calibration/candidate/holdout counts positive | PASS |
+| calibration/candidate/synthetic-holdback counts positive | PASS |
 | document-group role isolation | PASS |
 | ground truth preexists render | PASS |
+| production constructor rejects renderer injection | PASS |
+| PNG full decode, canonical shape, and rendered-signal validation | PASS |
 | deterministic render/degradation seeds | PASS |
-| repeated run byte/hash determinism | PASS |
+| sealed two-run byte/hash determinism proof | PASS |
 | input and ground-truth hashes recorded | PASS |
 | provider-generated ground truth prohibited | PASS |
 | external encrypted runtime storage | PASS |
@@ -122,6 +138,7 @@ release authority.
 | tampered font/input/case semantics rejected | PASS |
 | unregistered-output detector clean | PASS |
 | controlled synthetic Chinese OCR regression | IMPLEMENTED_PENDING_REVIEW |
+| release holdout present | NOT_CLAIMED |
 | real-world Chinese release authority | NOT_CLAIMED |
 | mandatory Chinese slice complete | NOT_CLAIMED |
 
@@ -131,6 +148,7 @@ release authority.
 - No real-world Chinese OCR quality or release authority is claimed.
 - No mandatory Chinese slice completion is claimed.
 - No independent holdout custody is claimed.
+- No sealed release holdout or synthetic holdback secrecy is claimed.
 - No OCR provider quality, threshold promotion, or holdout evaluation is claimed.
 - No production readiness or Kernel-P-Phase6 completion is claimed.
 
