@@ -1,0 +1,68 @@
+{
+  "aggregate_counts": {
+    "case_count": 24,
+    "content_profile_counts": {
+      "mixed_language": 6,
+      "numeric_dense": 6,
+      "simplified_chinese": 6,
+      "traditional_chinese": 6
+    },
+    "document_group_count": 12,
+    "role_counts": {
+      "calibration": 8,
+      "candidate": 8,
+      "holdout": 8
+    }
+  },
+  "allowed_claims": [
+    "controlled_synthetic_chinese_ocr_regression",
+    "deterministic_render_and_degradation_evidence"
+  ],
+  "artifact_set_sha256": "27f54d4d2bbf2a07bc1bd9a6beed9f3e7eb8c01053f0eedc5f5092ff8383aa02",
+  "blocked_claims": [
+    "independent_holdout_custody",
+    "mandatory_chinese_slice_complete",
+    "natural_document_distribution_quality",
+    "ocr_provider_quality",
+    "real_world_chinese_release_authority"
+  ],
+  "case_set_sha256": "a8f7466a52bff25ed1ffb8359c1e427786c8c9ce30f10dfff4bd677179717288",
+  "dataset_id": "zephyr-chinese-synthetic-ocr",
+  "determinism": {
+    "degradation_seed_namespace": "zephyr-p6-q01-chinese-degradation-v1",
+    "render_seed_namespace": "zephyr-p6-q01-chinese-render-v1",
+    "repeated_run_manifest_sha256": "23cfd1e94430ec63b4ea33bb3a54724949a49a41bfb7c0498ad5fdf4c3ce2cfc"
+  },
+  "encryption_at_rest": "ntfs_efs_verified_during_construction",
+  "font_rights": {
+    "assets": [
+      {
+        "byte_size": 16437364,
+        "file_name": "NotoSansCJKsc-Regular.otf",
+        "font_id": "noto_sans_cjk_sc_regular_2_004",
+        "sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
+      },
+      {
+        "byte_size": 16435884,
+        "file_name": "NotoSansCJKtc-Regular.otf",
+        "font_id": "noto_sans_cjk_tc_regular_2_004",
+        "sha256": "dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4"
+      }
+    ],
+    "license_file_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+    "license_spdx": "OFL-1.1",
+    "source_commit": "523d033d6cb47f4a80c58a35753646f5c3608a78",
+    "source_id": "notofonts/noto-cjk",
+    "source_tag": "Sans2.004"
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01",
+  "ground_truth_source": "pre_render_programmatic_source_text",
+  "lane_contract_file_sha256": "d45dfa86e3372da89b15cee653f714f73876912732ac5510a465fcb4648a06de",
+  "lane_contract_sha256": "7eda393e9a01f0d4cf454f66dae58138ae6457722598d1d09536e77a5a994a94",
+  "manifest_sha256": "14c06c32ca86bee326fa39dfb9fcce601bcea9e9aab40708f98efc9e4929f332",
+  "provider_generated_text": false,
+  "receipt_sha256": "b7ebfc664312716b3de028e9b27cb47b8da82bc9f7ebe06e5f54f915f4c551a1",
+  "revision": "v1",
+  "schema_version": "kernel_p_phase6_chinese_synthetic_corpus_receipt_v1",
+  "status": "constructed_controlled_regression_only"
+}
