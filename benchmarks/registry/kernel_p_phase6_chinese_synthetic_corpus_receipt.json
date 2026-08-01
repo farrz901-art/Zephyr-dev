@@ -11,14 +11,14 @@
     "role_counts": {
       "calibration": 8,
       "candidate": 8,
-      "holdout": 8
+      "synthetic_holdback": 8
     }
   },
   "allowed_claims": [
     "controlled_synthetic_chinese_ocr_regression",
     "deterministic_render_and_degradation_evidence"
   ],
-  "artifact_set_sha256": "27f54d4d2bbf2a07bc1bd9a6beed9f3e7eb8c01053f0eedc5f5092ff8383aa02",
+  "artifact_set_sha256": "61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec",
   "blocked_claims": [
     "independent_holdout_custody",
     "mandatory_chinese_slice_complete",
@@ -26,12 +26,19 @@
     "ocr_provider_quality",
     "real_world_chinese_release_authority"
   ],
-  "case_set_sha256": "a8f7466a52bff25ed1ffb8359c1e427786c8c9ce30f10dfff4bd677179717288",
+  "case_set_sha256": "d7addf3c848d012fd59d737d6d2dab2a3a3c74c7e8a26bad04d3f0fb8e055439",
   "dataset_id": "zephyr-chinese-synthetic-ocr",
   "determinism": {
+    "byte_equality_verified": true,
+    "compared_artifact_count": 50,
     "degradation_seed_namespace": "zephyr-p6-q01-chinese-degradation-v1",
+    "first_artifact_set_sha256": "61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec",
+    "first_manifest_sha256": "d031c1d21a980bede5f6e55a7cc588a70aacc37cc2b6f0ff6f73b8103754eebe",
+    "proof_sha256": "e84f6c1bd9fa246175fc3fd9947b4d4babb88cf7a7aa795ac4f6307cb7ba77f5",
     "render_seed_namespace": "zephyr-p6-q01-chinese-render-v1",
-    "repeated_run_manifest_sha256": "23cfd1e94430ec63b4ea33bb3a54724949a49a41bfb7c0498ad5fdf4c3ce2cfc"
+    "run_count": 2,
+    "second_artifact_set_sha256": "61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec",
+    "second_manifest_sha256": "d031c1d21a980bede5f6e55a7cc588a70aacc37cc2b6f0ff6f73b8103754eebe"
   },
   "encryption_at_rest": "ntfs_efs_verified_during_construction",
   "font_rights": {
@@ -59,10 +66,19 @@
   "ground_truth_source": "pre_render_programmatic_source_text",
   "lane_contract_file_sha256": "d45dfa86e3372da89b15cee653f714f73876912732ac5510a465fcb4648a06de",
   "lane_contract_sha256": "7eda393e9a01f0d4cf454f66dae58138ae6457722598d1d09536e77a5a994a94",
-  "manifest_sha256": "14c06c32ca86bee326fa39dfb9fcce601bcea9e9aab40708f98efc9e4929f332",
+  "manifest_sha256": "5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b",
   "provider_generated_text": false,
-  "receipt_sha256": "b7ebfc664312716b3de028e9b27cb47b8da82bc9f7ebe06e5f54f915f4c551a1",
-  "revision": "v1",
-  "schema_version": "kernel_p_phase6_chinese_synthetic_corpus_receipt_v1",
-  "status": "constructed_controlled_regression_only"
+  "receipt_sha256": "de281de9cd672eed84a4cbe97c59b22437232fc0dd585722fe8424813f17d077",
+  "release_holdout_present": false,
+  "renderer_runtime": {
+    "freetype_version": "2.14.1",
+    "pillow_version": "12.1.1",
+    "renderer_id": "pillow-noto-cjk-png-v2",
+    "zlib_version": "1.3.1"
+  },
+  "revision": "v1.0.1",
+  "schema_version": "kernel_p_phase6_chinese_synthetic_corpus_receipt_v2",
+  "status": "constructed_controlled_regression_only",
+  "synthetic_holdback_semantics": "source_reconstructable_regression_only",
+  "threshold_tuning_eligible": false
 }

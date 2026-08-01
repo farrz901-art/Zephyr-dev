@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
+import random
 import re
 import stat
+import zlib
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final, Literal, cast
+
+import PIL
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, features
 
 from zephyr_ingest.testing.kernel_p_phase6_chinese_corpus_lanes import (
     P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256,
@@ -19,13 +25,13 @@ from zephyr_ingest.testing.kernel_p_phase6_chinese_corpus_lanes import (
 
 P6_Q01_CHINESE_SYNTHETIC_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01"
 P6_Q01_CHINESE_SYNTHETIC_DATASET_ID: Final[str] = "zephyr-chinese-synthetic-ocr"
-P6_Q01_CHINESE_SYNTHETIC_REVISION: Final[str] = "v1"
+P6_Q01_CHINESE_SYNTHETIC_REVISION: Final[str] = "v1.0.1"
 P6_Q01_CHINESE_SYNTHETIC_ROOT_ENV: Final[str] = "ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT"
 P6_Q01_CHINESE_SYNTHETIC_MANIFEST_SCHEMA: Final[str] = (
-    "kernel_p_phase6_chinese_synthetic_corpus_manifest_v1"
+    "kernel_p_phase6_chinese_synthetic_corpus_manifest_v2"
 )
 P6_Q01_CHINESE_SYNTHETIC_RECEIPT_SCHEMA: Final[str] = (
-    "kernel_p_phase6_chinese_synthetic_corpus_receipt_v1"
+    "kernel_p_phase6_chinese_synthetic_corpus_receipt_v2"
 )
 P6_Q01_CHINESE_SYNTHETIC_RECEIPT_PATH: Final[Path] = (
     Path(__file__).resolve().parents[5]
@@ -34,13 +40,16 @@ P6_Q01_CHINESE_SYNTHETIC_RECEIPT_PATH: Final[Path] = (
     / "kernel_p_phase6_chinese_synthetic_corpus_receipt.json"
 )
 P6_Q01_CHINESE_SYNTHETIC_RECEIPT_FILE_SHA256: Final[str] = (
-    "904ec3cfce01d8c8ce2d3520126f4d9a97c1e861986466c352f1ee168d305347"
+    "7c6773cd75a601322cc8ff44b2e0175ea2b3c28f0af3b514e905c42337628141"
 )
-P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID: Final[str] = "pillow-noto-cjk-png-v1"
+P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID: Final[str] = "pillow-noto-cjk-png-v2"
 P6_Q01_CHINESE_SYNTHETIC_RENDER_SEED: Final[str] = "zephyr-p6-q01-chinese-render-v1"
 P6_Q01_CHINESE_SYNTHETIC_DEGRADATION_SEED: Final[str] = "zephyr-p6-q01-chinese-degradation-v1"
+P6_Q01_CHINESE_SYNTHETIC_PILLOW_VERSION: Final[str] = "12.1.1"
+P6_Q01_CHINESE_SYNTHETIC_FREETYPE_VERSION: Final[str] = "2.14.1"
+P6_Q01_CHINESE_SYNTHETIC_ZLIB_VERSION: Final[str] = "1.3.1"
 
-EvaluationRole = Literal["calibration", "candidate", "holdout"]
+EvaluationRole = Literal["calibration", "candidate", "synthetic_holdback"]
 ContentProfile = Literal[
     "simplified_chinese",
     "traditional_chinese",
@@ -62,7 +71,11 @@ _MAX_IMAGE_BYTES: Final[int] = 16 * 1024 * 1024
 _ENCRYPTED_FILE_ATTRIBUTE: Final[int] = 0x4000
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
-_ROLES: Final[tuple[EvaluationRole, ...]] = ("calibration", "candidate", "holdout")
+_ROLES: Final[tuple[EvaluationRole, ...]] = (
+    "calibration",
+    "candidate",
+    "synthetic_holdback",
+)
 _PROFILES: Final[tuple[ContentProfile, ...]] = (
     "simplified_chinese",
     "traditional_chinese",
@@ -126,7 +139,16 @@ class ChineseSyntheticCorpusResult:
     manifest_sha256: str
 
 
-ChineseSyntheticPngRenderer = Callable[[ChineseSyntheticRenderRequest], bytes]
+@dataclass(frozen=True, slots=True)
+class ChineseSyntheticDeterminismProof:
+    run_count: int
+    compared_artifact_count: int
+    first_manifest_sha256: str
+    second_manifest_sha256: str
+    first_artifact_set_sha256: str
+    second_artifact_set_sha256: str
+    byte_equality_verified: bool
+    proof_sha256: str
 
 
 _FONT_ASSETS: Final[tuple[ChineseSyntheticFontAsset, ...]] = (
@@ -446,8 +468,7 @@ def validate_chinese_synthetic_case_specs_v1(
 
 
 def _ground_truth_relative_path(spec: ChineseSyntheticCaseSpec) -> str:
-    role_dir = "holdout_sealed" if spec.evaluation_role == "holdout" else spec.evaluation_role
-    return f"ground_truth/{role_dir}/{spec.case_id}.txt"
+    return f"ground_truth/{spec.evaluation_role}/{spec.case_id}.txt"
 
 
 def _image_relative_path(spec: ChineseSyntheticCaseSpec) -> str:
@@ -490,11 +511,96 @@ def _rights_receipt_payload() -> dict[str, object]:
     }
 
 
+def _renderer_runtime_payload() -> dict[str, object]:
+    freetype_version = features.version_module("freetype2")
+    observed = {
+        "freetype_version": freetype_version,
+        "pillow_version": PIL.__version__,
+        "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
+        "zlib_version": zlib.ZLIB_RUNTIME_VERSION,
+    }
+    expected: dict[str, object] = {
+        "freetype_version": P6_Q01_CHINESE_SYNTHETIC_FREETYPE_VERSION,
+        "pillow_version": P6_Q01_CHINESE_SYNTHETIC_PILLOW_VERSION,
+        "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
+        "zlib_version": P6_Q01_CHINESE_SYNTHETIC_ZLIB_VERSION,
+    }
+    if observed != expected:
+        raise ChineseSyntheticCorpusValidationError("canonical renderer runtime drifted")
+    return expected
+
+
+def _render_png_v1(request: ChineseSyntheticRenderRequest) -> bytes:
+    _renderer_runtime_payload()
+    font_size = 45 + request.render_seed % 4
+    try:
+        font = ImageFont.truetype(str(request.font_path), font_size)
+    except OSError:
+        raise ChineseSyntheticCorpusValidationError(
+            "canonical renderer cannot load the font"
+        ) from None
+    image = Image.new("L", (request.width, request.height), color=248)
+    draw = ImageDraw.Draw(image)
+    render_rng = random.Random(request.render_seed)
+    x = 90 + render_rng.randrange(0, 16)
+    y = 80 + render_rng.randrange(0, 16)
+    line_gap = font_size + 22
+    for line in request.ground_truth.splitlines():
+        draw.text((x, y), line, fill=16, font=font, stroke_width=0)
+        y += line_gap
+    if request.degradation_profile == "degraded_v1":
+        degradation_rng = random.Random(request.degradation_seed)
+        image = ImageEnhance.Contrast(image).enhance(0.68)
+        image = image.filter(ImageFilter.GaussianBlur(radius=0.75))
+        pixels = ImageDraw.Draw(image)
+        for _ in range(900):
+            px = degradation_rng.randrange(0, request.width)
+            py = degradation_rng.randrange(0, request.height)
+            shade = degradation_rng.randrange(205, 246)
+            pixels.point((px, py), fill=shade)
+        angle = (-0.65, 0.65)[request.degradation_seed % 2]
+        image = image.rotate(
+            angle,
+            resample=Image.Resampling.BICUBIC,
+            expand=False,
+            fillcolor=248,
+        )
+    output = io.BytesIO()
+    image.save(output, format="PNG", optimize=False, compress_level=9)
+    return output.getvalue()
+
+
+def _validate_rendered_png(raw: bytes, *, label: str) -> None:
+    if len(raw) <= 8 or len(raw) > _MAX_IMAGE_BYTES:
+        raise ChineseSyntheticCorpusValidationError(f"{label} is not a bounded PNG")
+    try:
+        with Image.open(io.BytesIO(raw)) as probe:
+            if (
+                probe.format != "PNG"
+                or probe.size != (1400, 900)
+                or probe.mode != "L"
+                or getattr(probe, "n_frames", 1) != 1
+                or probe.info
+            ):
+                raise ChineseSyntheticCorpusValidationError(
+                    f"{label} does not match the canonical PNG shape"
+                )
+            probe.verify()
+        with Image.open(io.BytesIO(raw)) as decoded:
+            decoded.load()
+            extrema = cast("tuple[int, int]", decoded.getextrema())
+    except ChineseSyntheticCorpusValidationError:
+        raise
+    except (OSError, SyntaxError, ValueError):
+        raise ChineseSyntheticCorpusValidationError(f"{label} cannot be fully decoded") from None
+    if extrema[0] == extrema[1]:
+        raise ChineseSyntheticCorpusValidationError(f"{label} contains no rendered signal")
+
+
 def construct_chinese_synthetic_corpus_v1(
     *,
     root: Path,
     destination: Path,
-    renderer: ChineseSyntheticPngRenderer,
 ) -> ChineseSyntheticCorpusResult:
     lane_contract = load_chinese_corpus_lane_contract_v1()
     lane = lane_contract.lane("synthetic_controlled_regression")
@@ -514,6 +620,7 @@ def construct_chinese_synthetic_corpus_v1(
         raise ChineseSyntheticCorpusValidationError("synthetic destination boundary is invalid")
     _require_encrypted(root, label="Chinese synthetic corpus root")
     font_paths = _validate_font_assets(root)
+    renderer_runtime = _renderer_runtime_payload()
     specs = build_chinese_synthetic_case_specs_v1()
     validate_chinese_synthetic_case_specs_v1(specs)
 
@@ -532,8 +639,8 @@ def construct_chinese_synthetic_corpus_v1(
             ground_truth_raw,
             label="synthetic ground truth",
         )
-        # The render callback is invoked only after the immutable GT bytes are fsynced.
-        image_raw = renderer(
+        # The canonical renderer runs only after the immutable GT bytes are fsynced.
+        image_raw = _render_png_v1(
             ChineseSyntheticRenderRequest(
                 case_id=spec.case_id,
                 ground_truth=spec.ground_truth,
@@ -543,8 +650,7 @@ def construct_chinese_synthetic_corpus_v1(
                 degradation_seed=spec.degradation_seed,
             )
         )
-        if not image_raw.startswith(b"\x89PNG\r\n\x1a\n") or len(image_raw) > _MAX_IMAGE_BYTES:
-            raise ChineseSyntheticCorpusValidationError("renderer did not return a bounded PNG")
+        _validate_rendered_png(image_raw, label="canonical renderer output")
         image_relative = _image_relative_path(spec)
         image_path = destination.joinpath(
             *_safe_relative_path(image_relative, label="image path").parts
@@ -616,13 +722,16 @@ def construct_chinese_synthetic_corpus_v1(
         "encryption_at_rest": "ntfs_efs",
         "gate_id": P6_Q01_CHINESE_SYNTHETIC_GATE_ID,
         "ground_truth_source": "pre_render_programmatic_source_text",
-        "holdout_ground_truth_access": "sealed_release_only",
+        "release_holdout_present": False,
+        "synthetic_holdback_semantics": "source_reconstructable_regression_only",
+        "threshold_tuning_eligible": False,
         "independent_holdout_custody": False,
         "lane_contract_file_sha256": P6_Q01_CHINESE_CORPUS_LANE_FILE_SHA256,
         "lane_contract_sha256": P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256,
         "provider_output_allowed_in_ground_truth": False,
         "render_seed_namespace": P6_Q01_CHINESE_SYNTHETIC_RENDER_SEED,
         "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
+        "renderer_runtime": renderer_runtime,
         "revision": P6_Q01_CHINESE_SYNTHETIC_REVISION,
         "role_counts": dict(sorted(role_counts.items())),
         "schema_version": P6_Q01_CHINESE_SYNTHETIC_MANIFEST_SCHEMA,
@@ -773,6 +882,7 @@ def verify_chinese_synthetic_corpus_v1(
         raise ChineseSyntheticCorpusValidationError("synthetic corpus boundary is invalid")
     _require_encrypted(root, label="Chinese synthetic corpus root")
     _validate_font_assets(root)
+    renderer_runtime = _renderer_runtime_payload()
     manifest_path = destination / _ARTIFACT_MANIFEST_NAME
     manifest = _load_json_object(manifest_path, label="artifact manifest")
     required_fields = {
@@ -791,19 +901,22 @@ def verify_chinese_synthetic_corpus_v1(
         "encryption_at_rest",
         "gate_id",
         "ground_truth_source",
-        "holdout_ground_truth_access",
         "independent_holdout_custody",
         "lane_contract_file_sha256",
         "lane_contract_sha256",
         "manifest_sha256",
         "provider_output_allowed_in_ground_truth",
+        "release_holdout_present",
         "render_seed_namespace",
         "renderer_id",
+        "renderer_runtime",
         "revision",
         "role_counts",
         "schema_version",
         "self_registration_policy",
         "status",
+        "synthetic_holdback_semantics",
+        "threshold_tuning_eligible",
     }
     if set(manifest) != required_fields:
         raise ChineseSyntheticCorpusValidationError("artifact manifest fields drifted")
@@ -823,18 +936,21 @@ def verify_chinese_synthetic_corpus_v1(
         "encryption_at_rest": "ntfs_efs",
         "gate_id": P6_Q01_CHINESE_SYNTHETIC_GATE_ID,
         "ground_truth_source": "pre_render_programmatic_source_text",
-        "holdout_ground_truth_access": "sealed_release_only",
         "independent_holdout_custody": False,
         "lane_contract_file_sha256": P6_Q01_CHINESE_CORPUS_LANE_FILE_SHA256,
         "lane_contract_sha256": P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256,
         "provider_output_allowed_in_ground_truth": False,
+        "release_holdout_present": False,
         "render_seed_namespace": P6_Q01_CHINESE_SYNTHETIC_RENDER_SEED,
         "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
+        "renderer_runtime": renderer_runtime,
         "revision": P6_Q01_CHINESE_SYNTHETIC_REVISION,
         "role_counts": dict.fromkeys(_ROLES, 8),
         "schema_version": P6_Q01_CHINESE_SYNTHETIC_MANIFEST_SCHEMA,
         "self_registration_policy": "artifact_manifest_excluded_to_avoid_recursive_hash",
         "status": "constructed_controlled_regression_only",
+        "synthetic_holdback_semantics": "source_reconstructable_regression_only",
+        "threshold_tuning_eligible": False,
     }
     for field, expected in expected_scalars.items():
         if manifest[field] != expected:
@@ -881,6 +997,8 @@ def verify_chinese_synthetic_corpus_v1(
             raw
         ) or _expect_sha256(row["sha256"], label=f"artifact[{index}].sha256") != _sha256_bytes(raw):
             raise ChineseSyntheticCorpusValidationError("artifact content drifted")
+        if row["artifact_kind"] == "ocr_input_png":
+            _validate_rendered_png(raw, label=f"artifact[{index}] image")
     actual = {
         path.relative_to(destination).as_posix()
         for path in destination.rglob("*")
@@ -907,7 +1025,7 @@ def compare_chinese_synthetic_corpus_runs_v1(
     root: Path,
     first: Path,
     second: Path,
-) -> str:
+) -> ChineseSyntheticDeterminismProof:
     first_manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=first)
     second_manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=second)
     if first_manifest != second_manifest:
@@ -917,26 +1035,95 @@ def compare_chinese_synthetic_corpus_runs_v1(
         relative = _safe_relative_path(
             cast("str", artifact["relative_path"]), label="determinism artifact path"
         )
-        first_bytes = first.joinpath(*relative.parts).read_bytes()
-        second_bytes = second.joinpath(*relative.parts).read_bytes()
+        first_bytes = _read_regular_file(
+            first.joinpath(*relative.parts),
+            label="first determinism artifact",
+            maximum_bytes=_MAX_IMAGE_BYTES,
+        )
+        second_bytes = _read_regular_file(
+            second.joinpath(*relative.parts),
+            label="second determinism artifact",
+            maximum_bytes=_MAX_IMAGE_BYTES,
+        )
         if first_bytes != second_bytes:
             raise ChineseSyntheticCorpusValidationError(
                 "repeated artifact bytes are not deterministic"
             )
-    return _sha256_bytes(_canonical_json_bytes(first_manifest))
+    full_manifest_sha256 = _sha256_bytes(_canonical_json_bytes(first_manifest))
+    artifact_set_sha256 = _expect_sha256(
+        first_manifest["artifact_set_sha256"], label="artifact_set_sha256"
+    )
+    proof_fields: dict[str, object] = {
+        "byte_equality_verified": True,
+        "compared_artifact_count": len(artifacts),
+        "first_artifact_set_sha256": artifact_set_sha256,
+        "first_manifest_sha256": full_manifest_sha256,
+        "run_count": 2,
+        "second_artifact_set_sha256": artifact_set_sha256,
+        "second_manifest_sha256": full_manifest_sha256,
+    }
+    return ChineseSyntheticDeterminismProof(
+        run_count=2,
+        compared_artifact_count=len(artifacts),
+        first_manifest_sha256=full_manifest_sha256,
+        second_manifest_sha256=full_manifest_sha256,
+        first_artifact_set_sha256=artifact_set_sha256,
+        second_artifact_set_sha256=artifact_set_sha256,
+        byte_equality_verified=True,
+        proof_sha256=_sha256_bytes(_canonical_json_bytes(proof_fields)),
+    )
+
+
+def _validate_determinism_proof(
+    proof: ChineseSyntheticDeterminismProof,
+) -> ChineseSyntheticDeterminismProof:
+    if type(proof) is not ChineseSyntheticDeterminismProof:
+        raise ChineseSyntheticCorpusValidationError("determinism proof has an invalid type")
+    for label, value in (
+        ("first_manifest_sha256", proof.first_manifest_sha256),
+        ("second_manifest_sha256", proof.second_manifest_sha256),
+        ("first_artifact_set_sha256", proof.first_artifact_set_sha256),
+        ("second_artifact_set_sha256", proof.second_artifact_set_sha256),
+        ("proof_sha256", proof.proof_sha256),
+    ):
+        _expect_sha256(value, label=label)
+    if (
+        proof.run_count != 2
+        or proof.compared_artifact_count <= 0
+        or not proof.byte_equality_verified
+        or proof.first_manifest_sha256 != proof.second_manifest_sha256
+        or proof.first_artifact_set_sha256 != proof.second_artifact_set_sha256
+    ):
+        raise ChineseSyntheticCorpusValidationError(
+            "determinism proof does not prove two equal runs"
+        )
+    proof_fields: dict[str, object] = {
+        "byte_equality_verified": proof.byte_equality_verified,
+        "compared_artifact_count": proof.compared_artifact_count,
+        "first_artifact_set_sha256": proof.first_artifact_set_sha256,
+        "first_manifest_sha256": proof.first_manifest_sha256,
+        "run_count": proof.run_count,
+        "second_artifact_set_sha256": proof.second_artifact_set_sha256,
+        "second_manifest_sha256": proof.second_manifest_sha256,
+    }
+    if proof.proof_sha256 != _sha256_bytes(_canonical_json_bytes(proof_fields)):
+        raise ChineseSyntheticCorpusValidationError("determinism proof seal drifted")
+    return proof
 
 
 def build_chinese_synthetic_public_receipt_v1(
     manifest: Mapping[str, object],
     *,
-    repeated_run_manifest_sha256: str,
+    determinism_proof: ChineseSyntheticDeterminismProof,
 ) -> dict[str, object]:
-    repeated_hash = _expect_sha256(
-        repeated_run_manifest_sha256, label="repeated_run_manifest_sha256"
-    )
+    proof = _validate_determinism_proof(determinism_proof)
     manifest_hash = _expect_sha256(manifest.get("manifest_sha256"), label="manifest_sha256")
-    if repeated_hash != _sha256_bytes(_canonical_json_bytes(dict(manifest))):
-        raise ChineseSyntheticCorpusValidationError("repeated-run proof does not bind the manifest")
+    if (
+        proof.first_manifest_sha256 != _sha256_bytes(_canonical_json_bytes(dict(manifest)))
+        or proof.first_artifact_set_sha256 != manifest.get("artifact_set_sha256")
+        or proof.compared_artifact_count != manifest.get("artifact_count")
+    ):
+        raise ChineseSyntheticCorpusValidationError("determinism proof does not bind the manifest")
     receipt: dict[str, object] = {
         "aggregate_counts": {
             "case_count": manifest["case_count"],
@@ -950,9 +1137,16 @@ def build_chinese_synthetic_public_receipt_v1(
         "case_set_sha256": manifest["case_set_sha256"],
         "dataset_id": P6_Q01_CHINESE_SYNTHETIC_DATASET_ID,
         "determinism": {
+            "byte_equality_verified": proof.byte_equality_verified,
+            "compared_artifact_count": proof.compared_artifact_count,
             "degradation_seed_namespace": P6_Q01_CHINESE_SYNTHETIC_DEGRADATION_SEED,
+            "first_artifact_set_sha256": proof.first_artifact_set_sha256,
+            "first_manifest_sha256": proof.first_manifest_sha256,
+            "proof_sha256": proof.proof_sha256,
             "render_seed_namespace": P6_Q01_CHINESE_SYNTHETIC_RENDER_SEED,
-            "repeated_run_manifest_sha256": repeated_hash,
+            "run_count": proof.run_count,
+            "second_artifact_set_sha256": proof.second_artifact_set_sha256,
+            "second_manifest_sha256": proof.second_manifest_sha256,
         },
         "encryption_at_rest": "ntfs_efs_verified_during_construction",
         "font_rights": _rights_receipt_payload()["font_rights"],
@@ -962,9 +1156,13 @@ def build_chinese_synthetic_public_receipt_v1(
         "lane_contract_sha256": P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256,
         "manifest_sha256": manifest_hash,
         "provider_generated_text": False,
+        "release_holdout_present": False,
+        "renderer_runtime": manifest["renderer_runtime"],
         "revision": P6_Q01_CHINESE_SYNTHETIC_REVISION,
         "schema_version": P6_Q01_CHINESE_SYNTHETIC_RECEIPT_SCHEMA,
         "status": "constructed_controlled_regression_only",
+        "synthetic_holdback_semantics": "source_reconstructable_regression_only",
+        "threshold_tuning_eligible": False,
     }
     receipt["receipt_sha256"] = _sha256_bytes(_canonical_json_bytes(receipt))
     return receipt
@@ -992,10 +1190,14 @@ def validate_chinese_synthetic_public_receipt_v1(
         "lane_contract_sha256",
         "manifest_sha256",
         "provider_generated_text",
+        "release_holdout_present",
         "receipt_sha256",
+        "renderer_runtime",
         "revision",
         "schema_version",
         "status",
+        "synthetic_holdback_semantics",
+        "threshold_tuning_eligible",
     }
     if set(receipt) != required:
         raise ChineseSyntheticCorpusValidationError("public receipt fields drifted")
@@ -1024,9 +1226,13 @@ def validate_chinese_synthetic_public_receipt_v1(
         "lane_contract_file_sha256": P6_Q01_CHINESE_CORPUS_LANE_FILE_SHA256,
         "lane_contract_sha256": P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256,
         "provider_generated_text": False,
+        "release_holdout_present": False,
+        "renderer_runtime": _renderer_runtime_payload(),
         "revision": P6_Q01_CHINESE_SYNTHETIC_REVISION,
         "schema_version": P6_Q01_CHINESE_SYNTHETIC_RECEIPT_SCHEMA,
         "status": "constructed_controlled_regression_only",
+        "synthetic_holdback_semantics": "source_reconstructable_regression_only",
+        "threshold_tuning_eligible": False,
     }
     for field, expected in expected_static.items():
         if receipt[field] != expected:
@@ -1038,9 +1244,16 @@ def validate_chinese_synthetic_public_receipt_v1(
         raise ChineseSyntheticCorpusValidationError("public receipt determinism must be an object")
     determinism = cast("dict[str, object]", determinism_raw)
     if set(determinism) != {
+        "byte_equality_verified",
+        "compared_artifact_count",
         "degradation_seed_namespace",
+        "first_artifact_set_sha256",
+        "first_manifest_sha256",
+        "proof_sha256",
         "render_seed_namespace",
-        "repeated_run_manifest_sha256",
+        "run_count",
+        "second_artifact_set_sha256",
+        "second_manifest_sha256",
     }:
         raise ChineseSyntheticCorpusValidationError("public receipt determinism fields drifted")
     if (
@@ -1048,14 +1261,45 @@ def validate_chinese_synthetic_public_receipt_v1(
         or determinism["render_seed_namespace"] != P6_Q01_CHINESE_SYNTHETIC_RENDER_SEED
     ):
         raise ChineseSyntheticCorpusValidationError("public receipt seed binding drifted")
-    repeated_hash = _expect_sha256(
-        determinism["repeated_run_manifest_sha256"],
-        label="receipt.repeated_run_manifest_sha256",
+    byte_equality = determinism["byte_equality_verified"]
+    if not isinstance(byte_equality, bool):
+        raise ChineseSyntheticCorpusValidationError(
+            "receipt determinism byte_equality_verified is not a boolean"
+        )
+    proof = _validate_determinism_proof(
+        ChineseSyntheticDeterminismProof(
+            run_count=_expect_int(determinism["run_count"], label="receipt.run_count"),
+            compared_artifact_count=_expect_int(
+                determinism["compared_artifact_count"],
+                label="receipt.compared_artifact_count",
+            ),
+            first_manifest_sha256=_expect_sha256(
+                determinism["first_manifest_sha256"],
+                label="receipt.first_manifest_sha256",
+            ),
+            second_manifest_sha256=_expect_sha256(
+                determinism["second_manifest_sha256"],
+                label="receipt.second_manifest_sha256",
+            ),
+            first_artifact_set_sha256=_expect_sha256(
+                determinism["first_artifact_set_sha256"],
+                label="receipt.first_artifact_set_sha256",
+            ),
+            second_artifact_set_sha256=_expect_sha256(
+                determinism["second_artifact_set_sha256"],
+                label="receipt.second_artifact_set_sha256",
+            ),
+            byte_equality_verified=byte_equality,
+            proof_sha256=_expect_sha256(
+                determinism["proof_sha256"],
+                label="receipt.proof_sha256",
+            ),
+        )
     )
     if manifest is not None:
         expected_receipt = build_chinese_synthetic_public_receipt_v1(
             manifest,
-            repeated_run_manifest_sha256=repeated_hash,
+            determinism_proof=proof,
         )
         if receipt != expected_receipt:
             raise ChineseSyntheticCorpusValidationError(
@@ -1111,6 +1355,7 @@ __all__ = [
     "ChineseSyntheticCaseSpec",
     "ChineseSyntheticCorpusResult",
     "ChineseSyntheticCorpusValidationError",
+    "ChineseSyntheticDeterminismProof",
     "ChineseSyntheticFontAsset",
     "ChineseSyntheticRenderRequest",
     "build_chinese_synthetic_case_specs_v1",

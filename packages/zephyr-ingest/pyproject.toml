@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28.1",
     "it-stream",
+    "pillow==12.1.1",
     "uns-stream",
     "zephyr-core",
 ]

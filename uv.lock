@@ -5219,6 +5219,7 @@ source = { editable = "packages/zephyr-ingest" }
 dependencies = [
     { name = "httpx" },
     { name = "it-stream" },
+    { name = "pillow" },
     { name = "uns-stream" },
     { name = "zephyr-core" },
 ]
@@ -5240,6 +5241,7 @@ requires-dist = [
     { name = "confluent-kafka", marker = "extra == 'kafka'", specifier = ">=2.3.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "it-stream", editable = "packages/it-stream" },
+    { name = "pillow", specifier = "==12.1.1" },
     { name = "uns-stream", editable = "packages/uns-stream" },
     { name = "weaviate-client", marker = "extra == 'weaviate'", specifier = ">=4.20.4,<5" },
     { name = "zephyr-core", editable = "packages/zephyr-core" },
