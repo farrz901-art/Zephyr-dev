@@ -8,7 +8,7 @@ baseline_sha: 78c79c060fdfc3db07c156e7e4543800d46a9459
 latest_hotfix: Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01-HF01
 hotfix_status: implemented_pending_review
 hotfix_baseline_sha: 4ce95a650f9bb100e496df2dc3f0fd4d31e098d1
-hotfix_implementation_sha: b1cc3e2d05d7ed57d6d458f0e567e49f76901062
+hotfix_implementation_sha: da575a94a5aed00c364b2ace0e83f9311546de7a
 accepted_sha: pending_review
 record_only: false
 ---
@@ -142,6 +142,8 @@ Focused anti-drift coverage now proves:
 - an early valid hash followed by a changed hash under the active execution lease fails closed;
 - the drifted classifier worker is never invoked;
 - all six frozen threshold fields are independently required by the controller policy;
+- the real isolated worker rejects both an unauthorized `test` split request and an unexpected
+  provider-output request field;
 - the existing worker, policy, evidence, accepted adapter, role counts, holdout boundary, provider
   boundary, and main OCR slice authority remain byte-for-byte unchanged.
 
@@ -168,11 +170,12 @@ The explicit local-real run passed `10` tests. A pre-existing Windows ACL warnin
 from writing its repository cache directory, so the authorized test basetemp used
 `E:\Zephyr_Runtime\work`. The test result itself passed.
 
-HF01 independently reran the complete focused file with explicit `--auth-tier local-real`: `17`
+HF01 independently reran the complete focused file with explicit `--auth-tier local-real`: `19`
 tests passed, including two full 900-row classifications against the accepted external CORD corpus
-and isolated PyArrow runtime. The result remained byte-equal to the checked-in evidence. The
-classifier/adapter/slice-authority regression set passed `93` tests. Focused Ruff, Ruff format,
-strict Pyright, mypy, diff checks, and pre-commit hooks passed.
+and isolated PyArrow runtime plus direct holdout-split and provider-field worker rejection. The
+result remained byte-equal to the checked-in evidence. The classifier/adapter/slice-authority
+regression set passed `93` tests. Focused Ruff, Ruff format, strict Pyright, mypy, diff checks, and
+pre-commit hooks passed.
 
 # Acceptance Matrix
 
@@ -193,6 +196,7 @@ strict Pyright, mypy, diff checks, and pre-commit hooks passed.
 | worker hash revalidated under active execution lease | PASS |
 | worker identity TOCTOU fails before subprocess execution | PASS |
 | all six threshold predicates have independent anti-drift coverage | PASS |
+| real worker rejects holdout split and provider fields | PASS |
 | main slice authority unchanged | PASS |
 | no dependency or lockfile change | PASS |
 
