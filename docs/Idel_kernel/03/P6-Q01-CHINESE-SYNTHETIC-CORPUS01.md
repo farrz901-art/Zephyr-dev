@@ -6,10 +6,10 @@ mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF04
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF05
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 774f110bb23e50a83db7146d449ed84b4f6649cc
-hotfix_implementation_sha: 80ca6a8b6219773221928b1bcfb506c595c7e450
+hotfix_baseline_sha: c6e810707ad919fb3fc45fb9b1c0392f7a84916d
+hotfix_implementation_sha: d40076cdc03da790738bdd7fca50479670ca6f94
 accepted_sha: pending_review
 record_only: false
 ---
@@ -66,6 +66,22 @@ release authority.
   tool rolls back only when both validated prior-pair backups remain complete; otherwise it preserves
   the journal and available evidence for operator inspection. Verification refuses journaled
   intermediate state until explicit recovery completes.
+- HF05 makes every mutation sidecar fail closed at the filesystem identity boundary. Lock, journal,
+  and receipt-temporary files must be stable single-link regular files; symlink, junction, reparse,
+  hard-link, stale-temp, and handle/path identity drift are rejected before mutation. Durable temp
+  files are created exclusively and are never opened through a caller-controlled link.
+- Initial construction now has its own durable journal rather than relying on reconstruction-only
+  recovery. Its prepared, receipt-backed-up, corpus-published, receipt-published, and pair-verified
+  phases restore the prior receipt and remove only transaction-owned completed output before commit,
+  or forward-finalize a validated committed pair after restart. The existing reconstruction journal
+  schema remains readable and unchanged.
+- The CLI publish seam removes proof directories only after both constructor runs completed under the
+  current call. An incomplete constructor directory remains available for operator inspection, so the
+  outer tool no longer reverses the public builder's ownership fix.
+- Cross-process lock behavior is now checked with independent Python processes. A live holder rejects
+  a competing process, and an operating-system hard termination releases the file lock. Construction
+  recovery is exercised after hard process exits during build, corpus publication, receipt
+  publication, and verified-finalization boundaries.
 
 # Font And Content Rights
 
@@ -128,6 +144,21 @@ release authority.
 - Real external re-read verification: PASS against the unchanged manifest seal
   `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b` and existing checked-in
   receipt. No external corpus reconstruction was required.
+- HF05 focused synthetic corpus tests: `31 passed`, including linked sidecar rejection, actual CLI
+  incomplete-evidence retention, cross-process lock contention and release, and four hard-exit
+  construction recovery phases.
+- HF05 clean-source Chinese/corpus/slice/authority regression after implementation commit:
+  `212 passed, 4 skipped`. All authority workers accepted the committed runtime source.
+- HF05 focused Ruff and format checks, strict Pyright, mypy, and pre-commit hooks: PASS.
+- HF05 real external EFS corpus re-read verification: PASS with unchanged manifest seal
+  `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b`.
+- HF05 `make tidy`: PASS; 926 package files unchanged. `make check` passed Ruff, Pyright, mypy over
+  927 source files, and tool compilation before the pre-existing MIG01 inventory drift
+  (`expected 742, got 743`) stopped the target.
+- HF05 `make test`: `8636 passed, 35 skipped, 5 failed`. The failures are the existing CI install
+  `6/5` debt, three existing MIG01 `743/742` inventory assertions, and the existing MinerU supervisor
+  fixed-timeout test under aggregate load. The supervisor test passed alone (`1 passed` in 32.49
+  seconds). No HF05 corpus, transaction, sidecar, lock, or recovery test failed.
 
 # Acceptance Matrix
 
@@ -147,8 +178,14 @@ release authority.
 | single-manifest/caller-supplied proof path rejected | PASS |
 | copied/pre-existing run proof path rejected | PASS |
 | incomplete/unowned run directory is not deleted by receipt cleanup | PASS |
+| actual CLI path preserves incomplete/unowned constructor evidence | PASS |
 | construction runtime pinned; archival verification durable | PASS |
 | mutation ownership is process-local and platform-file-lock enforced | PASS |
+| independent-process lock contention and hard-termination release | PASS |
+| sidecar symlink/reparse/hard-link identity rejected | PASS |
+| durable sidecar temp creation is exclusive and non-following | PASS |
+| initial construction has journaled rollback/finalization | PASS |
+| hard-exit construction phases recover deterministically | PASS |
 | Windows write-through and final-file sync path exercised | PASS |
 | pre-commit reconstruction rollback is journaled and recoverable | PASS |
 | verified replacement finalization is journaled and recoverable | PASS |
@@ -179,7 +216,7 @@ release authority.
 
 # Next Boundary
 
-Perform an independent source review of this gate. Acceptance, if granted, is limited to
+Perform an independent HF05 source review of this gate. Acceptance, if granted, is limited to
 `controlled_synthetic_chinese_ocr_regression` and
 `deterministic_render_and_degradation_evidence`. Real-world Chinese authority remains a separate
 future gate before mandatory Chinese slice reconciliation can pass.
