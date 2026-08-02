@@ -140,7 +140,7 @@ class ChineseSyntheticCorpusResult:
 
 
 @dataclass(frozen=True, slots=True)
-class ChineseSyntheticDeterminismProof:
+class _ChineseSyntheticDeterminismProof:
     run_count: int
     compared_artifact_count: int
     first_manifest_sha256: str
@@ -511,27 +511,30 @@ def _rights_receipt_payload() -> dict[str, object]:
     }
 
 
-def _renderer_runtime_payload() -> dict[str, object]:
-    freetype_version = features.version_module("freetype2")
-    observed = {
-        "freetype_version": freetype_version,
-        "pillow_version": PIL.__version__,
-        "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
-        "zlib_version": zlib.ZLIB_RUNTIME_VERSION,
-    }
-    expected: dict[str, object] = {
+def _expected_renderer_runtime_payload() -> dict[str, object]:
+    return {
         "freetype_version": P6_Q01_CHINESE_SYNTHETIC_FREETYPE_VERSION,
         "pillow_version": P6_Q01_CHINESE_SYNTHETIC_PILLOW_VERSION,
         "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
         "zlib_version": P6_Q01_CHINESE_SYNTHETIC_ZLIB_VERSION,
     }
+
+
+def _require_canonical_renderer_runtime() -> dict[str, object]:
+    observed = {
+        "freetype_version": features.version_module("freetype2"),
+        "pillow_version": PIL.__version__,
+        "renderer_id": P6_Q01_CHINESE_SYNTHETIC_RENDERER_ID,
+        "zlib_version": zlib.ZLIB_RUNTIME_VERSION,
+    }
+    expected = _expected_renderer_runtime_payload()
     if observed != expected:
         raise ChineseSyntheticCorpusValidationError("canonical renderer runtime drifted")
     return expected
 
 
 def _render_png_v1(request: ChineseSyntheticRenderRequest) -> bytes:
-    _renderer_runtime_payload()
+    _require_canonical_renderer_runtime()
     font_size = 45 + request.render_seed % 4
     try:
         font = ImageFont.truetype(str(request.font_path), font_size)
@@ -620,7 +623,7 @@ def construct_chinese_synthetic_corpus_v1(
         raise ChineseSyntheticCorpusValidationError("synthetic destination boundary is invalid")
     _require_encrypted(root, label="Chinese synthetic corpus root")
     font_paths = _validate_font_assets(root)
-    renderer_runtime = _renderer_runtime_payload()
+    renderer_runtime = _require_canonical_renderer_runtime()
     specs = build_chinese_synthetic_case_specs_v1()
     validate_chinese_synthetic_case_specs_v1(specs)
 
@@ -882,7 +885,7 @@ def verify_chinese_synthetic_corpus_v1(
         raise ChineseSyntheticCorpusValidationError("synthetic corpus boundary is invalid")
     _require_encrypted(root, label="Chinese synthetic corpus root")
     _validate_font_assets(root)
-    renderer_runtime = _renderer_runtime_payload()
+    renderer_runtime = _expected_renderer_runtime_payload()
     manifest_path = destination / _ARTIFACT_MANIFEST_NAME
     manifest = _load_json_object(manifest_path, label="artifact manifest")
     required_fields = {
@@ -1020,12 +1023,20 @@ def verify_chinese_synthetic_corpus_v1(
     return manifest
 
 
-def compare_chinese_synthetic_corpus_runs_v1(
+def _compare_chinese_synthetic_corpus_runs(
     *,
     root: Path,
     first: Path,
     second: Path,
-) -> ChineseSyntheticDeterminismProof:
+) -> tuple[dict[str, object], _ChineseSyntheticDeterminismProof]:
+    first_input = first.absolute()
+    second_input = second.absolute()
+    if _path_has_link_component(first_input) or _path_has_link_component(second_input):
+        raise ChineseSyntheticCorpusValidationError("determinism run path traverses a link")
+    if first_input.resolve(strict=True) == second_input.resolve(strict=True):
+        raise ChineseSyntheticCorpusValidationError(
+            "determinism proof requires two distinct run directories"
+        )
     first_manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=first)
     second_manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=second)
     if first_manifest != second_manifest:
@@ -1062,22 +1073,25 @@ def compare_chinese_synthetic_corpus_runs_v1(
         "second_artifact_set_sha256": artifact_set_sha256,
         "second_manifest_sha256": full_manifest_sha256,
     }
-    return ChineseSyntheticDeterminismProof(
-        run_count=2,
-        compared_artifact_count=len(artifacts),
-        first_manifest_sha256=full_manifest_sha256,
-        second_manifest_sha256=full_manifest_sha256,
-        first_artifact_set_sha256=artifact_set_sha256,
-        second_artifact_set_sha256=artifact_set_sha256,
-        byte_equality_verified=True,
-        proof_sha256=_sha256_bytes(_canonical_json_bytes(proof_fields)),
+    return (
+        first_manifest,
+        _ChineseSyntheticDeterminismProof(
+            run_count=2,
+            compared_artifact_count=len(artifacts),
+            first_manifest_sha256=full_manifest_sha256,
+            second_manifest_sha256=full_manifest_sha256,
+            first_artifact_set_sha256=artifact_set_sha256,
+            second_artifact_set_sha256=artifact_set_sha256,
+            byte_equality_verified=True,
+            proof_sha256=_sha256_bytes(_canonical_json_bytes(proof_fields)),
+        ),
     )
 
 
 def _validate_determinism_proof(
-    proof: ChineseSyntheticDeterminismProof,
-) -> ChineseSyntheticDeterminismProof:
-    if type(proof) is not ChineseSyntheticDeterminismProof:
+    proof: _ChineseSyntheticDeterminismProof,
+) -> _ChineseSyntheticDeterminismProof:
+    if type(proof) is not _ChineseSyntheticDeterminismProof:
         raise ChineseSyntheticCorpusValidationError("determinism proof has an invalid type")
     for label, value in (
         ("first_manifest_sha256", proof.first_manifest_sha256),
@@ -1111,10 +1125,10 @@ def _validate_determinism_proof(
     return proof
 
 
-def build_chinese_synthetic_public_receipt_v1(
+def _build_chinese_synthetic_public_receipt(
     manifest: Mapping[str, object],
     *,
-    determinism_proof: ChineseSyntheticDeterminismProof,
+    determinism_proof: _ChineseSyntheticDeterminismProof,
 ) -> dict[str, object]:
     proof = _validate_determinism_proof(determinism_proof)
     manifest_hash = _expect_sha256(manifest.get("manifest_sha256"), label="manifest_sha256")
@@ -1166,6 +1180,23 @@ def build_chinese_synthetic_public_receipt_v1(
     }
     receipt["receipt_sha256"] = _sha256_bytes(_canonical_json_bytes(receipt))
     return receipt
+
+
+def build_chinese_synthetic_public_receipt_v1(
+    *,
+    root: Path,
+    first: Path,
+    second: Path,
+) -> dict[str, object]:
+    manifest, proof = _compare_chinese_synthetic_corpus_runs(
+        root=root,
+        first=first,
+        second=second,
+    )
+    return _build_chinese_synthetic_public_receipt(
+        manifest,
+        determinism_proof=proof,
+    )
 
 
 def validate_chinese_synthetic_public_receipt_v1(
@@ -1227,7 +1258,7 @@ def validate_chinese_synthetic_public_receipt_v1(
         "lane_contract_sha256": P6_Q01_CHINESE_CORPUS_LANE_CONTRACT_SHA256,
         "provider_generated_text": False,
         "release_holdout_present": False,
-        "renderer_runtime": _renderer_runtime_payload(),
+        "renderer_runtime": _expected_renderer_runtime_payload(),
         "revision": P6_Q01_CHINESE_SYNTHETIC_REVISION,
         "schema_version": P6_Q01_CHINESE_SYNTHETIC_RECEIPT_SCHEMA,
         "status": "constructed_controlled_regression_only",
@@ -1267,7 +1298,7 @@ def validate_chinese_synthetic_public_receipt_v1(
             "receipt determinism byte_equality_verified is not a boolean"
         )
     proof = _validate_determinism_proof(
-        ChineseSyntheticDeterminismProof(
+        _ChineseSyntheticDeterminismProof(
             run_count=_expect_int(determinism["run_count"], label="receipt.run_count"),
             compared_artifact_count=_expect_int(
                 determinism["compared_artifact_count"],
@@ -1297,7 +1328,7 @@ def validate_chinese_synthetic_public_receipt_v1(
         )
     )
     if manifest is not None:
-        expected_receipt = build_chinese_synthetic_public_receipt_v1(
+        expected_receipt = _build_chinese_synthetic_public_receipt(
             manifest,
             determinism_proof=proof,
         )
@@ -1355,12 +1386,10 @@ __all__ = [
     "ChineseSyntheticCaseSpec",
     "ChineseSyntheticCorpusResult",
     "ChineseSyntheticCorpusValidationError",
-    "ChineseSyntheticDeterminismProof",
     "ChineseSyntheticFontAsset",
     "ChineseSyntheticRenderRequest",
     "build_chinese_synthetic_case_specs_v1",
     "build_chinese_synthetic_public_receipt_v1",
-    "compare_chinese_synthetic_corpus_runs_v1",
     "construct_chinese_synthetic_corpus_v1",
     "expected_chinese_synthetic_corpus_path_v1",
     "load_chinese_synthetic_public_receipt_v1",

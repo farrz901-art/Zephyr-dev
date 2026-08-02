@@ -9,7 +9,6 @@ from typing import Final
 from zephyr_ingest.testing.kernel_p_phase6_chinese_synthetic_corpus import (
     ChineseSyntheticCorpusValidationError,
     build_chinese_synthetic_public_receipt_v1,
-    compare_chinese_synthetic_corpus_runs_v1,
     construct_chinese_synthetic_corpus_v1,
     expected_chinese_synthetic_corpus_path_v1,
     load_chinese_synthetic_public_receipt_v1,
@@ -56,16 +55,12 @@ def _construct() -> dict[str, object]:
     try:
         construct_chinese_synthetic_corpus_v1(root=root, destination=first)
         construct_chinese_synthetic_corpus_v1(root=root, destination=second)
-        determinism_proof = compare_chinese_synthetic_corpus_runs_v1(
+        public_receipt = build_chinese_synthetic_public_receipt_v1(
             root=root,
             first=first,
             second=second,
         )
         manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=first)
-        public_receipt = build_chinese_synthetic_public_receipt_v1(
-            manifest,
-            determinism_proof=determinism_proof,
-        )
         destination.parent.mkdir(parents=True, exist_ok=True)
         first.replace(destination)
         verify_chinese_synthetic_corpus_v1(root=root, destination=destination)
@@ -78,13 +73,16 @@ def _construct() -> dict[str, object]:
             shutil.rmtree(first)
         if work.exists() and not any(work.iterdir()):
             work.rmdir()
+    determinism = public_receipt.get("determinism")
+    if not isinstance(determinism, dict):
+        raise ChineseSyntheticCorpusValidationError("public receipt determinism is invalid")
     return {
         "case_count": manifest["case_count"],
         "constructed": True,
         "dataset_id": manifest["dataset_id"],
         "document_group_count": manifest["document_group_count"],
         "manifest_sha256": manifest["manifest_sha256"],
-        "determinism_proof_sha256": determinism_proof.proof_sha256,
+        "determinism_proof_sha256": determinism["proof_sha256"],
     }
 
 
@@ -92,11 +90,24 @@ def _reconstruct() -> dict[str, object]:
     root = resolve_chinese_synthetic_corpus_root_v1()
     destination = expected_chinese_synthetic_corpus_path_v1(root)
     backup = destination.with_name(f"{destination.name}.pre-hf01-backup")
-    if not destination.is_dir() or backup.exists():
+    receipt_backup = _DEFAULT_RECEIPT_PATH.with_name(
+        f"{_DEFAULT_RECEIPT_PATH.name}.pre-hf02-backup"
+    )
+    if (
+        not destination.is_dir()
+        or not _DEFAULT_RECEIPT_PATH.is_file()
+        or backup.exists()
+        or receipt_backup.exists()
+    ):
         raise ChineseSyntheticCorpusValidationError(
-            "synthetic corpus reconstruction requires one existing corpus and no backup"
+            "synthetic corpus reconstruction requires corpus/receipt inputs and no backup"
         )
     destination.replace(backup)
+    try:
+        _DEFAULT_RECEIPT_PATH.replace(receipt_backup)
+    except Exception:
+        backup.replace(destination)
+        raise
     try:
         result = _construct()
         verify_chinese_synthetic_corpus_v1(root=root, destination=destination)
@@ -104,8 +115,12 @@ def _reconstruct() -> dict[str, object]:
         if destination.exists():
             shutil.rmtree(destination)
         backup.replace(destination)
+        if _DEFAULT_RECEIPT_PATH.exists():
+            _DEFAULT_RECEIPT_PATH.unlink()
+        receipt_backup.replace(_DEFAULT_RECEIPT_PATH)
         raise
     shutil.rmtree(backup)
+    receipt_backup.unlink()
     result["reconstructed"] = True
     return result
 

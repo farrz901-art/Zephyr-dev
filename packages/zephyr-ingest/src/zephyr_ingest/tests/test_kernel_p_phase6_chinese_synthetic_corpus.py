@@ -4,24 +4,24 @@ import hashlib
 import inspect
 import io
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 from PIL import Image
+from tools import kernel_p_phase6_chinese_synthetic_corpus as synthetic_tool
 
 import zephyr_ingest.testing.kernel_p_phase6_chinese_synthetic_corpus as synthetic
 from zephyr_ingest.testing.kernel_p_phase6_chinese_synthetic_corpus import (
     P6_Q01_CHINESE_SYNTHETIC_RECEIPT_PATH,
     P6_Q01_CHINESE_SYNTHETIC_ROOT_ENV,
     ChineseSyntheticCorpusValidationError,
-    ChineseSyntheticDeterminismProof,
     ChineseSyntheticFontAsset,
     ChineseSyntheticRenderRequest,
     build_chinese_synthetic_case_specs_v1,
     build_chinese_synthetic_public_receipt_v1,
-    compare_chinese_synthetic_corpus_runs_v1,
     construct_chinese_synthetic_corpus_v1,
     load_chinese_synthetic_public_receipt_v1,
     resolve_chinese_synthetic_corpus_root_v1,
@@ -115,7 +115,7 @@ def _configure_fake_assets(
 def _construct_two(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[Path, Path, Path, dict[str, object], ChineseSyntheticDeterminismProof]:
+) -> tuple[Path, Path, Path, dict[str, object]]:
     root = tmp_path / "external"
     root.mkdir()
     _configure_fake_assets(monkeypatch, root)
@@ -123,13 +123,8 @@ def _construct_two(
     second = root / "second"
     construct_chinese_synthetic_corpus_v1(root=root, destination=first)
     construct_chinese_synthetic_corpus_v1(root=root, destination=second)
-    proof = compare_chinese_synthetic_corpus_runs_v1(
-        root=root,
-        first=first,
-        second=second,
-    )
     manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=first)
-    return root, first, second, manifest, proof
+    return root, first, second, manifest
 
 
 def test_case_inventory_is_group_isolated_and_covers_required_profiles() -> None:
@@ -234,11 +229,12 @@ def test_repeated_runs_are_byte_deterministic_and_receipt_is_hash_only(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _, _, _, manifest, proof = _construct_two(tmp_path, monkeypatch)
+    root, first, second, _ = _construct_two(tmp_path, monkeypatch)
 
     receipt = build_chinese_synthetic_public_receipt_v1(
-        manifest,
-        determinism_proof=proof,
+        root=root,
+        first=first,
+        second=second,
     )
     serialized = json.dumps(receipt, ensure_ascii=True, sort_keys=True)
 
@@ -252,22 +248,48 @@ def test_repeated_runs_are_byte_deterministic_and_receipt_is_hash_only(
     assert "real_world_chinese_release_authority" in cast("list[str]", receipt["blocked_claims"])
 
 
-def test_public_receipt_requires_a_sealed_two_run_proof(
+def test_public_receipt_requires_two_distinct_verified_run_directories(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _, _, _, manifest, proof = _construct_two(tmp_path, monkeypatch)
+    root, first, second, _ = _construct_two(tmp_path, monkeypatch)
 
-    with pytest.raises(ChineseSyntheticCorpusValidationError, match="invalid type"):
+    assert set(inspect.signature(build_chinese_synthetic_public_receipt_v1).parameters) == {
+        "first",
+        "root",
+        "second",
+    }
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="two distinct"):
         build_chinese_synthetic_public_receipt_v1(
-            manifest,
-            determinism_proof=cast("ChineseSyntheticDeterminismProof", "0" * 64),
+            root=root,
+            first=first,
+            second=first,
         )
-    with pytest.raises(ChineseSyntheticCorpusValidationError, match="seal drifted"):
+    next((second / "images").rglob("*.png")).write_bytes(b"not the registered image")
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="artifact content drifted"):
         build_chinese_synthetic_public_receipt_v1(
-            manifest,
-            determinism_proof=replace(proof, proof_sha256="0" * 64),
+            root=root,
+            first=first,
+            second=second,
         )
+
+
+def test_archival_verification_does_not_require_the_construction_runtime(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, first, second, manifest = _construct_two(tmp_path, monkeypatch)
+    receipt = build_chinese_synthetic_public_receipt_v1(
+        root=root,
+        first=first,
+        second=second,
+    )
+    monkeypatch.setattr(synthetic.PIL, "__version__", "future-security-update")
+
+    assert verify_chinese_synthetic_corpus_v1(root=root, destination=first) == manifest
+    synthetic.validate_chinese_synthetic_public_receipt_v1(receipt, manifest=manifest)
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="runtime drifted"):
+        construct_chinese_synthetic_corpus_v1(root=root, destination=root / "third")
 
 
 @pytest.mark.parametrize("tamper_kind", ["image", "font", "unexpected"])
@@ -276,7 +298,7 @@ def test_verifier_rejects_tamper_and_unregistered_outputs(
     monkeypatch: pytest.MonkeyPatch,
     tamper_kind: str,
 ) -> None:
-    root, first, _, _, _ = _construct_two(tmp_path, monkeypatch)
+    root, first, _, _ = _construct_two(tmp_path, monkeypatch)
     if tamper_kind == "image":
         image = next((first / "images").rglob("*.png"))
         image.write_bytes(image.read_bytes() + b"tampered")
@@ -297,7 +319,7 @@ def test_resealed_case_manifest_cannot_change_role_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    root, first, _, _, _ = _construct_two(tmp_path, monkeypatch)
+    root, first, _, _ = _construct_two(tmp_path, monkeypatch)
     case_manifest_path = first / "cases.jsonl"
     rows = [json.loads(line) for line in case_manifest_path.read_text().splitlines()]
     rows[0]["evaluation_role"] = "candidate"
@@ -323,7 +345,7 @@ def test_resealed_manifest_cannot_promote_a_flat_png(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    root, first, _, _, _ = _construct_two(tmp_path, monkeypatch)
+    root, first, _, _ = _construct_two(tmp_path, monkeypatch)
     image_path = next((first / "images").rglob("*.png"))
     image_relative = image_path.relative_to(first).as_posix()
     flat = Image.new("L", (1400, 900), color=248)
@@ -413,10 +435,11 @@ def test_public_receipt_rejects_resealed_claim_drift(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _, _, _, manifest, proof = _construct_two(tmp_path, monkeypatch)
+    root, first, second, _ = _construct_two(tmp_path, monkeypatch)
     receipt = build_chinese_synthetic_public_receipt_v1(
-        manifest,
-        determinism_proof=proof,
+        root=root,
+        first=first,
+        second=second,
     )
     receipt["status"] = "real_world_authority"
     del receipt["receipt_sha256"]
@@ -426,3 +449,58 @@ def test_public_receipt_rejects_resealed_claim_drift(
 
     with pytest.raises(ChineseSyntheticCorpusValidationError, match="status drifted"):
         load_chinese_synthetic_public_receipt_v1(path)
+
+
+def test_reconstruct_failure_restores_corpus_and_public_receipt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "external"
+    destination = root / "corpus"
+    destination.mkdir(parents=True)
+    (destination / "state.txt").write_text("old corpus", encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("old receipt", encoding="utf-8")
+    monkeypatch.setattr(synthetic_tool, "_DEFAULT_RECEIPT_PATH", receipt)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "resolve_chinese_synthetic_corpus_root_v1",
+        lambda: root,
+    )
+
+    def expected_path(_root: Path) -> Path:
+        return destination
+
+    monkeypatch.setattr(
+        synthetic_tool,
+        "expected_chinese_synthetic_corpus_path_v1",
+        expected_path,
+    )
+
+    def construct_replacement() -> dict[str, object]:
+        destination.mkdir()
+        (destination / "state.txt").write_text("new corpus", encoding="utf-8")
+        receipt.write_text("new receipt", encoding="utf-8")
+        return {"constructed": True}
+
+    def reject_replacement(*, root: Path, destination: Path) -> dict[str, object]:
+        del root, destination
+        raise ChineseSyntheticCorpusValidationError("post-construction verification failed")
+
+    monkeypatch.setattr(synthetic_tool, "_construct", construct_replacement)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "verify_chinese_synthetic_corpus_v1",
+        reject_replacement,
+    )
+    reconstruct = cast(
+        "Callable[[], dict[str, object]]",
+        getattr(synthetic_tool, "_reconstruct"),
+    )
+
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="post-construction"):
+        reconstruct()
+    assert (destination / "state.txt").read_text(encoding="utf-8") == "old corpus"
+    assert receipt.read_text(encoding="utf-8") == "old receipt"
+    assert not destination.with_name(f"{destination.name}.pre-hf01-backup").exists()
+    assert not receipt.with_name(f"{receipt.name}.pre-hf02-backup").exists()
