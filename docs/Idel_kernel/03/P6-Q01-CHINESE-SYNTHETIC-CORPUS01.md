@@ -6,10 +6,10 @@ mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF02
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF03
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 7cc44f190b7cf95e3d4d850bac8b79e770983f8e
-hotfix_implementation_sha: 6cc5260e00b289aa0ac4e7a8e9950d2b3eaf917e
+hotfix_baseline_sha: 166ff7166331a962d07142cf5dca8465224df1c3
+hotfix_implementation_sha: 38b6c6695ce8493651fbeb34b40717f96133e920
 accepted_sha: pending_review
 record_only: false
 ---
@@ -40,23 +40,27 @@ release authority.
 - The testing module owns the fixed canonical Pillow renderer. The public constructor no longer
   accepts renderer injection, and the manifest pins Pillow `12.1.1`, FreeType `2.14.1`, zlib
   `1.3.1`, and renderer id `pillow-noto-cjk-png-v2`.
-- The tool is limited to construct/reconstruct/verify orchestration. The degraded variant uses fixed
+- The tool is limited to construct/reconstruct/recover/verify orchestration. The degraded variant uses fixed
   contrast, blur, noise, and rotation parameters seeded per case.
 - Ground-truth bytes are created and fsynced before the renderer is invoked. The verifier later
   reconstructs every expected case row from source-defined specs, fully decodes every PNG, requires
   the canonical dimensions/mode and non-empty rendered signal, and rechecks GT and image bytes.
 - The checked-in receipt contains only aggregate counts, policy facts, rights pins, and hashes. It
   contains no image, GT text, runtime path, or private locator.
-- HF02 removes the caller-supplied determinism-proof boundary. Public receipt construction accepts
-  only an encrypted root and two distinct run directories, verifies both manifests, compares every
-  registered artifact byte-for-byte, and derives the private proof internally. A single manifest or
-  one directory cannot be promoted into two-run evidence through the public API.
+- HF03 closes the remaining copied-run proof boundary. Public receipt construction requires two
+  fresh destinations and owns both constructor invocations. It verifies both manifests, compares
+  every registered artifact byte-for-byte, and derives the private proof internally. Pre-existing,
+  copied, single-manifest, or caller-supplied proof inputs cannot be promoted into two-run evidence
+  through the public API.
 - Canonical Pillow/FreeType/zlib pins remain mandatory for construction and rendering. Historical
   manifest/receipt verification compares persisted runtime facts to the source-defined pins but no
   longer requires the verification host to keep executing the original renderer build.
-- Reconstruction now backs up and restores the external corpus and checked-in receipt as one
-  rollback unit. A failed post-construction verification cannot leave an old corpus bound to a new
-  receipt.
+- Reconstruction is a journaled, crash-recoverable coordinated transaction across the external
+  corpus and checked-in receipt; it is not described as a cross-volume atomic filesystem operation.
+  The durable phase journal supports rollback to the prior validated pair before commit and forward
+  finalization of a validated replacement pair after commit. Verification refuses every intermediate
+  state until the explicit `recover` action completes. Failed replacement evidence and prior backups
+  remain available when recovery encounters another I/O failure.
 
 # Font And Content Rights
 
@@ -102,18 +106,16 @@ release authority.
 
 # Tests And Checks
 
-- HF02 focused synthetic corpus tests: `17 passed`.
-- HF02 clean-source Chinese/corpus/slice/authority regression: `198 passed, 4 skipped`.
+- HF03 focused synthetic corpus tests: `19 passed`.
+- HF03 clean-source Chinese/corpus/slice/authority regression: `200 passed, 4 skipped`.
 - Focused Ruff and format checks: PASS.
 - Focused Pyright and mypy across implementation, tests, and tool: PASS.
 - `make tidy`: PASS; 926 package files unchanged.
 - `make check`: Ruff, Pyright, mypy (927 source files), and tools bytecode compilation passed before
   the pre-existing MIG01 inventory drift (`expected 742, got 743`) stopped the target.
-- HF02 committed-source `make test`: `8620 passed, 35 skipped, 7 failed` in 822.43 seconds. Four
-  failures are the pre-existing CI install `6/5` and three MIG01 `743/742` debts. Three additional
-  benchmark-authority tests observed shared Git/current-source state drift only under the complete
-  xdist run; the exact three tests passed in a serial rerun (`3 passed`) and the clean-source focused
-  authority regression passed. No synthetic corpus test failed.
+- HF03 committed-source `make test`: `8625 passed, 35 skipped, 4 failed` in 727.75 seconds. The four
+  failures are the pre-existing CI install `6/5` debt and three MIG01 `743/742` inventory debts. No
+  synthetic corpus, authority, transaction-recovery, or copied-run proof test failed.
 - Real external re-read verification: PASS against the unchanged manifest seal
   `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b` and existing checked-in
   receipt. No external corpus reconstruction was required.
@@ -132,10 +134,14 @@ release authority.
 | production constructor rejects renderer injection | PASS |
 | PNG full decode, canonical shape, and rendered-signal validation | PASS |
 | deterministic render/degradation seeds | PASS |
-| receipt proof derived from two distinct verified run directories | PASS |
+| receipt proof owns two fresh verified constructions | PASS |
 | single-manifest/caller-supplied proof path rejected | PASS |
+| copied/pre-existing run proof path rejected | PASS |
 | construction runtime pinned; archival verification durable | PASS |
-| corpus and receipt reconstruction rollback atomic | PASS |
+| pre-commit reconstruction rollback is journaled and recoverable | PASS |
+| verified replacement finalization is journaled and recoverable | PASS |
+| intermediate transaction state rejected by verification | PASS |
+| cross-volume filesystem atomicity | NOT_CLAIMED |
 | input and ground-truth hashes recorded | PASS |
 | provider-generated ground truth prohibited | PASS |
 | external encrypted runtime storage | PASS |
