@@ -24,10 +24,10 @@ P6_Q01_SCAN_REPLACEMENT_PATH: Final[Path] = (
     / "kernel_p_phase6_scan_authority_replacement_selector.json"
 )
 P6_Q01_SCAN_REPLACEMENT_EVIDENCE_SHA256: Final[str] = (
-    "7a524322aee5b773578ee9ec4ff0b5869d824ecdc89f618d9f508bc7246cb8e7"
+    "cc3c39d93af866f235b59e15cc0d57bc202a91cdc4606e6cb9706d979332ffe8"
 )
 P6_Q01_SCAN_REPLACEMENT_FILE_SHA256: Final[str] = (
-    "9b005c18f07ed0e5f4577d5e5bd4ecc7a1ddf4e0a61adf1c6c8ac9bd60bb5380"
+    "18b94b685b5e8bd35f70e57c8965240cc6d48637755605879310cd66d170c28b"
 )
 
 _MAX_SELECTOR_BYTES: Final[int] = 128_000
@@ -51,6 +51,37 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset(
         "schema_version",
         "selection_scope",
         "terms",
+    }
+)
+_DATASET_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "dataset_id",
+        "languages",
+        "license_id",
+        "publisher",
+        "release_date",
+        "release_version",
+        "source_work_rights_statement",
+        "title",
+    }
+)
+_METADATA_SCAN_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "corpus_archive_count",
+        "file_listing_row_count",
+        "full_page_pair_count",
+        "ground_truth_character_count",
+        "mapping_alias_mismatch",
+        "mapping_row_count",
+        "max_pages_per_work",
+        "metadata_file_count",
+        "min_pages_per_work",
+        "page_xml_count",
+        "publisher_stated_capture_accuracy",
+        "published_file_count",
+        "tif_count",
+        "unbalanced_image_truth_pair_count",
+        "work_group_count",
     }
 )
 _EXPECTED_BLOCKERS: Final[tuple[str, ...]] = (
@@ -247,10 +278,12 @@ def validate_scan_authority_replacement_selector_v1(
         _fail("selector semantic seal")
 
     dataset = _object(selector["dataset"], label="dataset")
+    _exact_keys(dataset, _DATASET_KEYS, label="dataset")
     if (
         dataset.get("dataset_id") != P6_Q01_SCAN_REPLACEMENT_DATASET_ID
         or dataset.get("license_id") != "CC-BY-4.0"
         or dataset.get("release_version") != "1"
+        or dataset.get("source_work_rights_statement") != "Public-Domain-Mark-1.0"
     ):
         _fail("selected dataset binding")
     release = _object(selector["official_release"], label="official_release")
@@ -263,8 +296,12 @@ def validate_scan_authority_replacement_selector_v1(
         _fail("official release binding")
 
     metadata_scan = _object(selector["metadata_scan"], label="metadata_scan")
+    _exact_keys(metadata_scan, _METADATA_SCAN_KEYS, label="metadata_scan")
     if (
-        metadata_scan.get("work_group_count") != 67
+        metadata_scan.get("published_file_count") != 4
+        or metadata_scan.get("metadata_file_count") != 3
+        or metadata_scan.get("corpus_archive_count") != 1
+        or metadata_scan.get("work_group_count") != 67
         or metadata_scan.get("full_page_pair_count") != 348
         or metadata_scan.get("page_xml_count") != 348
         or metadata_scan.get("tif_count") != 348
@@ -284,7 +321,7 @@ def validate_scan_authority_replacement_selector_v1(
     if type(files) is not list:
         _fail("published file inventory")
     file_items = cast("list[object]", files)
-    if len(file_items) != 4:
+    if len(file_items) != metadata_scan["published_file_count"]:
         _fail("published file inventory")
     file_map = {
         cast("str", _object(item, label="published file").get("key")): _object(

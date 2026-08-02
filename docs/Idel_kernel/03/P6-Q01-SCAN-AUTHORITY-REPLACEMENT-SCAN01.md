@@ -1,12 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF01
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Source Selection
-mode: Implementation_Gate
+name: Scan Authority Replacement Selector Metadata Semantics Hotfix
+mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: ba50dd4a499d3562aeced0aa078ca68e5feadd39
+baseline_sha: b27917468f3150dd2bf7a7d4ffe5bfd978bee4d9
 accepted_sha: pending_review
 record_only: false
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01
 ---
 
 # Scope
@@ -31,8 +32,8 @@ files, and 67 distinct works. The publisher's
 page, work, format, licence, and ground-truth facts.
 
 The official datasheet states that the 67 works are organised as separate directories, that the
-dataset has no pre-existing machine-learning split, and that the source works use Public Domain
-Mark 1.0. It also publishes the archive SHA256
+dataset has no pre-existing machine-learning split, and that the source works carry a Public Domain
+Mark 1.0 rights statement. It also publishes the archive SHA256
 `19490ee8b2f945d44bbbca053f931c0e18678513838f486184e4a325c3223975`.
 
 This gate binds the Zenodo distribution licence. It does not rely on the separately maintained
@@ -54,7 +55,8 @@ does not reinterpret its filenames, page order, or hashes as document identity.
 # Metadata Scan
 
 Only three small official metadata files were downloaded for this gate. The 796,742,989-byte
-corpus ZIP was not downloaded.
+corpus ZIP was not downloaded. The release therefore has four published files: three metadata
+files and one corpus archive.
 
 | File | Bytes | Verified SHA256 |
 | --- | ---: | --- |
@@ -91,6 +93,20 @@ semantic seal.
 The selector exposes an acquisition guard that always fails. A separate acquisition gate must
 replace this scan-only boundary with real external-runtime bytes and local SHA256 verification.
 
+# HF01 Resolution
+
+Independent source review found that the original registry called all four published files
+`archive_file_count`, although only one file is the corpus archive. HF01 replaces that ambiguous
+field with exact `published_file_count: 4`, `metadata_file_count: 3`, and
+`corpus_archive_count: 1` facts. It also renames `source_work_license` to
+`source_work_rights_statement`, keeping the selected Zenodo distribution licence separately bound
+as `license_id: CC-BY-4.0`.
+
+The validator now enforces the exact dataset and metadata-scan key sets, all three file counts, and
+the source-work rights statement. Focused negative tests temporarily bind a mutated payload to its
+own semantic seal and prove that field-level validation still rejects incorrect archive counts and
+rights semantics; rejection no longer depends only on the frozen checked-in seal.
+
 # Decision
 
 ```yaml
@@ -102,6 +118,9 @@ selection_status: selected_pending_acquisition
 full_page_pairs_verified_from_metadata: 348
 publisher_work_groups_verified_from_metadata: 67
 corpus_downloaded: false
+published_file_count: 4
+metadata_file_count: 3
+corpus_archive_count: 1
 evaluation_roles_assigned: false
 scan_slice_authority: not_claimed
 main_slice_authority_changed: false
@@ -116,6 +135,9 @@ main_slice_authority_changed: false
 | full-page raster and PAGE-XML truth present | PASS |
 | trustworthy work-level grouping source present | PASS |
 | metadata files locally hashed | PASS |
+| four published files classified as three metadata files and one corpus archive | PASS |
+| archive and metadata count semantics directly validated | PASS |
+| source-work rights statement separated from distribution licence | PASS |
 | 348 image/truth pairs reconciled | PASS |
 | 67 work groups reconciled | PASS |
 | mapping alias anomaly retained | PASS |
@@ -126,8 +148,8 @@ main_slice_authority_changed: false
 | Historical blocker bypassed | NO |
 | checked-in scan authority changed | NO |
 | provider executed | NO |
-| focused selector tests | PASS, 13 passed |
-| authority regression tests | PASS, 117 passed and 3 skipped |
+| focused selector tests | PASS, 15 passed |
+| authority regression tests | PASS, 119 passed and 3 skipped |
 | Pyright focused | PASS |
 | mypy focused | PASS |
 | ruff check and format | PASS |

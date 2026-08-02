@@ -10,6 +10,7 @@ from typing import cast
 
 import pytest
 
+import zephyr_ingest.testing.kernel_p_phase6_scan_authority_replacement_selector as selector_module
 from zephyr_ingest.testing.kernel_p_phase6_historical_newspapers_gt_role_authority import (
     load_historical_newspapers_role_authority_decision_v1,
 )
@@ -83,6 +84,14 @@ def _erase_mapping_anomaly(payload: dict[str, object]) -> None:
     cast("dict[str, object]", scan["mapping_alias_mismatch"])["count"] = 0
 
 
+def _misstate_archive_count(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["metadata_scan"])["corpus_archive_count"] = 4
+
+
+def _misstate_source_work_rights(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["dataset"])["source_work_rights_statement"] = "CC-BY-4.0"
+
+
 def test_checked_in_selector_is_release_bound_and_fail_closed() -> None:
     selector = load_scan_authority_replacement_selector_v1()
     dataset = cast("dict[str, object]", selector["dataset"])
@@ -94,6 +103,8 @@ def test_checked_in_selector_is_release_bound_and_fail_closed() -> None:
     assert selector["corpus_downloaded"] is False
     assert dataset["dataset_id"] == P6_Q01_SCAN_REPLACEMENT_DATASET_ID
     assert dataset["license_id"] == "CC-BY-4.0"
+    assert dataset["source_work_rights_statement"] == "Public-Domain-Mark-1.0"
+    assert "source_work_license" not in dataset
     assert release["record_id"] == P6_Q01_SCAN_REPLACEMENT_RECORD_ID
     assert release["doi"] == "10.5281/zenodo.17395956"
     assert release["api_revision"] == 6
@@ -105,6 +116,10 @@ def test_metadata_scan_proves_full_page_pairs_and_work_groups() -> None:
     alias = cast("dict[str, object]", scan["mapping_alias_mismatch"])
 
     assert scan["mapping_row_count"] == 67
+    assert scan["published_file_count"] == 4
+    assert scan["metadata_file_count"] == 3
+    assert scan["corpus_archive_count"] == 1
+    assert "archive_file_count" not in scan
     assert scan["file_listing_row_count"] == 696
     assert scan["work_group_count"] == 67
     assert scan["full_page_pair_count"] == 348
@@ -141,6 +156,31 @@ def test_published_file_receipts_separate_metadata_from_unacquired_corpus() -> N
     assert archive["sha256_status"] == (
         "publisher_datasheet_only_pending_local_acquisition_verification"
     )
+
+
+@pytest.mark.parametrize(
+    ("mutator", "message"),
+    [
+        (_misstate_archive_count, "metadata scan counts drifted"),
+        (_misstate_source_work_rights, "selected dataset binding drifted"),
+    ],
+)
+def test_resealed_count_and_rights_semantic_drift_are_rejected_directly(
+    monkeypatch: pytest.MonkeyPatch,
+    mutator: Callable[[dict[str, object]], None],
+    message: str,
+) -> None:
+    payload = deepcopy(_payload())
+    mutator(payload)
+    _reseal(payload)
+    monkeypatch.setattr(
+        selector_module,
+        "P6_Q01_SCAN_REPLACEMENT_EVIDENCE_SHA256",
+        payload["evidence_sha256"],
+    )
+
+    with pytest.raises(ScanAuthorityReplacementSelectorValidationError, match=message):
+        selector_module.validate_scan_authority_replacement_selector_v1(payload)
 
 
 def test_selection_does_not_assign_roles_or_change_slice_authority() -> None:
