@@ -1,0 +1,160 @@
+{
+  "authority_effect": {
+    "historical_newspapers_blocker_bypassed": false,
+    "main_slice_authority_changed": false,
+    "scan_authority_granted": false
+  },
+  "blockers": [
+    "corpus_archive_not_acquired_or_locally_sha256_verified",
+    "directory_mapping_alias_not_reconciled",
+    "zephyr_adapter_not_implemented",
+    "evaluation_roles_not_assigned",
+    "sealed_holdout_not_created",
+    "slice_authority_reconciliation_not_completed"
+  ],
+  "candidate_review": [
+    {
+      "candidate_id": "historical-newspapers-gt-v1",
+      "decision": "rejected_for_scan_authority_replacement",
+      "reason": "accepted_assets_have_no_trustworthy_document_or_work_grouping"
+    },
+    {
+      "candidate_id": "ocr-d-gt-structure-text-v1.5.0",
+      "decision": "rejected_for_scan_authority_replacement",
+      "reason": "image_rights_and_per-archive_sha256_remain_unresolved"
+    },
+    {
+      "candidate_id": "gt4histocr-dta19",
+      "decision": "rejected_for_scan_authority_replacement",
+      "reason": "published_truth_is_line-image_pairs_not_full-page_scan_artifacts"
+    },
+    {
+      "candidate_id": "ocr-d-gt-vd-sbb-v1",
+      "decision": "selected_pending_acquisition",
+      "reason": "full-page-images-page-xml-truth-and-67-official-work-groups"
+    }
+  ],
+  "corpus_downloaded": false,
+  "decision": "selected_pending_acquisition",
+  "dataset": {
+    "dataset_id": "ocr-d-gt-vd-sbb",
+    "languages": [
+      "deu",
+      "fra",
+      "lat",
+      "nds"
+    ],
+    "license_id": "CC-BY-4.0",
+    "publisher": "Staatsbibliothek zu Berlin - Berlin State Library",
+    "release_date": "2025-10-31",
+    "release_version": "1",
+    "source_work_license": "Public-Domain-Mark-1.0",
+    "title": "OCR-D-GT-VD-SBB"
+  },
+  "evidence_sha256": "7a524322aee5b773578ee9ec4ff0b5869d824ecdc89f618d9f508bc7246cb8e7",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01",
+  "metadata_scan": {
+    "archive_file_count": 4,
+    "file_listing_row_count": 696,
+    "full_page_pair_count": 348,
+    "ground_truth_character_count": 486098,
+    "mapping_alias_mismatch": {
+      "count": 1,
+      "file_listing_directory": "glauanno_66072944X_Erster_Teil_I",
+      "mapping_directory": "glauanno_66072944X_Erster Teil I",
+      "status": "must_be_explicitly_reconciled_by_acquisition_gate"
+    },
+    "mapping_row_count": 67,
+    "max_pages_per_work": 49,
+    "min_pages_per_work": 4,
+    "page_xml_count": 348,
+    "publisher_stated_capture_accuracy": "99.95_percent_character_level",
+    "tif_count": 348,
+    "unbalanced_image_truth_pair_count": 0,
+    "work_group_count": 67
+  },
+  "nonclaims": [
+    "scan_slice_authority_not_claimed",
+    "scan_corpus_acquisition_not_claimed",
+    "scan_adapter_not_claimed",
+    "evaluation_role_membership_not_claimed",
+    "sealed_holdout_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_executed_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "threshold_calibration_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "observed_at": "2026-08-02",
+  "official_release": {
+    "access_right": "open",
+    "api_revision": 6,
+    "api_url": "https://zenodo.org/api/records/17395956",
+    "concept_doi": "10.5281/zenodo.17395955",
+    "concept_record_id": 17395955,
+    "doi": "10.5281/zenodo.17395956",
+    "record_id": 17395956,
+    "record_url": "https://zenodo.org/records/17395956",
+    "stabi_catalog_url": "https://lab.sbb.berlin/datadumps/?lang=en",
+    "status": "published"
+  },
+  "published_files": [
+    {
+      "key": "MappingDirectoryName-PPN.csv",
+      "md5": "76270a4c4f5f6c69fadea7c42249800e",
+      "sha256": "12aa8100c7d8ac59dfbd73ef37e5e885f3c69084a5cf23904dd002aa3909be73",
+      "sha256_status": "verified_from_downloaded_metadata_bytes",
+      "size_bytes": 7309
+    },
+    {
+      "key": "OCR-D-GT-VD-SBB-filelisting.csv",
+      "md5": "21074b512adcdfc4f40ad681c73aa9b7",
+      "sha256": "4b507166903a056dea985e60a21b23ab55140e52bc3faaa35a9c932b3522831f",
+      "sha256_status": "verified_from_downloaded_metadata_bytes",
+      "size_bytes": 38947
+    },
+    {
+      "key": "OCR-D-GT-VD-SBB.md",
+      "md5": "e0390697ddf97e6efd465ed7b4b5f945",
+      "sha256": "d4273e972766569a0701b719b08823f053eb111b1231525ebd2d84f2deb6be7c",
+      "sha256_status": "verified_from_downloaded_metadata_bytes",
+      "size_bytes": 16519
+    },
+    {
+      "key": "OCR-D-GT-VD-SBB.zip",
+      "md5": "757b1fb86979b97847ef86795f06d660",
+      "sha256": "19490ee8b2f945d44bbbca053f931c0e18678513838f486184e4a325c3223975",
+      "sha256_status": "publisher_datasheet_only_pending_local_acquisition_verification",
+      "size_bytes": 796742989
+    }
+  ],
+  "role_readiness": {
+    "assigned_document_group_count": 0,
+    "assignment_status": "not_authorized_until_acquisition_and_adapter_review",
+    "available_document_group_count": 67,
+    "document_group_split_required": true,
+    "holdout_membership_disclosed": false,
+    "page_level_random_split_allowed": false,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ]
+  },
+  "schema_version": "kernel_p_phase6_scan_authority_replacement_selector_v1",
+  "selection_scope": {
+    "full_page_raster_required": true,
+    "ground_truth_source": "publisher-curated-page-xml-transcription",
+    "provider_output_allowed": false,
+    "scan_slice_only": true,
+    "work_grouping_source": "publisher-file-listing-directory-and-ppn-mapping"
+  },
+  "terms": {
+    "attribution_required": true,
+    "commercial_benchmark_use_allowed": true,
+    "dataset_and_archive_license_scope_status": "publisher_defined",
+    "images_and_ground_truth_distributed_together": true,
+    "redistribution_allowed_with_attribution": true
+  }
+}
