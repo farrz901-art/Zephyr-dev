@@ -6,10 +6,10 @@ mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF03
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF04
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 166ff7166331a962d07142cf5dca8465224df1c3
-hotfix_implementation_sha: 38b6c6695ce8493651fbeb34b40717f96133e920
+hotfix_baseline_sha: 774f110bb23e50a83db7146d449ed84b4f6649cc
+hotfix_implementation_sha: 80ca6a8b6219773221928b1bcfb506c595c7e450
 accepted_sha: pending_review
 record_only: false
 ---
@@ -40,27 +40,32 @@ release authority.
 - The testing module owns the fixed canonical Pillow renderer. The public constructor no longer
   accepts renderer injection, and the manifest pins Pillow `12.1.1`, FreeType `2.14.1`, zlib
   `1.3.1`, and renderer id `pillow-noto-cjk-png-v2`.
-- The tool is limited to construct/reconstruct/recover/verify orchestration. The degraded variant uses fixed
-  contrast, blur, noise, and rotation parameters seeded per case.
+- The tool is limited to construct/reconstruct/recover/verify orchestration. The degraded variant
+  uses fixed contrast, blur, noise, and rotation parameters seeded per case.
 - Ground-truth bytes are created and fsynced before the renderer is invoked. The verifier later
   reconstructs every expected case row from source-defined specs, fully decodes every PNG, requires
   the canonical dimensions/mode and non-empty rendered signal, and rechecks GT and image bytes.
 - The checked-in receipt contains only aggregate counts, policy facts, rights pins, and hashes. It
   contains no image, GT text, runtime path, or private locator.
-- HF03 closes the remaining copied-run proof boundary. Public receipt construction requires two
+- HF04 closes the remaining copied-run proof ownership boundary. Public receipt construction requires two
   fresh destinations and owns both constructor invocations. It verifies both manifests, compares
   every registered artifact byte-for-byte, and derives the private proof internally. Pre-existing,
   copied, single-manifest, or caller-supplied proof inputs cannot be promoted into two-run evidence
-  through the public API.
+  through the public API. Exception cleanup removes only runs whose constructor completed under the
+  current call; an incomplete or concurrently appearing directory is retained for inspection.
 - Canonical Pillow/FreeType/zlib pins remain mandatory for construction and rendering. Historical
   manifest/receipt verification compares persisted runtime facts to the source-defined pins but no
   longer requires the verification host to keep executing the original renderer build.
-- Reconstruction is a journaled, crash-recoverable coordinated transaction across the external
+- Mutation operations now hold one non-blocking process-local and platform file lock for their full
+  lifetime. The Windows path uses write-through replacement and final-file sync; the POSIX path syncs
+  replacement files and affected parent directories. Corpus trees are synced before promotion.
+- Reconstruction remains a journaled, crash-recoverable coordinated transaction across the external
   corpus and checked-in receipt; it is not described as a cross-volume atomic filesystem operation.
-  The durable phase journal supports rollback to the prior validated pair before commit and forward
-  finalization of a validated replacement pair after commit. Verification refuses every intermediate
-  state until the explicit `recover` action completes. Failed replacement evidence and prior backups
-  remain available when recovery encounters another I/O failure.
+  The current pair is validated before backup. The phase journal supports rollback before commit and
+  forward finalization after commit. If a `replacement_verified` pair is invalid after restart, the
+  tool rolls back only when both validated prior-pair backups remain complete; otherwise it preserves
+  the journal and available evidence for operator inspection. Verification refuses journaled
+  intermediate state until explicit recovery completes.
 
 # Font And Content Rights
 
@@ -106,16 +111,20 @@ release authority.
 
 # Tests And Checks
 
-- HF03 focused synthetic corpus tests: `19 passed`.
-- HF03 clean-source Chinese/corpus/slice/authority regression: `200 passed, 4 skipped`.
+- HF04 focused synthetic corpus tests: `24 passed`.
+- HF04 clean-source Chinese/corpus/slice/authority regression: `204 passed, 4 skipped, 1 fixed-timeout
+  failure`. The timed-out external supervisor test passed alone (`1 passed` in 64.73 seconds); no HF04
+  corpus, lock, recovery, authority, or receipt assertion failed.
 - Focused Ruff and format checks: PASS.
 - Focused Pyright and mypy across implementation, tests, and tool: PASS.
 - `make tidy`: PASS; 926 package files unchanged.
 - `make check`: Ruff, Pyright, mypy (927 source files), and tools bytecode compilation passed before
   the pre-existing MIG01 inventory drift (`expected 742, got 743`) stopped the target.
-- HF03 committed-source `make test`: `8625 passed, 35 skipped, 4 failed` in 727.75 seconds. The four
-  failures are the pre-existing CI install `6/5` debt and three MIG01 `743/742` inventory debts. No
-  synthetic corpus, authority, transaction-recovery, or copied-run proof test failed.
+- HF04 committed-source `make test`: NOT COMPLETE. The run reached 99 percent and emitted five
+  failure markers before the 1500-second command limit terminated it without a final summary. Four
+  pre-existing failures remain independently identified as the CI install `6/5` debt and three
+  MIG01 `743/742` inventory debts. The supervisor fixed-timeout test passes alone but can exceed its
+  internal 120-second limit under aggregate load. This run is not recorded as PASS.
 - Real external re-read verification: PASS against the unchanged manifest seal
   `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b` and existing checked-in
   receipt. No external corpus reconstruction was required.
@@ -137,9 +146,14 @@ release authority.
 | receipt proof owns two fresh verified constructions | PASS |
 | single-manifest/caller-supplied proof path rejected | PASS |
 | copied/pre-existing run proof path rejected | PASS |
+| incomplete/unowned run directory is not deleted by receipt cleanup | PASS |
 | construction runtime pinned; archival verification durable | PASS |
+| mutation ownership is process-local and platform-file-lock enforced | PASS |
+| Windows write-through and final-file sync path exercised | PASS |
 | pre-commit reconstruction rollback is journaled and recoverable | PASS |
 | verified replacement finalization is journaled and recoverable | PASS |
+| invalid verified replacement rolls back only with complete prior backups | PASS |
+| incomplete prior backup state preserves journal/evidence and stops | PASS |
 | intermediate transaction state rejected by verification | PASS |
 | cross-volume filesystem atomicity | NOT_CLAIMED |
 | input and ground-truth hashes recorded | PASS |
