@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import importlib
 import json
 import os
@@ -11,6 +12,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Final, Protocol, cast
 
@@ -34,7 +36,8 @@ _DEFAULT_RECEIPT_PATH: Final[Path] = (
 _WORK_DIRECTORY_NAME: Final[str] = ".chinese-synthetic-construction-v1"
 _MUTATION_LOCK_NAME: Final[str] = ".chinese-synthetic-mutation-v1.lock"
 _CONSTRUCTION_JOURNAL_NAME: Final[str] = ".chinese-synthetic-construction-transaction-v1.json"
-_CONSTRUCTION_JOURNAL_SCHEMA: Final[str] = "chinese_synthetic_construction_journal_v1"
+_CONSTRUCTION_JOURNAL_SCHEMA_V1: Final[str] = "chinese_synthetic_construction_journal_v1"
+_CONSTRUCTION_JOURNAL_SCHEMA: Final[str] = "chinese_synthetic_construction_journal_v2"
 _CONSTRUCTION_PHASES: Final[frozenset[str]] = frozenset(
     {
         "prepared",
@@ -58,7 +61,16 @@ _MUTATION_THREAD_LOCK = threading.Lock()
 _MOVEFILE_REPLACE_EXISTING: Final[int] = 0x1
 _MOVEFILE_WRITE_THROUGH: Final[int] = 0x8
 _MAXIMUM_JOURNAL_BYTES: Final[int] = 4096
+_MAXIMUM_PUBLIC_RECEIPT_BYTES: Final[int] = 256 * 1024
 _FILE_ATTRIBUTE_REPARSE_POINT: Final[int] = 0x400
+
+
+@dataclass(frozen=True)
+class _ConstructionJournalState:
+    phase: str
+    prior_receipt_present: bool
+    prior_receipt_sha256: str | None
+    prior_receipt_size: int | None
 
 
 class _MsvcrtLockModule(Protocol):
@@ -239,7 +251,12 @@ def _write_durable_sidecar(path: Path, raw: bytes, *, label: str) -> None:
         raise
 
 
-def _read_owned_sidecar(path: Path, *, label: str) -> bytes:
+def _read_owned_sidecar(
+    path: Path,
+    *,
+    label: str,
+    maximum_bytes: int = _MAXIMUM_JOURNAL_BYTES,
+) -> bytes:
     if _path_has_link_component(path):
         raise ChineseSyntheticCorpusValidationError(f"{label} traverses a link")
     try:
@@ -248,7 +265,7 @@ def _read_owned_sidecar(path: Path, *, label: str) -> bytes:
         descriptor = os.open(path, flags)
         try:
             opened = os.fstat(descriptor)
-            raw = os.read(descriptor, _MAXIMUM_JOURNAL_BYTES + 1)
+            raw = os.read(descriptor, maximum_bytes + 1)
         finally:
             os.close(descriptor)
         after = path.lstat()
@@ -261,7 +278,7 @@ def _read_owned_sidecar(path: Path, *, label: str) -> bytes:
         after=after,
         label=label,
     )
-    if len(raw) > _MAXIMUM_JOURNAL_BYTES or len(raw) != after.st_size:
+    if len(raw) > maximum_bytes or len(raw) != after.st_size:
         raise ChineseSyntheticCorpusValidationError(f"{label} is not bounded and stable")
     return raw
 
@@ -443,17 +460,58 @@ def _construction_paths(*, root: Path) -> tuple[Path, Path]:
     )
 
 
+def _owned_sidecar_identity(path: Path, *, label: str) -> tuple[str, int]:
+    raw = _read_owned_sidecar(
+        path,
+        label=label,
+        maximum_bytes=_MAXIMUM_PUBLIC_RECEIPT_BYTES,
+    )
+    return hashlib.sha256(raw).hexdigest(), len(raw)
+
+
+def _validate_construction_receipt_identity(
+    *,
+    path: Path,
+    state: _ConstructionJournalState,
+    label: str,
+) -> None:
+    if state.prior_receipt_sha256 is None or state.prior_receipt_size is None:
+        raise ChineseSyntheticCorpusValidationError(
+            "legacy construction journal requires the prior receipt backup"
+        )
+    observed_sha256, observed_size = _owned_sidecar_identity(path, label=label)
+    if observed_sha256 != state.prior_receipt_sha256 or observed_size != state.prior_receipt_size:
+        raise ChineseSyntheticCorpusValidationError("prior public receipt identity drifted")
+
+
 def _write_construction_journal(
     path: Path,
     *,
     phase: str,
     prior_receipt_present: bool,
+    prior_receipt_sha256: str | None,
+    prior_receipt_size: int | None,
 ) -> None:
     if phase not in _CONSTRUCTION_PHASES:
         raise ChineseSyntheticCorpusValidationError("construction journal phase is invalid")
+    if prior_receipt_present:
+        if (
+            not isinstance(prior_receipt_sha256, str)
+            or len(prior_receipt_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in prior_receipt_sha256)
+            or type(prior_receipt_size) is not int
+            or prior_receipt_size < 0
+        ):
+            raise ChineseSyntheticCorpusValidationError("prior public receipt identity is invalid")
+    elif prior_receipt_sha256 is not None or prior_receipt_size is not None:
+        raise ChineseSyntheticCorpusValidationError(
+            "absent prior public receipt cannot have an identity"
+        )
     payload = {
         "phase": phase,
         "prior_receipt_present": prior_receipt_present,
+        "prior_receipt_sha256": prior_receipt_sha256,
+        "prior_receipt_size": prior_receipt_size,
         "schema_version": _CONSTRUCTION_JOURNAL_SCHEMA,
     }
     raw = (
@@ -465,24 +523,68 @@ def _write_construction_journal(
     _write_durable_sidecar(path, raw, label="construction journal")
 
 
-def _load_construction_journal(path: Path) -> tuple[str, bool]:
+def _load_construction_journal(path: Path) -> _ConstructionJournalState:
     try:
         value = json.loads(_read_owned_sidecar(path, label="construction journal"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ChineseSyntheticCorpusValidationError("construction journal is invalid") from None
+    if type(value) is not dict:
+        raise ChineseSyntheticCorpusValidationError("construction journal fields drifted")
+    schema_version = value.get("schema_version")
+    if schema_version == _CONSTRUCTION_JOURNAL_SCHEMA_V1:
+        if (
+            set(value) != {"phase", "prior_receipt_present", "schema_version"}
+            or value.get("phase") not in _CONSTRUCTION_PHASES
+            or type(value.get("prior_receipt_present")) is not bool
+        ):
+            raise ChineseSyntheticCorpusValidationError("construction journal fields drifted")
+        return _ConstructionJournalState(
+            phase=cast("str", value["phase"]),
+            prior_receipt_present=cast("bool", value["prior_receipt_present"]),
+            prior_receipt_sha256=None,
+            prior_receipt_size=None,
+        )
     if (
-        type(value) is not dict
-        or set(value) != {"phase", "prior_receipt_present", "schema_version"}
-        or value.get("schema_version") != _CONSTRUCTION_JOURNAL_SCHEMA
+        schema_version != _CONSTRUCTION_JOURNAL_SCHEMA
+        or set(value)
+        != {
+            "phase",
+            "prior_receipt_present",
+            "prior_receipt_sha256",
+            "prior_receipt_size",
+            "schema_version",
+        }
         or value.get("phase") not in _CONSTRUCTION_PHASES
         or type(value.get("prior_receipt_present")) is not bool
     ):
         raise ChineseSyntheticCorpusValidationError("construction journal fields drifted")
     phase = value["phase"]
     prior_receipt_present = value["prior_receipt_present"]
+    prior_receipt_sha256 = value["prior_receipt_sha256"]
+    prior_receipt_size = value["prior_receipt_size"]
     if not isinstance(phase, str) or not isinstance(prior_receipt_present, bool):
         raise ChineseSyntheticCorpusValidationError("construction journal fields are invalid")
-    return phase, prior_receipt_present
+    if prior_receipt_present:
+        if (
+            not isinstance(prior_receipt_sha256, str)
+            or len(prior_receipt_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in prior_receipt_sha256)
+            or type(prior_receipt_size) is not int
+            or prior_receipt_size < 0
+        ):
+            raise ChineseSyntheticCorpusValidationError(
+                "construction journal prior receipt identity is invalid"
+            )
+    elif prior_receipt_sha256 is not None or prior_receipt_size is not None:
+        raise ChineseSyntheticCorpusValidationError(
+            "construction journal absent receipt identity drifted"
+        )
+    return _ConstructionJournalState(
+        phase=phase,
+        prior_receipt_present=prior_receipt_present,
+        prior_receipt_sha256=cast("str | None", prior_receipt_sha256),
+        prior_receipt_size=cast("int | None", prior_receipt_size),
+    )
 
 
 def _write_reconstruction_journal(path: Path, *, phase: str) -> None:
@@ -524,16 +626,61 @@ def _validate_current_pair(*, root: Path, destination: Path) -> None:
     load_chinese_synthetic_public_receipt_v1(manifest=manifest)
 
 
+def _assert_construction_rollback_is_safe(
+    *,
+    state: _ConstructionJournalState,
+    receipt_backup: Path,
+    destination_was_published: bool,
+) -> None:
+    if state.prior_receipt_present:
+        if state.prior_receipt_sha256 is None or state.prior_receipt_size is None:
+            raise ChineseSyntheticCorpusValidationError(
+                "legacy construction journal cannot prove prior receipt identity"
+            )
+        if _path_entry_exists(receipt_backup):
+            _assert_existing_owned_regular_file(
+                receipt_backup,
+                label="prior public receipt backup",
+            )
+            if state.prior_receipt_sha256 is not None:
+                _validate_construction_receipt_identity(
+                    path=receipt_backup,
+                    state=state,
+                    label="prior public receipt backup",
+                )
+            return
+        if not _path_entry_exists(_DEFAULT_RECEIPT_PATH):
+            raise ChineseSyntheticCorpusValidationError("prior public receipt cannot be restored")
+        _validate_construction_receipt_identity(
+            path=_DEFAULT_RECEIPT_PATH,
+            state=state,
+            label="prior public receipt",
+        )
+        return
+    if (
+        _path_entry_exists(_DEFAULT_RECEIPT_PATH)
+        and not destination_was_published
+        and state.phase in {"prepared", "receipt_backed_up"}
+    ):
+        raise ChineseSyntheticCorpusValidationError(
+            "unowned public receipt requires operator inspection"
+        )
+
+
 def _rollback_construction(
     *,
     root: Path,
     destination: Path,
-    phase: str,
-    prior_receipt_present: bool,
+    state: _ConstructionJournalState,
 ) -> None:
     journal, receipt_backup = _construction_paths(root=root)
     work = root / _WORK_DIRECTORY_NAME
     destination_was_published = _path_entry_exists(destination)
+    _assert_construction_rollback_is_safe(
+        state=state,
+        receipt_backup=receipt_backup,
+        destination_was_published=destination_was_published,
+    )
     if destination_was_published:
         if not destination.is_dir() or _path_has_link_component(destination):
             raise ChineseSyntheticCorpusValidationError(
@@ -546,30 +693,20 @@ def _rollback_construction(
         receipt_temporary,
         label="public receipt temporary file",
     )
-    if prior_receipt_present:
+    if state.prior_receipt_present:
         if _path_entry_exists(receipt_backup):
-            _assert_existing_owned_regular_file(
-                receipt_backup,
-                label="prior public receipt backup",
-            )
             _unlink_owned_sidecar_if_present(
                 _DEFAULT_RECEIPT_PATH,
                 label="incomplete public receipt",
             )
             _replace_path(receipt_backup, _DEFAULT_RECEIPT_PATH)
-        elif not _path_entry_exists(_DEFAULT_RECEIPT_PATH):
-            raise ChineseSyntheticCorpusValidationError("prior public receipt cannot be restored")
     elif _path_entry_exists(_DEFAULT_RECEIPT_PATH):
-        if not destination_was_published and phase in {"prepared", "receipt_backed_up"}:
-            raise ChineseSyntheticCorpusValidationError(
-                "unowned public receipt requires operator inspection"
-            )
         _unlink_owned_sidecar_if_present(
             _DEFAULT_RECEIPT_PATH,
             label="incomplete public receipt",
         )
 
-    build_completed = destination_was_published or phase in {
+    build_completed = destination_was_published or state.phase in {
         "corpus_published",
         "receipt_published",
         "pair_verified",
@@ -602,16 +739,15 @@ def _finalize_construction(*, root: Path, destination: Path) -> None:
 
 def _recover_construction_under_lock(*, root: Path, destination: Path) -> dict[str, object]:
     journal, _ = _construction_paths(root=root)
-    phase, prior_receipt_present = _load_construction_journal(journal)
-    if phase == "pair_verified":
+    state = _load_construction_journal(journal)
+    if state.phase == "pair_verified":
         try:
             _validate_current_pair(root=root, destination=destination)
         except ChineseSyntheticCorpusValidationError:
             _rollback_construction(
                 root=root,
                 destination=destination,
-                phase=phase,
-                prior_receipt_present=prior_receipt_present,
+                state=state,
             )
             outcome = "incomplete_construction_rolled_back_after_invalid_pair"
         else:
@@ -621,8 +757,7 @@ def _recover_construction_under_lock(*, root: Path, destination: Path) -> dict[s
         _rollback_construction(
             root=root,
             destination=destination,
-            phase=phase,
-            prior_receipt_present=prior_receipt_present,
+            state=state,
         )
         outcome = "incomplete_construction_rolled_back"
     return {"recovered": True, "recovery_outcome": outcome}
@@ -812,38 +947,35 @@ def _construct_under_lock(*, root: Path, destination: Path) -> dict[str, object]
             "synthetic corpus construction requires a clean recoverable transaction boundary"
         )
     prior_receipt_present = _path_entry_exists(_DEFAULT_RECEIPT_PATH)
+    prior_receipt_sha256: str | None = None
+    prior_receipt_size: int | None = None
     if prior_receipt_present:
-        _assert_existing_owned_regular_file(
+        prior_receipt_sha256, prior_receipt_size = _owned_sidecar_identity(
             _DEFAULT_RECEIPT_PATH,
             label="prior public receipt",
         )
-    _write_construction_journal(
-        construction_journal,
-        phase="prepared",
-        prior_receipt_present=prior_receipt_present,
-    )
+
+    def record_phase(phase: str) -> None:
+        _write_construction_journal(
+            construction_journal,
+            phase=phase,
+            prior_receipt_present=prior_receipt_present,
+            prior_receipt_sha256=prior_receipt_sha256,
+            prior_receipt_size=prior_receipt_size,
+        )
+
+    record_phase("prepared")
+    result: dict[str, object] | None = None
     try:
         if prior_receipt_present:
             _replace_path(_DEFAULT_RECEIPT_PATH, receipt_backup)
-        _write_construction_journal(
-            construction_journal,
-            phase="receipt_backed_up",
-            prior_receipt_present=prior_receipt_present,
-        )
+        record_phase("receipt_backed_up")
 
         def record_corpus_published() -> None:
-            _write_construction_journal(
-                construction_journal,
-                phase="corpus_published",
-                prior_receipt_present=prior_receipt_present,
-            )
+            record_phase("corpus_published")
 
         def record_receipt_published() -> None:
-            _write_construction_journal(
-                construction_journal,
-                phase="receipt_published",
-                prior_receipt_present=prior_receipt_present,
-            )
+            record_phase("receipt_published")
 
         result = _publish_constructed_pair_under_lock(
             root=root,
@@ -851,25 +983,34 @@ def _construct_under_lock(*, root: Path, destination: Path) -> dict[str, object]
             corpus_published=record_corpus_published,
             receipt_published=record_receipt_published,
         )
-        _write_construction_journal(
-            construction_journal,
-            phase="pair_verified",
-            prior_receipt_present=prior_receipt_present,
-        )
+        record_phase("pair_verified")
     except Exception:
         try:
-            phase, recorded_prior_receipt = _load_construction_journal(construction_journal)
-            _rollback_construction(
-                root=root,
-                destination=destination,
-                phase=phase,
-                prior_receipt_present=recorded_prior_receipt,
-            )
+            state = _load_construction_journal(construction_journal)
+            if state.phase == "pair_verified":
+                recovery = _recover_construction_under_lock(
+                    root=root,
+                    destination=destination,
+                )
+                if recovery["recovery_outcome"] == "construction_finalized":
+                    if result is None:
+                        raise ChineseSyntheticCorpusValidationError(
+                            "committed construction result is unavailable"
+                        )
+                    return result
+            else:
+                _rollback_construction(
+                    root=root,
+                    destination=destination,
+                    state=state,
+                )
         except Exception as recovery_error:
             raise ChineseSyntheticCorpusValidationError(
                 "construction recovery is incomplete; journal and evidence were retained"
             ) from recovery_error
         raise
+    if result is None:
+        raise ChineseSyntheticCorpusValidationError("construction result is unavailable")
     try:
         _finalize_construction(root=root, destination=destination)
     except Exception as recovery_error:
@@ -913,6 +1054,7 @@ def _reconstruct_under_lock(*, root: Path, destination: Path) -> dict[str, objec
         )
     _validate_current_pair(root=root, destination=destination)
     _write_reconstruction_journal(journal, phase="prepared")
+    result: dict[str, object] | None = None
     try:
         _replace_path(destination, corpus_backup)
         _write_reconstruction_journal(journal, phase="corpus_backed_up")
@@ -923,12 +1065,28 @@ def _reconstruct_under_lock(*, root: Path, destination: Path) -> dict[str, objec
         _write_reconstruction_journal(journal, phase="replacement_verified")
     except Exception:
         try:
-            _rollback_reconstruction(root=root, destination=destination)
+            phase = _load_reconstruction_phase(journal)
+            if phase == "replacement_verified":
+                recovery = _recover_reconstruction_under_lock(
+                    root=root,
+                    destination=destination,
+                )
+                if recovery["recovery_outcome"] == "replacement_finalized":
+                    if result is None:
+                        raise ChineseSyntheticCorpusValidationError(
+                            "committed reconstruction result is unavailable"
+                        )
+                    result["reconstructed"] = True
+                    return result
+            else:
+                _rollback_reconstruction(root=root, destination=destination)
         except Exception as recovery_error:
             raise ChineseSyntheticCorpusValidationError(
                 "reconstruction recovery is incomplete; journal and evidence were retained"
             ) from recovery_error
         raise
+    if result is None:
+        raise ChineseSyntheticCorpusValidationError("reconstruction result is unavailable")
     try:
         _finalize_reconstruction(root=root, destination=destination)
     except Exception as recovery_error:

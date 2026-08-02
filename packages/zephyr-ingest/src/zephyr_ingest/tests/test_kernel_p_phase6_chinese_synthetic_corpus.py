@@ -1043,3 +1043,295 @@ tool._construct_under_lock(root=root, destination=destination)
     assert (root / ".chinese-synthetic-construction-v1").exists() is work_remains
     assert receipt.read_text(encoding="utf-8") == ("new receipt" if pair_remains else "old receipt")
     assert not (root / ".chinese-synthetic-construction-transaction-v1.json").exists()
+
+
+def test_cli_construct_runs_real_receipt_bound_transaction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    _configure_fake_assets(monkeypatch, root)
+    destination = root / "corpus"
+    receipt = tmp_path / "receipt.json"
+    prior_receipt = b"prior receipt\n"
+    receipt.write_bytes(prior_receipt)
+    monkeypatch.setattr(synthetic_tool, "_DEFAULT_RECEIPT_PATH", receipt)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "resolve_chinese_synthetic_corpus_root_v1",
+        lambda: root,
+    )
+
+    def expected_path(_root: Path) -> Path:
+        return destination
+
+    monkeypatch.setattr(
+        synthetic_tool,
+        "expected_chinese_synthetic_corpus_path_v1",
+        expected_path,
+    )
+
+    def load_receipt(*, manifest: object) -> dict[str, object]:
+        return load_chinese_synthetic_public_receipt_v1(
+            receipt,
+            manifest=cast("dict[str, object]", manifest),
+        )
+
+    monkeypatch.setattr(
+        synthetic_tool,
+        "load_chinese_synthetic_public_receipt_v1",
+        load_receipt,
+    )
+    original_writer = cast(
+        "Callable[..., None]",
+        getattr(synthetic_tool, "_write_construction_journal"),
+    )
+    journal_states: list[tuple[str, bool, str | None, int | None]] = []
+
+    def record_journal(
+        path: Path,
+        *,
+        phase: str,
+        prior_receipt_present: bool,
+        prior_receipt_sha256: str | None,
+        prior_receipt_size: int | None,
+    ) -> None:
+        journal_states.append(
+            (
+                phase,
+                prior_receipt_present,
+                prior_receipt_sha256,
+                prior_receipt_size,
+            )
+        )
+        original_writer(
+            path,
+            phase=phase,
+            prior_receipt_present=prior_receipt_present,
+            prior_receipt_sha256=prior_receipt_sha256,
+            prior_receipt_size=prior_receipt_size,
+        )
+
+    monkeypatch.setattr(synthetic_tool, "_write_construction_journal", record_journal)
+    construct = cast(
+        "Callable[[], dict[str, object]]",
+        getattr(synthetic_tool, "_construct"),
+    )
+
+    result = construct()
+
+    assert result["constructed"] is True
+    manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=destination)
+    load_chinese_synthetic_public_receipt_v1(receipt, manifest=manifest)
+    assert [state[0] for state in journal_states] == [
+        "prepared",
+        "receipt_backed_up",
+        "corpus_published",
+        "receipt_published",
+        "pair_verified",
+    ]
+    assert all(state[1] is True for state in journal_states)
+    assert {state[2] for state in journal_states} == {_sha256(prior_receipt)}
+    assert {state[3] for state in journal_states} == {len(prior_receipt)}
+    assert not (root / ".chinese-synthetic-construction-transaction-v1.json").exists()
+    assert not (root / ".chinese-synthetic-construction-v1").exists()
+    assert not receipt.with_name(f"{receipt.name}.pre-hf05-construction-backup").exists()
+    assert not receipt.with_suffix(".json.tmp").exists()
+
+
+def test_invalid_committed_construction_preserves_evidence_when_prior_receipt_identity_is_lost(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    destination = root / "corpus"
+    destination.mkdir()
+    (destination / "state.txt").write_text("invalid new corpus", encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("wrong current receipt", encoding="utf-8")
+    monkeypatch.setattr(synthetic_tool, "_DEFAULT_RECEIPT_PATH", receipt)
+    journal = root / ".chinese-synthetic-construction-transaction-v1.json"
+    write_journal = cast(
+        "Callable[..., None]",
+        getattr(synthetic_tool, "_write_construction_journal"),
+    )
+    prior_receipt = b"prior receipt\n"
+    write_journal(
+        journal,
+        phase="pair_verified",
+        prior_receipt_present=True,
+        prior_receipt_sha256=_sha256(prior_receipt),
+        prior_receipt_size=len(prior_receipt),
+    )
+
+    def reject_pair(*, root: Path, destination: Path) -> None:
+        del root, destination
+        raise ChineseSyntheticCorpusValidationError("replacement pair is invalid")
+
+    monkeypatch.setattr(synthetic_tool, "_validate_current_pair", reject_pair)
+    recover = cast(
+        "Callable[..., dict[str, object]]",
+        getattr(synthetic_tool, "_recover_construction_under_lock"),
+    )
+
+    with pytest.raises(
+        ChineseSyntheticCorpusValidationError,
+        match="prior public receipt identity drifted",
+    ):
+        recover(root=root, destination=destination)
+    assert (destination / "state.txt").read_text(encoding="utf-8") == "invalid new corpus"
+    assert receipt.read_text(encoding="utf-8") == "wrong current receipt"
+    assert journal.is_file()
+
+
+@pytest.mark.parametrize("backup_present", [False, True])
+def test_legacy_construction_journal_without_identity_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backup_present: bool,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    destination = root / "corpus"
+    destination.mkdir()
+    (destination / "state.txt").write_text("invalid new corpus", encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("unbound receipt", encoding="utf-8")
+    monkeypatch.setattr(synthetic_tool, "_DEFAULT_RECEIPT_PATH", receipt)
+    journal = root / ".chinese-synthetic-construction-transaction-v1.json"
+    journal.write_text(
+        '{"phase":"pair_verified","prior_receipt_present":true,'
+        '"schema_version":"chinese_synthetic_construction_journal_v1"}\n',
+        encoding="utf-8",
+    )
+    receipt_backup = receipt.with_name(f"{receipt.name}.pre-hf05-construction-backup")
+    if backup_present:
+        receipt_backup.write_text("unbound backup", encoding="utf-8")
+
+    def reject_pair(*, root: Path, destination: Path) -> None:
+        del root, destination
+        raise ChineseSyntheticCorpusValidationError("replacement pair is invalid")
+
+    monkeypatch.setattr(synthetic_tool, "_validate_current_pair", reject_pair)
+    recover = cast(
+        "Callable[..., dict[str, object]]",
+        getattr(synthetic_tool, "_recover_construction_under_lock"),
+    )
+
+    with pytest.raises(
+        ChineseSyntheticCorpusValidationError,
+        match="legacy construction journal cannot prove prior receipt identity",
+    ):
+        recover(root=root, destination=destination)
+    assert destination.is_dir()
+    assert receipt.read_text(encoding="utf-8") == "unbound receipt"
+    assert journal.is_file()
+    assert receipt_backup.exists() is backup_present
+
+
+def test_persisted_construction_commit_marker_uses_restart_recovery_decision(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    destination = root / "corpus"
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("old receipt", encoding="utf-8")
+    monkeypatch.setattr(synthetic_tool, "_DEFAULT_RECEIPT_PATH", receipt)
+
+    def publish(
+        *,
+        root: Path,
+        destination: Path,
+        corpus_published: Callable[[], None] | None = None,
+        receipt_published: Callable[[], None] | None = None,
+    ) -> dict[str, object]:
+        del root
+        destination.mkdir()
+        (destination / "state.txt").write_text("new corpus", encoding="utf-8")
+        if corpus_published is not None:
+            corpus_published()
+        receipt.write_text("new receipt", encoding="utf-8")
+        if receipt_published is not None:
+            receipt_published()
+        return {"constructed": True}
+
+    def accept_pair(*, root: Path, destination: Path) -> None:
+        del root, destination
+
+    original_writer = cast(
+        "Callable[..., None]",
+        getattr(synthetic_tool, "_write_construction_journal"),
+    )
+
+    def persist_commit_then_fail(path: Path, **fields: object) -> None:
+        original_writer(path, **fields)
+        if fields["phase"] == "pair_verified":
+            raise OSError("forced post-replace construction journal failure")
+
+    monkeypatch.setattr(synthetic_tool, "_publish_constructed_pair_under_lock", publish)
+    monkeypatch.setattr(synthetic_tool, "_validate_current_pair", accept_pair)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "_write_construction_journal",
+        persist_commit_then_fail,
+    )
+    construct = cast(
+        "Callable[..., dict[str, object]]",
+        getattr(synthetic_tool, "_construct_under_lock"),
+    )
+
+    assert construct(root=root, destination=destination) == {"constructed": True}
+    assert (destination / "state.txt").read_text(encoding="utf-8") == "new corpus"
+    assert receipt.read_text(encoding="utf-8") == "new receipt"
+    assert not (root / ".chinese-synthetic-construction-transaction-v1.json").exists()
+    assert not receipt.with_name(f"{receipt.name}.pre-hf05-construction-backup").exists()
+
+
+def test_persisted_reconstruction_commit_marker_uses_restart_recovery_decision(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, destination, receipt = _configure_reconstruction_test(tmp_path, monkeypatch)
+
+    def publish(*, root: Path, destination: Path) -> dict[str, object]:
+        del root
+        destination.mkdir()
+        (destination / "state.txt").write_text("new corpus", encoding="utf-8")
+        receipt.write_text("new receipt", encoding="utf-8")
+        return {"constructed": True}
+
+    def accept_pair(*, root: Path, destination: Path) -> None:
+        del root, destination
+
+    original_writer = cast(
+        "Callable[..., None]",
+        getattr(synthetic_tool, "_write_reconstruction_journal"),
+    )
+
+    def persist_commit_then_fail(path: Path, *, phase: str) -> None:
+        original_writer(path, phase=phase)
+        if phase == "replacement_verified":
+            raise OSError("forced post-replace reconstruction journal failure")
+
+    monkeypatch.setattr(synthetic_tool, "_publish_constructed_pair_under_lock", publish)
+    monkeypatch.setattr(synthetic_tool, "_validate_current_pair", accept_pair)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "_write_reconstruction_journal",
+        persist_commit_then_fail,
+    )
+    reconstruct = cast(
+        "Callable[[], dict[str, object]]",
+        getattr(synthetic_tool, "_reconstruct"),
+    )
+
+    assert reconstruct() == {"constructed": True, "reconstructed": True}
+    assert (destination / "state.txt").read_text(encoding="utf-8") == "new corpus"
+    assert receipt.read_text(encoding="utf-8") == "new receipt"
+    assert not (root / ".chinese-synthetic-reconstruction-v1.json").exists()
+    assert not destination.with_name(f"{destination.name}.pre-hf03-backup").exists()
+    assert not receipt.with_name(f"{receipt.name}.pre-hf03-backup").exists()
