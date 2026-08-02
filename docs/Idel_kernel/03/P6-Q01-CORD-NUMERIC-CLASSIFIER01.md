@@ -3,13 +3,13 @@ goal_id: Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01
 phase: Kernel-P-Phase6
 name: CORD v2 Ground-Truth Numeric-Dense Classifier
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 78c79c060fdfc3db07c156e7e4543800d46a9459
 latest_hotfix: Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01-HF02
-hotfix_status: implemented_pending_review
+hotfix_status: accepted
 hotfix_baseline_sha: 7e8707e2af3e2c93117fd6de97625626e222ab0e
 hotfix_implementation_sha: 0d02766124464db02b01420c110aab8c3a0dc1a3
-accepted_sha: pending_review
+accepted_sha: 55ef468bb5188a94d31c3a087ac6e48ab79eabb4
 record_only: false
 ---
 
