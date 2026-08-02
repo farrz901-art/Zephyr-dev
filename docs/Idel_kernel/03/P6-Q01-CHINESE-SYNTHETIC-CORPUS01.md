@@ -6,10 +6,10 @@ mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF05
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF06
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: c6e810707ad919fb3fc45fb9b1c0392f7a84916d
-hotfix_implementation_sha: d40076cdc03da790738bdd7fca50479670ca6f94
+hotfix_baseline_sha: ccaf031197f46c099e1edd1f14ec081ac184614e
+hotfix_implementation_sha: 4b80d059548a16ae2d10551308066d9c46420b45
 accepted_sha: pending_review
 record_only: false
 ---
@@ -82,6 +82,19 @@ release authority.
   a competing process, and an operating-system hard termination releases the file lock. Construction
   recovery is exercised after hard process exits during build, corpus publication, receipt
   publication, and verified-finalization boundaries.
+- HF06 upgrades new construction journals to v2 and binds every prior checked-in receipt to its exact
+  SHA-256 and byte size before any backup or corpus mutation. Rollback proves that the bound receipt
+  is available either as the transaction backup or as the unchanged current receipt before deleting
+  corpus output, receipt state, or the journal. Identity-unbound v1 construction journals remain
+  parseable but fail closed when a prior receipt existed, even if an unbound backup is present.
+- Construction `pair_verified` and reconstruction `replacement_verified` are now durable commit
+  points with one decision rule. If journal replacement succeeds but its final sync reports an
+  error, the live process invokes the same validation/finalization state machine used after restart;
+  the same persisted state can no longer roll back live and commit after restart.
+- Windows lock-path inspection may open an existing path handle solely to compare handle/path
+  identity because Python exposes no `O_NOFOLLOW` flag on Windows. A linked or unstable lock is
+  rejected before content mutation or platform lock acquisition. Exclusive journal/receipt temp
+  creation continues to reject pre-existing linked paths without opening them.
 
 # Font And Content Rights
 
@@ -159,6 +172,23 @@ release authority.
   `6/5` debt, three existing MIG01 `743/742` inventory assertions, and the existing MinerU supervisor
   fixed-timeout test under aggregate load. The supervisor test passed alone (`1 passed` in 32.49
   seconds). No HF05 corpus, transaction, sidecar, lock, or recovery test failed.
+- HF06 focused synthetic corpus tests: `37 passed`. The suite now executes the real fake-asset CLI
+  construction transaction and covers prior-receipt hash/size binding, invalid current receipt with
+  missing backup, v1 identity-unbound recovery with and without backup, and post-replace commit-marker
+  failures for construction and reconstruction.
+- HF06 committed-source Chinese corpus/lane/authority/slice regression: `208 passed, 4 skipped`.
+- HF06 focused Ruff and format checks, strict Pyright, mypy, and implementation pre-commit hooks:
+  PASS.
+- HF06 real external EFS corpus re-read verification: PASS against the unchanged 24-case corpus and
+  manifest seal `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b`;
+  no external corpus reconstruction or write occurred.
+- HF06 `make tidy`: PASS; 926 package files unchanged. `make check` passed Ruff, Pyright, mypy over
+  927 source files, and tool compilation before the existing MIG01 inventory drift (`expected 742,
+  got 743`) stopped the target.
+- HF06 clean committed-source `make test`: `8643 passed, 35 skipped, 4 failed`. The remaining failures
+  are the existing CI install `6/5` assertion and three existing MIG01 `743/742` inventory assertions.
+  All 21 release-authority failures observed while the HF06 runtime files were intentionally dirty
+  disappeared after the implementation commit; no HF06 test failed.
 
 # Acceptance Matrix
 
@@ -186,6 +216,11 @@ release authority.
 | durable sidecar temp creation is exclusive and non-following | PASS |
 | initial construction has journaled rollback/finalization | PASS |
 | hard-exit construction phases recover deterministically | PASS |
+| construction journal binds prior receipt SHA-256 and size | PASS |
+| identity-unbound v1 prior-receipt recovery fails closed | PASS |
+| rollback validates restorable receipt before destructive cleanup | PASS |
+| live and restarted commit-marker decisions are identical | PASS |
+| real CLI construction transaction is exercised end to end | PASS |
 | Windows write-through and final-file sync path exercised | PASS |
 | pre-commit reconstruction rollback is journaled and recoverable | PASS |
 | verified replacement finalization is journaled and recoverable | PASS |
@@ -216,7 +251,7 @@ release authority.
 
 # Next Boundary
 
-Perform an independent HF05 source review of this gate. Acceptance, if granted, is limited to
+Perform an independent HF06 source review of this gate. Acceptance, if granted, is limited to
 `controlled_synthetic_chinese_ocr_regression` and
 `deterministic_render_and_degradation_evidence`. Real-world Chinese authority remains a separate
 future gate before mandatory Chinese slice reconciliation can pass.
