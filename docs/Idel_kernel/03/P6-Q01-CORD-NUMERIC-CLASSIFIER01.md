@@ -5,6 +5,10 @@ name: CORD v2 Ground-Truth Numeric-Dense Classifier
 mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: 78c79c060fdfc3db07c156e7e4543800d46a9459
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01-HF01
+hotfix_status: implemented_pending_review
+hotfix_baseline_sha: 4ce95a650f9bb100e496df2dc3f0fd4d31e098d1
+hotfix_implementation_sha: b1cc3e2d05d7ed57d6d458f0e567e49f76901062
 accepted_sha: pending_review
 record_only: false
 ---
@@ -121,6 +125,29 @@ final policy above was frozen only after increasing the absolute count and densi
 retains positive cases in both development roles without equating `receipt` with `numeric_dense`.
 No provider output or holdout data informed this decision.
 
+# HF01 Source-Review Remediation
+
+Independent source review found that the classifier worker source hash was checked before the
+accepted adapter inventory ran, while the worker read lease was acquired only afterward. The lease
+prevented mutation during execution but did not bind the previously checked bytes to the file that
+the subprocess actually executed.
+
+HF01 closes that identity time-of-check/time-of-use window. After the classifier worker read lease
+is active and before the adapter-worker lease or subprocess starts, the controller recomputes the
+classifier worker SHA256 and requires the frozen worker source hash. The Windows read lease denies
+write/delete sharing for the held file, so the verified bytes remain bound through execution.
+
+Focused anti-drift coverage now proves:
+
+- an early valid hash followed by a changed hash under the active execution lease fails closed;
+- the drifted classifier worker is never invoked;
+- all six frozen threshold fields are independently required by the controller policy;
+- the existing worker, policy, evidence, accepted adapter, role counts, holdout boundary, provider
+  boundary, and main OCR slice authority remain byte-for-byte unchanged.
+
+HF01 changes only the classifier controller, its focused tests, and this record. It does not alter
+the worker, policy, development evidence, CORD corpus, accepted adapter, or slice authority.
+
 # Validation And Negative Proof
 
 Focused tests prove:
@@ -141,6 +168,12 @@ The explicit local-real run passed `10` tests. A pre-existing Windows ACL warnin
 from writing its repository cache directory, so the authorized test basetemp used
 `E:\Zephyr_Runtime\work`. The test result itself passed.
 
+HF01 independently reran the complete focused file with explicit `--auth-tier local-real`: `17`
+tests passed, including two full 900-row classifications against the accepted external CORD corpus
+and isolated PyArrow runtime. The result remained byte-equal to the checked-in evidence. The
+classifier/adapter/slice-authority regression set passed `93` tests. Focused Ruff, Ruff format,
+strict Pyright, mypy, diff checks, and pre-commit hooks passed.
+
 # Acceptance Matrix
 
 | Check | Result |
@@ -157,6 +190,9 @@ from writing its repository cache directory, so the authorized test basetemp use
 | provider not executed | PASS |
 | test holdout not accessed | PASS |
 | repeated local-real result deterministic | PASS |
+| worker hash revalidated under active execution lease | PASS |
+| worker identity TOCTOU fails before subprocess execution | PASS |
+| all six threshold predicates have independent anti-drift coverage | PASS |
 | main slice authority unchanged | PASS |
 | no dependency or lockfile change | PASS |
 
@@ -175,10 +211,11 @@ from writing its repository cache directory, so the authorized test basetemp use
 
 # Next Boundary
 
-Independent source review must verify the classifier semantics, threshold distinction from the
-receipt domain, worker isolation, accepted-adapter binding, exact arithmetic, evidence seals,
-development-role counts, GT non-persistence, provider independence, and holdout non-access.
+Independent HF01 source review must verify the lease/hash ordering, drift rejection before worker
+invocation, complete threshold matrix, unchanged worker/policy/evidence bytes, accepted-adapter
+binding, exact arithmetic, GT non-persistence, provider independence, and holdout non-access.
 
-After acceptance, the planned next gate remains
-`Kernel-P-Phase6-P6-Q01-OCRD-TERMS-SELECTOR01`. The main mandatory-slice authority must remain
-unchanged until `Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01`.
+Acceptance of HF01 closes only the CORD numeric development classifier gate. It does not authorize
+the `numeric_dense` slice. Current Q01 work must still close the remaining scan and real-world
+Chinese authority prerequisites before
+`Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01` can pass.
