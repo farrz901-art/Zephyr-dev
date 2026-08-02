@@ -1193,9 +1193,12 @@ def build_chinese_synthetic_public_receipt_v1(
         raise ChineseSyntheticCorpusValidationError(
             "determinism construction requires two fresh run directories"
         )
+    completed_runs: list[Path] = []
     try:
         construct_chinese_synthetic_corpus_v1(root=root, destination=first)
+        completed_runs.append(first)
         construct_chinese_synthetic_corpus_v1(root=root, destination=second)
+        completed_runs.append(second)
         manifest, proof = _compare_chinese_synthetic_corpus_runs(
             root=root,
             first=first,
@@ -1206,7 +1209,7 @@ def build_chinese_synthetic_public_receipt_v1(
             determinism_proof=proof,
         )
     except Exception:
-        for path in (second, first):
+        for path in reversed(completed_runs):
             if path.exists():
                 shutil.rmtree(path)
         raise
