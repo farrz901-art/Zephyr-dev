@@ -6,10 +6,10 @@ mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF01
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF02
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 5964af3861419c022ab6c54abb9afb1071d376e9
-hotfix_implementation_sha: 75aa4ccbbfd3ff8ac9e1bf7ba72dc8f96cb3a660
+hotfix_baseline_sha: 7cc44f190b7cf95e3d4d850bac8b79e770983f8e
+hotfix_implementation_sha: 6cc5260e00b289aa0ac4e7a8e9950d2b3eaf917e
 accepted_sha: pending_review
 record_only: false
 ---
@@ -47,6 +47,16 @@ release authority.
   the canonical dimensions/mode and non-empty rendered signal, and rechecks GT and image bytes.
 - The checked-in receipt contains only aggregate counts, policy facts, rights pins, and hashes. It
   contains no image, GT text, runtime path, or private locator.
+- HF02 removes the caller-supplied determinism-proof boundary. Public receipt construction accepts
+  only an encrypted root and two distinct run directories, verifies both manifests, compares every
+  registered artifact byte-for-byte, and derives the private proof internally. A single manifest or
+  one directory cannot be promoted into two-run evidence through the public API.
+- Canonical Pillow/FreeType/zlib pins remain mandatory for construction and rendering. Historical
+  manifest/receipt verification compares persisted runtime facts to the source-defined pins but no
+  longer requires the verification host to keep executing the original renderer build.
+- Reconstruction now backs up and restores the external corpus and checked-in receipt as one
+  rollback unit. A failed post-construction verification cannot leave an old corpus bound to a new
+  receipt.
 
 # Font And Content Rights
 
@@ -92,29 +102,21 @@ release authority.
 
 # Tests And Checks
 
-- HF01 focused synthetic/lane tests: `40 passed, 2 skipped`.
-- Chinese/corpus/slice/provider authority regression: `224 passed, 8 skipped`.
-- `make tidy`: PASS; 926 existing package files unchanged.
-- Full Ruff, Pyright, mypy (927 source files), and tools bytecode compilation: PASS.
-- `make check` remains blocked only by the pre-existing MIG01 inventory drift
-  (`expected 742, got 743`).
-- Pre-commit `make test` on the intentionally dirty implementation tree: `8596 passed, 35
-  skipped, 25 failed`; 21 failures are the release-authority clean-source guard rejecting these
-  uncommitted runtime-relevant files, while the remaining four are the pre-existing CI install
-  `6/5` and MIG01 `743/742` debts.
-- Post-implementation-commit `make test` reached 99% before the 903-second command timeout and
-  emitted exactly four failures. A focused rerun confirmed all four are the same pre-existing CI
-  install `6/5` failure and three MIG01 `743/742` failures; the 21 dirty-source guard failures were
-  eliminated on committed source.
-- HF01 committed-source `make test`: `8621 passed, 35 skipped, 4 failed` in 947.75 seconds. The
-  failures remain the pre-existing CI install `6/5` assertion and three MIG01 `743/742`
-  inventory/CLI assertions; no HF01 test failed.
-- HF01 `make check`: Ruff, Pyright, mypy, and tools compilation passed before the same pre-existing
-  MIG01 `743/742` inventory check stopped the target.
-- Real external construction: PASS, including two-run byte comparison.
-- Independent external re-read verification: PASS.
-- Visual inspection of Simplified, Traditional, and degraded numeric-dense PNGs: PASS; no missing
-  glyph boxes or clipping, and the degraded sample remains readable.
+- HF02 focused synthetic corpus tests: `17 passed`.
+- HF02 clean-source Chinese/corpus/slice/authority regression: `198 passed, 4 skipped`.
+- Focused Ruff and format checks: PASS.
+- Focused Pyright and mypy across implementation, tests, and tool: PASS.
+- `make tidy`: PASS; 926 package files unchanged.
+- `make check`: Ruff, Pyright, mypy (927 source files), and tools bytecode compilation passed before
+  the pre-existing MIG01 inventory drift (`expected 742, got 743`) stopped the target.
+- HF02 committed-source `make test`: `8620 passed, 35 skipped, 7 failed` in 822.43 seconds. Four
+  failures are the pre-existing CI install `6/5` and three MIG01 `743/742` debts. Three additional
+  benchmark-authority tests observed shared Git/current-source state drift only under the complete
+  xdist run; the exact three tests passed in a serial rerun (`3 passed`) and the clean-source focused
+  authority regression passed. No synthetic corpus test failed.
+- Real external re-read verification: PASS against the unchanged manifest seal
+  `5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b` and existing checked-in
+  receipt. No external corpus reconstruction was required.
 
 # Acceptance Matrix
 
@@ -130,7 +132,10 @@ release authority.
 | production constructor rejects renderer injection | PASS |
 | PNG full decode, canonical shape, and rendered-signal validation | PASS |
 | deterministic render/degradation seeds | PASS |
-| sealed two-run byte/hash determinism proof | PASS |
+| receipt proof derived from two distinct verified run directories | PASS |
+| single-manifest/caller-supplied proof path rejected | PASS |
+| construction runtime pinned; archival verification durable | PASS |
+| corpus and receipt reconstruction rollback atomic | PASS |
 | input and ground-truth hashes recorded | PASS |
 | provider-generated ground truth prohibited | PASS |
 | external encrypted runtime storage | PASS |
