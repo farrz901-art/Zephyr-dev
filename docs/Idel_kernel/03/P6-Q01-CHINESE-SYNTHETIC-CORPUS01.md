@@ -3,14 +3,14 @@ goal_id: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01
 phase: Kernel-P-Phase6
 name: Controlled Synthetic Chinese OCR Regression Corpus
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: bfb5d9ad781a2be8cb309330f43f7306bc0d3057
 implementation_sha: 6722851668f53bb99f24d26ab4b2b20388491cb7
 latest_hotfix: Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01-HF06
-hotfix_status: implemented_pending_review
+hotfix_status: accepted
 hotfix_baseline_sha: ccaf031197f46c099e1edd1f14ec081ac184614e
 hotfix_implementation_sha: 4b80d059548a16ae2d10551308066d9c46420b45
-accepted_sha: pending_review
+accepted_sha: 4b80d059548a16ae2d10551308066d9c46420b45
 record_only: false
 ---
 
