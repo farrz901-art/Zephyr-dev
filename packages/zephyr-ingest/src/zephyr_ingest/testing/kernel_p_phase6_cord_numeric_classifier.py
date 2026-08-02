@@ -855,6 +855,11 @@ def run_cord_numeric_classifier_v1(
         expected_file_count=profile.runtime_bundle_file_count,
         expected_closure_sha256=profile.runtime_bundle_sha256,
     ) as runtime_lease:
+        # Bind the verified bytes to the worker file held by the execution lease.
+        if _sha256_file(P6_Q01_CORD_NUMERIC_CLASSIFIER_WORKER_PATH) != (
+            P6_Q01_CORD_NUMERIC_CLASSIFIER_WORKER_SHA256
+        ):
+            raise CordNumericClassifierValidationError("numeric classifier worker source drifted")
         with acquire_cord_adapter_runtime_read_lease_v1(
             runtime_python=runtime_python,
             worker_path=_PINNED_CORD_ADAPTER_WORKER_PATH,

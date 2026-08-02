@@ -5,15 +5,19 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
+import zephyr_ingest.testing.kernel_p_phase6_cord_numeric_classifier as classifier_module
 from zephyr_ingest.testing.kernel_p_phase6_cord_numeric_classifier import (
     P6_Q01_CORD_NUMERIC_CLASSIFIER_EVIDENCE_PATH,
     P6_Q01_CORD_NUMERIC_CLASSIFIER_GATE_ID,
     P6_Q01_CORD_NUMERIC_CLASSIFIER_POLICY_PATH,
+    P6_Q01_CORD_NUMERIC_CLASSIFIER_WORKER_SHA256,
     CordNumericClassifierValidationError,
+    CordNumericStatisticsV1,
     classify_canonical_ground_truth_v1,
     load_cord_numeric_classifier_evidence_v1,
     load_cord_numeric_classifier_policy_v1,
@@ -95,6 +99,44 @@ def test_numeric_classifier_requires_every_density_predicate() -> None:
     assert positive.classified_numeric_dense is True
     assert too_few_numeric_tokens.classified_numeric_dense is False
     assert too_low_numeric_ratio.classified_numeric_dense is False
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("alphanumeric_character_count", 31),
+        ("numeric_character_ratio_basis_points", 1_999),
+        ("numeric_character_count", 23),
+        ("numeric_token_ratio_basis_points", 2_999),
+        ("numeric_token_count", 11),
+        ("token_count", 11),
+    ],
+)
+def test_numeric_classifier_policy_rejects_each_threshold_independently(
+    field: str,
+    value: int,
+) -> None:
+    policy = load_cord_numeric_classifier_policy_v1()
+    values: dict[str, int] = {
+        "alphanumeric_character_count": 100,
+        "numeric_character_count": 30,
+        "numeric_character_ratio_basis_points": 3_000,
+        "numeric_token_count": 12,
+        "numeric_token_ratio_basis_points": 6_000,
+        "token_count": 20,
+    }
+    values[field] = value
+    statistics = CordNumericStatisticsV1(
+        alphanumeric_character_count=values["alphanumeric_character_count"],
+        numeric_character_count=values["numeric_character_count"],
+        numeric_character_ratio_basis_points=values["numeric_character_ratio_basis_points"],
+        numeric_token_count=values["numeric_token_count"],
+        numeric_token_ratio_basis_points=values["numeric_token_ratio_basis_points"],
+        token_count=values["token_count"],
+        classified_numeric_dense=False,
+    )
+
+    assert policy.classify(statistics) is False
 
 
 def test_numeric_classifier_normalizes_fullwidth_decimal_characters() -> None:
@@ -222,6 +264,88 @@ def test_numeric_worker_and_main_slice_authority_preserve_boundaries() -> None:
     assert numeric["coverage_status"] == "blocked_pending_authority_data"
     assert numeric["authorized_dataset_ids"] == []
     assert numeric["classifier_policy_id"] == "numeric_dense_v1_pending_data_gate"
+
+
+def test_numeric_worker_sha_is_revalidated_after_execution_lease_acquisition(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    runtime_python = tmp_path / "runtime" / "Scripts" / "python.exe"
+    runtime_python.parent.mkdir(parents=True)
+    runtime_python.write_bytes(b"fake-runtime")
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+    lease_state = {"active": False}
+    hash_calls = 0
+    worker_invoked = False
+
+    class _FakeRuntimeLease:
+        def __enter__(self) -> _FakeRuntimeLease:
+            lease_state["active"] = True
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            lease_state["active"] = False
+
+        def assert_unchanged(self) -> None:
+            return None
+
+    def fake_hash(_path: Path, *, maximum: int = 4_000_000) -> str:
+        nonlocal hash_calls
+        del maximum
+        hash_calls += 1
+        if hash_calls == 1:
+            assert lease_state["active"] is False
+            return P6_Q01_CORD_NUMERIC_CLASSIFIER_WORKER_SHA256
+        assert lease_state["active"] is True
+        return "0" * 64
+
+    def fake_adapter(**_kwargs: object) -> dict[str, object]:
+        return {
+            "candidate_set_sha256": "1" * 64,
+            "file_observations": [],
+        }
+
+    def fake_lease(**_kwargs: object) -> _FakeRuntimeLease:
+        return _FakeRuntimeLease()
+
+    def fail_if_invoked(**_kwargs: object) -> bytes:
+        nonlocal worker_invoked
+        worker_invoked = True
+        pytest.fail("drifted classifier worker must not execute")
+
+    profile = SimpleNamespace(
+        runtime_python_relative_path="runtime/Scripts/python.exe",
+        runtime_bundle_file_count=1,
+        runtime_bundle_sha256="2" * 64,
+    )
+    monkeypatch.setattr(classifier_module, "_sha256_file", fake_hash)
+    monkeypatch.setattr(classifier_module, "run_cord_v2_parquet_adapter_v1", fake_adapter)
+    monkeypatch.setattr(
+        classifier_module,
+        "load_cord_adapter_runtime_profile_v1",
+        lambda: profile,
+    )
+    monkeypatch.setattr(
+        classifier_module,
+        "acquire_cord_adapter_runtime_read_lease_v1",
+        fake_lease,
+    )
+    monkeypatch.setattr(classifier_module, "_invoke_classifier_worker", fail_if_invoked)
+
+    with pytest.raises(
+        CordNumericClassifierValidationError,
+        match="numeric classifier worker source drifted",
+    ):
+        run_cord_numeric_classifier_v1(
+            corpus_root=tmp_path,
+            external_runtime_root=tmp_path,
+            work_root=work_root,
+        )
+
+    assert hash_calls == 2
+    assert lease_state["active"] is False
+    assert worker_invoked is False
 
 
 @pytest.mark.auth_local_real
