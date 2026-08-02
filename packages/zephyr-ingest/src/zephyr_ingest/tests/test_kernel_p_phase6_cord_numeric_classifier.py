@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -24,9 +25,14 @@ from zephyr_ingest.testing.kernel_p_phase6_cord_numeric_classifier import (
     run_cord_numeric_classifier_v1,
     validate_cord_numeric_classifier_evidence_v1,
 )
+from zephyr_ingest.testing.kernel_p_phase6_cord_v2_parquet_adapter import (
+    acquire_cord_adapter_runtime_read_lease_v1,
+    load_cord_adapter_runtime_profile_v1,
+)
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[5]
 _WORKER_PATH = _REPOSITORY_ROOT / "tools" / "_kernel_p_phase6_cord_numeric_classifier_worker.py"
+_ADAPTER_WORKER_PATH = _REPOSITORY_ROOT / "tools" / "_kernel_p_phase6_cord_v2_parquet_worker.py"
 _SLICE_AUTHORITY_PATH = (
     _REPOSITORY_ROOT / "benchmarks" / "registry" / "kernel_p_phase6_ocr_slice_authority.json"
 )
@@ -42,6 +48,26 @@ def _reseal(payload: dict[str, object]) -> None:
     unsigned = dict(payload)
     del unsigned["evidence_sha256"]
     payload["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
+
+
+def _worker_environment(work_root: Path, *, runtime_python: Path) -> dict[str, str]:
+    environment = {
+        "HF_HUB_OFFLINE": "1",
+        "PATH": str(runtime_python.parent),
+        "PYTHONHASHSEED": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONUTF8": "1",
+        "TEMP": str(work_root),
+        "TMP": str(work_root),
+        "TRANSFORMERS_OFFLINE": "1",
+        "ZEPHYR_NETWORK_POLICY": "python_audit_and_fixed_local_volume_only_v2",
+    }
+    for name in ("COMSPEC", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "WINDIR"):
+        value = os.environ.get(name)
+        if value is not None:
+            environment[name] = value
+    return environment
 
 
 def test_numeric_classifier_policy_is_closed_reference_side_only() -> None:
@@ -346,6 +372,94 @@ def test_numeric_worker_sha_is_revalidated_after_execution_lease_acquisition(
     assert hash_calls == 2
     assert lease_state["active"] is False
     assert worker_invoked is False
+
+
+@pytest.mark.auth_local_real
+@pytest.mark.parametrize("attack", ["holdout_split", "provider_field"])
+def test_real_numeric_worker_rejects_forbidden_request_boundaries(
+    attack: str,
+    tmp_path: Path,
+) -> None:
+    corpus_root_raw = os.environ.get("ZEPHYR_P6_Q01_CORD_CORPUS_ROOT")
+    runtime_root_raw = os.environ.get("ZEPHYR_P6_Q01_ADAPTER_RUNTIME_ROOT")
+    if corpus_root_raw is None or runtime_root_raw is None:
+        pytest.skip("real CORD numeric classifier proof requires explicit external opt-in")
+    corpus_root = Path(corpus_root_raw).resolve(strict=True)
+    runtime_root = Path(runtime_root_raw).resolve(strict=True)
+    profile = load_cord_adapter_runtime_profile_v1()
+    runtime_python = (runtime_root / profile.runtime_python_relative_path).resolve(strict=True)
+    work_root = tmp_path / f"worker-{attack}"
+    work_root.mkdir()
+    policy_payload = json.loads(P6_Q01_CORD_NUMERIC_CLASSIFIER_POLICY_PATH.read_bytes())
+    thresholds = cast("dict[str, object]", policy_payload["thresholds"])
+    request: dict[str, object] = {
+        "adapter_candidate_set_sha256": "1" * 64,
+        "corpus_root": str(corpus_root),
+        "dataset_id": "cord-v2",
+        "files": [
+            {
+                "path": "data/test-00000-of-00001.parquet",
+                "sha256": "2" * 64,
+                "size_bytes": 1,
+                "source_split": "test",
+            }
+        ],
+        "holdout_authorization_sha256": None,
+        "operation": "development_inventory",
+        "policy": {
+            "classifier_policy_id": policy_payload["classifier_policy_id"],
+            "minimum_alphanumeric_characters": thresholds["minimum_alphanumeric_characters"],
+            "minimum_numeric_character_ratio_basis_points": thresholds[
+                "minimum_numeric_character_ratio_basis_points"
+            ],
+            "minimum_numeric_characters": thresholds["minimum_numeric_characters"],
+            "minimum_numeric_token_ratio_basis_points": thresholds[
+                "minimum_numeric_token_ratio_basis_points"
+            ],
+            "minimum_numeric_tokens": thresholds["minimum_numeric_tokens"],
+            "minimum_tokens": thresholds["minimum_tokens"],
+            "normalization": policy_payload["normalization"],
+            "numeric_character_definition": policy_payload["numeric_character_definition"],
+            "ratio_rounding": policy_payload["ratio_rounding"],
+            "tokenization": policy_payload["tokenization"],
+        },
+        "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+        "schema_version": "kernel_p_phase6_cord_numeric_classifier_request_v1",
+    }
+    if attack == "provider_field":
+        request["provider_output"] = "forbidden"
+
+    with acquire_cord_adapter_runtime_read_lease_v1(
+        runtime_python=runtime_python,
+        worker_path=_WORKER_PATH,
+        expected_file_count=profile.runtime_bundle_file_count,
+        expected_closure_sha256=profile.runtime_bundle_sha256,
+    ):
+        with acquire_cord_adapter_runtime_read_lease_v1(
+            runtime_python=runtime_python,
+            worker_path=_ADAPTER_WORKER_PATH,
+            expected_file_count=profile.runtime_bundle_file_count,
+            expected_closure_sha256=profile.runtime_bundle_sha256,
+        ):
+            completed = subprocess.run(
+                (
+                    str(runtime_python),
+                    "-I",
+                    "-S",
+                    "-B",
+                    str(_WORKER_PATH),
+                ),
+                cwd=_REPOSITORY_ROOT,
+                env=_worker_environment(work_root, runtime_python=runtime_python),
+                input=_canonical_json_bytes(request),
+                capture_output=True,
+                check=False,
+                timeout=120.0,
+            )
+
+    assert completed.returncode == 2
+    assert completed.stdout == b""
+    assert completed.stderr.splitlines() == [b"cord_numeric_classifier_worker_rejected"]
 
 
 @pytest.mark.auth_local_real
