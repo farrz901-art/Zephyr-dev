@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF02
 phase: Kernel-P-Phase6
 name: Scan Authority Replacement Selector Exact Integer Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: aa1a358b66247d45d5cee2157b00dded5b48f03c
-accepted_sha: pending_review
+accepted_sha: f2d51b2490748fbbfb8afa7c9036f678aba54531
 record_only: false
 parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF01
 ---
