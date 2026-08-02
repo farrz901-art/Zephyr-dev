@@ -92,6 +92,38 @@ def _misstate_source_work_rights(payload: dict[str, object]) -> None:
     cast("dict[str, object]", payload["dataset"])["source_work_rights_statement"] = "CC-BY-4.0"
 
 
+def _use_float_published_file_count(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["metadata_scan"])["published_file_count"] = 4.0
+
+
+def _use_float_metadata_file_count(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["metadata_scan"])["metadata_file_count"] = 3.0
+
+
+def _use_bool_corpus_archive_count(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["metadata_scan"])["corpus_archive_count"] = True
+
+
+def _use_float_release_record_id(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["official_release"])["record_id"] = 17_395_956.0
+
+
+def _use_bool_alias_count(payload: dict[str, object]) -> None:
+    scan = cast("dict[str, object]", payload["metadata_scan"])
+    cast("dict[str, object]", scan["mapping_alias_mismatch"])["count"] = True
+
+
+def _use_float_archive_size(payload: dict[str, object]) -> None:
+    files = cast("list[dict[str, object]]", payload["published_files"])
+    next(item for item in files if item["key"] == "OCR-D-GT-VD-SBB.zip")["size_bytes"] = (
+        796_742_989.0
+    )
+
+
+def _use_bool_assigned_group_count(payload: dict[str, object]) -> None:
+    cast("dict[str, object]", payload["role_readiness"])["assigned_document_group_count"] = False
+
+
 def test_checked_in_selector_is_release_bound_and_fail_closed() -> None:
     selector = load_scan_authority_replacement_selector_v1()
     dataset = cast("dict[str, object]", selector["dataset"])
@@ -163,9 +195,16 @@ def test_published_file_receipts_separate_metadata_from_unacquired_corpus() -> N
     [
         (_misstate_archive_count, "metadata scan counts drifted"),
         (_misstate_source_work_rights, "selected dataset binding drifted"),
+        (_use_float_published_file_count, "published_file_count must be an exact integer"),
+        (_use_float_metadata_file_count, "metadata_file_count must be an exact integer"),
+        (_use_bool_corpus_archive_count, "corpus_archive_count must be an exact integer"),
+        (_use_float_release_record_id, "official_release.record_id must be an exact integer"),
+        (_use_bool_alias_count, "mapping_alias_mismatch.count must be an exact integer"),
+        (_use_float_archive_size, "published_files\\[3\\].size_bytes must be an exact integer"),
+        (_use_bool_assigned_group_count, "assigned_document_group_count must be an exact integer"),
     ],
 )
-def test_resealed_count_and_rights_semantic_drift_are_rejected_directly(
+def test_resealed_semantic_and_integer_type_drift_are_rejected_directly(
     monkeypatch: pytest.MonkeyPatch,
     mutator: Callable[[dict[str, object]], None],
     message: str,

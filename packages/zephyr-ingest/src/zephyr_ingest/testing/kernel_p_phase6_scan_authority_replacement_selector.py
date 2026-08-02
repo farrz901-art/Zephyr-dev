@@ -84,6 +84,21 @@ _METADATA_SCAN_KEYS: Final[frozenset[str]] = frozenset(
         "work_group_count",
     }
 )
+_EXPECTED_METADATA_SCAN_INTEGERS: Final[tuple[tuple[str, int], ...]] = (
+    ("corpus_archive_count", 1),
+    ("file_listing_row_count", 696),
+    ("full_page_pair_count", 348),
+    ("ground_truth_character_count", 486_098),
+    ("mapping_row_count", 67),
+    ("max_pages_per_work", 49),
+    ("metadata_file_count", 3),
+    ("min_pages_per_work", 4),
+    ("page_xml_count", 348),
+    ("published_file_count", 4),
+    ("tif_count", 348),
+    ("unbalanced_image_truth_pair_count", 0),
+    ("work_group_count", 67),
+)
 _EXPECTED_BLOCKERS: Final[tuple[str, ...]] = (
     "corpus_archive_not_acquired_or_locally_sha256_verified",
     "directory_mapping_alias_not_reconciled",
@@ -234,6 +249,12 @@ def _string(value: object, *, label: str) -> str:
     return value
 
 
+def _integer(value: object, *, label: str) -> int:
+    if type(value) is not int:
+        raise ScanAuthorityReplacementSelectorValidationError(f"{label} must be an exact integer")
+    return value
+
+
 def _string_list(value: object, *, label: str) -> tuple[str, ...]:
     if type(value) is not list:
         raise ScanAuthorityReplacementSelectorValidationError(f"{label} must be an exact array")
@@ -288,7 +309,14 @@ def validate_scan_authority_replacement_selector_v1(
         _fail("selected dataset binding")
     release = _object(selector["official_release"], label="official_release")
     if (
-        release.get("record_id") != P6_Q01_SCAN_REPLACEMENT_RECORD_ID
+        _integer(release.get("api_revision"), label="official_release.api_revision") != 6
+        or _integer(
+            release.get("concept_record_id"),
+            label="official_release.concept_record_id",
+        )
+        != 17_395_955
+        or _integer(release.get("record_id"), label="official_release.record_id")
+        != P6_Q01_SCAN_REPLACEMENT_RECORD_ID
         or release.get("doi") != "10.5281/zenodo.17395956"
         or release.get("status") != "published"
         or release.get("access_right") != "open"
@@ -297,23 +325,18 @@ def validate_scan_authority_replacement_selector_v1(
 
     metadata_scan = _object(selector["metadata_scan"], label="metadata_scan")
     _exact_keys(metadata_scan, _METADATA_SCAN_KEYS, label="metadata_scan")
-    if (
-        metadata_scan.get("published_file_count") != 4
-        or metadata_scan.get("metadata_file_count") != 3
-        or metadata_scan.get("corpus_archive_count") != 1
-        or metadata_scan.get("work_group_count") != 67
-        or metadata_scan.get("full_page_pair_count") != 348
-        or metadata_scan.get("page_xml_count") != 348
-        or metadata_scan.get("tif_count") != 348
-        or metadata_scan.get("unbalanced_image_truth_pair_count") != 0
-    ):
-        _fail("metadata scan counts")
+    metadata_integers: dict[str, int] = {}
+    for key, expected in _EXPECTED_METADATA_SCAN_INTEGERS:
+        observed = _integer(metadata_scan.get(key), label=f"metadata_scan.{key}")
+        metadata_integers[key] = observed
+        if observed != expected:
+            _fail("metadata scan counts")
     alias = _object(
         metadata_scan.get("mapping_alias_mismatch"),
         label="metadata_scan.mapping_alias_mismatch",
     )
-    if alias.get("count") != 1 or alias.get("status") != (
-        "must_be_explicitly_reconciled_by_acquisition_gate"
+    if _integer(alias.get("count"), label="metadata_scan.mapping_alias_mismatch.count") != 1 or (
+        alias.get("status") != "must_be_explicitly_reconciled_by_acquisition_gate"
     ):
         _fail("mapping alias boundary")
 
@@ -321,14 +344,14 @@ def validate_scan_authority_replacement_selector_v1(
     if type(files) is not list:
         _fail("published file inventory")
     file_items = cast("list[object]", files)
-    if len(file_items) != metadata_scan["published_file_count"]:
+    if len(file_items) != metadata_integers["published_file_count"]:
         _fail("published file inventory")
-    file_map = {
-        cast("str", _object(item, label="published file").get("key")): _object(
-            item, label="published file"
-        )
-        for item in file_items
-    }
+    file_map: dict[str, dict[str, object]] = {}
+    for index, item in enumerate(file_items):
+        file_object = _object(item, label=f"published_files[{index}]")
+        key = _string(file_object.get("key"), label=f"published_files[{index}].key")
+        _integer(file_object.get("size_bytes"), label=f"published_files[{index}].size_bytes")
+        file_map[key] = file_object
     if frozenset(file_map) != frozenset(
         {
             "MappingDirectoryName-PPN.csv",
@@ -351,7 +374,16 @@ def validate_scan_authority_replacement_selector_v1(
 
     roles = _object(selector["role_readiness"], label="role_readiness")
     if (
-        roles.get("assigned_document_group_count") != 0
+        _integer(
+            roles.get("assigned_document_group_count"),
+            label="role_readiness.assigned_document_group_count",
+        )
+        != 0
+        or _integer(
+            roles.get("available_document_group_count"),
+            label="role_readiness.available_document_group_count",
+        )
+        != 67
         or roles.get("page_level_random_split_allowed") is not False
         or roles.get("document_group_split_required") is not True
         or roles.get("holdout_membership_disclosed") is not False

@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF01
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF02
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Selector Metadata Semantics Hotfix
+name: Scan Authority Replacement Selector Exact Integer Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: b27917468f3150dd2bf7a7d4ffe5bfd978bee4d9
+baseline_sha: aa1a358b66247d45d5cee2157b00dded5b48f03c
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF01
 ---
 
 # Scope
@@ -107,6 +107,18 @@ the source-work rights statement. Focused negative tests temporarily bind a muta
 own semantic seal and prove that field-level validation still rejects incorrect archive counts and
 rights semantics; rejection no longer depends only on the frozen checked-in seal.
 
+# HF02 Resolution
+
+Independent HF01 review found that Python numeric equality allowed JSON floats and booleans to
+match integer count literals. For example, `4.0 == 4` and `true == 1` after JSON decoding, so a
+re-sealed payload could satisfy the value comparisons without carrying exact integer types.
+
+HF02 adds one fail-closed exact-integer validator and applies it to every integer-valued selector
+field: official release revision and record ids, all metadata and alias counts, every published
+file size, and role-readiness group counts. Re-sealed adversarial tests now cover float and boolean
+substitution across each integer-bearing object plane. The checked-in registry facts, semantic
+seal, file seal, candidate decision, blockers, and nonclaims are unchanged.
+
 # Decision
 
 ```yaml
@@ -137,6 +149,7 @@ main_slice_authority_changed: false
 | metadata files locally hashed | PASS |
 | four published files classified as three metadata files and one corpus archive | PASS |
 | archive and metadata count semantics directly validated | PASS |
+| all selector integer fields reject JSON float and boolean substitution | PASS |
 | source-work rights statement separated from distribution licence | PASS |
 | 348 image/truth pairs reconciled | PASS |
 | 67 work groups reconciled | PASS |
@@ -148,8 +161,8 @@ main_slice_authority_changed: false
 | Historical blocker bypassed | NO |
 | checked-in scan authority changed | NO |
 | provider executed | NO |
-| focused selector tests | PASS, 15 passed |
-| authority regression tests | PASS, 119 passed and 3 skipped |
+| focused selector tests | PASS, 22 passed |
+| authority regression tests | PASS, 126 passed and 3 skipped |
 | Pyright focused | PASS |
 | mypy focused | PASS |
 | ruff check and format | PASS |
