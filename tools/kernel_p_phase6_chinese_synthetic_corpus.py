@@ -6,8 +6,9 @@ import importlib
 import json
 import os
 import shutil
+import stat
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
@@ -32,6 +33,17 @@ _DEFAULT_RECEIPT_PATH: Final[Path] = (
 )
 _WORK_DIRECTORY_NAME: Final[str] = ".chinese-synthetic-construction-v1"
 _MUTATION_LOCK_NAME: Final[str] = ".chinese-synthetic-mutation-v1.lock"
+_CONSTRUCTION_JOURNAL_NAME: Final[str] = ".chinese-synthetic-construction-transaction-v1.json"
+_CONSTRUCTION_JOURNAL_SCHEMA: Final[str] = "chinese_synthetic_construction_journal_v1"
+_CONSTRUCTION_PHASES: Final[frozenset[str]] = frozenset(
+    {
+        "prepared",
+        "receipt_backed_up",
+        "corpus_published",
+        "receipt_published",
+        "pair_verified",
+    }
+)
 _RECONSTRUCTION_JOURNAL_NAME: Final[str] = ".chinese-synthetic-reconstruction-v1.json"
 _RECONSTRUCTION_JOURNAL_SCHEMA: Final[str] = "chinese_synthetic_reconstruction_journal_v1"
 _RECONSTRUCTION_PHASES: Final[frozenset[str]] = frozenset(
@@ -45,6 +57,8 @@ _RECONSTRUCTION_PHASES: Final[frozenset[str]] = frozenset(
 _MUTATION_THREAD_LOCK = threading.Lock()
 _MOVEFILE_REPLACE_EXISTING: Final[int] = 0x1
 _MOVEFILE_WRITE_THROUGH: Final[int] = 0x8
+_MAXIMUM_JOURNAL_BYTES: Final[int] = 4096
+_FILE_ATTRIBUTE_REPARSE_POINT: Final[int] = 0x400
 
 
 class _MsvcrtLockModule(Protocol):
@@ -62,7 +76,211 @@ class _FcntlLockModule(Protocol):
     def flock(self, fd: int, operation: int) -> None: ...
 
 
-def _sync_regular_file(path: Path) -> None:
+def _path_entry_exists(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        raise ChineseSyntheticCorpusValidationError(
+            f"{path.name} path identity cannot be inspected"
+        ) from None
+    return True
+
+
+def _path_has_link_component(path: Path) -> bool:
+    current = path.absolute()
+    while True:
+        try:
+            if current.is_symlink() or current.is_junction():
+                return True
+        except OSError:
+            raise ChineseSyntheticCorpusValidationError(
+                f"{path.name} path identity cannot be inspected"
+            ) from None
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+
+
+def _is_reparse_point(value: os.stat_result) -> bool:
+    attributes = getattr(value, "st_file_attributes", 0)
+    return bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _validate_regular_identity(
+    *,
+    path: Path,
+    before: os.stat_result,
+    opened: os.stat_result,
+    after: os.stat_result,
+    label: str,
+) -> None:
+    if (
+        not stat.S_ISREG(before.st_mode)
+        or not stat.S_ISREG(opened.st_mode)
+        or not stat.S_ISREG(after.st_mode)
+        or before.st_nlink != 1
+        or opened.st_nlink != 1
+        or after.st_nlink != 1
+        or _is_reparse_point(before)
+        or _is_reparse_point(opened)
+        or _is_reparse_point(after)
+        or not os.path.samestat(before, opened)
+        or not os.path.samestat(opened, after)
+    ):
+        raise ChineseSyntheticCorpusValidationError(
+            f"{label} must be one stable single-link regular file"
+        )
+
+
+def _open_owned_lock_file(path: Path) -> BinaryIO:
+    if _path_has_link_component(path.parent):
+        raise ChineseSyntheticCorpusValidationError("mutation lock parent traverses a link")
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError:
+        raise ChineseSyntheticCorpusValidationError(
+            "mutation lock cannot be opened safely"
+        ) from None
+    try:
+        before = path.lstat()
+        opened = os.fstat(descriptor)
+        after = path.lstat()
+        _validate_regular_identity(
+            path=path,
+            before=before,
+            opened=opened,
+            after=after,
+            label="mutation lock",
+        )
+        return os.fdopen(descriptor, "r+b", buffering=0)
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _assert_existing_owned_regular_file(
+    path: Path,
+    *,
+    label: str,
+    trusted_parent: bool = False,
+) -> None:
+    if (
+        path.is_symlink()
+        or path.is_junction()
+        or (not trusted_parent and _path_has_link_component(path.parent))
+    ):
+        raise ChineseSyntheticCorpusValidationError(f"{label} traverses a link")
+    try:
+        before = path.lstat()
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        try:
+            opened = os.fstat(descriptor)
+            after = path.lstat()
+        finally:
+            os.close(descriptor)
+    except OSError:
+        raise ChineseSyntheticCorpusValidationError(f"{label} cannot be inspected safely") from None
+    _validate_regular_identity(
+        path=path,
+        before=before,
+        opened=opened,
+        after=after,
+        label=label,
+    )
+
+
+def _write_durable_sidecar(path: Path, raw: bytes, *, label: str) -> None:
+    if _path_has_link_component(path.parent):
+        raise ChineseSyntheticCorpusValidationError(f"{label} parent traverses a link")
+    if _path_entry_exists(path):
+        _assert_existing_owned_regular_file(path, label=label)
+    temporary = path.with_suffix(".json.tmp")
+    if _path_entry_exists(temporary):
+        raise ChineseSyntheticCorpusValidationError(
+            f"{label} temporary file requires operator inspection"
+        )
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    try:
+        descriptor = os.open(temporary, flags, 0o600)
+    except OSError:
+        raise ChineseSyntheticCorpusValidationError(
+            f"{label} temporary file cannot be created safely"
+        ) from None
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+            opened = os.fstat(handle.fileno())
+        before = temporary.lstat()
+        after = temporary.lstat()
+        _validate_regular_identity(
+            path=temporary,
+            before=before,
+            opened=opened,
+            after=after,
+            label=f"{label} temporary file",
+        )
+        _replace_path(temporary, path)
+    except Exception:
+        # A failed durable write is retained under the reserved temp name for recovery/inspection.
+        raise
+
+
+def _read_owned_sidecar(path: Path, *, label: str) -> bytes:
+    if _path_has_link_component(path):
+        raise ChineseSyntheticCorpusValidationError(f"{label} traverses a link")
+    try:
+        before = path.lstat()
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        try:
+            opened = os.fstat(descriptor)
+            raw = os.read(descriptor, _MAXIMUM_JOURNAL_BYTES + 1)
+        finally:
+            os.close(descriptor)
+        after = path.lstat()
+    except OSError:
+        raise ChineseSyntheticCorpusValidationError(f"{label} cannot be read safely") from None
+    _validate_regular_identity(
+        path=path,
+        before=before,
+        opened=opened,
+        after=after,
+        label=label,
+    )
+    if len(raw) > _MAXIMUM_JOURNAL_BYTES or len(raw) != after.st_size:
+        raise ChineseSyntheticCorpusValidationError(f"{label} is not bounded and stable")
+    return raw
+
+
+def _unlink_owned_sidecar_if_present(path: Path, *, label: str) -> None:
+    if not _path_entry_exists(path):
+        return
+    _assert_existing_owned_regular_file(path, label=label)
+    parent = path.parent.resolve(strict=True)
+    path.unlink()
+    _sync_directory(parent)
+
+
+def _sync_regular_file(path: Path, *, trusted_parent: bool = False) -> None:
+    _assert_existing_owned_regular_file(
+        path,
+        label=f"sync target {path.name}",
+        trusted_parent=trusted_parent,
+    )
     with path.open("r+b") as handle:
         os.fsync(handle.fileno())
 
@@ -90,6 +308,14 @@ def _windows_replace_path(source: Path, destination: Path) -> None:
 
 
 def _replace_path(source: Path, destination: Path) -> None:
+    if _path_has_link_component(source) or _path_has_link_component(destination.parent):
+        raise ChineseSyntheticCorpusValidationError("replacement path traverses a link")
+    if source.is_file():
+        _assert_existing_owned_regular_file(source, label=f"replacement source {source.name}")
+    elif not source.is_dir():
+        raise ChineseSyntheticCorpusValidationError("replacement source is not a regular path")
+    if _path_entry_exists(destination) and (destination.is_symlink() or destination.is_junction()):
+        raise ChineseSyntheticCorpusValidationError("replacement destination is a link")
     source_parent = source.parent.resolve(strict=True)
     destination_parent = destination.parent.resolve(strict=True)
     if os.name == "nt":
@@ -106,7 +332,7 @@ def _replace_path(source: Path, destination: Path) -> None:
 def _sync_tree(path: Path) -> None:
     files = sorted(candidate for candidate in path.rglob("*") if candidate.is_file())
     for candidate in files:
-        _sync_regular_file(candidate)
+        _sync_regular_file(candidate, trusted_parent=True)
     directories = sorted(
         (candidate for candidate in path.rglob("*") if candidate.is_dir()),
         key=lambda candidate: len(candidate.parts),
@@ -147,7 +373,7 @@ def _exclusive_mutation(root: Path) -> Iterator[None]:
     platform_locked = False
     try:
         lock_path = root / _MUTATION_LOCK_NAME
-        handle = lock_path.open("a+b")
+        handle = _open_owned_lock_file(lock_path)
         handle.seek(0, os.SEEK_END)
         if handle.tell() == 0:
             handle.write(b"0")
@@ -174,19 +400,18 @@ def _exclusive_mutation(root: Path) -> Iterator[None]:
 
 
 def _write_public_receipt(path: Path, payload: object) -> None:
+    if _path_has_link_component(path.parent):
+        raise ChineseSyntheticCorpusValidationError("public receipt parent traverses a link")
     resolved_parent = path.parent.resolve(strict=True)
     if resolved_parent != _DEFAULT_RECEIPT_PATH.parent.resolve(strict=True):
         raise ChineseSyntheticCorpusValidationError("public receipt destination is not authorized")
     raw = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True).encode("utf-8") + b"\n"
-    temporary = path.with_suffix(".json.tmp")
-    with temporary.open("wb") as handle:
-        handle.write(raw)
-        handle.flush()
-        os.fsync(handle.fileno())
-    _replace_path(temporary, path)
+    _write_durable_sidecar(path, raw, label="public receipt")
 
 
 def _remove_path(path: Path) -> None:
+    if _path_has_link_component(path):
+        raise ChineseSyntheticCorpusValidationError(f"refusing to remove linked path {path.name}")
     parent = path.parent.resolve(strict=True)
     if path.is_dir():
         shutil.rmtree(path)
@@ -209,6 +434,57 @@ def _reconstruction_paths(
     )
 
 
+def _construction_paths(*, root: Path) -> tuple[Path, Path]:
+    return (
+        root / _CONSTRUCTION_JOURNAL_NAME,
+        _DEFAULT_RECEIPT_PATH.with_name(
+            f"{_DEFAULT_RECEIPT_PATH.name}.pre-hf05-construction-backup"
+        ),
+    )
+
+
+def _write_construction_journal(
+    path: Path,
+    *,
+    phase: str,
+    prior_receipt_present: bool,
+) -> None:
+    if phase not in _CONSTRUCTION_PHASES:
+        raise ChineseSyntheticCorpusValidationError("construction journal phase is invalid")
+    payload = {
+        "phase": phase,
+        "prior_receipt_present": prior_receipt_present,
+        "schema_version": _CONSTRUCTION_JOURNAL_SCHEMA,
+    }
+    raw = (
+        json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+        + b"\n"
+    )
+    _write_durable_sidecar(path, raw, label="construction journal")
+
+
+def _load_construction_journal(path: Path) -> tuple[str, bool]:
+    try:
+        value = json.loads(_read_owned_sidecar(path, label="construction journal"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ChineseSyntheticCorpusValidationError("construction journal is invalid") from None
+    if (
+        type(value) is not dict
+        or set(value) != {"phase", "prior_receipt_present", "schema_version"}
+        or value.get("schema_version") != _CONSTRUCTION_JOURNAL_SCHEMA
+        or value.get("phase") not in _CONSTRUCTION_PHASES
+        or type(value.get("prior_receipt_present")) is not bool
+    ):
+        raise ChineseSyntheticCorpusValidationError("construction journal fields drifted")
+    phase = value["phase"]
+    prior_receipt_present = value["prior_receipt_present"]
+    if not isinstance(phase, str) or not isinstance(prior_receipt_present, bool):
+        raise ChineseSyntheticCorpusValidationError("construction journal fields are invalid")
+    return phase, prior_receipt_present
+
+
 def _write_reconstruction_journal(path: Path, *, phase: str) -> None:
     if phase not in _RECONSTRUCTION_PHASES:
         raise ChineseSyntheticCorpusValidationError("reconstruction journal phase is invalid")
@@ -222,17 +498,12 @@ def _write_reconstruction_journal(path: Path, *, phase: str) -> None:
         )
         + b"\n"
     )
-    temporary = path.with_suffix(".json.tmp")
-    with temporary.open("wb") as handle:
-        handle.write(raw)
-        handle.flush()
-        os.fsync(handle.fileno())
-    _replace_path(temporary, path)
+    _write_durable_sidecar(path, raw, label="reconstruction journal")
 
 
 def _load_reconstruction_phase(path: Path) -> str:
     try:
-        value = json.loads(path.read_bytes())
+        value = json.loads(_read_owned_sidecar(path, label="reconstruction journal"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         raise ChineseSyntheticCorpusValidationError("reconstruction journal is invalid") from None
     if (
@@ -251,6 +522,110 @@ def _load_reconstruction_phase(path: Path) -> str:
 def _validate_current_pair(*, root: Path, destination: Path) -> None:
     manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=destination)
     load_chinese_synthetic_public_receipt_v1(manifest=manifest)
+
+
+def _rollback_construction(
+    *,
+    root: Path,
+    destination: Path,
+    phase: str,
+    prior_receipt_present: bool,
+) -> None:
+    journal, receipt_backup = _construction_paths(root=root)
+    work = root / _WORK_DIRECTORY_NAME
+    destination_was_published = _path_entry_exists(destination)
+    if destination_was_published:
+        if not destination.is_dir() or _path_has_link_component(destination):
+            raise ChineseSyntheticCorpusValidationError(
+                "incomplete construction corpus requires operator inspection"
+            )
+        _remove_path(destination)
+
+    receipt_temporary = _DEFAULT_RECEIPT_PATH.with_suffix(".json.tmp")
+    _unlink_owned_sidecar_if_present(
+        receipt_temporary,
+        label="public receipt temporary file",
+    )
+    if prior_receipt_present:
+        if _path_entry_exists(receipt_backup):
+            _assert_existing_owned_regular_file(
+                receipt_backup,
+                label="prior public receipt backup",
+            )
+            _unlink_owned_sidecar_if_present(
+                _DEFAULT_RECEIPT_PATH,
+                label="incomplete public receipt",
+            )
+            _replace_path(receipt_backup, _DEFAULT_RECEIPT_PATH)
+        elif not _path_entry_exists(_DEFAULT_RECEIPT_PATH):
+            raise ChineseSyntheticCorpusValidationError("prior public receipt cannot be restored")
+    elif _path_entry_exists(_DEFAULT_RECEIPT_PATH):
+        if not destination_was_published and phase in {"prepared", "receipt_backed_up"}:
+            raise ChineseSyntheticCorpusValidationError(
+                "unowned public receipt requires operator inspection"
+            )
+        _unlink_owned_sidecar_if_present(
+            _DEFAULT_RECEIPT_PATH,
+            label="incomplete public receipt",
+        )
+
+    build_completed = destination_was_published or phase in {
+        "corpus_published",
+        "receipt_published",
+        "pair_verified",
+    }
+    if build_completed and _path_entry_exists(work):
+        _remove_path(work)
+    _unlink_owned_sidecar_if_present(
+        journal.with_suffix(".json.tmp"),
+        label="construction journal temporary file",
+    )
+    _unlink_owned_sidecar_if_present(journal, label="construction journal")
+
+
+def _finalize_construction(*, root: Path, destination: Path) -> None:
+    journal, receipt_backup = _construction_paths(root=root)
+    _validate_current_pair(root=root, destination=destination)
+    work = root / _WORK_DIRECTORY_NAME
+    if _path_entry_exists(work):
+        _remove_path(work)
+    _unlink_owned_sidecar_if_present(
+        receipt_backup,
+        label="prior public receipt backup",
+    )
+    _unlink_owned_sidecar_if_present(
+        journal.with_suffix(".json.tmp"),
+        label="construction journal temporary file",
+    )
+    _unlink_owned_sidecar_if_present(journal, label="construction journal")
+
+
+def _recover_construction_under_lock(*, root: Path, destination: Path) -> dict[str, object]:
+    journal, _ = _construction_paths(root=root)
+    phase, prior_receipt_present = _load_construction_journal(journal)
+    if phase == "pair_verified":
+        try:
+            _validate_current_pair(root=root, destination=destination)
+        except ChineseSyntheticCorpusValidationError:
+            _rollback_construction(
+                root=root,
+                destination=destination,
+                phase=phase,
+                prior_receipt_present=prior_receipt_present,
+            )
+            outcome = "incomplete_construction_rolled_back_after_invalid_pair"
+        else:
+            _finalize_construction(root=root, destination=destination)
+            outcome = "construction_finalized"
+    else:
+        _rollback_construction(
+            root=root,
+            destination=destination,
+            phase=phase,
+            prior_receipt_present=prior_receipt_present,
+        )
+        outcome = "incomplete_construction_rolled_back"
+    return {"recovered": True, "recovery_outcome": outcome}
 
 
 def _rollback_reconstruction(*, root: Path, destination: Path) -> None:
@@ -276,8 +651,11 @@ def _rollback_reconstruction(*, root: Path, destination: Path) -> None:
     _validate_current_pair(root=root, destination=destination)
     _remove_path(failed_corpus)
     _remove_path(failed_receipt)
-    _remove_path(journal.with_suffix(".json.tmp"))
-    journal.unlink()
+    _unlink_owned_sidecar_if_present(
+        journal.with_suffix(".json.tmp"),
+        label="reconstruction journal temporary file",
+    )
+    _unlink_owned_sidecar_if_present(journal, label="reconstruction journal")
 
 
 def _finalize_reconstruction(*, root: Path, destination: Path) -> None:
@@ -289,14 +667,15 @@ def _finalize_reconstruction(*, root: Path, destination: Path) -> None:
     _remove_path(receipt_backup)
     _remove_path(failed_corpus)
     _remove_path(failed_receipt)
-    _remove_path(journal.with_suffix(".json.tmp"))
-    journal.unlink()
+    _unlink_owned_sidecar_if_present(
+        journal.with_suffix(".json.tmp"),
+        label="reconstruction journal temporary file",
+    )
+    _unlink_owned_sidecar_if_present(journal, label="reconstruction journal")
 
 
 def _recover_reconstruction_under_lock(*, root: Path, destination: Path) -> dict[str, object]:
     journal, _, _, _, _ = _reconstruction_paths(root=root, destination=destination)
-    if not journal.is_file():
-        raise ChineseSyntheticCorpusValidationError("no reconstruction journal requires recovery")
     phase = _load_reconstruction_phase(journal)
     if phase == "replacement_verified":
         try:
@@ -324,10 +703,41 @@ def _recover_reconstruction() -> dict[str, object]:
     root = resolve_chinese_synthetic_corpus_root_v1()
     destination = expected_chinese_synthetic_corpus_path_v1(root)
     with _exclusive_mutation(root):
-        return _recover_reconstruction_under_lock(root=root, destination=destination)
+        construction_journal, _ = _construction_paths(root=root)
+        reconstruction_journal, _, _, _, _ = _reconstruction_paths(
+            root=root,
+            destination=destination,
+        )
+        construction_temp = construction_journal.with_suffix(".json.tmp")
+        reconstruction_temp = reconstruction_journal.with_suffix(".json.tmp")
+        if not _path_entry_exists(construction_journal) and _path_entry_exists(construction_temp):
+            _load_construction_journal(construction_temp)
+            _replace_path(construction_temp, construction_journal)
+        if not _path_entry_exists(reconstruction_journal) and _path_entry_exists(
+            reconstruction_temp
+        ):
+            _load_reconstruction_phase(reconstruction_temp)
+            _replace_path(reconstruction_temp, reconstruction_journal)
+        construction_present = _path_entry_exists(construction_journal)
+        reconstruction_present = _path_entry_exists(reconstruction_journal)
+        if construction_present and reconstruction_present:
+            raise ChineseSyntheticCorpusValidationError(
+                "multiple mutation journals require operator inspection"
+            )
+        if construction_present:
+            return _recover_construction_under_lock(root=root, destination=destination)
+        if reconstruction_present:
+            return _recover_reconstruction_under_lock(root=root, destination=destination)
+        raise ChineseSyntheticCorpusValidationError("no mutation journal requires recovery")
 
 
-def _construct_under_lock(*, root: Path, destination: Path) -> dict[str, object]:
+def _publish_constructed_pair_under_lock(
+    *,
+    root: Path,
+    destination: Path,
+    corpus_published: Callable[[], None] | None = None,
+    receipt_published: Callable[[], None] | None = None,
+) -> dict[str, object]:
     if destination.exists():
         raise ChineseSyntheticCorpusValidationError(
             "synthetic corpus already exists; verify it instead of overwriting it"
@@ -340,27 +750,34 @@ def _construct_under_lock(*, root: Path, destination: Path) -> dict[str, object]
     work.mkdir()
     first = work / "proof-a"
     second = work / "proof-b"
+    build_completed = False
     try:
         public_receipt = build_chinese_synthetic_public_receipt_v1(
             root=root,
             first=first,
             second=second,
         )
+        build_completed = True
         manifest = verify_chinese_synthetic_corpus_v1(root=root, destination=first)
         _sync_tree(first)
         destination.parent.mkdir(parents=True, exist_ok=True)
         _replace_path(first, destination)
+        if corpus_published is not None:
+            corpus_published()
         verify_chinese_synthetic_corpus_v1(root=root, destination=destination)
         validate_chinese_synthetic_public_receipt_v1(public_receipt, manifest=manifest)
         _write_public_receipt(_DEFAULT_RECEIPT_PATH, public_receipt)
+        if receipt_published is not None:
+            receipt_published()
         _validate_current_pair(root=root, destination=destination)
     finally:
-        if second.exists():
-            shutil.rmtree(second)
-        if first.exists():
-            shutil.rmtree(first)
-        if work.exists() and not any(work.iterdir()):
-            work.rmdir()
+        if build_completed:
+            if second.exists():
+                shutil.rmtree(second)
+            if first.exists():
+                shutil.rmtree(first)
+            if work.exists() and not any(work.iterdir()):
+                work.rmdir()
     determinism = public_receipt.get("determinism")
     if not isinstance(determinism, dict):
         raise ChineseSyntheticCorpusValidationError("public receipt determinism is invalid")
@@ -374,6 +791,94 @@ def _construct_under_lock(*, root: Path, destination: Path) -> dict[str, object]
     }
 
 
+def _construct_under_lock(*, root: Path, destination: Path) -> dict[str, object]:
+    construction_journal, receipt_backup = _construction_paths(root=root)
+    reconstruction_paths = _reconstruction_paths(root=root, destination=destination)
+    work = root / _WORK_DIRECTORY_NAME
+    construction_temp = construction_journal.with_suffix(".json.tmp")
+    reconstruction_temp = reconstruction_paths[0].with_suffix(".json.tmp")
+    receipt_temp = _DEFAULT_RECEIPT_PATH.with_suffix(".json.tmp")
+    if (
+        _path_entry_exists(destination)
+        or _path_entry_exists(work)
+        or _path_entry_exists(construction_journal)
+        or _path_entry_exists(construction_temp)
+        or _path_entry_exists(receipt_backup)
+        or _path_entry_exists(receipt_temp)
+        or _path_entry_exists(reconstruction_temp)
+        or any(_path_entry_exists(path) for path in reconstruction_paths)
+    ):
+        raise ChineseSyntheticCorpusValidationError(
+            "synthetic corpus construction requires a clean recoverable transaction boundary"
+        )
+    prior_receipt_present = _path_entry_exists(_DEFAULT_RECEIPT_PATH)
+    if prior_receipt_present:
+        _assert_existing_owned_regular_file(
+            _DEFAULT_RECEIPT_PATH,
+            label="prior public receipt",
+        )
+    _write_construction_journal(
+        construction_journal,
+        phase="prepared",
+        prior_receipt_present=prior_receipt_present,
+    )
+    try:
+        if prior_receipt_present:
+            _replace_path(_DEFAULT_RECEIPT_PATH, receipt_backup)
+        _write_construction_journal(
+            construction_journal,
+            phase="receipt_backed_up",
+            prior_receipt_present=prior_receipt_present,
+        )
+
+        def record_corpus_published() -> None:
+            _write_construction_journal(
+                construction_journal,
+                phase="corpus_published",
+                prior_receipt_present=prior_receipt_present,
+            )
+
+        def record_receipt_published() -> None:
+            _write_construction_journal(
+                construction_journal,
+                phase="receipt_published",
+                prior_receipt_present=prior_receipt_present,
+            )
+
+        result = _publish_constructed_pair_under_lock(
+            root=root,
+            destination=destination,
+            corpus_published=record_corpus_published,
+            receipt_published=record_receipt_published,
+        )
+        _write_construction_journal(
+            construction_journal,
+            phase="pair_verified",
+            prior_receipt_present=prior_receipt_present,
+        )
+    except Exception:
+        try:
+            phase, recorded_prior_receipt = _load_construction_journal(construction_journal)
+            _rollback_construction(
+                root=root,
+                destination=destination,
+                phase=phase,
+                prior_receipt_present=recorded_prior_receipt,
+            )
+        except Exception as recovery_error:
+            raise ChineseSyntheticCorpusValidationError(
+                "construction recovery is incomplete; journal and evidence were retained"
+            ) from recovery_error
+        raise
+    try:
+        _finalize_construction(root=root, destination=destination)
+    except Exception as recovery_error:
+        raise ChineseSyntheticCorpusValidationError(
+            "verified construction requires journal recovery finalization"
+        ) from recovery_error
+    return result
+
+
 def _construct() -> dict[str, object]:
     root = resolve_chinese_synthetic_corpus_root_v1()
     destination = expected_chinese_synthetic_corpus_path_v1(root)
@@ -385,14 +890,23 @@ def _reconstruct_under_lock(*, root: Path, destination: Path) -> dict[str, objec
     journal, corpus_backup, receipt_backup, failed_corpus, failed_receipt = _reconstruction_paths(
         root=root, destination=destination
     )
+    construction_journal, construction_receipt_backup = _construction_paths(root=root)
+    work = root / _WORK_DIRECTORY_NAME
+    receipt_temp = _DEFAULT_RECEIPT_PATH.with_suffix(".json.tmp")
     if (
         not destination.is_dir()
         or not _DEFAULT_RECEIPT_PATH.is_file()
-        or journal.exists()
-        or corpus_backup.exists()
-        or receipt_backup.exists()
-        or failed_corpus.exists()
-        or failed_receipt.exists()
+        or _path_entry_exists(work)
+        or _path_entry_exists(construction_journal)
+        or _path_entry_exists(construction_journal.with_suffix(".json.tmp"))
+        or _path_entry_exists(construction_receipt_backup)
+        or _path_entry_exists(receipt_temp)
+        or _path_entry_exists(journal)
+        or _path_entry_exists(journal.with_suffix(".json.tmp"))
+        or _path_entry_exists(corpus_backup)
+        or _path_entry_exists(receipt_backup)
+        or _path_entry_exists(failed_corpus)
+        or _path_entry_exists(failed_receipt)
     ):
         raise ChineseSyntheticCorpusValidationError(
             "synthetic corpus reconstruction requires a clean recoverable transaction boundary"
@@ -404,7 +918,7 @@ def _reconstruct_under_lock(*, root: Path, destination: Path) -> dict[str, objec
         _write_reconstruction_journal(journal, phase="corpus_backed_up")
         _replace_path(_DEFAULT_RECEIPT_PATH, receipt_backup)
         _write_reconstruction_journal(journal, phase="receipt_backed_up")
-        result = _construct_under_lock(root=root, destination=destination)
+        result = _publish_constructed_pair_under_lock(root=root, destination=destination)
         _validate_current_pair(root=root, destination=destination)
         _write_reconstruction_journal(journal, phase="replacement_verified")
     except Exception:
@@ -436,9 +950,16 @@ def _verify() -> dict[str, object]:
     root = resolve_chinese_synthetic_corpus_root_v1()
     destination = expected_chinese_synthetic_corpus_path_v1(root)
     journal, _, _, _, _ = _reconstruction_paths(root=root, destination=destination)
-    if journal.exists():
+    construction_journal, _ = _construction_paths(root=root)
+    if (
+        _path_entry_exists(journal)
+        or _path_entry_exists(journal.with_suffix(".json.tmp"))
+        or _path_entry_exists(construction_journal)
+        or _path_entry_exists(construction_journal.with_suffix(".json.tmp"))
+        or _path_entry_exists(_DEFAULT_RECEIPT_PATH.with_suffix(".json.tmp"))
+    ):
         raise ChineseSyntheticCorpusValidationError(
-            "reconstruction journal requires recovery before verification"
+            "mutation journal requires recovery before verification"
         )
     manifest = verify_chinese_synthetic_corpus_v1(
         root=root,

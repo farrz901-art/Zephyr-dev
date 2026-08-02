@@ -5,6 +5,8 @@ import inspect
 import io
 import json
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import replace
@@ -550,7 +552,11 @@ def test_reconstruct_failure_restores_corpus_and_public_receipt(
         if validation_count == 2:
             raise ChineseSyntheticCorpusValidationError("post-construction verification failed")
 
-    monkeypatch.setattr(synthetic_tool, "_construct_under_lock", construct_replacement)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "_publish_constructed_pair_under_lock",
+        construct_replacement,
+    )
     monkeypatch.setattr(synthetic_tool, "_validate_current_pair", validate_pair)
     reconstruct = cast(
         "Callable[[], dict[str, object]]",
@@ -602,7 +608,11 @@ def test_reconstruction_journal_recovers_after_recovery_io_failure(
             raise OSError("simulated Windows receipt access race")
         original_replace(source, target)
 
-    monkeypatch.setattr(synthetic_tool, "_construct_under_lock", construct_replacement)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "_publish_constructed_pair_under_lock",
+        construct_replacement,
+    )
     monkeypatch.setattr(synthetic_tool, "_validate_current_pair", validate_pair)
     monkeypatch.setattr(
         synthetic_tool,
@@ -670,7 +680,11 @@ def test_reconstruction_journal_finalizes_verified_replacement_after_io_failure(
     def validate_pair(*, root: Path, destination: Path) -> None:
         del root, destination
 
-    monkeypatch.setattr(synthetic_tool, "_construct_under_lock", construct_replacement)
+    monkeypatch.setattr(
+        synthetic_tool,
+        "_publish_constructed_pair_under_lock",
+        construct_replacement,
+    )
     monkeypatch.setattr(synthetic_tool, "_validate_current_pair", validate_pair)
     monkeypatch.setattr(synthetic_tool, "_remove_path", fail_once_during_finalization)
     reconstruct = cast(
@@ -819,3 +833,213 @@ def test_platform_lock_rejects_a_second_file_handle(tmp_path: Path) -> None:
             release(first)
         acquire(second)
         release(second)
+
+
+def test_sidecar_writers_reject_linked_paths_without_modifying_targets(tmp_path: Path) -> None:
+    target = tmp_path / "unrelated.txt"
+    target.write_bytes(b"retain")
+    journal = tmp_path / ".chinese-synthetic-reconstruction-v1.json"
+    temporary = journal.with_suffix(".json.tmp")
+    try:
+        temporary.hardlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"hard-link creation is unavailable in this environment: {exc}")
+
+    write_journal = cast(
+        "Callable[..., None]",
+        getattr(synthetic_tool, "_write_reconstruction_journal"),
+    )
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="temporary file requires"):
+        write_journal(journal, phase="prepared")
+    assert target.read_bytes() == b"retain"
+
+    lock_path = tmp_path / ".chinese-synthetic-mutation-v1.lock"
+    lock_path.hardlink_to(target)
+    exclusive_mutation = cast(
+        "Callable[[Path], AbstractContextManager[None]]",
+        getattr(synthetic_tool, "_exclusive_mutation"),
+    )
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="single-link regular file"):
+        with exclusive_mutation(tmp_path):
+            pytest.fail("a linked lock path was admitted")
+    assert target.read_bytes() == b"retain"
+
+
+def test_publish_path_preserves_incomplete_constructor_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    destination = root / "corpus"
+
+    def fail_with_evidence(*, root: Path, first: Path, second: Path) -> None:
+        del root, second
+        first.mkdir(parents=True)
+        (first / "operator-evidence.txt").write_text("retain", encoding="utf-8")
+        raise ChineseSyntheticCorpusValidationError("construction did not complete")
+
+    monkeypatch.setattr(
+        synthetic_tool,
+        "build_chinese_synthetic_public_receipt_v1",
+        fail_with_evidence,
+    )
+    publish = cast(
+        "Callable[..., dict[str, object]]",
+        getattr(synthetic_tool, "_publish_constructed_pair_under_lock"),
+    )
+    with pytest.raises(ChineseSyntheticCorpusValidationError, match="did not complete"):
+        publish(root=root, destination=destination)
+
+    evidence = root / ".chinese-synthetic-construction-v1" / "proof-a"
+    assert (evidence / "operator-evidence.txt").read_text(encoding="utf-8") == "retain"
+
+
+def _run_cross_process_lock_probe(root: Path) -> subprocess.CompletedProcess[str]:
+    script = """
+import sys
+from pathlib import Path
+from tools import kernel_p_phase6_chinese_synthetic_corpus as tool
+try:
+    with tool._exclusive_mutation(Path(sys.argv[1])):
+        pass
+except tool.ChineseSyntheticCorpusValidationError:
+    raise SystemExit(23)
+"""
+    return subprocess.run(
+        [sys.executable, "-c", script, str(root)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_platform_lock_is_cross_process_and_released_after_hard_termination(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    holder_script = """
+import sys
+import time
+from pathlib import Path
+from tools import kernel_p_phase6_chinese_synthetic_corpus as tool
+with tool._exclusive_mutation(Path(sys.argv[1])):
+    print("locked", flush=True)
+    time.sleep(120)
+"""
+    holder = subprocess.Popen(
+        [sys.executable, "-c", holder_script, str(root)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "locked"
+        assert _run_cross_process_lock_probe(root).returncode == 23
+        holder.kill()
+        assert holder.wait(timeout=30) != 0
+        assert _run_cross_process_lock_probe(root).returncode == 0
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=30)
+        if holder.stdout is not None:
+            holder.stdout.close()
+        if holder.stderr is not None:
+            holder.stderr.close()
+
+
+@pytest.mark.parametrize(
+    ("crash_stage", "expected_outcome", "pair_remains", "work_remains"),
+    [
+        ("during_build", "incomplete_construction_rolled_back", False, True),
+        ("after_corpus", "incomplete_construction_rolled_back", False, False),
+        ("after_receipt", "incomplete_construction_rolled_back", False, False),
+        ("after_verified", "construction_finalized", True, False),
+    ],
+)
+def test_construction_journal_recovers_after_process_hard_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    crash_stage: str,
+    expected_outcome: str,
+    pair_remains: bool,
+    work_remains: bool,
+) -> None:
+    root = tmp_path / "external"
+    root.mkdir()
+    destination = root / "corpus"
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("old receipt", encoding="utf-8")
+    script = """
+import os
+import sys
+from pathlib import Path
+from tools import kernel_p_phase6_chinese_synthetic_corpus as tool
+root = Path(sys.argv[1])
+destination = Path(sys.argv[2])
+receipt = Path(sys.argv[3])
+stage = sys.argv[4]
+tool._DEFAULT_RECEIPT_PATH = receipt
+def publish(*, root, destination, corpus_published=None, receipt_published=None):
+    if stage == "during_build":
+        evidence = root / ".chinese-synthetic-construction-v1" / "proof-a"
+        evidence.mkdir(parents=True)
+        (evidence / "operator-evidence.txt").write_text("retain", encoding="utf-8")
+        os._exit(91)
+    destination.mkdir()
+    (destination / "state.txt").write_text("new corpus", encoding="utf-8")
+    if corpus_published is not None:
+        corpus_published()
+    if stage == "after_corpus":
+        os._exit(91)
+    receipt.write_text("new receipt", encoding="utf-8")
+    if receipt_published is not None:
+        receipt_published()
+    if stage == "after_receipt":
+        os._exit(91)
+    return {"constructed": True}
+tool._publish_constructed_pair_under_lock = publish
+tool._validate_current_pair = lambda **kwargs: None
+if stage == "after_verified":
+    tool._finalize_construction = lambda **kwargs: os._exit(91)
+tool._construct_under_lock(root=root, destination=destination)
+"""
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(root),
+            str(destination),
+            str(receipt),
+            crash_stage,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 91
+
+    monkeypatch.setattr(synthetic_tool, "_DEFAULT_RECEIPT_PATH", receipt)
+
+    def accept_pair(*, root: Path, destination: Path) -> None:
+        del root, destination
+
+    monkeypatch.setattr(synthetic_tool, "_validate_current_pair", accept_pair)
+    recover = cast(
+        "Callable[..., dict[str, object]]",
+        getattr(synthetic_tool, "_recover_construction_under_lock"),
+    )
+    assert recover(root=root, destination=destination) == {
+        "recovered": True,
+        "recovery_outcome": expected_outcome,
+    }
+    assert destination.exists() is pair_remains
+    assert (root / ".chinese-synthetic-construction-v1").exists() is work_remains
+    assert receipt.read_text(encoding="utf-8") == ("new receipt" if pair_remains else "old receipt")
+    assert not (root / ".chinese-synthetic-construction-transaction-v1.json").exists()
