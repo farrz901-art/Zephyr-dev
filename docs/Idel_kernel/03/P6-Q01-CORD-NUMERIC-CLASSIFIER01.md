@@ -5,10 +5,10 @@ name: CORD v2 Ground-Truth Numeric-Dense Classifier
 mode: Implementation_Gate
 status: implemented_pending_review
 baseline_sha: 78c79c060fdfc3db07c156e7e4543800d46a9459
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01-HF01
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01-HF02
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 4ce95a650f9bb100e496df2dc3f0fd4d31e098d1
-hotfix_implementation_sha: da575a94a5aed00c364b2ace0e83f9311546de7a
+hotfix_baseline_sha: 7e8707e2af3e2c93117fd6de97625626e222ab0e
+hotfix_implementation_sha: 0d02766124464db02b01420c110aab8c3a0dc1a3
 accepted_sha: pending_review
 record_only: false
 ---
@@ -141,7 +141,6 @@ Focused anti-drift coverage now proves:
 
 - an early valid hash followed by a changed hash under the active execution lease fails closed;
 - the drifted classifier worker is never invoked;
-- all six frozen threshold fields are independently required by the controller policy;
 - the real isolated worker rejects both an unauthorized `test` split request and an unexpected
   provider-output request field;
 - the existing worker, policy, evidence, accepted adapter, role counts, holdout boundary, provider
@@ -150,12 +149,40 @@ Focused anti-drift coverage now proves:
 HF01 changes only the classifier controller, its focused tests, and this record. It does not alter
 the worker, policy, development evidence, CORD corpus, accepted adapter, or slice authority.
 
+# HF02 Reachable Threshold Evidence
+
+Independent HF01 source review accepted the worker-lease remediation and real worker negative
+proof, but rejected the threshold matrix as acceptance evidence. That matrix constructed
+`CordNumericStatisticsV1` values directly, including states where numeric-token counts exceeded
+total-token counts or count-derived basis-point ratios did not match. Those states are rejected by
+the production validation path and therefore could not prove independently reachable classifier
+behavior.
+
+HF02 replaces that matrix with canonical ground-truth text fixtures processed through
+`classify_canonical_ground_truth_v1()`. Five fixtures are arithmetically valid and production
+reachable; each fixture fails exactly one of the five independently discriminating predicates while
+all other frozen predicates pass:
+
+- minimum alphanumeric characters;
+- minimum numeric-character ratio;
+- minimum numeric characters;
+- minimum numeric-token ratio;
+- minimum numeric tokens.
+
+The frozen policy sets both `minimum_numeric_tokens` and `minimum_tokens` to `12`. Because every
+valid statistic requires `numeric_token_count <= token_count`, a valid case that fails
+`minimum_tokens` must already fail `minimum_numeric_tokens`. HF02 therefore records
+`minimum_tokens` accurately as an enforced defensive redundancy under the frozen policy, not as a
+sixth independently discriminating predicate. The policy, worker, development evidence, selected
+membership, and authority artifacts remain unchanged.
+
 # Validation And Negative Proof
 
 Focused tests prove:
 
 - exact policy byte/hash closure;
-- all classifier predicates are mandatory;
+- all six classifier fields are enforced, with five independently discriminating predicates and
+  one explicitly proven defensive redundancy under the frozen policy;
 - Unicode full-width decimal normalization is deterministic;
 - checked-in counts and membership hashes validate;
 - selected members contain hashes and numeric statistics, not GT text;
@@ -177,6 +204,13 @@ result remained byte-equal to the checked-in evidence. The classifier/adapter/sl
 regression set passed `93` tests. Focused Ruff, Ruff format, strict Pyright, mypy, diff checks, and
 pre-commit hooks passed.
 
+HF02 independently reran the corrected complete focused file with explicit `--auth-tier
+local-real`: `19` tests passed, including the same two full 900-row classifications and direct
+worker rejection cases. The classifier/adapter/slice-authority regression set again passed `93`
+tests. Focused Ruff, Ruff format, strict Pyright, mypy, scoped diff checks, and pre-commit hooks
+passed. A pre-existing pytest cache ACL warning remains non-blocking because the authorized
+basetemp and all test outputs were written to `E:\Zephyr_Runtime\work`.
+
 # Acceptance Matrix
 
 | Check | Result |
@@ -195,7 +229,8 @@ pre-commit hooks passed.
 | repeated local-real result deterministic | PASS |
 | worker hash revalidated under active execution lease | PASS |
 | worker identity TOCTOU fails before subprocess execution | PASS |
-| all six threshold predicates have independent anti-drift coverage | PASS |
+| five independently discriminating predicates use reachable text fixtures | PASS |
+| `minimum_tokens` defensive redundancy is explicitly proven and recorded | PASS |
 | real worker rejects holdout split and provider fields | PASS |
 | main slice authority unchanged | PASS |
 | no dependency or lockfile change | PASS |
@@ -215,11 +250,12 @@ pre-commit hooks passed.
 
 # Next Boundary
 
-Independent HF01 source review must verify the lease/hash ordering, drift rejection before worker
-invocation, complete threshold matrix, unchanged worker/policy/evidence bytes, accepted-adapter
-binding, exact arithmetic, GT non-persistence, provider independence, and holdout non-access.
+Independent HF02 source review must verify the reachable text fixtures, exact count/ratio
+arithmetic, the frozen-policy redundancy proof, unchanged worker/policy/evidence bytes,
+accepted-adapter binding, GT non-persistence, provider independence, and holdout non-access. The
+accepted HF01 lease/hash ordering and direct worker rejection proof must remain intact.
 
-Acceptance of HF01 closes only the CORD numeric development classifier gate. It does not authorize
+Acceptance of HF02 closes only the CORD numeric development classifier gate. It does not authorize
 the `numeric_dense` slice. Current Q01 work must still close the remaining scan and real-world
 Chinese authority prerequisites before
 `Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01` can pass.
