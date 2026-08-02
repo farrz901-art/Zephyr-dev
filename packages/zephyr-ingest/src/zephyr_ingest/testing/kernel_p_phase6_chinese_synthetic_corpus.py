@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import shutil
 import stat
 import zlib
 from collections import Counter
@@ -1188,15 +1189,27 @@ def build_chinese_synthetic_public_receipt_v1(
     first: Path,
     second: Path,
 ) -> dict[str, object]:
-    manifest, proof = _compare_chinese_synthetic_corpus_runs(
-        root=root,
-        first=first,
-        second=second,
-    )
-    return _build_chinese_synthetic_public_receipt(
-        manifest,
-        determinism_proof=proof,
-    )
+    if first.exists() or second.exists():
+        raise ChineseSyntheticCorpusValidationError(
+            "determinism construction requires two fresh run directories"
+        )
+    try:
+        construct_chinese_synthetic_corpus_v1(root=root, destination=first)
+        construct_chinese_synthetic_corpus_v1(root=root, destination=second)
+        manifest, proof = _compare_chinese_synthetic_corpus_runs(
+            root=root,
+            first=first,
+            second=second,
+        )
+        return _build_chinese_synthetic_public_receipt(
+            manifest,
+            determinism_proof=proof,
+        )
+    except Exception:
+        for path in (second, first):
+            if path.exists():
+                shutil.rmtree(path)
+        raise
 
 
 def validate_chinese_synthetic_public_receipt_v1(
