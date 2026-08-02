@@ -18,7 +18,6 @@ from zephyr_ingest.testing.kernel_p_phase6_cord_numeric_classifier import (
     P6_Q01_CORD_NUMERIC_CLASSIFIER_POLICY_PATH,
     P6_Q01_CORD_NUMERIC_CLASSIFIER_WORKER_SHA256,
     CordNumericClassifierValidationError,
-    CordNumericStatisticsV1,
     classify_canonical_ground_truth_v1,
     load_cord_numeric_classifier_evidence_v1,
     load_cord_numeric_classifier_policy_v1,
@@ -77,6 +76,7 @@ def test_numeric_classifier_policy_is_closed_reference_side_only() -> None:
     assert policy.minimum_alphanumeric_characters == 32
     assert policy.minimum_numeric_characters == 24
     assert policy.minimum_numeric_tokens == 12
+    assert policy.minimum_tokens == 12
     assert policy.minimum_numeric_token_ratio_basis_points == 3_000
     assert policy.minimum_numeric_character_ratio_basis_points == 2_000
     assert payload["gate_id"] == P6_Q01_CORD_NUMERIC_CLASSIFIER_GATE_ID
@@ -128,41 +128,77 @@ def test_numeric_classifier_requires_every_density_predicate() -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("failed_predicate", "text"),
     [
-        ("alphanumeric_character_count", 31),
-        ("numeric_character_ratio_basis_points", 1_999),
-        ("numeric_character_count", 23),
-        ("numeric_token_ratio_basis_points", 2_999),
-        ("numeric_token_count", 11),
-        ("token_count", 11),
+        (
+            "minimum_alphanumeric_characters",
+            "abcdefg00 " + " ".join(["00"] * 11),
+        ),
+        (
+            "minimum_numeric_character_ratio_basis_points",
+            ("a" * 97) + "00 " + " ".join(["00"] * 11),
+        ),
+        (
+            "minimum_numeric_characters",
+            ("a" * 17) + "0 " + " ".join(["00"] * 11),
+        ),
+        (
+            "minimum_numeric_token_ratio_basis_points",
+            " ".join(["00"] * 12 + ["a"] * 29),
+        ),
+        (
+            "minimum_numeric_tokens",
+            " ".join(["0000"] + ["00"] * 10 + ["a"] * 9),
+        ),
     ],
 )
-def test_numeric_classifier_policy_rejects_each_threshold_independently(
-    field: str,
-    value: int,
+def test_numeric_classifier_policy_rejects_each_independent_predicate_from_real_text(
+    failed_predicate: str,
+    text: str,
 ) -> None:
     policy = load_cord_numeric_classifier_policy_v1()
-    values: dict[str, int] = {
-        "alphanumeric_character_count": 100,
-        "numeric_character_count": 30,
-        "numeric_character_ratio_basis_points": 3_000,
-        "numeric_token_count": 12,
-        "numeric_token_ratio_basis_points": 6_000,
-        "token_count": 20,
+    statistics = classify_canonical_ground_truth_v1(text)
+    predicates = {
+        "minimum_alphanumeric_characters": (
+            statistics.alphanumeric_character_count >= policy.minimum_alphanumeric_characters
+        ),
+        "minimum_numeric_character_ratio_basis_points": (
+            statistics.numeric_character_ratio_basis_points
+            >= policy.minimum_numeric_character_ratio_basis_points
+        ),
+        "minimum_numeric_characters": (
+            statistics.numeric_character_count >= policy.minimum_numeric_characters
+        ),
+        "minimum_numeric_token_ratio_basis_points": (
+            statistics.numeric_token_ratio_basis_points
+            >= policy.minimum_numeric_token_ratio_basis_points
+        ),
+        "minimum_numeric_tokens": (statistics.numeric_token_count >= policy.minimum_numeric_tokens),
+        "minimum_tokens": statistics.token_count >= policy.minimum_tokens,
     }
-    values[field] = value
-    statistics = CordNumericStatisticsV1(
-        alphanumeric_character_count=values["alphanumeric_character_count"],
-        numeric_character_count=values["numeric_character_count"],
-        numeric_character_ratio_basis_points=values["numeric_character_ratio_basis_points"],
-        numeric_token_count=values["numeric_token_count"],
-        numeric_token_ratio_basis_points=values["numeric_token_ratio_basis_points"],
-        token_count=values["token_count"],
-        classified_numeric_dense=False,
-    )
 
-    assert policy.classify(statistics) is False
+    assert statistics.numeric_character_ratio_basis_points == (
+        statistics.numeric_character_count * 10_000 // statistics.alphanumeric_character_count
+    )
+    assert statistics.numeric_token_ratio_basis_points == (
+        statistics.numeric_token_count * 10_000 // statistics.token_count
+    )
+    assert {name for name, passed in predicates.items() if not passed} == {failed_predicate}
+    assert statistics.classified_numeric_dense is False
+
+
+def test_minimum_tokens_is_defensive_redundancy_under_frozen_policy() -> None:
+    policy = load_cord_numeric_classifier_policy_v1()
+
+    assert policy.minimum_numeric_tokens >= policy.minimum_tokens
+    for token_count in range(policy.minimum_tokens):
+        for numeric_token_count in range(token_count + 1):
+            assert numeric_token_count < policy.minimum_numeric_tokens
+
+    reachable = classify_canonical_ground_truth_v1(" ".join(["0"] * 11))
+    assert reachable.numeric_token_count <= reachable.token_count
+    assert reachable.token_count < policy.minimum_tokens
+    assert reachable.numeric_token_count < policy.minimum_numeric_tokens
 
 
 def test_numeric_classifier_normalizes_fullwidth_decimal_characters() -> None:
