@@ -3,14 +3,14 @@ goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ADAPTER-CLASSIFIER01
 phase: Kernel-P-Phase6
 name: Scan Authority Replacement Adapter Classifier
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 2e6a5c5ba318643112cc2432d1757a766d4ce4a3
-accepted_sha: pending_review
+accepted_sha: 654aa9da3c21fa03e340924545f091294b62948c
 record_only: false
 latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ADAPTER-CLASSIFIER01-HF01
-hotfix_status: implemented_pending_review
+hotfix_status: accepted
 hotfix_baseline_sha: 32599eeafbf2446ee4ea85197f4061b1a320139f
-hotfix_implementation_sha: pending_review
+hotfix_implementation_sha: 654aa9da3c21fa03e340924545f091294b62948c
 ---
 
 # Scope
@@ -140,8 +140,13 @@ fail closed. Focused regressions cover UTF-16 entity input and verifier-after li
 both `evidence` and `corpus` ancestors.
 
 The policy file, fixed 348-case seal, source controls, role deferral, persisted hash-only evidence,
-and all nonclaims are unchanged. HF01 remains implementation-pending-review until a separate source
-review accepts these boundary repairs.
+and all nonclaims are unchanged.
+
+Independent source review accepted implementation SHA
+`654aa9da3c21fa03e340924545f091294b62948c`. Review reproduced and rejected a real Windows
+junction introduced after the verifier boundary, a byte-identical directory identity replacement,
+and the original UTF-16 entity input. Focused tests, strict static checks, and the authorized
+348-page local-real corpus verification passed without changing the case-set seal.
 
 # Acceptance Matrix
 
@@ -158,6 +163,7 @@ review accepts these boundary repairs.
 | role assignment deferred and page random split forbidden | PASS |
 | case-set seal fixed in policy | PASS |
 | tamper and reconstruction checks fail closed | PASS |
+| HF01 encoding and source-ancestor boundary review | PASS |
 | OCR provider execution | NOT CLAIMED |
 | mandatory slice coverage | NOT CLAIMED |
 | threshold calibration | NOT CLAIMED |
@@ -173,5 +179,5 @@ review accepts these boundary repairs.
 
 # Next Boundary
 
-Independent source review is required before acceptance. After acceptance, the next required gate
-is scan-authority work-group role assignment, followed by mandatory slice-authority reconciliation.
+HF01 is accepted. The next required gate is scan-authority work-group role assignment, followed by
+mandatory slice-authority reconciliation.
