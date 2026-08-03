@@ -175,6 +175,13 @@ def _is_link_like(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
+def _require_single_link_regular_file(value: os.stat_result, *, label: str) -> None:
+    if not stat.S_ISREG(value.st_mode):
+        raise ScanAuthorityReplacementAcquisitionError(f"{label} must be a regular file")
+    if value.st_nlink != 1:
+        raise ScanAuthorityReplacementAcquisitionError(f"{label} must not be hard-linked")
+
+
 def _exact_int(value: object, *, label: str) -> int:
     if type(value) is not int:
         raise ScanAuthorityReplacementAcquisitionError(f"{label} must be an exact integer")
@@ -343,8 +350,7 @@ def _hash_open_regular_file(
     size = 0
     try:
         opened = os.fstat(stream.fileno())
-        if not stat.S_ISREG(opened.st_mode):
-            raise ScanAuthorityReplacementAcquisitionError(f"expected a regular file: {file_name}")
+        _require_single_link_regular_file(opened, label=file_name)
         if expected_size is not None and opened.st_size != expected_size:
             raise ScanAuthorityReplacementAcquisitionError(f"file size drifted: {file_name}")
         stream.seek(0)
@@ -439,49 +445,97 @@ def _assert_bound_file(path: Path, binding: ScanAuthorityReplacementFileBinding)
         pass
 
 
+@contextmanager
+def _open_partial_for_append(
+    partial: Path,
+    binding: ScanAuthorityReplacementFileBinding,
+) -> Iterator[tuple[BinaryIO, int]]:
+    if _is_link_like(partial):
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"partial download must not be linked: {binding.key}"
+        )
+    try:
+        try:
+            stream = partial.open("xb")
+        except FileExistsError:
+            stream = partial.open("ab")
+        with stream:
+            opened = os.fstat(stream.fileno())
+            _require_single_link_regular_file(opened, label=f"partial download {binding.key}")
+            if _is_link_like(partial):
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"partial download must not be linked: {binding.key}"
+                )
+            path_stat = partial.stat()
+            if not os.path.samestat(opened, path_stat):
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"partial download path identity drifted: {binding.key}"
+                )
+            if opened.st_size > binding.size_bytes:
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"partial download exceeds expected size: {binding.key}"
+                )
+            try:
+                yield stream, opened.st_size
+            finally:
+                stream.flush()
+                os.fsync(stream.fileno())
+                closed = os.fstat(stream.fileno())
+                if _is_link_like(partial):
+                    raise ScanAuthorityReplacementAcquisitionError(
+                        f"partial download became linked: {binding.key}"
+                    )
+                final_path_stat = partial.stat()
+                _require_single_link_regular_file(closed, label=f"partial download {binding.key}")
+                if (
+                    not os.path.samestat(opened, closed)
+                    or not os.path.samestat(closed, final_path_stat)
+                    or closed.st_size > binding.size_bytes
+                ):
+                    raise ScanAuthorityReplacementAcquisitionError(
+                        f"partial download changed identity: {binding.key}"
+                    )
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except OSError as exc:
+        raise _RetryableDownloadError(
+            f"partial download cannot be opened safely: {binding.key}"
+        ) from exc
+
+
 def _download_once(
     binding: ScanAuthorityReplacementFileBinding,
     *,
     partial: Path,
     timeout_seconds: float,
 ) -> None:
-    size = 0
-    if partial.exists() or _is_link_like(partial):
-        if _is_link_like(partial) or not partial.is_file():
-            raise ScanAuthorityReplacementAcquisitionError(
-                f"partial download is not a regular file: {binding.key}"
-            )
-        size = partial.stat().st_size
-        if size > binding.size_bytes:
-            raise ScanAuthorityReplacementAcquisitionError(
-                f"partial download exceeds expected size: {binding.key}"
-            )
-    headers = {"User-Agent": "Zephyr-P6-Q01-Scan-Acquisition/1"}
-    if size:
-        headers["Range"] = f"bytes={size}-"
-    request = urllib.request.Request(binding.download_url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310
-            resolved_url = cast("str", response.geturl())
-            _validate_https_url(resolved_url, label=f"resolved URL for {binding.key}")
-            remaining = binding.size_bytes - size
-            content_length = response.headers.get("Content-Length")
-            if content_length is not None and int(content_length) != remaining:
-                raise ScanAuthorityReplacementAcquisitionError(
-                    f"Content-Length drifted for {binding.key}"
-                )
-            status = response.getcode()
+        with _open_partial_for_append(partial, binding) as (stream, initial_size):
+            size = initial_size
+            headers = {"User-Agent": "Zephyr-P6-Q01-Scan-Acquisition/1"}
             if size:
-                expected_range = f"bytes {size}-{binding.size_bytes - 1}/{binding.size_bytes}"
-                if status != 206 or response.headers.get("Content-Range") != expected_range:
+                headers["Range"] = f"bytes={size}-"
+            request = urllib.request.Request(binding.download_url, headers=headers)
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310
+                resolved_url = cast("str", response.geturl())
+                _validate_https_url(resolved_url, label=f"resolved URL for {binding.key}")
+                remaining = binding.size_bytes - size
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None and int(content_length) != remaining:
                     raise ScanAuthorityReplacementAcquisitionError(
-                        f"strict range resume was rejected for {binding.key}"
+                        f"Content-Length drifted for {binding.key}"
                     )
-            elif status != 200:
-                raise ScanAuthorityReplacementAcquisitionError(
-                    f"unexpected HTTP status for {binding.key}: {status}"
-                )
-            with partial.open("ab" if size else "xb") as stream:
+                status = response.getcode()
+                if size:
+                    expected_range = f"bytes {size}-{binding.size_bytes - 1}/{binding.size_bytes}"
+                    if status != 206 or response.headers.get("Content-Range") != expected_range:
+                        raise ScanAuthorityReplacementAcquisitionError(
+                            f"strict range resume was rejected for {binding.key}"
+                        )
+                elif status != 200:
+                    raise ScanAuthorityReplacementAcquisitionError(
+                        f"unexpected HTTP status for {binding.key}: {status}"
+                    )
                 while chunk := response.read(_COPY_CHUNK_BYTES):
                     size += len(chunk)
                     if size > binding.size_bytes:
@@ -489,8 +543,6 @@ def _download_once(
                             f"download exceeded expected size: {binding.key}"
                         )
                     stream.write(chunk)
-                stream.flush()
-                os.fsync(stream.fileno())
     except ScanAuthorityReplacementAcquisitionError:
         raise
     except urllib.error.HTTPError as exc:
@@ -1018,7 +1070,8 @@ def _read_regular_file_bytes(
     try:
         with path.open("rb") as stream:
             opened = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened.st_mode) or opened.st_size > max_bytes:
+            _require_single_link_regular_file(opened, label=label)
+            if opened.st_size > max_bytes:
                 raise ScanAuthorityReplacementAcquisitionError(
                     f"{label} exceeds its bounded regular-file contract"
                 )
@@ -1124,6 +1177,10 @@ def _scan_regular_files(root: Path, *, label: str) -> set[str]:
             continue
         if not path.is_file() or not stat.S_ISREG(path_stat.st_mode):
             raise ScanAuthorityReplacementAcquisitionError(f"{label} contains a special file")
+        _require_single_link_regular_file(
+            path_stat,
+            label=f"{label} entry {path.relative_to(root).as_posix()}",
+        )
         files.add(path.relative_to(root).as_posix())
     return files
 
@@ -1182,6 +1239,7 @@ def _validate_pair_manifest(
     ):
         raise ScanAuthorityReplacementAcquisitionError("page-pair manifest binding drifted")
     identities: set[tuple[str, str]] = set()
+    ordered_identities: list[tuple[str, str]] = []
     group_pages: dict[str, list[str]] = {}
     referenced_paths: set[str] = set()
     for index, item in enumerate(pairs):
@@ -1212,8 +1270,11 @@ def _validate_pair_manifest(
         if identity in identities:
             raise ScanAuthorityReplacementAcquisitionError("page-pair identity is duplicated")
         identities.add(identity)
+        ordered_identities.append(identity)
         group_pages.setdefault(work, []).append(page)
         referenced_paths.update({image_path, xml_path})
+    if ordered_identities != sorted(ordered_identities):
+        raise ScanAuthorityReplacementAcquisitionError("page-pair canonical order drifted")
     if referenced_paths != corpus_paths:
         raise ScanAuthorityReplacementAcquisitionError("page-pair references are not closed")
     return identities, {group: tuple(sorted(pages)) for group, pages in sorted(group_pages.items())}
@@ -1256,6 +1317,7 @@ def _validate_work_group_manifest(
     ):
         raise ScanAuthorityReplacementAcquisitionError("work-group manifest binding drifted")
     observed: dict[str, tuple[str, ...]] = {}
+    observed_order: list[str] = []
     alias_count = 0
     ppns: set[str] = set()
     for index, item in enumerate(groups):
@@ -1313,8 +1375,10 @@ def _validate_work_group_manifest(
         if corpus_directory in observed:
             raise ScanAuthorityReplacementAcquisitionError("work group is duplicated")
         observed[corpus_directory] = pages
+        observed_order.append(corpus_directory)
     if (
         alias_count != 1
+        or observed_order != sorted(observed_order)
         or observed != dict(expected_group_pages)
         or frozenset(observed) != frozenset(expected_mapping)
     ):

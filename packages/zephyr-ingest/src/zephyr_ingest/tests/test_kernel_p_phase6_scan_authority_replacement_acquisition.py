@@ -157,6 +157,21 @@ class _SyntheticAcquisition:
     destination: Path
 
 
+class _FakeDownloadResponse(io.BytesIO):
+    headers: Mapping[str, str]
+
+    def __init__(self, payload: bytes, *, url: str) -> None:
+        super().__init__(payload)
+        self.headers = {"Content-Length": str(len(payload))}
+        self._url = url
+
+    def geturl(self) -> str:
+        return self._url
+
+    def getcode(self) -> int:
+        return 200
+
+
 def _allow_synthetic_binding(
     supplied: ScanAuthorityReplacementSourceBinding,
     *,
@@ -482,6 +497,44 @@ def test_rehashed_work_mapping_tamper_is_rejected_against_source_metadata(
         acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
 
 
+def test_rehashed_page_pair_reordering_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "page_pair_manifest.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    pairs = cast("list[dict[str, object]]", payload["pairs"])
+    payload["pairs"] = list(reversed(pairs))
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "page_pair_manifest.json")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="page-pair canonical order drifted",
+    ):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_rehashed_work_group_reordering_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "work_group_manifest.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    groups = cast("list[dict[str, object]]", payload["work_groups"])
+    payload["work_groups"] = list(reversed(groups))
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "work_group_manifest.json")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="work-group page closure drifted",
+    ):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
 def test_rehashed_source_receipt_tamper_is_rejected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -575,6 +628,91 @@ def test_complete_partial_download_is_verified_before_promotion(
         assert not (quarantine / f".{key}.partial").exists()
 
 
+def test_zero_byte_partial_download_restarts_without_exhausting_retries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, payload in payloads.items():
+        partial = quarantine / f".{key}.partial"
+        partial.write_bytes(b"" if key == selected.key else payload)
+    response = _FakeDownloadResponse(payloads[selected.key], url=selected.download_url)
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    def return_response(_request: object, *, timeout: float) -> _FakeDownloadResponse:
+        assert timeout == 1.0
+        return response
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", return_response)
+
+    results = acquisition.download_scan_authority_replacement_files_v1(
+        runtime_root=tmp_path,
+        timeout_seconds=1.0,
+    )
+
+    assert results[selected.key].read_bytes() == payloads[selected.key]
+    assert not (quarantine / f".{selected.key}.partial").exists()
+
+
+def test_hard_linked_partial_is_rejected_before_network_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, payload in payloads.items():
+        if key != selected.key:
+            (quarantine / f".{key}.partial").write_bytes(payload)
+    outside = tmp_path / "outside.partial"
+    outside.write_bytes(payloads[selected.key][:1])
+    partial = quarantine / f".{selected.key}.partial"
+    try:
+        os.link(outside, partial)
+    except OSError as exc:
+        pytest.skip(f"hardlink creation unavailable: {exc}")
+
+    def unexpected_network_read(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("hard-linked partial reached the network")
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", unexpected_network_read)
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="must not be hard-linked"):
+        acquisition.download_scan_authority_replacement_files_v1(
+            runtime_root=tmp_path,
+            timeout_seconds=1.0,
+        )
+
+    assert outside.read_bytes() == payloads[selected.key][:1]
+
+
 def test_public_runtime_root_rejects_repo_or_arbitrary_path(tmp_path: Path) -> None:
     with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="runtime root must be"):
         acquisition.download_scan_authority_replacement_files_v1(runtime_root=tmp_path)
@@ -615,6 +753,24 @@ def test_runtime_verifier_rejects_linked_unregistered_output(
         pytest.skip(f"symlink creation unavailable: {exc}")
 
     with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="contains a link"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_runtime_verifier_rejects_hard_linked_corpus_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    target = materialized.destination / "corpus" / "alpha" / "OCR-D-GT-PAGE_00000001.xml"
+    outside = tmp_path / "outside.xml"
+    outside.write_bytes(target.read_bytes())
+    target.unlink()
+    try:
+        os.link(outside, target)
+    except OSError as exc:
+        pytest.skip(f"hardlink creation unavailable: {exc}")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="must not be hard-linked"):
         acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
 
 

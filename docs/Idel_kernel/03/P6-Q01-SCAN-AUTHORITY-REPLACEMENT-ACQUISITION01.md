@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF01
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF02
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Acquisition Source-Binding Hotfix
+name: Scan Authority Replacement Acquisition Closure Hardening Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 96583efc1f061205dd15955082957cb5e4f0aa51
+baseline_sha: 28d608d8ea9ef89b5231e937b80b25cedcf41d80
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF01
 ---
 
 # Scope
@@ -102,6 +102,32 @@ The external acquisition was independently reverified with the HF01 source-deriv
 existing 696 files, 348 pairs, 67 work groups, archive identity, evidence hashes, and acquisition
 manifest hash remain unchanged.
 
+# HF02 Closure Hardening
+
+Independent HF01 review found three remaining closure defects. A regular corpus file could be
+replaced by an external hardlink and still pass verification; an existing zero-byte `.partial`
+file exhausted all four retries before writing valid response bytes; and page-pair or work-group
+arrays could be reordered, locally resealed, and accepted despite the source-derived deterministic
+ordering contract.
+
+HF02 closes those defects without changing the selected release or external corpus bytes:
+
+- every bound source, JSON evidence, corpus output, and scanned regular output must have exactly
+  one filesystem link; symlinks, junctions, hardlinked partials, and hardlinked promoted outputs
+  fail closed;
+- partial downloads are opened once for append, validated from that descriptor before network
+  reads, retained through response streaming and `fsync`, and identity-checked again before close;
+- an existing zero-byte partial now resumes as an empty prefix instead of retrying an exclusive
+  create against the same path;
+- page-pair evidence must retain canonical `(work_group, page_id)` ordering;
+- work-group evidence must retain canonical corpus-directory ordering;
+- regressions use only the public download and verification APIs for zero-byte recovery, partial
+  hardlink rejection, promoted corpus hardlink rejection, and locally resealed order drift.
+
+The authorized E-drive acquisition was reverified after the single-link and canonical-order
+constraints were enabled. Its 696 files, 348 pairs, 67 work groups, source archive identity, and
+existing evidence hashes remain valid and unchanged.
+
 # Real Acquisition Evidence
 
 The exact Zenodo release was downloaded and materialized on 2026-08-03. Independent verification
@@ -163,8 +189,8 @@ a developer-specific drive.
 | unregistered output detector clean | PASS |
 | repeated public verification deterministic | PASS |
 | real external runtime acquisition verified | PASS |
-| hermetic focused tests | PASS, 22 passed and 2 skipped |
-| explicit local-real test | PASS, 1 passed and 23 deselected |
+| hermetic focused tests | PASS, 27 passed and 2 skipped |
+| explicit local-real test | PASS, 1 passed and 28 deselected |
 | Ruff check and format | PASS |
 | Pyright focused | PASS |
 | mypy focused | PASS |
