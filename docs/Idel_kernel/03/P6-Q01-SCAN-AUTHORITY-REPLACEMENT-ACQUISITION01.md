@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF05
 phase: Kernel-P-Phase6
 name: Scan Authority Replacement Acquisition Reentry Durability Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: dd88a734563c6ecf3051d501252ab445bab8f4f7
-accepted_sha: pending_review
+accepted_sha: 5827b812bac57774acc18324597045d8cfd24f5a
 record_only: false
 parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF04
 ---
