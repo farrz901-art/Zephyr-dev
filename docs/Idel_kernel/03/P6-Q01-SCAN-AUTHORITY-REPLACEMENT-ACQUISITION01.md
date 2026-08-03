@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF03
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF04
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Acquisition Retry Convergence Hotfix
+name: Scan Authority Replacement Acquisition Durability Classification Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 945ca1a69819b6685abbaa6c6d07a647e257e7da
+baseline_sha: 53e86eac05da93c30927d02df5fdcfc3aea80066
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF02
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF03
 ---
 
 # Scope
@@ -152,6 +152,28 @@ HF03 makes complete-partial promotion a single retry-state transition:
 No upstream file, selector binding, external corpus byte, evidence schema, or accepted evidence
 hash changes in HF03.
 
+# HF04 Durability Classification
+
+Independent HF03 review found that the partial-file context collapsed response-side connection
+errors and local file persistence errors into the same retryable exception. A complete response
+body could therefore be hash-validated and promoted even after `fsync` explicitly failed, which
+did not prove that the bound bytes were durably persisted.
+
+HF04 separates transport recovery from local durability failure:
+
+- response read, EOF, and connection-teardown errors remain retryable only after the partial file
+  successfully flushes, `fsync`s, closes, and retains descriptor/path identity;
+- partial open, descriptor inspection, write, flush, `fsync`, final identity, and close failures
+  fail closed as acquisition errors and cannot enter complete-partial promotion;
+- partial writes must report the complete requested byte count;
+- a local durability failure removes the failed partial under the existing fatal-error policy and
+  does not produce a `.verified` artifact;
+- the HF03 complete-body retryable EOF proof remains unchanged and still converges without a second
+  network request.
+
+No selector binding, network source, external corpus byte, evidence schema, or accepted evidence
+hash changes in HF04.
+
 # Real Acquisition Evidence
 
 The exact Zenodo release was downloaded and materialized on 2026-08-03. Independent verification
@@ -213,8 +235,8 @@ a developer-specific drive.
 | unregistered output detector clean | PASS |
 | repeated public verification deterministic | PASS |
 | real external runtime acquisition verified | PASS |
-| hermetic focused tests | PASS, 30 passed and 2 skipped |
-| explicit local-real test | PASS, 1 passed and 31 deselected |
+| hermetic focused tests | PASS, 31 passed and 2 skipped |
+| explicit local-real test | PASS, 1 passed and 32 deselected |
 | Ruff check and format | PASS |
 | Pyright focused | PASS |
 | mypy focused | PASS |

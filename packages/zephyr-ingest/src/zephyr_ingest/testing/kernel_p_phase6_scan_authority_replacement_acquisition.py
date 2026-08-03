@@ -459,7 +459,12 @@ def _open_partial_for_append(
             stream = partial.open("xb")
         except FileExistsError:
             stream = partial.open("ab")
-        with stream:
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"partial download cannot be opened safely: {binding.key}"
+        ) from exc
+    try:
+        try:
             opened = os.fstat(stream.fileno())
             _require_single_link_regular_file(opened, label=f"partial download {binding.key}")
             if _is_link_like(partial):
@@ -475,9 +480,16 @@ def _open_partial_for_append(
                 raise ScanAuthorityReplacementAcquisitionError(
                     f"partial download exceeds expected size: {binding.key}"
                 )
+        except ScanAuthorityReplacementAcquisitionError:
+            raise
+        except OSError as exc:
+            raise ScanAuthorityReplacementAcquisitionError(
+                f"partial download cannot be inspected safely: {binding.key}"
+            ) from exc
+        try:
+            yield stream, opened.st_size
+        finally:
             try:
-                yield stream, opened.st_size
-            finally:
                 stream.flush()
                 os.fsync(stream.fileno())
                 closed = os.fstat(stream.fileno())
@@ -495,12 +507,19 @@ def _open_partial_for_append(
                     raise ScanAuthorityReplacementAcquisitionError(
                         f"partial download changed identity: {binding.key}"
                     )
-    except ScanAuthorityReplacementAcquisitionError:
-        raise
-    except OSError as exc:
-        raise _RetryableDownloadError(
-            f"partial download cannot be opened safely: {binding.key}"
-        ) from exc
+            except ScanAuthorityReplacementAcquisitionError:
+                raise
+            except OSError as exc:
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"partial download could not be persisted safely: {binding.key}"
+                ) from exc
+    finally:
+        try:
+            stream.close()
+        except OSError as exc:
+            raise ScanAuthorityReplacementAcquisitionError(
+                f"partial download could not be closed safely: {binding.key}"
+            ) from exc
 
 
 def _download_once(
@@ -544,7 +563,16 @@ def _download_once(
                         raise ScanAuthorityReplacementAcquisitionError(
                             f"download exceeded expected size: {binding.key}"
                         )
-                    stream.write(chunk)
+                    try:
+                        written = stream.write(chunk)
+                    except OSError as exc:
+                        raise ScanAuthorityReplacementAcquisitionError(
+                            f"partial download write failed: {binding.key}"
+                        ) from exc
+                    if written != len(chunk):
+                        raise ScanAuthorityReplacementAcquisitionError(
+                            f"partial download write was incomplete: {binding.key}"
+                        )
     except ScanAuthorityReplacementAcquisitionError:
         raise
     except urllib.error.HTTPError as exc:

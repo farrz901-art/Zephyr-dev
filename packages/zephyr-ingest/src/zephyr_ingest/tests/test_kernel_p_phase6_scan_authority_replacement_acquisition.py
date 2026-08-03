@@ -742,6 +742,61 @@ def test_complete_body_before_retryable_eof_is_promoted_without_second_request(
     assert results[selected.key].read_bytes() == payloads[selected.key]
 
 
+def test_complete_body_is_not_promoted_when_local_fsync_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, payload in payloads.items():
+        (quarantine / f".{key}.partial").write_bytes(b"" if key == selected.key else payload)
+    response = _FakeDownloadResponse(payloads[selected.key], url=selected.download_url)
+    network_calls = 0
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    def return_response(
+        _request: urllib.request.Request,
+        *,
+        timeout: float,
+    ) -> _FakeDownloadResponse:
+        nonlocal network_calls
+        assert timeout == 1.0
+        network_calls += 1
+        return response
+
+    def fail_fsync(_fd: int) -> None:
+        raise OSError("simulated local durability failure")
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", return_response)
+    monkeypatch.setattr(acquisition.os, "fsync", fail_fsync)
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="could not be persisted safely",
+    ):
+        acquisition.download_scan_authority_replacement_files_v1(
+            runtime_root=tmp_path,
+            timeout_seconds=1.0,
+        )
+
+    assert network_calls == 1
+    assert not (quarantine / f"{selected.key}.verified").exists()
+    assert not (quarantine / f".{selected.key}.partial").exists()
+
+
 def test_nonzero_partial_uses_strict_range_and_promotes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
