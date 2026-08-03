@@ -616,6 +616,9 @@ def _promote_complete_partial(
         )
     if partial_stat.st_size < binding.size_bytes:
         return None
+    with _open_partial_for_append(partial, binding) as (_stream, durable_size):
+        if durable_size != binding.size_bytes:
+            return None
     _assert_bound_file(partial, binding)
     try:
         partial.replace(verified)
@@ -657,8 +660,13 @@ def _download_bound_file(
                     f"download failed after {attempt} attempts: {binding.key}"
                 ) from exc
             time.sleep(_RETRY_DELAYS_SECONDS[attempt - 1])
-        except ScanAuthorityReplacementAcquisitionError:
-            partial.unlink(missing_ok=True)
+        except ScanAuthorityReplacementAcquisitionError as exc:
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"failed partial could not be removed safely after {exc}: {binding.key}"
+                ) from cleanup_exc
             raise
     raise AssertionError("unreachable download retry state")
 

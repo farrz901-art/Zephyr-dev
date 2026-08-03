@@ -751,7 +751,12 @@ def test_complete_body_is_not_promoted_when_local_fsync_fails(
     quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
     quarantine.mkdir(parents=True)
     for key, payload in payloads.items():
-        (quarantine / f".{key}.partial").write_bytes(b"" if key == selected.key else payload)
+        path = (
+            quarantine / f".{key}.partial"
+            if key == selected.key
+            else quarantine / f"{key}.verified"
+        )
+        path.write_bytes(b"" if key == selected.key else payload)
     response = _FakeDownloadResponse(payloads[selected.key], url=selected.download_url)
     network_calls = 0
 
@@ -795,6 +800,92 @@ def test_complete_body_is_not_promoted_when_local_fsync_fails(
     assert network_calls == 1
     assert not (quarantine / f"{selected.key}.verified").exists()
     assert not (quarantine / f".{selected.key}.partial").exists()
+
+
+def test_failed_durability_and_cleanup_cannot_be_promoted_on_reentry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    selected_partial = quarantine / f".{selected.key}.partial"
+    for key, payload in payloads.items():
+        path = selected_partial if key == selected.key else quarantine / f"{key}.verified"
+        path.write_bytes(b"" if key == selected.key else payload)
+    response = _FakeDownloadResponse(payloads[selected.key], url=selected.download_url)
+    real_fsync = acquisition.os.fsync
+    real_unlink = Path.unlink
+    network_calls = 0
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    def return_response(
+        _request: urllib.request.Request,
+        *,
+        timeout: float,
+    ) -> _FakeDownloadResponse:
+        nonlocal network_calls
+        assert timeout == 1.0
+        network_calls += 1
+        return response
+
+    def fail_fsync(_fd: int) -> None:
+        raise OSError("simulated local durability failure")
+
+    def fail_selected_unlink(self: Path, *, missing_ok: bool = False) -> None:
+        if self == selected_partial:
+            raise PermissionError("simulated cleanup failure")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", return_response)
+    monkeypatch.setattr(acquisition.os, "fsync", fail_fsync)
+    monkeypatch.setattr(Path, "unlink", fail_selected_unlink)
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="failed partial could not be removed safely",
+    ):
+        acquisition.download_scan_authority_replacement_files_v1(
+            runtime_root=tmp_path,
+            timeout_seconds=1.0,
+        )
+    assert selected_partial.exists()
+    assert not (quarantine / f"{selected.key}.verified").exists()
+    assert network_calls == 1
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="could not be persisted safely",
+    ):
+        acquisition.download_scan_authority_replacement_files_v1(
+            runtime_root=tmp_path,
+            timeout_seconds=1.0,
+        )
+    assert selected_partial.exists()
+    assert not (quarantine / f"{selected.key}.verified").exists()
+    assert network_calls == 1
+
+    monkeypatch.setattr(acquisition.os, "fsync", real_fsync)
+    results = acquisition.download_scan_authority_replacement_files_v1(
+        runtime_root=tmp_path,
+        timeout_seconds=1.0,
+    )
+
+    assert results[selected.key].read_bytes() == payloads[selected.key]
+    assert not selected_partial.exists()
+    assert network_calls == 1
 
 
 def test_nonzero_partial_uses_strict_range_and_promotes(

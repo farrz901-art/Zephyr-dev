@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF04
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF05
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Acquisition Durability Classification Hotfix
+name: Scan Authority Replacement Acquisition Reentry Durability Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 53e86eac05da93c30927d02df5fdcfc3aea80066
+baseline_sha: dd88a734563c6ecf3051d501252ab445bab8f4f7
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF03
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF04
 ---
 
 # Scope
@@ -174,6 +174,29 @@ HF04 separates transport recovery from local durability failure:
 No selector binding, network source, external corpus byte, evidence schema, or accepted evidence
 hash changes in HF04.
 
+# HF05 Reentry Durability
+
+Independent HF04 review found a cross-invocation escape. If local `fsync` failed and fatal partial
+cleanup also failed, the raw cleanup exception escaped and left a complete partial. A later call
+could hash and promote that partial without retrying the durability barrier.
+
+HF05 closes the reentry path:
+
+- every complete-partial promotion, including initial process reentry, reopens the partial through
+  the single-link descriptor boundary and must successfully flush, `fsync`, close, and retain path
+  identity before hash validation and replacement;
+- fatal cleanup failure remains a `ScanAuthorityReplacementAcquisitionError` and records the
+  original acquisition failure in the bounded message instead of leaking a raw filesystem error;
+- a complete partial left after `fsync` and cleanup failure remains unpromotable while the
+  durability barrier continues to fail;
+- when local durability later recovers, the same fixed-hash partial may pass a fresh barrier and be
+  promoted without another network request;
+- a public-API regression proves the initial failure, cleanup failure, rejected second invocation,
+  and safe recovery as one closed state sequence.
+
+No selector binding, download endpoint, external corpus byte, evidence schema, or accepted evidence
+hash changes in HF05.
+
 # Real Acquisition Evidence
 
 The exact Zenodo release was downloaded and materialized on 2026-08-03. Independent verification
@@ -235,8 +258,8 @@ a developer-specific drive.
 | unregistered output detector clean | PASS |
 | repeated public verification deterministic | PASS |
 | real external runtime acquisition verified | PASS |
-| hermetic focused tests | PASS, 31 passed and 2 skipped |
-| explicit local-real test | PASS, 1 passed and 32 deselected |
+| hermetic focused tests | PASS, 32 passed and 2 skipped |
+| explicit local-real test | PASS, 1 passed and 33 deselected |
 | Ruff check and format | PASS |
 | Pyright focused | PASS |
 | mypy focused | PASS |
