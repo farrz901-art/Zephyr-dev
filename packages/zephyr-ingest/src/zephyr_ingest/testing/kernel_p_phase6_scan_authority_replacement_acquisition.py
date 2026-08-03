@@ -512,6 +512,8 @@ def _download_once(
     try:
         with _open_partial_for_append(partial, binding) as (stream, initial_size):
             size = initial_size
+            if size == binding.size_bytes:
+                return
             headers = {"User-Agent": "Zephyr-P6-Q01-Scan-Acquisition/1"}
             if size:
                 headers["Range"] = f"bytes={size}-"
@@ -561,6 +563,42 @@ def _download_once(
         raise _RetryableDownloadError(f"truncated download: {binding.key}")
 
 
+def _promote_complete_partial(
+    binding: ScanAuthorityReplacementFileBinding,
+    *,
+    partial: Path,
+    verified: Path,
+) -> Path | None:
+    if not (partial.exists() or _is_link_like(partial)):
+        return None
+    if _is_link_like(partial):
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"partial download must not be linked: {binding.key}"
+        )
+    try:
+        partial_stat = partial.stat()
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"partial download cannot be inspected: {binding.key}"
+        ) from exc
+    _require_single_link_regular_file(partial_stat, label=f"partial download {binding.key}")
+    if partial_stat.st_size > binding.size_bytes:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"partial download exceeds expected size: {binding.key}"
+        )
+    if partial_stat.st_size < binding.size_bytes:
+        return None
+    _assert_bound_file(partial, binding)
+    try:
+        partial.replace(verified)
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"verified download promotion failed: {binding.key}"
+        ) from exc
+    _assert_bound_file(verified, binding)
+    return verified
+
+
 def _download_bound_file(
     binding: ScanAuthorityReplacementFileBinding,
     *,
@@ -572,23 +610,20 @@ def _download_bound_file(
     if verified.exists() or _is_link_like(verified):
         _assert_bound_file(verified, binding)
         return verified
-    if (
-        partial.exists()
-        and not _is_link_like(partial)
-        and partial.stat().st_size == binding.size_bytes
-    ):
-        _assert_bound_file(partial, binding)
-        partial.replace(verified)
-        _assert_bound_file(verified, binding)
-        return verified
+    promoted = _promote_complete_partial(binding, partial=partial, verified=verified)
+    if promoted is not None:
+        return promoted
     for attempt in range(1, _MAX_DOWNLOAD_ATTEMPTS + 1):
         try:
             _download_once(binding, partial=partial, timeout_seconds=timeout_seconds)
-            _assert_bound_file(partial, binding)
-            partial.replace(verified)
-            _assert_bound_file(verified, binding)
-            return verified
+            promoted = _promote_complete_partial(binding, partial=partial, verified=verified)
+            if promoted is None:
+                raise _RetryableDownloadError(f"truncated download: {binding.key}")
+            return promoted
         except _RetryableDownloadError as exc:
+            promoted = _promote_complete_partial(binding, partial=partial, verified=verified)
+            if promoted is not None:
+                return promoted
             if attempt == _MAX_DOWNLOAD_ATTEMPTS:
                 raise ScanAuthorityReplacementAcquisitionError(
                     f"download failed after {attempt} attempts: {binding.key}"

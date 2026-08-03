@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF02
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF03
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Acquisition Closure Hardening Hotfix
+name: Scan Authority Replacement Acquisition Retry Convergence Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 28d608d8ea9ef89b5231e937b80b25cedcf41d80
+baseline_sha: 945ca1a69819b6685abbaa6c6d07a647e257e7da
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF01
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF02
 ---
 
 # Scope
@@ -128,6 +128,30 @@ The authorized E-drive acquisition was reverified after the single-link and cano
 constraints were enabled. Its 696 files, 348 pairs, 67 work groups, source archive identity, and
 existing evidence hashes remain valid and unchanged.
 
+# HF03 Retry Convergence
+
+Independent HF02 review reproduced one remaining resumable-download state defect. A response could
+write and `fsync` the complete fixed body, then raise a retryable connection error while reading
+EOF. The next retry issued a second request from `Range: bytes=<complete-size>-` instead of locally
+validating and promoting the already complete, hash-correct partial.
+
+HF03 makes complete-partial promotion a single retry-state transition:
+
+- the initial state, normal response completion, and every retryable exception all call the same
+  size/MD5/SHA256 validation and promotion helper;
+- a complete, fixed-hash partial is promoted without another network request, including when EOF or
+  connection teardown reports a transient error after the full body was persisted;
+- an incomplete partial alone proceeds to bounded retry and strict range continuation;
+- a complete partial with the wrong fixed hash fails closed before any network request and is never
+  promoted;
+- `_download_once` also returns to local promotion if another local actor completes the same bound
+  partial before request construction;
+- public-API regressions cover complete-body retryable EOF recovery, exact nonzero `Range` and
+  `Content-Range` continuation, and complete wrong-hash rejection without network access.
+
+No upstream file, selector binding, external corpus byte, evidence schema, or accepted evidence
+hash changes in HF03.
+
 # Real Acquisition Evidence
 
 The exact Zenodo release was downloaded and materialized on 2026-08-03. Independent verification
@@ -189,8 +213,8 @@ a developer-specific drive.
 | unregistered output detector clean | PASS |
 | repeated public verification deterministic | PASS |
 | real external runtime acquisition verified | PASS |
-| hermetic focused tests | PASS, 27 passed and 2 skipped |
-| explicit local-real test | PASS, 1 passed and 28 deselected |
+| hermetic focused tests | PASS, 30 passed and 2 skipped |
+| explicit local-real test | PASS, 1 passed and 31 deselected |
 | Ruff check and format | PASS |
 | Pyright focused | PASS |
 | mypy focused | PASS |

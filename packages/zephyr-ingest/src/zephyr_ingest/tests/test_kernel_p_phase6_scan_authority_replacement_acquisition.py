@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import urllib.request
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -160,16 +161,38 @@ class _SyntheticAcquisition:
 class _FakeDownloadResponse(io.BytesIO):
     headers: Mapping[str, str]
 
-    def __init__(self, payload: bytes, *, url: str) -> None:
+    def __init__(
+        self,
+        payload: bytes,
+        *,
+        url: str,
+        status: int = 200,
+        content_range: str | None = None,
+    ) -> None:
         super().__init__(payload)
         self.headers = {"Content-Length": str(len(payload))}
+        if content_range is not None:
+            self.headers["Content-Range"] = content_range
         self._url = url
+        self._status = status
 
     def geturl(self) -> str:
         return self._url
 
     def getcode(self) -> int:
-        return 200
+        return self._status
+
+
+class _FullBodyThenRetryableErrorResponse(_FakeDownloadResponse):
+    def __init__(self, payload: bytes, *, url: str) -> None:
+        super().__init__(payload, url=url)
+        self._body_returned = False
+
+    def read(self, size: int | None = -1) -> bytes:
+        if self._body_returned:
+            raise OSError("connection reset after complete response body")
+        self._body_returned = True
+        return super().read(size)
 
 
 def _allow_synthetic_binding(
@@ -666,6 +689,152 @@ def test_zero_byte_partial_download_restarts_without_exhausting_retries(
 
     assert results[selected.key].read_bytes() == payloads[selected.key]
     assert not (quarantine / f".{selected.key}.partial").exists()
+
+
+def test_complete_body_before_retryable_eof_is_promoted_without_second_request(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, payload in payloads.items():
+        (quarantine / f".{key}.partial").write_bytes(b"" if key == selected.key else payload)
+    response = _FullBodyThenRetryableErrorResponse(
+        payloads[selected.key],
+        url=selected.download_url,
+    )
+    network_calls = 0
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    def return_response(
+        _request: urllib.request.Request,
+        *,
+        timeout: float,
+    ) -> _FullBodyThenRetryableErrorResponse:
+        nonlocal network_calls
+        assert timeout == 1.0
+        network_calls += 1
+        if network_calls != 1:
+            pytest.fail("a complete verified partial triggered another network request")
+        return response
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", return_response)
+
+    results = acquisition.download_scan_authority_replacement_files_v1(
+        runtime_root=tmp_path,
+        timeout_seconds=1.0,
+    )
+
+    assert network_calls == 1
+    assert results[selected.key].read_bytes() == payloads[selected.key]
+
+
+def test_nonzero_partial_uses_strict_range_and_promotes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    payload = payloads[selected.key]
+    prefix_size = len(payload) // 2
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, value in payloads.items():
+        partial_payload = value[:prefix_size] if key == selected.key else value
+        (quarantine / f".{key}.partial").write_bytes(partial_payload)
+    expected_range = f"bytes {prefix_size}-{len(payload) - 1}/{len(payload)}"
+    response = _FakeDownloadResponse(
+        payload[prefix_size:],
+        url=selected.download_url,
+        status=206,
+        content_range=expected_range,
+    )
+    observed_ranges: list[str | None] = []
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    def return_response(
+        request: urllib.request.Request,
+        *,
+        timeout: float,
+    ) -> _FakeDownloadResponse:
+        assert timeout == 1.0
+        observed_ranges.append(request.get_header("Range"))
+        return response
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", return_response)
+
+    results = acquisition.download_scan_authority_replacement_files_v1(
+        runtime_root=tmp_path,
+        timeout_seconds=1.0,
+    )
+
+    assert observed_ranges == [f"bytes={prefix_size}-"]
+    assert results[selected.key].read_bytes() == payload
+
+
+def test_complete_partial_with_wrong_hash_is_rejected_without_network(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    selected = binding.by_key("OCR-D-GT-VD-SBB.md")
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, payload in payloads.items():
+        value = b"x" * len(payload) if key == selected.key else payload
+        (quarantine / f".{key}.partial").write_bytes(value)
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    def unexpected_network_read(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("an invalid complete partial reached the network")
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", unexpected_network_read)
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="downloaded file identity drifted",
+    ):
+        acquisition.download_scan_authority_replacement_files_v1(
+            runtime_root=tmp_path,
+            timeout_seconds=1.0,
+        )
+
+    assert not (quarantine / f"{selected.key}.verified").exists()
 
 
 def test_hard_linked_partial_is_rejected_before_network_read(
