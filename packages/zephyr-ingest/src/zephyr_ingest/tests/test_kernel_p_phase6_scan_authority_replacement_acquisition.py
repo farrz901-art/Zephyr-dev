@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ import pytest
 from zephyr_ingest.testing import (
     kernel_p_phase6_scan_authority_replacement_acquisition as acquisition,
 )
-from zephyr_ingest.testing.kernel_p_phase6_data01 import ArchiveLimits
+from zephyr_ingest.testing.kernel_p_phase6_data01 import ArchiveInspection, ArchiveLimits
 from zephyr_ingest.testing.kernel_p_phase6_scan_authority_replacement_acquisition import (
     P6_Q01_SCAN_REPLACEMENT_ACQUISITION_GATE_ID,
     P6_Q01_SCAN_REPLACEMENT_ACQUISITION_SCHEMA,
@@ -194,7 +195,11 @@ def _materialize(
         _allow_synthetic_binding(supplied, expected=binding)
 
     def allow_test_runtime_root(supplied: Path) -> Path:
-        return _allow_test_runtime_root(supplied, expected=tmp_path)
+        assert supplied in {
+            tmp_path,
+            Path(acquisition.P6_Q01_SCAN_REPLACEMENT_RUNTIME_ROOT),
+        }
+        return tmp_path
 
     monkeypatch.setattr(
         acquisition,
@@ -293,6 +298,53 @@ def test_archive_must_match_official_file_listing(
         _materialize(tmp_path, monkeypatch, listing=_file_listing(listed))
 
 
+def test_archive_path_replacement_cannot_change_extracted_bytes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive_path = (
+        tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1" / "OCR-D-GT-VD-SBB.zip.verified"
+    )
+    forged_files = dict.fromkeys(_corpus_files(), b"forged")
+    replacement = tmp_path / "replacement.zip"
+    replacement.write_bytes(_archive_bytes(forged_files))
+    original_inspect = acquisition.inspect_open_zip_safely
+    replacement_succeeded = False
+
+    def replace_during_inspection(
+        archive: zipfile.ZipFile,
+        *,
+        limits: ArchiveLimits,
+    ) -> ArchiveInspection:
+        nonlocal replacement_succeeded
+        inspection = original_inspect(archive, limits=limits)
+        try:
+            replacement.replace(archive_path)
+            replacement_succeeded = True
+        except OSError:
+            pass
+        return inspection
+
+    monkeypatch.setattr(acquisition, "inspect_open_zip_safely", replace_during_inspection)
+    if replacement_succeeded:
+        pytest.fail("archive replacement state changed before inspection callback")
+    materialized: _SyntheticAcquisition | None = None
+    failure_message: str | None = None
+    try:
+        materialized = _materialize(tmp_path, monkeypatch)
+    except ScanAuthorityReplacementAcquisitionError as exc:
+        failure_message = str(exc)
+    if replacement_succeeded:
+        assert replacement_succeeded
+        assert failure_message is not None
+        assert "bound file changed while open" in failure_message
+        return
+    assert failure_message is None
+    assert materialized is not None
+    extracted = materialized.destination / "corpus" / "alpha" / "OCR-D-GT-PAGE_00000001.xml"
+    assert extracted.read_bytes() == _corpus_files()["alpha/OCR-D-GT-PAGE_00000001.xml"]
+
+
 def test_missing_pair_side_is_rejected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -331,6 +383,53 @@ def test_corpus_byte_tamper_is_rejected(
         acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
 
 
+def test_rehashed_corpus_and_manifest_tamper_is_rejected_against_archive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    target = materialized.destination / "corpus" / "alpha" / "OCR-D-GT-PAGE_00000001.xml"
+    replacement = b"<PcGts>forged</PcGts>"
+    target.write_bytes(replacement)
+    manifest_path = materialized.destination / "evidence" / "corpus_file_manifest.json"
+    manifest = cast("dict[str, object]", json.loads(manifest_path.read_bytes()))
+    files = cast("list[dict[str, object]]", manifest["files"])
+    entry = next(
+        item
+        for item in files
+        if item["path"] == target.relative_to(materialized.destination / "corpus").as_posix()
+    )
+    entry["size_bytes"] = len(replacement)
+    entry["sha256"] = _sha256(replacement)
+    manifest_path.write_bytes(_canonical(manifest))
+    _rehash_evidence(materialized.destination, "corpus_file_manifest.json")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="differs from the verified archive",
+    ):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_rehashed_archive_inspection_tamper_is_rejected_against_archive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "archive_inspection.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    total_bytes = cast("int", payload["total_uncompressed_bytes"])
+    payload["total_uncompressed_bytes"] = total_bytes + 1
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "archive_inspection.json")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="differs from the verified archive",
+    ):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
 def test_rehashed_pair_reference_tamper_is_rejected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -363,6 +462,26 @@ def test_rehashed_alias_tamper_is_rejected(
         acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
 
 
+def test_rehashed_work_mapping_tamper_is_rejected_against_source_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "work_group_manifest.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    groups = cast("list[dict[str, object]]", payload["work_groups"])
+    groups[0]["ppn"] = "PPNFORGED"
+    groups[0]["source_url"] = "https://digital.staatsbibliothek-berlin.de/forged"
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "work_group_manifest.json")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="work-group alias binding drifted",
+    ):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
 def test_rehashed_source_receipt_tamper_is_rejected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -375,6 +494,39 @@ def test_rehashed_source_receipt_tamper_is_rejected(
     _rehash_evidence(materialized.destination, "source_receipt.json")
 
     with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="source receipt"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_duplicate_key_evidence_is_rejected_even_when_rehashed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "source_receipt.json"
+    payload = path.read_text(encoding="utf-8").replace(
+        '  "record_id": 17395956,',
+        '  "record_id": 1,\n  "record_id": 17395956,',
+    )
+    path.write_text(payload, encoding="utf-8")
+    _rehash_evidence(materialized.destination, "source_receipt.json")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="duplicate JSON key"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_oversized_json_evidence_is_rejected_before_parsing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "source_receipt.json"
+    path.write_bytes(b"{" + b" " * (9 * 1024 * 1024) + b"}")
+    _rehash_evidence(materialized.destination, "source_receipt.json")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="exceeds its bounded regular-file contract",
+    ):
         acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
 
 
@@ -426,6 +578,27 @@ def test_complete_partial_download_is_verified_before_promotion(
 def test_public_runtime_root_rejects_repo_or_arbitrary_path(tmp_path: Path) -> None:
     with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="runtime root must be"):
         acquisition.download_scan_authority_replacement_files_v1(runtime_root=tmp_path)
+
+
+def test_public_verifier_rejects_relocated_complete_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    relocated_parent = tmp_path / "relocated"
+    relocated = relocated_parent / "acquired"
+    relocated_parent.mkdir()
+    shutil.copytree(materialized.destination, relocated)
+    shutil.copy2(
+        materialized.destination.parent / "OCR-D-GT-VD-SBB.zip.verified",
+        relocated_parent / "OCR-D-GT-VD-SBB.zip.verified",
+    )
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="not the bound external runtime path",
+    ):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(relocated)
 
 
 def test_runtime_verifier_rejects_linked_unregistered_output(

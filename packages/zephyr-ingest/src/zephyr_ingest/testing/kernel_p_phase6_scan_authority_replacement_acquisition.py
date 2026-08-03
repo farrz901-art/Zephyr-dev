@@ -15,11 +15,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Final, cast
+from typing import BinaryIO, Final, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     ArchiveInspection,
@@ -57,6 +58,7 @@ _SOURCE_METADATA_DIRECTORY: Final[str] = "source_metadata"
 _CORPUS_DIRECTORY: Final[str] = "corpus"
 _EVIDENCE_DIRECTORY: Final[str] = "evidence"
 _COPY_CHUNK_BYTES: Final[int] = 8 * 1024 * 1024
+_MAX_JSON_BYTES: Final[int] = 8 * 1024 * 1024
 _MAX_DOWNLOAD_ATTEMPTS: Final[int] = 4
 _RETRY_DELAYS_SECONDS: Final[tuple[float, ...]] = (1.0, 2.0, 4.0)
 _ALLOWED_DOWNLOAD_HOSTS: Final[frozenset[str]] = frozenset({"zenodo.org", "www.zenodo.org"})
@@ -158,6 +160,15 @@ class ScanAuthorityReplacementAcquisitionResult:
 
 def _canonical_json_bytes(value: Mapping[str, object]) -> bytes:
     return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _reject_duplicate_object_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ScanAuthorityReplacementAcquisitionError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
 
 
 def _is_link_like(path: Path) -> bool:
@@ -280,20 +291,30 @@ def build_scan_authority_replacement_source_binding_v1() -> ScanAuthorityReplace
     return binding
 
 
+def _ensure_no_link_ancestors(path: Path, *, label: str) -> None:
+    current = path
+    while True:
+        if _is_link_like(current):
+            raise ScanAuthorityReplacementAcquisitionError(f"{label} contains a link component")
+        if current.parent == current:
+            return
+        current = current.parent
+
+
 def _validate_runtime_root(runtime_root: Path) -> Path:
     if os.name != "nt":
         raise ScanAuthorityReplacementAcquisitionError(
             "scan replacement runtime writes are authorized only on the Windows runtime plane"
         )
-    expected = Path(P6_Q01_SCAN_REPLACEMENT_RUNTIME_ROOT).resolve(strict=False)
-    actual = runtime_root.resolve(strict=False)
+    expected = Path(os.path.abspath(P6_Q01_SCAN_REPLACEMENT_RUNTIME_ROOT))
+    actual = Path(os.path.abspath(runtime_root))
     if actual != expected:
         raise ScanAuthorityReplacementAcquisitionError(
             f"runtime root must be exactly {P6_Q01_SCAN_REPLACEMENT_RUNTIME_ROOT}"
         )
+    _ensure_no_link_ancestors(actual, label="runtime root")
     actual.mkdir(parents=True, exist_ok=True)
-    if _is_link_like(actual):
-        raise ScanAuthorityReplacementAcquisitionError("runtime root must not be a link")
+    _ensure_no_link_ancestors(actual, label="runtime root")
     return actual.resolve(strict=True)
 
 
@@ -311,26 +332,96 @@ def _ensure_no_link_components(path: Path, *, root: Path, label: str) -> None:
             raise ScanAuthorityReplacementAcquisitionError(f"{label} traverses a link")
 
 
-def _hash_regular_file(path: Path, *, expected_size: int | None = None) -> tuple[int, str, str]:
-    if _is_link_like(path) or not path.is_file():
-        raise ScanAuthorityReplacementAcquisitionError(f"expected a regular file: {path.name}")
+def _hash_open_regular_file(
+    stream: BinaryIO,
+    *,
+    file_name: str,
+    expected_size: int | None = None,
+) -> tuple[os.stat_result, int, str, str]:
     md5 = hashlib.md5(usedforsecurity=False)
     sha256 = hashlib.sha256()
     size = 0
     try:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode):
+            raise ScanAuthorityReplacementAcquisitionError(f"expected a regular file: {file_name}")
+        if expected_size is not None and opened.st_size != expected_size:
+            raise ScanAuthorityReplacementAcquisitionError(f"file size drifted: {file_name}")
+        stream.seek(0)
+        while chunk := stream.read(_COPY_CHUNK_BYTES):
+            size += len(chunk)
+            md5.update(chunk)
+            sha256.update(chunk)
+        closed = os.fstat(stream.fileno())
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"file cannot be hashed: {file_name}"
+        ) from exc
+    if (
+        not os.path.samestat(opened, closed)
+        or opened.st_size != closed.st_size
+        or opened.st_mtime_ns != closed.st_mtime_ns
+    ):
+        raise ScanAuthorityReplacementAcquisitionError(f"file changed while hashing: {file_name}")
+    stream.seek(0)
+    return opened, size, md5.hexdigest(), sha256.hexdigest()
+
+
+@contextmanager
+def _open_bound_file(
+    path: Path,
+    binding: ScanAuthorityReplacementFileBinding,
+) -> Iterator[BinaryIO]:
+    if _is_link_like(path) or not path.is_file():
+        raise ScanAuthorityReplacementAcquisitionError(f"expected a regular file: {path.name}")
+    try:
         with path.open("rb") as stream:
-            opened = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened.st_mode):
+            opened, size, md5, sha256 = _hash_open_regular_file(
+                stream,
+                file_name=path.name,
+                expected_size=binding.size_bytes,
+            )
+            path_stat = path.stat()
+            if not os.path.samestat(opened, path_stat):
                 raise ScanAuthorityReplacementAcquisitionError(
-                    f"expected a regular file: {path.name}"
+                    f"file path identity drifted: {path.name}"
                 )
-            if expected_size is not None and opened.st_size != expected_size:
-                raise ScanAuthorityReplacementAcquisitionError(f"file size drifted: {path.name}")
-            while chunk := stream.read(_COPY_CHUNK_BYTES):
-                size += len(chunk)
-                md5.update(chunk)
-                sha256.update(chunk)
+            if (size, md5, sha256) != (binding.size_bytes, binding.md5, binding.sha256):
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"downloaded file identity drifted: {binding.key}"
+                )
+            yield stream
             closed = os.fstat(stream.fileno())
+            final_path_stat = path.stat()
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"bound file cannot be read: {binding.key}"
+        ) from exc
+    if (
+        not os.path.samestat(opened, closed)
+        or not os.path.samestat(closed, final_path_stat)
+        or opened.st_size != closed.st_size
+        or opened.st_mtime_ns != closed.st_mtime_ns
+    ):
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"bound file changed while open: {binding.key}"
+        )
+
+
+def _hash_regular_file(path: Path, *, expected_size: int | None = None) -> tuple[int, str, str]:
+    if _is_link_like(path) or not path.is_file():
+        raise ScanAuthorityReplacementAcquisitionError(f"expected a regular file: {path.name}")
+    try:
+        with path.open("rb") as stream:
+            opened, size, md5, sha256 = _hash_open_regular_file(
+                stream,
+                file_name=path.name,
+                expected_size=expected_size,
+            )
             path_stat = path.stat()
     except ScanAuthorityReplacementAcquisitionError:
         raise
@@ -338,22 +429,14 @@ def _hash_regular_file(path: Path, *, expected_size: int | None = None) -> tuple
         raise ScanAuthorityReplacementAcquisitionError(
             f"file cannot be hashed: {path.name}"
         ) from exc
-    if (
-        not os.path.samestat(opened, closed)
-        or not os.path.samestat(closed, path_stat)
-        or opened.st_size != closed.st_size
-        or opened.st_mtime_ns != closed.st_mtime_ns
-    ):
-        raise ScanAuthorityReplacementAcquisitionError(f"file changed while hashing: {path.name}")
-    return size, md5.hexdigest(), sha256.hexdigest()
+    if not os.path.samestat(opened, path_stat):
+        raise ScanAuthorityReplacementAcquisitionError(f"file path identity drifted: {path.name}")
+    return size, md5, sha256
 
 
 def _assert_bound_file(path: Path, binding: ScanAuthorityReplacementFileBinding) -> None:
-    size, md5, sha256 = _hash_regular_file(path, expected_size=binding.size_bytes)
-    if (size, md5, sha256) != (binding.size_bytes, binding.md5, binding.sha256):
-        raise ScanAuthorityReplacementAcquisitionError(
-            f"downloaded file identity drifted: {binding.key}"
-        )
+    with _open_bound_file(path, binding):
+        pass
 
 
 def _download_once(
@@ -494,13 +577,37 @@ def _read_bound_text(
     path: Path,
     binding: ScanAuthorityReplacementFileBinding,
 ) -> str:
-    _assert_bound_file(path, binding)
     try:
-        return path.read_text(encoding="utf-8-sig")
+        with _open_bound_file(path, binding) as stream:
+            raw = stream.read(binding.size_bytes + 1)
+        if len(raw) != binding.size_bytes:
+            raise ScanAuthorityReplacementAcquisitionError(
+                f"metadata file size drifted: {binding.key}"
+            )
+        return raw.decode("utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise ScanAuthorityReplacementAcquisitionError(
             f"metadata file is not valid UTF-8: {binding.key}"
         ) from exc
+
+
+def _copy_bound_file(
+    source: Path,
+    target: Path,
+    binding: ScanAuthorityReplacementFileBinding,
+) -> None:
+    try:
+        with _open_bound_file(source, binding) as source_stream, target.open("xb") as target_stream:
+            shutil.copyfileobj(source_stream, target_stream, length=_COPY_CHUNK_BYTES)
+            target_stream.flush()
+            os.fsync(target_stream.fileno())
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            f"bound metadata copy failed: {binding.key}"
+        ) from exc
+    _assert_bound_file(target, binding)
 
 
 def _parse_file_listing(
@@ -593,6 +700,110 @@ def _resolve_mapping(
     return resolved
 
 
+def _load_source_metadata_facts(
+    binding: ScanAuthorityReplacementSourceBinding,
+    *,
+    paths: Mapping[str, Path],
+) -> tuple[tuple[str, ...], Mapping[str, _MappingRow]]:
+    listing_text = _read_bound_text(
+        paths["OCR-D-GT-VD-SBB-filelisting.csv"],
+        binding.by_key("OCR-D-GT-VD-SBB-filelisting.csv"),
+    )
+    mapping_text = _read_bound_text(
+        paths["MappingDirectoryName-PPN.csv"],
+        binding.by_key("MappingDirectoryName-PPN.csv"),
+    )
+    listed_paths = _parse_file_listing(
+        listing_text,
+        expected_count=binding.expected_file_listing_count,
+    )
+    listed_groups = frozenset(PurePosixPath(path).parts[0] for path in listed_paths)
+    mapping_rows = _parse_directory_mapping(
+        mapping_text,
+        expected_count=binding.expected_work_group_count,
+    )
+    return listed_paths, _resolve_mapping(
+        mapping_rows,
+        listed_groups=listed_groups,
+        binding=binding,
+    )
+
+
+def _read_bound_archive_inventory(
+    archive_path: Path,
+    archive_binding: ScanAuthorityReplacementFileBinding,
+    *,
+    listed_paths: Sequence[str],
+    limits: ArchiveLimits,
+    extract_root: Path | None = None,
+) -> tuple[ArchiveInspection, tuple[dict[str, object], ...]]:
+    entries: list[dict[str, object]] = []
+    try:
+        with _open_bound_file(archive_path, archive_binding) as archive_stream:
+            with zipfile.ZipFile(archive_stream) as archive:
+                try:
+                    inspection = inspect_open_zip_safely(archive, limits=limits)
+                except Data01ValidationError as exc:
+                    raise ScanAuthorityReplacementAcquisitionError(
+                        f"archive safety inspection failed: {exc}"
+                    ) from exc
+                members = tuple(item for item in archive.infolist() if not item.is_dir())
+                archive_paths = tuple(item.filename.rstrip("/") for item in members)
+                if (
+                    inspection.file_count != len(listed_paths)
+                    or len(archive_paths) != len(set(archive_paths))
+                    or frozenset(archive_paths) != frozenset(listed_paths)
+                ):
+                    raise ScanAuthorityReplacementAcquisitionError(
+                        "archive members do not match the official file listing"
+                    )
+                for member in sorted(members, key=lambda value: value.filename):
+                    relative = member.filename.rstrip("/")
+                    target: Path | None = None
+                    if extract_root is not None:
+                        target = extract_root.joinpath(*PurePosixPath(relative).parts)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                    sha256 = hashlib.sha256()
+                    size = 0
+                    with archive.open(member, mode="r") as source:
+                        if target is None:
+                            while chunk := source.read(_COPY_CHUNK_BYTES):
+                                size += len(chunk)
+                                if size > member.file_size:
+                                    raise ScanAuthorityReplacementAcquisitionError(
+                                        f"archive member exceeded declared size: {relative}"
+                                    )
+                                sha256.update(chunk)
+                        else:
+                            with target.open("xb") as destination:
+                                while chunk := source.read(_COPY_CHUNK_BYTES):
+                                    size += len(chunk)
+                                    if size > member.file_size:
+                                        raise ScanAuthorityReplacementAcquisitionError(
+                                            f"archive member exceeded declared size: {relative}"
+                                        )
+                                    sha256.update(chunk)
+                                    destination.write(chunk)
+                    if size != member.file_size:
+                        raise ScanAuthorityReplacementAcquisitionError(
+                            f"archive member was truncated: {relative}"
+                        )
+                    entries.append(
+                        {
+                            "path": relative,
+                            "sha256": sha256.hexdigest(),
+                            "size_bytes": size,
+                        }
+                    )
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        raise ScanAuthorityReplacementAcquisitionError(
+            "verified archive cannot be inspected or extracted"
+        ) from exc
+    return inspection, tuple(entries)
+
+
 def _inspection_payload(inspection: ArchiveInspection) -> dict[str, object]:
     return {
         "archive_kind": inspection.archive_kind,
@@ -649,101 +860,19 @@ def _extract_and_build_manifests(
 ) -> ScanAuthorityReplacementAcquisitionResult:
     archive_binding = binding.by_key("OCR-D-GT-VD-SBB.zip")
     archive_path = paths[archive_binding.key]
-    _assert_bound_file(archive_path, archive_binding)
-    listing_text = _read_bound_text(
-        paths["OCR-D-GT-VD-SBB-filelisting.csv"],
-        binding.by_key("OCR-D-GT-VD-SBB-filelisting.csv"),
-    )
-    mapping_text = _read_bound_text(
-        paths["MappingDirectoryName-PPN.csv"],
-        binding.by_key("MappingDirectoryName-PPN.csv"),
-    )
-    listed_paths = _parse_file_listing(
-        listing_text,
-        expected_count=binding.expected_file_listing_count,
-    )
+    listed_paths, resolved_mapping = _load_source_metadata_facts(binding, paths=paths)
     listed_groups = frozenset(PurePosixPath(path).parts[0] for path in listed_paths)
-    mapping_rows = _parse_directory_mapping(
-        mapping_text,
-        expected_count=binding.expected_work_group_count,
-    )
-    resolved_mapping = _resolve_mapping(
-        mapping_rows,
-        listed_groups=listed_groups,
-        binding=binding,
-    )
 
     corpus_root = staging / _CORPUS_DIRECTORY
     corpus_root.mkdir()
-    corpus_entries: list[dict[str, object]] = []
-    inspection: ArchiveInspection
-    try:
-        with archive_path.open("rb") as archive_stream:
-            opened_stat = os.fstat(archive_stream.fileno())
-            path_stat = archive_path.stat()
-            if not os.path.samestat(opened_stat, path_stat):
-                raise ScanAuthorityReplacementAcquisitionError(
-                    "archive path identity drifted before extraction"
-                )
-            with zipfile.ZipFile(archive_stream) as archive:
-                try:
-                    inspection = inspect_open_zip_safely(archive, limits=binding.archive_limits)
-                except Data01ValidationError as exc:
-                    raise ScanAuthorityReplacementAcquisitionError(
-                        f"archive safety inspection failed: {exc}"
-                    ) from exc
-                members = tuple(item for item in archive.infolist() if not item.is_dir())
-                archive_paths = tuple(item.filename.rstrip("/") for item in members)
-                if (
-                    inspection.file_count != binding.expected_file_listing_count
-                    or len(archive_paths) != len(set(archive_paths))
-                    or frozenset(archive_paths) != frozenset(listed_paths)
-                ):
-                    raise ScanAuthorityReplacementAcquisitionError(
-                        "archive members do not match the official file listing"
-                    )
-                for member in sorted(members, key=lambda value: value.filename):
-                    relative = member.filename.rstrip("/")
-                    target = corpus_root.joinpath(*PurePosixPath(relative).parts)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    sha256 = hashlib.sha256()
-                    size = 0
-                    with archive.open(member, mode="r") as source, target.open("xb") as destination:
-                        while chunk := source.read(_COPY_CHUNK_BYTES):
-                            size += len(chunk)
-                            if size > member.file_size:
-                                raise ScanAuthorityReplacementAcquisitionError(
-                                    f"archive member exceeded declared size: {relative}"
-                                )
-                            sha256.update(chunk)
-                            destination.write(chunk)
-                    if size != member.file_size:
-                        raise ScanAuthorityReplacementAcquisitionError(
-                            f"archive member was truncated: {relative}"
-                        )
-                    corpus_entries.append(
-                        {
-                            "path": relative,
-                            "sha256": sha256.hexdigest(),
-                            "size_bytes": size,
-                        }
-                    )
-            closed_stat = os.fstat(archive_stream.fileno())
-            final_path_stat = archive_path.stat()
-    except ScanAuthorityReplacementAcquisitionError:
-        raise
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise ScanAuthorityReplacementAcquisitionError(
-            "verified archive cannot be extracted"
-        ) from exc
-    if (
-        not os.path.samestat(opened_stat, closed_stat)
-        or not os.path.samestat(closed_stat, final_path_stat)
-        or opened_stat.st_size != closed_stat.st_size
-        or opened_stat.st_mtime_ns != closed_stat.st_mtime_ns
-    ):
-        raise ScanAuthorityReplacementAcquisitionError("archive changed during extraction")
-    _assert_bound_file(archive_path, archive_binding)
+    inspection, corpus_entry_values = _read_bound_archive_inventory(
+        archive_path,
+        archive_binding,
+        listed_paths=listed_paths,
+        limits=binding.archive_limits,
+        extract_root=corpus_root,
+    )
+    corpus_entries = list(corpus_entry_values)
 
     page_items: dict[tuple[str, str], dict[str, str]] = {}
     for entry in corpus_entries:
@@ -806,8 +935,7 @@ def _extract_and_build_manifests(
         if item.key.endswith(".zip"):
             continue
         target = source_metadata / item.key
-        shutil.copyfile(paths[item.key], target)
-        _assert_bound_file(target, item)
+        _copy_bound_file(paths[item.key], target, item)
 
     evidence = staging / _EVIDENCE_DIRECTORY
     evidence.mkdir()
@@ -879,14 +1007,63 @@ def _extract_and_build_manifests(
     )
 
 
-def _load_json(path: Path, *, label: str) -> Mapping[str, object]:
+def _read_regular_file_bytes(
+    path: Path,
+    *,
+    label: str,
+    max_bytes: int,
+) -> tuple[bytes, str]:
     if _is_link_like(path) or not path.is_file():
         raise ScanAuthorityReplacementAcquisitionError(f"{label} must be a regular file")
     try:
-        value = json.loads(path.read_bytes())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        with path.open("rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size > max_bytes:
+                raise ScanAuthorityReplacementAcquisitionError(
+                    f"{label} exceeds its bounded regular-file contract"
+                )
+            raw = stream.read(max_bytes + 1)
+            closed = os.fstat(stream.fileno())
+            path_stat = path.stat()
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except OSError as exc:
+        raise ScanAuthorityReplacementAcquisitionError(f"{label} cannot be read") from exc
+    if (
+        len(raw) > max_bytes
+        or len(raw) != opened.st_size
+        or not os.path.samestat(opened, closed)
+        or not os.path.samestat(closed, path_stat)
+        or opened.st_size != closed.st_size
+        or opened.st_mtime_ns != closed.st_mtime_ns
+    ):
+        raise ScanAuthorityReplacementAcquisitionError(f"{label} changed while reading")
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def _load_json(
+    path: Path,
+    *,
+    label: str,
+    expected_sha256: str | None = None,
+) -> Mapping[str, object]:
+    raw, observed_sha256 = _read_regular_file_bytes(
+        path,
+        label=label,
+        max_bytes=_MAX_JSON_BYTES,
+    )
+    if expected_sha256 is not None and observed_sha256 != expected_sha256:
+        raise ScanAuthorityReplacementAcquisitionError(f"{label} hash drifted")
+    try:
+        value = json.loads(raw, object_pairs_hook=_reject_duplicate_object_pairs)
+    except ScanAuthorityReplacementAcquisitionError:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ScanAuthorityReplacementAcquisitionError(f"{label} is not valid JSON") from exc
-    return _mapping(value, label=label)
+    payload = _mapping(value, label=label)
+    if raw != _canonical_json_bytes(payload):
+        raise ScanAuthorityReplacementAcquisitionError(f"{label} is not canonical JSON")
+    return payload
 
 
 def _assert_exact_keys(
@@ -1047,6 +1224,7 @@ def _validate_work_group_manifest(
     *,
     binding: ScanAuthorityReplacementSourceBinding,
     expected_group_pages: Mapping[str, tuple[str, ...]],
+    expected_mapping: Mapping[str, _MappingRow],
 ) -> int:
     _assert_exact_keys(
         value,
@@ -1112,25 +1290,34 @@ def _validate_work_group_manifest(
             _string(page, label=f"work groups[{index}].page_ids")
             for page in _sequence(group.get("page_ids"), label=f"work groups[{index}].page_ids")
         )
+        expected_row = expected_mapping.get(corpus_directory)
         if (
             _exact_int(group.get("page_count"), label=f"work groups[{index}].page_count")
             != len(pages)
             or pages != tuple(sorted(set(pages)))
-            or not ppn.startswith("PPN")
             or ppn in ppns
-            or urllib.parse.urlsplit(source_url).hostname != "digital.staatsbibliothek-berlin.de"
+            or expected_row is None
         ):
             raise ScanAuthorityReplacementAcquisitionError("work-group facts drifted")
         expected_alias = corpus_directory == binding.expected_alias_corpus
-        expected_source = binding.expected_alias_source if expected_alias else corpus_directory
-        if alias_applied is not expected_alias or source_directory != expected_source:
+        assert expected_row is not None
+        if (
+            alias_applied is not expected_alias
+            or source_directory != expected_row.source_directory
+            or ppn != expected_row.ppn
+            or source_url != expected_row.source_url
+        ):
             raise ScanAuthorityReplacementAcquisitionError("work-group alias binding drifted")
         alias_count += int(alias_applied)
         ppns.add(ppn)
         if corpus_directory in observed:
             raise ScanAuthorityReplacementAcquisitionError("work group is duplicated")
         observed[corpus_directory] = pages
-    if alias_count != 1 or observed != dict(expected_group_pages):
+    if (
+        alias_count != 1
+        or observed != dict(expected_group_pages)
+        or frozenset(observed) != frozenset(expected_mapping)
+    ):
         raise ScanAuthorityReplacementAcquisitionError("work-group page closure drifted")
     return count
 
@@ -1142,6 +1329,20 @@ def _verify_scan_authority_replacement_acquisition(
 ) -> ScanAuthorityReplacementAcquisitionResult:
     source_binding = binding
     _validate_binding(source_binding)
+    root = _validate_runtime_root(Path(P6_Q01_SCAN_REPLACEMENT_RUNTIME_ROOT))
+    expected_destination = root.joinpath(*_QUARANTINE_RELATIVE_ROOT.parts, "acquired")
+    lexical_destination = Path(os.path.abspath(destination))
+    if lexical_destination != expected_destination:
+        raise ScanAuthorityReplacementAcquisitionError(
+            "acquisition destination is not the bound external runtime path"
+        )
+    _ensure_no_link_ancestors(lexical_destination, label="acquisition destination")
+    _ensure_no_link_components(
+        lexical_destination,
+        root=root,
+        label="acquisition destination",
+    )
+    destination = lexical_destination
     if _is_link_like(destination) or not destination.is_dir():
         raise ScanAuthorityReplacementAcquisitionError(
             "acquisition destination must be a directory"
@@ -1195,25 +1396,56 @@ def _verify_scan_authority_replacement_acquisition(
         _EXPECTED_EVIDENCE_FILES
     ):
         raise ScanAuthorityReplacementAcquisitionError("evidence output closure drifted")
+    evidence_payloads: dict[str, Mapping[str, object]] = {}
     for name in _EXPECTED_EVIDENCE_FILES:
         expected = _string(evidence_hashes.get(name), label=f"evidence_sha256.{name}")
-        if (
-            _SHA256_RE.fullmatch(expected) is None
-            or _manifest_hash(evidence_root / name) != expected
-        ):
+        if _SHA256_RE.fullmatch(expected) is None:
             raise ScanAuthorityReplacementAcquisitionError(f"evidence manifest drifted: {name}")
+        evidence_payloads[name] = _load_json(
+            evidence_root / name,
+            label=name,
+            expected_sha256=expected,
+        )
 
-    source_receipt = _load_json(evidence_root / "source_receipt.json", label="source receipt")
+    source_receipt = evidence_payloads["source_receipt.json"]
     if source_receipt != _expected_source_receipt_payload(source_binding):
         raise ScanAuthorityReplacementAcquisitionError("source receipt binding drifted")
-    archive_inspection = _load_json(
-        evidence_root / "archive_inspection.json", label="archive inspection"
+    metadata_root = destination / _SOURCE_METADATA_DIRECTORY
+    metadata_paths = _scan_regular_files(metadata_root, label="source metadata directory")
+    expected_metadata_paths = {
+        item.key for item in source_binding.files if not item.key.endswith(".zip")
+    }
+    if metadata_paths != expected_metadata_paths:
+        raise ScanAuthorityReplacementAcquisitionError("source metadata closure drifted")
+    source_metadata_files = {
+        item.key: metadata_root / item.key
+        for item in source_binding.files
+        if not item.key.endswith(".zip")
+    }
+    for source_file in source_binding.files:
+        if source_file.key.endswith(".zip"):
+            continue
+        _assert_bound_file(source_metadata_files[source_file.key], source_file)
+    listed_paths, resolved_mapping = _load_source_metadata_facts(
+        source_binding,
+        paths=source_metadata_files,
     )
-    _validate_archive_inspection(archive_inspection, binding=source_binding)
+    archive_path = destination.parent / f"{archive_binding.key}.verified"
+    derived_inspection, archive_entries = _read_bound_archive_inventory(
+        archive_path,
+        archive_binding,
+        listed_paths=listed_paths,
+        limits=source_binding.archive_limits,
+    )
 
-    corpus_manifest = _load_json(
-        evidence_root / "corpus_file_manifest.json", label="corpus file manifest"
-    )
+    archive_inspection = evidence_payloads["archive_inspection.json"]
+    _validate_archive_inspection(archive_inspection, binding=source_binding)
+    if archive_inspection != _inspection_payload(derived_inspection):
+        raise ScanAuthorityReplacementAcquisitionError(
+            "archive inspection differs from the verified archive"
+        )
+
+    corpus_manifest = evidence_payloads["corpus_file_manifest.json"]
     _assert_exact_keys(
         corpus_manifest,
         frozenset({"dataset_id", "file_count", "files", "schema_version"}),
@@ -1224,11 +1456,14 @@ def _verify_scan_authority_replacement_acquisition(
         corpus_manifest.get("schema_version") != P6_Q01_SCAN_REPLACEMENT_CORPUS_FILE_MANIFEST_SCHEMA
         or corpus_manifest.get("dataset_id") != source_binding.dataset_id
         or _exact_int(corpus_manifest.get("file_count"), label="corpus file_count") != len(files)
+        or files != list(archive_entries)
     ):
-        raise ScanAuthorityReplacementAcquisitionError("corpus file manifest binding drifted")
+        raise ScanAuthorityReplacementAcquisitionError(
+            "corpus file manifest differs from the verified archive"
+        )
     expected_paths: set[str] = set()
-    for index, item in enumerate(files):
-        entry = _mapping(item, label=f"corpus files[{index}]")
+    for index, raw_entry in enumerate(files):
+        entry = _mapping(raw_entry, label=f"corpus files[{index}]")
         _assert_exact_keys(
             entry,
             frozenset({"path", "sha256", "size_bytes"}),
@@ -1257,8 +1492,8 @@ def _verify_scan_authority_replacement_acquisition(
     if len(files) != source_binding.expected_file_listing_count:
         raise ScanAuthorityReplacementAcquisitionError("corpus file count drifted")
 
-    pair_manifest = _load_json(evidence_root / "page_pair_manifest.json", label="page pairs")
-    work_manifest = _load_json(evidence_root / "work_group_manifest.json", label="work groups")
+    pair_manifest = evidence_payloads["page_pair_manifest.json"]
+    work_manifest = evidence_payloads["work_group_manifest.json"]
     pair_identities, group_pages = _validate_pair_manifest(
         pair_manifest,
         binding=source_binding,
@@ -1269,6 +1504,7 @@ def _verify_scan_authority_replacement_acquisition(
         work_manifest,
         binding=source_binding,
         expected_group_pages=group_pages,
+        expected_mapping=resolved_mapping,
     )
     if (
         pair_count != source_binding.expected_page_pair_count
@@ -1291,21 +1527,6 @@ def _verify_scan_authority_replacement_acquisition(
         _SOURCE_METADATA_DIRECTORY,
     }:
         raise ScanAuthorityReplacementAcquisitionError("acquisition top-level closure drifted")
-    metadata_paths = _scan_regular_files(
-        destination / _SOURCE_METADATA_DIRECTORY,
-        label="source metadata directory",
-    )
-    expected_metadata_paths = {
-        item.key for item in source_binding.files if not item.key.endswith(".zip")
-    }
-    if metadata_paths != expected_metadata_paths:
-        raise ScanAuthorityReplacementAcquisitionError("source metadata closure drifted")
-    for item in source_binding.files:
-        if item.key.endswith(".zip"):
-            continue
-        _assert_bound_file(destination / _SOURCE_METADATA_DIRECTORY / item.key, item)
-    archive_path = destination.parent / f"{archive_binding.key}.verified"
-    _assert_bound_file(archive_path, archive_binding)
     return ScanAuthorityReplacementAcquisitionResult(
         destination=destination,
         verified_archive_path=archive_path,

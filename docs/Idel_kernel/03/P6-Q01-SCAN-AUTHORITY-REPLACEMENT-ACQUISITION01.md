@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01
+goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01-HF01
 phase: Kernel-P-Phase6
-name: Scan Authority Replacement Acquisition
-mode: Implementation_Gate
+name: Scan Authority Replacement Acquisition Source-Binding Hotfix
+mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: ce49cb6223e92dac23c50670411b5ed90d6276a3
+baseline_sha: 96583efc1f061205dd15955082957cb5e4f0aa51
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-SCAN01-HF02
+parent_gate: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ACQUISITION01
 ---
 
 # Scope
@@ -70,6 +70,38 @@ The acquisition helper:
 - rejects coordinated evidence rewrites even when a caller recomputes a mutable evidence hash;
 - exposes no caller-supplied source binding through the public materialize or verify APIs.
 
+# HF01 Source-Binding Hardening
+
+Independent source review blocked the initial implementation after reproducing four verification
+gaps. A coordinated corpus-byte, corpus-manifest, and acquisition-evidence rewrite was accepted;
+work-group PPN and source URL facts could be rewritten without matching the fixed mapping CSV; a
+complete acquisition tree could be relocated outside the authorized runtime root; and duplicate
+JSON keys were accepted after a local evidence-hash rewrite.
+
+HF01 closes those gaps without changing the selected release or real corpus bytes:
+
+- each source file is hashed from an open regular-file descriptor and remains open through its
+  dependent operation;
+- ZIP size/MD5/SHA256 validation, safe inspection, member hashing, and initial extraction share the
+  same descriptor, with path identity rechecked before it closes;
+- every verification reopens the selector-pinned ZIP, recomputes all 696 member sizes and hashes,
+  and requires the corpus manifest and promoted bytes to match those source-derived facts exactly;
+- archive-inspection evidence is recomputed from the fixed ZIP rather than trusted from a locally
+  resealed manifest;
+- the fixed listing and directory-mapping metadata are reparsed during verification, and every
+  work-group directory, PPN, source URL, page set, and reviewed alias must match them exactly;
+- the public verifier requires the exact authorized runtime path and rejects lexical ancestor
+  symlinks and Windows junctions before resolving paths;
+- JSON evidence is size-bounded, read once from a stable file descriptor, duplicate-key rejecting,
+  canonical-byte enforcing, and compared to its expected hash from those same bytes;
+- regressions cover coordinated corpus resealing, archive-inspection resealing, work-mapping
+  resealing, duplicate-key and oversized JSON, relocated trees, and archive-path replacement while
+  the source descriptor is open.
+
+The external acquisition was independently reverified with the HF01 source-derived verifier. The
+existing 696 files, 348 pairs, 67 work groups, archive identity, evidence hashes, and acquisition
+manifest hash remain unchanged.
+
 # Real Acquisition Evidence
 
 The exact Zenodo release was downloaded and materialized on 2026-08-03. Independent verification
@@ -131,8 +163,8 @@ a developer-specific drive.
 | unregistered output detector clean | PASS |
 | repeated public verification deterministic | PASS |
 | real external runtime acquisition verified | PASS |
-| hermetic focused tests | PASS, 15 passed and 2 skipped |
-| explicit local-real test | PASS, 1 passed and 16 deselected |
+| hermetic focused tests | PASS, 22 passed and 2 skipped |
+| explicit local-real test | PASS, 1 passed and 23 deselected |
 | Ruff check and format | PASS |
 | Pyright focused | PASS |
 | mypy focused | PASS |
