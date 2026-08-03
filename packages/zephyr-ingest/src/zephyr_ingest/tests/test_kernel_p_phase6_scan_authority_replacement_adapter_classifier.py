@@ -106,6 +106,27 @@ def _content_page_xml(
     ).encode()
 
 
+def _utf16_entity_page_xml(*, page_id: str) -> bytes:
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<!DOCTYPE PcGts [<!ENTITY injected "expanded">]>
+<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
+  <Page
+    imageFilename="OCR-D-IMG/OCR-D-IMG_{page_id}.tif"
+    imageWidth="100"
+    imageHeight="200"
+    type="content"
+  >
+    <ReadingOrder><OrderedGroup id="order">
+      <RegionRefIndexed regionRef="r1" index="0"/>
+    </OrderedGroup></ReadingOrder>
+    <TextRegion id="r1" type="paragraph">
+      <TextEquiv><Unicode>&injected;</Unicode></TextEquiv>
+    </TextRegion>
+  </Page>
+</PcGts>
+""".encode("utf-16")
+
+
 def _blank_page_xml(*, page_id: str) -> bytes:
     return (
         f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -509,6 +530,43 @@ def test_source_bytes_tamper_after_acquisition_verification_fails_closed(
         run_scan_authority_replacement_adapter_classifier_v1(acquisition_root=root)
 
 
+@pytest.mark.parametrize("linked_component", ["evidence", "corpus"])
+def test_source_ancestor_link_after_verification_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    linked_component: str,
+) -> None:
+    root = tmp_path / "acquired"
+    policy, verification = _synthetic_acquisition(root)
+    _install_synthetic_authority(monkeypatch, policy=policy, verification=verification)
+    verification_complete = False
+
+    def verify(_root: Path) -> ScanAuthorityReplacementAcquisitionResult:
+        nonlocal verification_complete
+        verification_complete = True
+        return verification
+
+    def is_link_like(path: Path) -> bool:
+        return (
+            (verification_complete and path == root / linked_component)
+            or path.is_symlink()
+            or path.is_junction()
+        )
+
+    monkeypatch.setattr(
+        adapter_classifier,
+        "verify_scan_authority_replacement_acquisition_v1",
+        verify,
+    )
+    monkeypatch.setattr(adapter_classifier, "_is_link_like", is_link_like)
+
+    with pytest.raises(
+        ScanAuthorityReplacementAdapterClassifierValidationError,
+        match="traverses a linked source directory",
+    ):
+        run_scan_authority_replacement_adapter_classifier_v1(acquisition_root=root)
+
+
 @pytest.mark.parametrize(
     ("xml_bytes", "message"),
     [
@@ -523,6 +581,10 @@ def test_source_bytes_tamper_after_acquisition_verification_fails_closed(
         (
             _content_page_xml(page_id="00000001", forbidden_doctype=True),
             "forbidden DTD/entity",
+        ),
+        (
+            _utf16_entity_page_xml(page_id="00000001"),
+            "must be strict UTF-8",
         ),
     ],
 )

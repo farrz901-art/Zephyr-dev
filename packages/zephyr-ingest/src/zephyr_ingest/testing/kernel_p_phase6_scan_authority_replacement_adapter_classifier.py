@@ -52,7 +52,7 @@ _MAX_IMAGE_BYTES: Final[int] = 8 * 1024 * 1024
 _MAX_XML_BYTES: Final[int] = 3 * 1024 * 1024
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _PAGE_ID_RE: Final[re.Pattern[str]] = re.compile(r"[0-9]{8}")
-_FORBIDDEN_XML_MARKERS: Final[tuple[bytes, ...]] = (b"<!DOCTYPE", b"<!ENTITY")
+_FORBIDDEN_XML_MARKERS: Final[tuple[str, ...]] = ("<!DOCTYPE", "<!ENTITY")
 _SOURCE_PAGE_TYPES: Final[frozenset[str]] = frozenset(
     {"blank", "content", "other", "table-of-contents", "title", "unspecified"}
 )
@@ -132,6 +132,12 @@ class _FileSnapshot:
     data: bytes
     size: int
     sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class _DirectorySnapshot:
+    path: Path
+    stat_result: os.stat_result
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +222,73 @@ def _read_file_snapshot(path: Path, *, maximum: int, label: str) -> _FileSnapsho
             f"{label} changed while reading"
         )
     return _FileSnapshot(data=data, size=len(data), sha256=_sha256_bytes(data))
+
+
+def _snapshot_source_directory_chain(
+    source: Path,
+    path: Path,
+    *,
+    label: str,
+) -> tuple[_DirectorySnapshot, ...]:
+    lexical_source = Path(os.path.abspath(source))
+    lexical_path = Path(os.path.abspath(path))
+    try:
+        relative = lexical_path.relative_to(lexical_source)
+    except ValueError as exc:
+        raise ScanAuthorityReplacementAdapterClassifierValidationError(
+            f"{label} escapes the acquisition root"
+        ) from exc
+    if not relative.parts:
+        raise ScanAuthorityReplacementAdapterClassifierValidationError(
+            f"{label} must identify a source file"
+        )
+
+    directories = (lexical_source,) + tuple(
+        lexical_source.joinpath(*relative.parts[:index]) for index in range(1, len(relative.parts))
+    )
+    snapshots: list[_DirectorySnapshot] = []
+    for directory in directories:
+        try:
+            if _is_link_like(directory):
+                raise ScanAuthorityReplacementAdapterClassifierValidationError(
+                    f"{label} traverses a linked source directory"
+                )
+            observed = directory.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(observed.st_mode) or _is_link_like(directory):
+                raise ScanAuthorityReplacementAdapterClassifierValidationError(
+                    f"{label} traverses an invalid source directory"
+                )
+        except ScanAuthorityReplacementAdapterClassifierValidationError:
+            raise
+        except OSError as exc:
+            raise ScanAuthorityReplacementAdapterClassifierValidationError(
+                f"{label} source directory is unavailable"
+            ) from exc
+        snapshots.append(_DirectorySnapshot(path=directory, stat_result=observed))
+    return tuple(snapshots)
+
+
+def _read_source_file_snapshot(
+    source: Path,
+    path: Path,
+    *,
+    maximum: int,
+    label: str,
+) -> _FileSnapshot:
+    before = _snapshot_source_directory_chain(source, path, label=label)
+    snapshot = _read_file_snapshot(path, maximum=maximum, label=label)
+    after = _snapshot_source_directory_chain(source, path, label=label)
+    if len(before) != len(after) or any(
+        left.path != right.path
+        or not os.path.samestat(left.stat_result, right.stat_result)
+        or left.stat_result.st_mode != right.stat_result.st_mode
+        or left.stat_result.st_mtime_ns != right.stat_result.st_mtime_ns
+        for left, right in zip(before, after, strict=True)
+    ):
+        raise ScanAuthorityReplacementAdapterClassifierValidationError(
+            f"{label} source directory changed while reading"
+        )
+    return snapshot
 
 
 def _decode_json(snapshot: _FileSnapshot, *, label: str) -> dict[str, object]:
@@ -547,13 +620,19 @@ def _reading_order_region_refs(value: Mapping[str, object]) -> list[str]:
 
 
 def _page_xml_truth(snapshot: _FileSnapshot, *, expected_image_ref: str) -> _PageTruth:
-    upper = snapshot.data.upper()
+    try:
+        xml_text = snapshot.data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise ScanAuthorityReplacementAdapterClassifierValidationError(
+            "PAGE XML must be strict UTF-8"
+        ) from exc
+    upper = xml_text.upper()
     if any(marker in upper for marker in _FORBIDDEN_XML_MARKERS):
         raise ScanAuthorityReplacementAdapterClassifierValidationError(
             "PAGE XML contains forbidden DTD/entity"
         )
     try:
-        root = ET.fromstring(snapshot.data)
+        root = ET.fromstring(xml_text)
     except ET.ParseError as exc:
         raise ScanAuthorityReplacementAdapterClassifierValidationError(
             "PAGE XML is malformed"
@@ -848,7 +927,8 @@ def _load_source_controls(
     observed: dict[str, str] = {}
     snapshots: dict[str, _FileSnapshot] = {}
     for control, relative in _SOURCE_CONTROL_LOCATIONS.items():
-        snapshot = _read_file_snapshot(
+        snapshot = _read_source_file_snapshot(
+            source,
             source.joinpath(*relative.parts),
             maximum=_MAX_CONTROL_BYTES,
             label=f"source control {control}",
@@ -1104,12 +1184,14 @@ def _case_payload(
         raise ScanAuthorityReplacementAdapterClassifierValidationError(
             "page-pair file exceeds adapter safety limit"
         )
-    image = _read_file_snapshot(
+    image = _read_source_file_snapshot(
+        source,
         source.joinpath("corpus", *PurePosixPath(image_path).parts),
         maximum=_MAX_IMAGE_BYTES,
         label="page image",
     )
-    page_xml = _read_file_snapshot(
+    page_xml = _read_source_file_snapshot(
+        source,
         source.joinpath("corpus", *PurePosixPath(xml_path).parts),
         maximum=_MAX_XML_BYTES,
         label="PAGE XML",

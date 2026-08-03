@@ -7,6 +7,10 @@ status: implemented_pending_review
 baseline_sha: 2e6a5c5ba318643112cc2432d1757a766d4ce4a3
 accepted_sha: pending_review
 record_only: false
+latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ADAPTER-CLASSIFIER01-HF01
+hotfix_status: implemented_pending_review
+hotfix_baseline_sha: 32599eeafbf2446ee4ea85197f4061b1a320139f
+hotfix_implementation_sha: pending_review
 ---
 
 # Scope
@@ -120,6 +124,24 @@ control-manifest drift, role injection rejection, and persisted-manifest tamper 
 
 The authorized local-real test revalidates the fixed acquisition, all 348 pairs, all 67 groups, the
 exact case-set seal, and the complete aggregate PAGE truth summary.
+
+# HF01 Source Boundary Hardening
+
+Independent source review found two fail-closed gaps. Raw-byte marker inspection could miss a
+DTD/entity declaration encoded as UTF-16 before `ElementTree` expanded it, and source files were
+reread after acquisition verification without checking every lexical ancestor for a symlink or
+Windows junction.
+
+HF01 restricts PAGE XML input to strict UTF-8, performs the DTD/entity marker check on decoded
+text, and parses only that checked text. It also snapshots every source-relative directory from the
+acquisition root to each control, image, and PAGE-XML parent before and after the descriptor-bound
+file read. Linked components, invalid directories, or directory identity/mtime replacement now
+fail closed. Focused regressions cover UTF-16 entity input and verifier-after link substitution for
+both `evidence` and `corpus` ancestors.
+
+The policy file, fixed 348-case seal, source controls, role deferral, persisted hash-only evidence,
+and all nonclaims are unchanged. HF01 remains implementation-pending-review until a separate source
+review accepts these boundary repairs.
 
 # Acceptance Matrix
 
