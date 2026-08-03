@@ -1,0 +1,72 @@
+{
+  "adapter": {
+    "ground_truth_content_persisted": false,
+    "ground_truth_model": "page_xml_region_truth_reading_order_structure_v1",
+    "input_bytes_persisted": false,
+    "public_artifact_allowed": false,
+    "source_case_ref_policy": "hashed_work_group_page_ref_v1",
+    "unreferenced_region_policy": "included_in_structured_truth_not_linearized"
+  },
+  "adapter_id": "p6-q01-scan-authority-replacement-pagexml-v1",
+  "classifier": {
+    "degraded": {
+      "classification_status": "blocked_missing_independent_condition_evidence",
+      "positive_evidence_required": [
+        "independent_quality_annotation",
+        "frozen_image_measurement_profile"
+      ]
+    },
+    "forbidden_inputs": [
+      "provider_output",
+      "provider_error",
+      "provider_language_detection",
+      "model_prediction",
+      "candidate_score"
+    ],
+    "scan": {
+      "classification_status": "positive_for_all_verified_pairs",
+      "evidence_kind": "source_acquisition_metadata",
+      "required_archive_kind": "full_page_images",
+      "required_file_extension": ".tif"
+    }
+  },
+  "classifier_policy_id": "scan-authority-replacement-source-provenance-v1",
+  "dataset_id": "ocr-d-gt-vd-sbb",
+  "expected_case_set_sha256": "4d9b42783bf0ccd2efdcb106c045e7a95514e64c7e68eca74a24ead4087cff99",
+  "expected_page_count": 348,
+  "expected_work_group_count": 67,
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ADAPTER-CLASSIFIER01",
+  "nonclaims": [
+    "degraded_slice_authority_not_claimed",
+    "clean_slice_authority_not_claimed",
+    "language_slice_authority_not_claimed",
+    "evaluation_role_membership_not_claimed",
+    "sealed_holdout_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_executed_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "threshold_calibration_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "release_version": "1",
+  "role_isolation": {
+    "assignment_status": "deferred_to_role_authority_gate",
+    "page_level_random_split_allowed": false,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "trusted_document_group_field": "work_group_ref"
+  },
+  "schema_version": "kernel_p_phase6_scan_authority_replacement_adapter_classifier_policy_v1",
+  "source_controls": {
+    "acquisition_manifest_sha256": "bdc07493ef3c4caebbfd5017a944d3111841343770fa822378462c193fd80324",
+    "archive_inspection_sha256": "7a6bf2598c48e62c0e541307dc9117829db7fd885874e970f4daca86933ee82a",
+    "corpus_file_manifest_sha256": "138367cdc5254fb7c810172a7a1cff4130e773c4967ddc22bbaabdb105da96e8",
+    "page_pair_manifest_sha256": "70164052efbcbb0807c2234014566fc8113e0a7831d5753ef9e0bbe62e2c68c6",
+    "source_receipt_sha256": "6edc3bf6903bd3d4fb9ca50efc7ef6dd5b92cd5c276afa68a19fd29f1e18bef5",
+    "work_group_manifest_sha256": "073d183f2955819969ce89e562b5d578982b4571e389eca20cf6e28d65711ef7"
+  }
+}
