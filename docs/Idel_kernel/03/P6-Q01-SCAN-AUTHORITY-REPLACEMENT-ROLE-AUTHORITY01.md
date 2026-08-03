@@ -7,9 +7,9 @@ status: implemented_pending_review
 baseline_sha: 3976c137d5df9d8b4a4ec0958f03f2c20330c79f
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF01
+latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF02
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 9b0a6ec4a4e705738d4648f5edaa34a80293de8b
+hotfix_baseline_sha: a8b42e3e71ba1672986d57c0577f92d0f6d8c8b2
 hotfix_implementation_sha: pending_review
 ---
 
@@ -110,6 +110,20 @@ junctions can no longer be hidden by canonicalization. Focused tests prove faile
 leaves no target or temporary artifact and prove linked source roots and linked output parents fail
 closed.
 
+## HF02 Transient Cleanup And Rollback Hardening
+
+HF02 closes the independent-review finding that a transient Windows access denial during
+post-promotion temporary-link removal could make the writer raise while leaving cleanup residue.
+Temporary cleanup and promoted-output rollback now use bounded `PermissionError` retry delays.
+Rollback is allowed only while the temporary and output names still identify the same regular
+artifact, preventing cleanup from deleting a path whose identity changed concurrently.
+
+Focused fault-injection tests prove transient cleanup succeeds without a `.tmp` residue,
+reconstruction failure still leaves neither target nor temporary evidence, and an exhausted first
+cleanup cycle plus a transient rollback denial is ultimately rolled back without residue. Persistent
+cleanup or rollback denial remains a truthful validation error and does not become a success claim;
+a concurrently replaced output identity is rejected without deleting the replacement.
+
 # Real Evidence
 
 The authorized local-real OCR-D root was read without writing corpus data into the repository. The
@@ -129,11 +143,12 @@ holdout_group_set_sha256: d02926e07a9bbba2378cb04ceef54b769e9b08a48538bba0132ea2
 
 # Validation
 
-Hermetic focused tests pass `12` tests and cover the checked-in policy hash, closed public API,
+Hermetic focused tests pass `16` tests and cover the checked-in policy hash, closed public API,
 independently derived assignment seals, input-order determinism, group atomicity, holdout
 non-persistence, resealed role/holdout/authority/provider attacks, atomic writer reconstruction,
-pre-promotion verification cleanup, lexical source/output link rejection, overwrite refusal, source
-contamination refusal, and duplicate-key rejection.
+pre-promotion verification cleanup, transient cleanup/rollback retry, rollback identity binding,
+lexical source/output link rejection, overwrite refusal, source contamination refusal, and
+duplicate-key rejection.
 
 The explicit `auth_local_real` tier passes `1` test against the accepted 348-case external corpus.
 Focused Ruff, Ruff format, Pyright strict, and mypy checks pass. Broader regression and repository

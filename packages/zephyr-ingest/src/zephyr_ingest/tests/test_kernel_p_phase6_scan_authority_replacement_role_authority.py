@@ -35,6 +35,8 @@ from zephyr_ingest.testing.kernel_p_phase6_scan_authority_replacement_role_autho
 
 _DATASET_ID = "ocr-d-gt-vd-sbb"
 _ROLES = ("calibration", "candidate", "holdout")
+_EXPECTED_FIRST_UNLINK_RETRY_DELAY_SECONDS = 0.01
+_EXPECTED_UNLINK_ATTEMPTS_PER_CYCLE = 7
 _NONCLAIMS = (
     "scan_slice_authority_reconciliation_not_claimed",
     "mandatory_slice_coverage_complete_not_claimed",
@@ -73,6 +75,10 @@ def _assignment_rank(group_ref: str) -> str:
             "work_group_ref": group_ref,
         }
     )
+
+
+def _no_sleep(_: float) -> None:
+    return
 
 
 def _synthetic_authority() -> tuple[
@@ -420,6 +426,164 @@ def test_writer_verifies_temporary_manifest_before_promotion(
 
     assert not output.exists()
     assert list(output.parent.glob(".*.tmp")) == []
+
+
+def test_writer_retries_transient_temporary_cleanup_after_promotion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+    real_unlink = Path.unlink
+    denied = False
+    sleeps: list[float] = []
+
+    def deny_temporary_once(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal denied
+        if self.suffix == ".tmp" and not denied:
+            denied = True
+            raise PermissionError("controlled transient temporary access denial")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", deny_temporary_once)
+    monkeypatch.setattr(role_authority.time, "sleep", sleeps.append)
+
+    written = write_scan_authority_replacement_role_authority_manifest_v1(
+        acquisition_root=root,
+        output_path=output,
+    )
+
+    assert output.exists()
+    assert list(output.parent.glob(".*.tmp")) == []
+    assert sleeps == [_EXPECTED_FIRST_UNLINK_RETRY_DELAY_SECONDS]
+    assert written["manifest_sha256"]
+
+
+def test_writer_retries_transient_cleanup_after_reconstruction_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+    real_unlink = Path.unlink
+    denied = False
+
+    def reject_reconstruction(*, acquisition_root: Path, manifest_path: Path) -> dict[str, object]:
+        del acquisition_root, manifest_path
+        raise ScanAuthorityReplacementRoleAuthorityValidationError(
+            "controlled source reconstruction failure"
+        )
+
+    def deny_temporary_once(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal denied
+        if self.suffix == ".tmp" and not denied:
+            denied = True
+            raise PermissionError("controlled transient temporary access denial")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(
+        role_authority,
+        "verify_scan_authority_replacement_role_authority_manifest_v1",
+        reject_reconstruction,
+    )
+    monkeypatch.setattr(Path, "unlink", deny_temporary_once)
+    monkeypatch.setattr(role_authority.time, "sleep", _no_sleep)
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="controlled source reconstruction failure",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=root,
+            output_path=output,
+        )
+
+    assert not output.exists()
+    assert list(output.parent.glob(".*.tmp")) == []
+
+
+def test_writer_retries_rollback_and_removes_temporary_residue(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+    real_unlink = Path.unlink
+    temporary_denials = _EXPECTED_UNLINK_ATTEMPTS_PER_CYCLE
+    output_denied = False
+
+    def deny_cleanup_then_rollback_once(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal output_denied, temporary_denials
+        if self.suffix == ".tmp" and temporary_denials > 0:
+            temporary_denials -= 1
+            raise PermissionError("controlled temporary finalization denial")
+        if self == output and not output_denied:
+            output_denied = True
+            raise PermissionError("controlled output rollback denial")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", deny_cleanup_then_rollback_once)
+    monkeypatch.setattr(role_authority.time, "sleep", _no_sleep)
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="could not be finalized and was rolled back",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=root,
+            output_path=output,
+        )
+
+    assert not output.exists()
+    assert list(output.parent.glob(".*.tmp")) == []
+
+
+def test_writer_refuses_to_rollback_replaced_output_identity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+    real_unlink = Path.unlink
+    temporary_denials = _EXPECTED_UNLINK_ATTEMPTS_PER_CYCLE
+    replacement = b"replacement must not be deleted\n"
+
+    def replace_output_before_rollback(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal temporary_denials
+        if self.suffix == ".tmp" and temporary_denials > 0:
+            temporary_denials -= 1
+            if temporary_denials == 0:
+                real_unlink(output)
+                output.write_bytes(replacement)
+            raise PermissionError("controlled temporary finalization denial")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", replace_output_before_rollback)
+    monkeypatch.setattr(role_authority.time, "sleep", _no_sleep)
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="cleanup and rollback failed; output may remain",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=root,
+            output_path=output,
+        )
+
+    assert output.read_bytes() == replacement
+    assert len(list(output.parent.glob(".*.tmp"))) == 1
 
 
 def test_writer_rejects_linked_source_root_before_derivation(tmp_path: Path) -> None:
