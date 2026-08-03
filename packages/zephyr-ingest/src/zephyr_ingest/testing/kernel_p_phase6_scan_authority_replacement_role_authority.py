@@ -149,6 +149,17 @@ def _is_link_like(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
+def _path_has_link_component(path: Path) -> bool:
+    current = path
+    while True:
+        if _is_link_like(current):
+            return True
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
@@ -924,8 +935,20 @@ def write_scan_authority_replacement_role_authority_manifest_v1(
     output_path: Path,
 ) -> dict[str, object]:
     try:
-        source = acquisition_root.resolve(strict=True)
-        output = output_path.resolve(strict=False)
+        lexical_source = acquisition_root.absolute()
+        lexical_output = output_path.absolute()
+        if _path_has_link_component(lexical_source):
+            raise ScanAuthorityReplacementRoleAuthorityValidationError(
+                "role authority source root traverses a linked path component"
+            )
+        if _path_has_link_component(lexical_output):
+            raise ScanAuthorityReplacementRoleAuthorityValidationError(
+                "role authority output traverses a linked path component"
+            )
+        source = lexical_source.resolve(strict=True)
+        output = lexical_output.resolve(strict=False)
+    except ScanAuthorityReplacementRoleAuthorityValidationError:
+        raise
     except OSError as exc:
         raise ScanAuthorityReplacementRoleAuthorityValidationError(
             "role authority input or output path is unavailable"
@@ -949,15 +972,28 @@ def write_scan_authority_replacement_role_authority_manifest_v1(
             stream.write(_canonical_json_bytes(manifest))
             stream.flush()
             os.fsync(stream.fileno())
+        verified = verify_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=source,
+            manifest_path=temporary,
+        )
+        if _path_has_link_component(lexical_output) or _path_has_link_component(output):
+            raise ScanAuthorityReplacementRoleAuthorityValidationError(
+                "role authority output traverses a linked path component"
+            )
+        if output.exists() or _is_link_like(output):
+            raise ScanAuthorityReplacementRoleAuthorityValidationError(
+                "role authority output must be a new non-linked file"
+            )
         os.link(temporary, output)
-        temporary.unlink()
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
-    return verify_scan_authority_replacement_role_authority_manifest_v1(
-        acquisition_root=source,
-        manifest_path=output,
-    )
+    try:
+        temporary.unlink()
+    except OSError:
+        output.unlink(missing_ok=True)
+        raise
+    return verified
 
 
 __all__ = [

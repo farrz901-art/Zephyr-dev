@@ -5,6 +5,7 @@ import hashlib
 import inspect
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import cast
 
@@ -366,6 +367,95 @@ def test_writer_round_trip_refuses_overwrite_and_source_contamination(
             acquisition_root=root,
             output_path=root / "role-authority.json",
         )
+
+
+def _create_directory_link_or_skip(*, link: Path, target: Path) -> None:
+    if os.name == "nt":
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if completed.returncode != 0:
+            pytest.skip("Windows junction creation is unavailable")
+        return
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+
+def test_writer_verifies_temporary_manifest_before_promotion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+
+    def reject_reconstruction(*, acquisition_root: Path, manifest_path: Path) -> dict[str, object]:
+        del acquisition_root, manifest_path
+        raise ScanAuthorityReplacementRoleAuthorityValidationError(
+            "controlled source reconstruction failure"
+        )
+
+    monkeypatch.setattr(
+        role_authority,
+        "verify_scan_authority_replacement_role_authority_manifest_v1",
+        reject_reconstruction,
+    )
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="controlled source reconstruction failure",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=root,
+            output_path=output,
+        )
+
+    assert not output.exists()
+    assert list(output.parent.glob(".*.tmp")) == []
+
+
+def test_writer_rejects_linked_source_root_before_derivation(tmp_path: Path) -> None:
+    source = tmp_path / "acquired"
+    source.mkdir()
+    linked_source = tmp_path / "linked-acquired"
+    _create_directory_link_or_skip(link=linked_source, target=source)
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="source root traverses a linked path component",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=linked_source,
+            output_path=tmp_path / "evidence" / "role-authority.json",
+        )
+
+
+def test_writer_rejects_linked_output_parent(tmp_path: Path) -> None:
+    source = tmp_path / "acquired"
+    source.mkdir()
+    real_output_parent = tmp_path / "real-evidence"
+    real_output_parent.mkdir()
+    linked_output_parent = tmp_path / "linked-evidence"
+    _create_directory_link_or_skip(link=linked_output_parent, target=real_output_parent)
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="output traverses a linked path component",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=source,
+            output_path=linked_output_parent / "role-authority.json",
+        )
+
+    assert not (real_output_parent / "role-authority.json").exists()
 
 
 def test_persisted_manifest_rejects_duplicate_keys(

@@ -7,6 +7,10 @@ status: implemented_pending_review
 baseline_sha: 3976c137d5df9d8b4a4ec0958f03f2c20330c79f
 accepted_sha: pending_review
 record_only: false
+latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF01
+hotfix_status: implemented_pending_review
+hotfix_baseline_sha: 9b0a6ec4a4e705738d4648f5edaa34a80293de8b
+hotfix_implementation_sha: pending_review
 ---
 
 # Scope
@@ -93,6 +97,19 @@ Validation closes exact top-level and nested shapes, group-atomic development ro
 case ordering, all fixed counts and seals, holdout commitment shape, provider/public/GT boundaries,
 duplicate JSON keys, bounded regular files, manifest resealing, and persisted-vs-source equality.
 
+## HF01 Persistence And Path-Boundary Hardening
+
+HF01 closes two independent-review findings without changing the role policy or evidence seals.
+The writer now validates source reconstruction against its bounded temporary manifest before the
+no-overwrite hard-link promotion. A reconstruction failure removes the temporary file and leaves no
+target artifact, so an unverified file cannot block a corrected retry.
+
+The writer also inspects the lexical acquisition and output path chains before any `resolve()` call
+and repeats the output-chain check immediately before promotion. Directory symlinks and Windows
+junctions can no longer be hidden by canonicalization. Focused tests prove failed verification
+leaves no target or temporary artifact and prove linked source roots and linked output parents fail
+closed.
+
 # Real Evidence
 
 The authorized local-real OCR-D root was read without writing corpus data into the repository. The
@@ -112,10 +129,11 @@ holdout_group_set_sha256: d02926e07a9bbba2378cb04ceef54b769e9b08a48538bba0132ea2
 
 # Validation
 
-Hermetic focused tests pass `9` tests and cover the checked-in policy hash, closed public API,
+Hermetic focused tests pass `12` tests and cover the checked-in policy hash, closed public API,
 independently derived assignment seals, input-order determinism, group atomicity, holdout
 non-persistence, resealed role/holdout/authority/provider attacks, atomic writer reconstruction,
-overwrite refusal, source contamination refusal, and duplicate-key rejection.
+pre-promotion verification cleanup, lexical source/output link rejection, overwrite refusal, source
+contamination refusal, and duplicate-key rejection.
 
 The explicit `auth_local_real` tier passes `1` test against the accepted 348-case external corpus.
 Focused Ruff, Ruff format, Pyright strict, and mypy checks pass. Broader regression and repository
