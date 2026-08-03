@@ -1,0 +1,459 @@
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import zipfile
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from zephyr_ingest.testing import (
+    kernel_p_phase6_scan_authority_replacement_acquisition as acquisition,
+)
+from zephyr_ingest.testing.kernel_p_phase6_data01 import ArchiveLimits
+from zephyr_ingest.testing.kernel_p_phase6_scan_authority_replacement_acquisition import (
+    P6_Q01_SCAN_REPLACEMENT_ACQUISITION_GATE_ID,
+    P6_Q01_SCAN_REPLACEMENT_ACQUISITION_SCHEMA,
+    ScanAuthorityReplacementAcquisitionError,
+    ScanAuthorityReplacementFileBinding,
+    ScanAuthorityReplacementSourceBinding,
+    build_scan_authority_replacement_source_binding_v1,
+)
+
+pytestmark = [pytest.mark.contract, pytest.mark.fixture]
+
+_MAPPING_HEADER = (
+    "directory name in data publication,"
+    "PPN in the digitised collections of the Staatsbibliothek zu Berlin,"
+    "link to work in the digitised collections\r\n"
+)
+_ALIAS_SOURCE = "glauanno_66072944X_Erster Teil I"
+_ALIAS_CORPUS = "glauanno_66072944X_Erster_Teil_I"
+
+
+def _sha256(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _md5(value: bytes) -> str:
+    return hashlib.md5(value, usedforsecurity=False).hexdigest()
+
+
+def _canonical(value: Mapping[str, object]) -> bytes:
+    return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _corpus_files() -> dict[str, bytes]:
+    return {
+        "alpha/OCR-D-GT-PAGE_00000001.xml": b"<PcGts>alpha</PcGts>",
+        "alpha/OCR-D-IMG/OCR-D-IMG_00000001.tif": b"II*alpha-tif",
+        f"{_ALIAS_CORPUS}/OCR-D-GT-PAGE_00000002.xml": b"<PcGts>alias</PcGts>",
+        f"{_ALIAS_CORPUS}/OCR-D-IMG/OCR-D-IMG_00000002.tif": b"II*alias-tif",
+    }
+
+
+def _archive_bytes(
+    files: Mapping[str, bytes] | None = None,
+    *,
+    extra_path: str | None = None,
+) -> bytes:
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path, content in (files or _corpus_files()).items():
+            archive.writestr(path, content)
+        if extra_path is not None:
+            archive.writestr(extra_path, b"unexpected")
+    return stream.getvalue()
+
+
+def _file_listing(paths: tuple[str, ...] | None = None) -> bytes:
+    selected = paths or tuple(_corpus_files())
+    rows = [",filename", *(f"{index},{path}" for index, path in enumerate(selected, start=1))]
+    return ("\r\n".join(rows) + "\r\n").encode("utf-8")
+
+
+def _directory_mapping(*, alias_source: str = _ALIAS_SOURCE) -> bytes:
+    return (
+        _MAPPING_HEADER
+        + "alpha,PPN0001,https://digital.staatsbibliothek-berlin.de/werkansicht/?PPN=PPN0001\r\n"
+        + f"{alias_source},PPN0002,"
+        "https://digital.staatsbibliothek-berlin.de/werkansicht/?PPN=PPN0002\r\n"
+    ).encode("utf-8")
+
+
+def _binding_and_payloads(
+    *,
+    archive: bytes | None = None,
+    listing: bytes | None = None,
+    mapping: bytes | None = None,
+    expected_file_listing_count: int = 4,
+) -> tuple[ScanAuthorityReplacementSourceBinding, dict[str, bytes]]:
+    payloads = {
+        "MappingDirectoryName-PPN.csv": mapping or _directory_mapping(),
+        "OCR-D-GT-VD-SBB-filelisting.csv": listing or _file_listing(),
+        "OCR-D-GT-VD-SBB.md": b"# Synthetic official metadata\n",
+        "OCR-D-GT-VD-SBB.zip": archive or _archive_bytes(),
+    }
+    files = tuple(
+        ScanAuthorityReplacementFileBinding(
+            key=key,
+            size_bytes=len(value),
+            md5=_md5(value),
+            sha256=_sha256(value),
+            download_url=(f"https://zenodo.org/api/records/17395956/files/{key}/content"),
+        )
+        for key, value in payloads.items()
+    )
+    return (
+        ScanAuthorityReplacementSourceBinding(
+            dataset_id="ocr-d-gt-vd-sbb",
+            release_version="1",
+            record_id=17_395_956,
+            selector_semantic_sha256=(
+                "cc3c39d93af866f235b59e15cc0d57bc202a91cdc4606e6cb9706d979332ffe8"
+            ),
+            selector_file_sha256=(
+                "18b94b685b5e8bd35f70e57c8965240cc6d48637755605879310cd66d170c28b"
+            ),
+            expected_file_listing_count=expected_file_listing_count,
+            expected_page_pair_count=2,
+            expected_work_group_count=2,
+            expected_alias_source=_ALIAS_SOURCE,
+            expected_alias_corpus=_ALIAS_CORPUS,
+            archive_limits=ArchiveLimits(
+                max_member_count=16,
+                max_member_bytes=1024 * 1024,
+                max_total_uncompressed_bytes=4 * 1024 * 1024,
+                max_compression_ratio=100.0,
+            ),
+            files=files,
+        ),
+        payloads,
+    )
+
+
+def _write_verified_files(
+    root: Path,
+    payloads: Mapping[str, bytes],
+) -> dict[str, Path]:
+    root.mkdir(parents=True)
+    paths: dict[str, Path] = {}
+    for key, value in payloads.items():
+        path = root / f"{key}.verified"
+        path.write_bytes(value)
+        paths[key] = path
+    return paths
+
+
+@dataclass(frozen=True)
+class _SyntheticAcquisition:
+    destination: Path
+
+
+def _allow_synthetic_binding(
+    supplied: ScanAuthorityReplacementSourceBinding,
+    *,
+    expected: ScanAuthorityReplacementSourceBinding,
+) -> None:
+    assert supplied == expected
+
+
+def _allow_test_runtime_root(supplied: Path, *, expected: Path) -> Path:
+    assert supplied == expected
+    return expected
+
+
+def _materialize(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    archive: bytes | None = None,
+    listing: bytes | None = None,
+    mapping: bytes | None = None,
+    expected_file_listing_count: int = 4,
+) -> _SyntheticAcquisition:
+    binding, payloads = _binding_and_payloads(
+        archive=archive,
+        listing=listing,
+        mapping=mapping,
+        expected_file_listing_count=expected_file_listing_count,
+    )
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    _write_verified_files(quarantine, payloads)
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_synthetic_binding(supplied: ScanAuthorityReplacementSourceBinding) -> None:
+        _allow_synthetic_binding(supplied, expected=binding)
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_binding", allow_synthetic_binding)
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    result = acquisition.materialize_scan_authority_replacement_files_v1(
+        runtime_root=tmp_path,
+        retrieved_at=datetime(2026, 8, 3, tzinfo=UTC),
+    )
+    return _SyntheticAcquisition(result.destination)
+
+
+def _rehash_evidence(destination: Path, name: str) -> None:
+    evidence = destination / "evidence" / name
+    manifest_path = destination / "acquisition_manifest.json"
+    manifest = cast("dict[str, object]", json.loads(manifest_path.read_bytes()))
+    hashes = cast("dict[str, object]", manifest["evidence_sha256"])
+    hashes[name] = _sha256(evidence.read_bytes())
+    manifest_path.write_bytes(_canonical(manifest))
+
+
+def test_checked_in_selector_builds_exact_acquisition_binding() -> None:
+    binding = build_scan_authority_replacement_source_binding_v1()
+
+    assert binding.dataset_id == "ocr-d-gt-vd-sbb"
+    assert binding.record_id == 17_395_956
+    assert binding.expected_file_listing_count == 696
+    assert binding.expected_page_pair_count == 348
+    assert binding.expected_work_group_count == 67
+    assert {item.key for item in binding.files} == {
+        "MappingDirectoryName-PPN.csv",
+        "OCR-D-GT-VD-SBB-filelisting.csv",
+        "OCR-D-GT-VD-SBB.md",
+        "OCR-D-GT-VD-SBB.zip",
+    }
+    archive = binding.by_key("OCR-D-GT-VD-SBB.zip")
+    assert archive.size_bytes == 796_742_989
+    assert archive.sha256 == "19490ee8b2f945d44bbbca053f931c0e18678513838f486184e4a325c3223975"
+
+
+def test_synthetic_full_page_acquisition_is_closed_and_repeatable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+
+    first = acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+    second = acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+    assert first == second
+    assert first.corpus_file_count == 4
+    assert first.page_pair_count == 2
+    assert first.work_group_count == 2
+    manifest = json.loads((materialized.destination / "acquisition_manifest.json").read_bytes())
+    assert manifest["schema_version"] == P6_Q01_SCAN_REPLACEMENT_ACQUISITION_SCHEMA
+    assert manifest["gate_id"] == P6_Q01_SCAN_REPLACEMENT_ACQUISITION_GATE_ID
+    assert manifest["nonclaims"] == [
+        "scan_slice_authority_not_claimed",
+        "scan_adapter_not_claimed",
+        "evaluation_role_membership_not_claimed",
+        "sealed_holdout_not_claimed",
+        "mandatory_slice_coverage_complete_not_claimed",
+        "ocr_provider_executed_not_claimed",
+        "ocr_provider_quality_not_claimed",
+        "threshold_calibration_not_claimed",
+        "production_readiness_not_claimed",
+        "phase6_complete_not_claimed",
+    ]
+
+
+@pytest.mark.parametrize("unsafe_path", ["../escape.txt", "/absolute.txt", "C:/escape.txt"])
+def test_archive_path_escape_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    unsafe_path: str,
+) -> None:
+    archive = _archive_bytes(extra_path=unsafe_path)
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="archive safety inspection"):
+        _materialize(tmp_path, monkeypatch, archive=archive)
+
+
+def test_archive_must_match_official_file_listing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listed = (*tuple(_corpus_files())[:-1], "alpha/OCR-D-GT-PAGE_99999999.xml")
+
+    with pytest.raises(
+        ScanAuthorityReplacementAcquisitionError,
+        match="official file listing",
+    ):
+        _materialize(tmp_path, monkeypatch, listing=_file_listing(listed))
+
+
+def test_missing_pair_side_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus = _corpus_files()
+    corpus.pop(f"{_ALIAS_CORPUS}/OCR-D-IMG/OCR-D-IMG_00000002.tif")
+    archive = _archive_bytes(corpus)
+    listing = _file_listing(tuple(corpus))
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="pairing drifted"):
+        _materialize(
+            tmp_path,
+            monkeypatch,
+            archive=archive,
+            listing=listing,
+            expected_file_listing_count=3,
+        )
+
+
+def test_only_pinned_directory_alias_is_accepted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="does not reconcile"):
+        _materialize(tmp_path, monkeypatch, mapping=_directory_mapping(alias_source="other"))
+
+
+def test_corpus_byte_tamper_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    target = materialized.destination / "corpus" / "alpha" / "OCR-D-GT-PAGE_00000001.xml"
+    target.write_bytes(b"tampered")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="file size drifted|drifted"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_rehashed_pair_reference_tamper_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "page_pair_manifest.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    pairs = cast("list[dict[str, object]]", payload["pairs"])
+    pairs[0]["image_path"] = pairs[1]["image_path"]
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "page_pair_manifest.json")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="page-pair reference"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_rehashed_alias_tamper_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "work_group_manifest.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    alias = cast("dict[str, object]", payload["alias_reconciliation"])
+    alias["status"] = "silently_normalized"
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "work_group_manifest.json")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="alias reconciliation"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_rehashed_source_receipt_tamper_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    path = materialized.destination / "evidence" / "source_receipt.json"
+    payload = cast("dict[str, object]", json.loads(path.read_bytes()))
+    payload["record_id"] = 1
+    path.write_bytes(_canonical(payload))
+    _rehash_evidence(materialized.destination, "source_receipt.json")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="source receipt"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_unregistered_output_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    (materialized.destination / "corpus" / "unexpected.bin").write_bytes(b"unexpected")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="output closure"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+def test_complete_partial_download_is_verified_before_promotion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding, payloads = _binding_and_payloads()
+    quarantine = tmp_path / "quarantine" / "ocr-d-gt-vd-sbb" / "1"
+    quarantine.mkdir(parents=True)
+    for key, payload in payloads.items():
+        (quarantine / f".{key}.partial").write_bytes(payload)
+
+    def selected_binding() -> ScanAuthorityReplacementSourceBinding:
+        return binding
+
+    def allow_test_runtime_root(supplied: Path) -> Path:
+        return _allow_test_runtime_root(supplied, expected=tmp_path)
+
+    monkeypatch.setattr(
+        acquisition,
+        "build_scan_authority_replacement_source_binding_v1",
+        selected_binding,
+    )
+    monkeypatch.setattr(acquisition, "_validate_runtime_root", allow_test_runtime_root)
+    results = acquisition.download_scan_authority_replacement_files_v1(
+        runtime_root=tmp_path,
+        timeout_seconds=1.0,
+    )
+
+    assert set(results) == set(payloads)
+    for key, payload in payloads.items():
+        assert results[key].name == f"{key}.verified"
+        assert results[key].read_bytes() == payload
+        assert not (quarantine / f".{key}.partial").exists()
+
+
+def test_public_runtime_root_rejects_repo_or_arbitrary_path(tmp_path: Path) -> None:
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="runtime root must be"):
+        acquisition.download_scan_authority_replacement_files_v1(runtime_root=tmp_path)
+
+
+def test_runtime_verifier_rejects_linked_unregistered_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _materialize(tmp_path, monkeypatch)
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+    link = materialized.destination / "corpus" / "linked.bin"
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unavailable: {exc}")
+
+    with pytest.raises(ScanAuthorityReplacementAcquisitionError, match="contains a link"):
+        acquisition.verify_scan_authority_replacement_acquisition_v1(materialized.destination)
+
+
+@pytest.mark.auth_local_real
+def test_authorized_real_scan_replacement_acquisition_verifies() -> None:
+    root = os.environ.get("ZEPHYR_P6_Q01_SCAN_AUTHORITY_REPLACEMENT_ROOT")
+    if root is None:
+        pytest.skip("authorized scan replacement acquisition root is not configured")
+
+    result = acquisition.verify_scan_authority_replacement_acquisition_v1(Path(root))
+
+    assert result.corpus_file_count == 696
+    assert result.page_pair_count == 348
+    assert result.work_group_count == 67
+    assert result.verified_archive_path.name == "OCR-D-GT-VD-SBB.zip.verified"
