@@ -185,31 +185,6 @@ def _unlink_with_transient_access_retry(
             return
 
 
-def _rollback_promoted_output(*, temporary: Path, output: Path) -> None:
-    try:
-        if not (output.exists() or _is_link_like(output)):
-            return
-        if (
-            _is_link_like(temporary)
-            or _is_link_like(output)
-            or not os.path.samefile(temporary, output)
-        ):
-            raise ScanAuthorityReplacementRoleAuthorityValidationError(
-                "role authority rollback output identity changed"
-            )
-    except ScanAuthorityReplacementRoleAuthorityValidationError:
-        raise
-    except OSError as exc:
-        raise ScanAuthorityReplacementRoleAuthorityValidationError(
-            "role authority rollback output identity is unavailable"
-        ) from exc
-    _unlink_with_transient_access_retry(
-        output,
-        label="role authority output rollback",
-        missing_ok=True,
-    )
-
-
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
@@ -1046,27 +1021,12 @@ def write_scan_authority_replacement_role_authority_manifest_v1(
         _unlink_with_transient_access_retry(
             temporary,
             label="role authority temporary finalization",
-            missing_ok=False,
+            missing_ok=True,
         )
     except ScanAuthorityReplacementRoleAuthorityValidationError as cleanup_exc:
-        try:
-            _rollback_promoted_output(temporary=temporary, output=output)
-        except ScanAuthorityReplacementRoleAuthorityValidationError as rollback_exc:
-            raise ScanAuthorityReplacementRoleAuthorityValidationError(
-                "role authority publication cleanup and rollback failed; output may remain"
-            ) from rollback_exc
-        try:
-            _unlink_with_transient_access_retry(
-                temporary,
-                label="role authority temporary rollback cleanup",
-                missing_ok=True,
-            )
-        except ScanAuthorityReplacementRoleAuthorityValidationError as residual_exc:
-            raise ScanAuthorityReplacementRoleAuthorityValidationError(
-                "role authority publication rolled back with temporary cleanup residue"
-            ) from residual_exc
         raise ScanAuthorityReplacementRoleAuthorityValidationError(
-            "role authority publication could not be finalized and was rolled back"
+            "role authority publication cleanup failed after target creation; "
+            "output was not rolled back"
         ) from cleanup_exc
     return verified
 

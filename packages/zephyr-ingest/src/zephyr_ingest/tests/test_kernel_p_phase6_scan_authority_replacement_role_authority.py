@@ -462,6 +462,37 @@ def test_writer_retries_transient_temporary_cleanup_after_promotion(
     assert written["manifest_sha256"]
 
 
+def test_writer_accepts_temporary_already_removed_after_promotion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+    real_unlink = Path.unlink
+    removed = False
+
+    def remove_temporary_before_cleanup(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal removed
+        if self.suffix == ".tmp" and not removed:
+            removed = True
+            real_unlink(self)
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", remove_temporary_before_cleanup)
+
+    written = write_scan_authority_replacement_role_authority_manifest_v1(
+        acquisition_root=root,
+        output_path=output,
+    )
+
+    assert output.exists()
+    assert list(output.parent.glob(".*.tmp")) == []
+    assert written["manifest_sha256"]
+
+
 def test_writer_retries_transient_cleanup_after_reconstruction_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -508,7 +539,7 @@ def test_writer_retries_transient_cleanup_after_reconstruction_failure(
     assert list(output.parent.glob(".*.tmp")) == []
 
 
-def test_writer_retries_rollback_and_removes_temporary_residue(
+def test_writer_reports_persistent_cleanup_without_rolling_back_output(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -519,35 +550,37 @@ def test_writer_retries_rollback_and_removes_temporary_residue(
     output = tmp_path / "evidence" / "role-authority.json"
     real_unlink = Path.unlink
     temporary_denials = _EXPECTED_UNLINK_ATTEMPTS_PER_CYCLE
-    output_denied = False
+    output_unlink_attempts = 0
 
-    def deny_cleanup_then_rollback_once(self: Path, *, missing_ok: bool = False) -> None:
-        nonlocal output_denied, temporary_denials
+    def deny_temporary_cleanup(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal output_unlink_attempts, temporary_denials
         if self.suffix == ".tmp" and temporary_denials > 0:
             temporary_denials -= 1
             raise PermissionError("controlled temporary finalization denial")
-        if self == output and not output_denied:
-            output_denied = True
-            raise PermissionError("controlled output rollback denial")
+        if self == output:
+            output_unlink_attempts += 1
         real_unlink(self, missing_ok=missing_ok)
 
-    monkeypatch.setattr(Path, "unlink", deny_cleanup_then_rollback_once)
+    monkeypatch.setattr(Path, "unlink", deny_temporary_cleanup)
     monkeypatch.setattr(role_authority.time, "sleep", _no_sleep)
 
     with pytest.raises(
         ScanAuthorityReplacementRoleAuthorityValidationError,
-        match="could not be finalized and was rolled back",
+        match="cleanup failed after target creation; output was not rolled back",
     ):
         write_scan_authority_replacement_role_authority_manifest_v1(
             acquisition_root=root,
             output_path=output,
         )
 
-    assert not output.exists()
-    assert list(output.parent.glob(".*.tmp")) == []
+    temporary_files = list(output.parent.glob(".*.tmp"))
+    assert output.exists()
+    assert output_unlink_attempts == 0
+    assert len(temporary_files) == 1
+    assert os.path.samefile(temporary_files[0], output)
 
 
-def test_writer_refuses_to_rollback_replaced_output_identity(
+def test_writer_preserves_replacement_after_persistent_cleanup_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -559,23 +592,26 @@ def test_writer_refuses_to_rollback_replaced_output_identity(
     real_unlink = Path.unlink
     temporary_denials = _EXPECTED_UNLINK_ATTEMPTS_PER_CYCLE
     replacement = b"replacement must not be deleted\n"
+    output_unlink_attempts = 0
 
-    def replace_output_before_rollback(self: Path, *, missing_ok: bool = False) -> None:
-        nonlocal temporary_denials
+    def replace_output_after_publication(self: Path, *, missing_ok: bool = False) -> None:
+        nonlocal output_unlink_attempts, temporary_denials
         if self.suffix == ".tmp" and temporary_denials > 0:
             temporary_denials -= 1
             if temporary_denials == 0:
                 real_unlink(output)
                 output.write_bytes(replacement)
             raise PermissionError("controlled temporary finalization denial")
+        if self == output:
+            output_unlink_attempts += 1
         real_unlink(self, missing_ok=missing_ok)
 
-    monkeypatch.setattr(Path, "unlink", replace_output_before_rollback)
+    monkeypatch.setattr(Path, "unlink", replace_output_after_publication)
     monkeypatch.setattr(role_authority.time, "sleep", _no_sleep)
 
     with pytest.raises(
         ScanAuthorityReplacementRoleAuthorityValidationError,
-        match="cleanup and rollback failed; output may remain",
+        match="cleanup failed after target creation; output was not rolled back",
     ):
         write_scan_authority_replacement_role_authority_manifest_v1(
             acquisition_root=root,
@@ -583,6 +619,7 @@ def test_writer_refuses_to_rollback_replaced_output_identity(
         )
 
     assert output.read_bytes() == replacement
+    assert output_unlink_attempts == 0
     assert len(list(output.parent.glob(".*.tmp"))) == 1
 
 

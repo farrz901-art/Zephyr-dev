@@ -7,9 +7,9 @@ status: implemented_pending_review
 baseline_sha: 3976c137d5df9d8b4a4ec0958f03f2c20330c79f
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF02
+latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF03
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: a8b42e3e71ba1672986d57c0577f92d0f6d8c8b2
+hotfix_baseline_sha: 5783acd9c1be0ff042857d6d108fb5ce061019d4
 hotfix_implementation_sha: pending_review
 ---
 
@@ -112,17 +112,27 @@ closed.
 
 ## HF02 Transient Cleanup And Rollback Hardening
 
-HF02 closes the independent-review finding that a transient Windows access denial during
-post-promotion temporary-link removal could make the writer raise while leaving cleanup residue.
-Temporary cleanup and promoted-output rollback now use bounded `PermissionError` retry delays.
-Rollback is allowed only while the temporary and output names still identify the same regular
-artifact, preventing cleanup from deleting a path whose identity changed concurrently.
+HF02 introduced bounded `PermissionError` retry delays for post-promotion temporary-link cleanup.
+It also attempted to roll back the promoted output after comparing temporary and output identity.
+Independent review subsequently proved that the identity check and path-based output deletion were
+not atomic, so the rollback could delete a concurrent replacement. HF03 supersedes that unsafe
+rollback behavior.
 
 Focused fault-injection tests prove transient cleanup succeeds without a `.tmp` residue,
-reconstruction failure still leaves neither target nor temporary evidence, and an exhausted first
-cleanup cycle plus a transient rollback denial is ultimately rolled back without residue. Persistent
-cleanup or rollback denial remains a truthful validation error and does not become a success claim;
-a concurrently replaced output identity is rejected without deleting the replacement.
+and reconstruction failure before promotion still leaves neither target nor temporary evidence.
+
+## HF03 Post-Publication Deletion Elimination
+
+HF03 removes all path-based deletion of the published output. After no-overwrite hard-link
+publication, the writer retries only temporary-link removal. A persistent cleanup denial now fails
+closed with an explicit post-target-creation cleanup error while retaining both the published name
+and inspectable temporary residue; it never tries to infer safe deletion from a non-atomic identity
+check. A temporary name already removed by another actor is accepted as completed cleanup.
+
+Focused adversarial tests prove persistent cleanup failure never invokes output deletion and prove
+that a replacement installed after publication survives unchanged. This trades automatic rollback
+for filesystem safety: a failed call may leave an output and temporary hard link requiring operator
+inspection, but cannot delete a concurrently replaced output through the writer's cleanup path.
 
 # Real Evidence
 
@@ -143,10 +153,11 @@ holdout_group_set_sha256: d02926e07a9bbba2378cb04ceef54b769e9b08a48538bba0132ea2
 
 # Validation
 
-Hermetic focused tests pass `16` tests and cover the checked-in policy hash, closed public API,
+Hermetic focused tests pass `17` tests and cover the checked-in policy hash, closed public API,
 independently derived assignment seals, input-order determinism, group atomicity, holdout
 non-persistence, resealed role/holdout/authority/provider attacks, atomic writer reconstruction,
-pre-promotion verification cleanup, transient cleanup/rollback retry, rollback identity binding,
+pre-promotion verification cleanup, transient cleanup retry, persistent cleanup residue reporting,
+post-publication replacement preservation,
 lexical source/output link rejection, overwrite refusal, source contamination refusal, and
 duplicate-key rejection.
 
