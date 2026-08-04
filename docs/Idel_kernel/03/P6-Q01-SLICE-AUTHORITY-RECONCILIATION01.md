@@ -1,12 +1,14 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01
+goal_id: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01-HF01
 phase: Kernel-P-Phase6
-name: OCR Mandatory Slice Authority Reconciliation
-mode: Implementation_Gate
+name: OCR Mandatory Slice Authority Reconciliation Consumer Hotfix
+mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: b94fe17c2977a9651b1ef8ea609f376a690f7041
+baseline_sha: 6f063e7c31ac69f19ac918ab9f64264cd9ff15d9
 accepted_sha: pending_review
 record_only: false
+parent_gate: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01
+parent_implementation_sha: 6f063e7c31ac69f19ac918ab9f64264cd9ff15d9
 ---
 
 # Scope
@@ -36,9 +38,9 @@ The following evidence remains insufficient for release-slice authority:
 # Implementation
 
 `kernel_p_phase6_ocr_slice_authority_reconciliation.py` defines a strict, canonical, hash-bound
-reconciliation contract. It directly validates the accepted selector, adapter/classifier, and role
-authority chain, including all case/group counts and seals. It also binds the three blocker records
-by exact file hashes and verifies their non-authoritative statuses.
+reconciliation contract. It validates the accepted selector, adapter/classifier, and fixed role
+authority commitments, including all case/group counts and seals. It also binds the three blocker
+records by exact file hashes and verifies their non-authoritative statuses.
 
 The corpus and slice authority registries advance to revision 5. Both bind the reconciliation file
 as supplemental authority rather than rewriting the historical DATA01 corpus inventory. CORD
@@ -47,6 +49,22 @@ selection remains receipt-only; it cannot borrow the scan authority of another d
 Historical v4 CORD selection and case-membership artifacts remain readable only through exact
 legacy hashes and seals. Newly built label manifests bind the current v5 corpus authority, so legacy
 input compatibility does not create new v4 output.
+
+HF01 adds `kernel_p_phase6_ocr_scan_slice_authority.py`, the missing canonical supplemental
+consumer. It does not reinterpret the replacement corpus as a DATA01/CORD corpus. Instead it:
+
+- exposes the replacement dataset through an explicit supplemental corpus-authority lookup;
+- requires an actual role-authority manifest that passes the fixed upstream validator;
+- projects calibration and candidate membership into deterministic selection manifests;
+- derives public-safe scan label evidence without source refs, work-group refs, ground-truth text,
+  provider output, or backend payloads;
+- emits a three-role count manifest in which calibration and candidate bind selection/label seals,
+  while holdout remains count-and-hash-only through its existing sealed commitment;
+- rejects holdout membership projection, role-manifest failure, case tampering, missing development
+  roles, duplicate roles, and count drift.
+
+The generic CORD selector and receipt label APIs remain unchanged. Scan remains a supplemental
+dataset-specific authority path rather than silently broadening DATA01 or CORD semantics.
 
 # Reconciled Authority
 
@@ -81,23 +99,24 @@ slice_authority_registry_sha256: ff7bd848f4b584106dc4861532d74067474c852780c32e5
 
 Focused tests cover canonical reconciliation loading, upstream count/seal binding, holdout and
 provider fail-closed behavior, blocker non-elevation, mandatory-coverage/threshold nonclaims,
-dataset-scoped scan authority, CORD isolation, historical artifact compatibility, and current-v5
-output binding.
+dataset-scoped scan authority, actual role-manifest consumption, deterministic development
+selection and label projection, sealed holdout role counts, CORD isolation, historical artifact
+compatibility, tamper rejection, and current-v5 output binding.
 
-The implementation result before independent source review is:
+The HF01 implementation result before independent source review is:
 
-- final corpus/slice/reconciliation focused run: `108 passed, 1 skipped`;
-- corpus, scan selector, and CORD adapter: `66 passed, 2 skipped`;
-- OCR-D, Historical Newspapers, and Chinese boundary regressions: `113 passed, 5 skipped`.
-- broad hermetic Q01 authority regression: `428 passed, 11 skipped, 10 deselected`;
-- focused Ruff, Ruff format, Pyright strict, mypy, and pre-commit: PASS;
-- `make tidy`: PASS, with 936 package files unchanged;
-- `make check`: Ruff, Pyright, mypy over 937 source files, and tool compilation passed before the
-  pre-existing MIG01 legacy-reference debt stopped the target at expected 742 versus actual 743;
-- dirty-worktree `make test`: `8731 passed, 36 skipped, 25 failed`. Twenty-one failures were the
-  expected release-authority rejection of this gate's uncommitted runtime-relevant source. The
-  remaining four were the pre-existing MIG01 `743/742` three-test debt and CI lean-install `6/5`
-  debt. No reconciliation or Q01 authority behavior failed.
+- scan supplemental consumer focused run: `5 passed, 1 skipped`;
+- corpus/slice/reconciliation/role-authority focused run: `132 passed, 3 skipped`;
+- broad hermetic Phase6 OCR/scan authority regression: `260 passed, 5 skipped, 2190 deselected`;
+- focused Ruff and Ruff format: PASS;
+- focused Pyright strict: PASS;
+- focused mypy: PASS;
+- `make tidy`: PASS, with 938 package files unchanged;
+- `make check`: Ruff, Pyright, mypy over 939 source files, and tool compilation passed before the
+  pre-existing MIG01 legacy-reference inventory debt stopped the target at expected 742 versus
+  actual 743;
+- the optional `auth_local_real` consumer proof remains environment-gated and reconstructs the
+  accepted 75/188/85 role counts when the authorized external acquisition root is configured.
 
 # Acceptance Matrix
 
@@ -106,6 +125,11 @@ The implementation result before independent source review is:
 | accepted scan selector/adapter/role chain bound | PASS |
 | scan case and work-group counts sealed | PASS |
 | scan authorized only for replacement dataset | PASS |
+| supplemental scan dataset has explicit lookup | PASS |
+| actual role-authority manifest required before evidence production | PASS |
+| calibration/candidate selection and label evidence consumable | PASS |
+| scan per-role count manifest consumable | PASS |
+| holdout remains commitment-only with no membership projection | PASS |
 | CORD receipt-only selection preserved | PASS |
 | holdout commitment remains sealed | PASS |
 | provider execution remains forbidden | PASS |
@@ -127,6 +151,8 @@ The implementation result before independent source review is:
 
 # Next Boundary
 
-The next gate must supply authoritative evidence for the remaining mandatory slices before
+Independent HF01 source review must first verify the supplemental consumer, actual role-manifest
+validation, development evidence projection, and sealed holdout boundary. After acceptance, the
+next gate must supply authoritative evidence for the remaining mandatory slices before
 `P6-Q01-SLICE01` coverage can close. Provider comparison, threshold calibration, and sealed-holdout
 evaluation remain later independent gates.

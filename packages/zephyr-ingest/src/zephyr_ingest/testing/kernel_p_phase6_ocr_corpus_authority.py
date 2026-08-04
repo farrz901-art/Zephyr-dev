@@ -453,6 +453,13 @@ class OcrCorpusAuthorityRegistryV1:
                 return corpus
         raise OcrCorpusAuthorityValidationError(f"unknown OCR authority corpus: {dataset_id}")
 
+    def supplemental_dataset(self, dataset_id: str) -> OcrSupplementalAuthorityBindingV1:
+        if dataset_id in self.supplemental_authority.authorized_dataset_ids:
+            return self.supplemental_authority
+        raise OcrCorpusAuthorityValidationError(
+            f"unknown supplemental OCR authority dataset: {dataset_id}"
+        )
+
     def selector(self, selector_id: str) -> OcrSelectorPolicyV1:
         for selector in self.selectors:
             if selector.selector_id == selector_id:
