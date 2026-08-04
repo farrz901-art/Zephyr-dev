@@ -937,12 +937,13 @@ def verify_scan_authority_replacement_role_authority_manifest_v1(
     acquisition_root: Path,
     manifest_path: Path,
 ) -> dict[str, object]:
+    snapshot = _read_file_snapshot(
+        manifest_path,
+        maximum=_MAX_MANIFEST_BYTES,
+        label="role authority manifest",
+    )
     persisted = _decode_json(
-        _read_file_snapshot(
-            manifest_path,
-            maximum=_MAX_MANIFEST_BYTES,
-            label="role authority manifest",
-        ),
+        snapshot,
         label="role authority manifest",
     )
     validate_scan_authority_replacement_role_authority_manifest_v1(persisted)
@@ -950,6 +951,10 @@ def verify_scan_authority_replacement_role_authority_manifest_v1(
     if persisted != rebuilt:
         raise ScanAuthorityReplacementRoleAuthorityValidationError(
             "persisted role authority manifest does not match source reconstruction"
+        )
+    if snapshot.data != _canonical_json_bytes(rebuilt):
+        raise ScanAuthorityReplacementRoleAuthorityValidationError(
+            "persisted role authority manifest is not canonical JSON"
         )
     return persisted
 

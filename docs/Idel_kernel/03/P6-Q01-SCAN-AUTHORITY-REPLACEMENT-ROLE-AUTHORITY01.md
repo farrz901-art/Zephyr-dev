@@ -7,9 +7,9 @@ status: implemented_pending_review
 baseline_sha: 3976c137d5df9d8b4a4ec0958f03f2c20330c79f
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF04
+latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF05
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: da0414e22bd91dde50afa4dc0b7e1ef3a1b27fbc
+hotfix_baseline_sha: bc885ea75208a3bfdf427031bb053872d8d511e6
 hotfix_implementation_sha: pending_review
 ---
 
@@ -148,6 +148,18 @@ return the previously verified temporary manifest as successful persisted eviden
 verification does not add a lock or claim protection against mutations after the verification
 linearization point.
 
+## HF05 Canonical Persisted-Byte Binding
+
+Independent HF04 review proved that object equality alone could accept a concurrently substituted
+JSON file with equivalent fields but different whitespace, ordering, and file hash. HF05 retains
+the bounded snapshot bytes used for validation and requires them to equal the canonical JSON bytes
+of the source-reconstructed authority before verification succeeds.
+
+The adversarial regression replaces the output during temporary cleanup with a semantically equal
+pretty-printed manifest. Closed-shape and source-reconstruction checks still pass, but canonical
+byte validation rejects the replacement and preserves it for inspection. Successful writer output
+is therefore bound to both the accepted authority object and its deterministic persisted bytes.
+
 # Real Evidence
 
 The authorized local-real OCR-D root was read without writing corpus data into the repository. The
@@ -167,11 +179,12 @@ holdout_group_set_sha256: d02926e07a9bbba2378cb04ceef54b769e9b08a48538bba0132ea2
 
 # Validation
 
-Hermetic focused tests pass `18` tests and cover the checked-in policy hash, closed public API,
+Hermetic focused tests pass `19` tests and cover the checked-in policy hash, closed public API,
 independently derived assignment seals, input-order determinism, group atomicity, holdout
 non-persistence, resealed role/holdout/authority/provider attacks, atomic writer reconstruction,
 pre-promotion verification cleanup, transient cleanup retry, persistent cleanup residue reporting,
-post-publication replacement preservation, final persisted-output source reconstruction,
+post-publication replacement preservation, final persisted-output source reconstruction, canonical
+persisted-byte binding,
 lexical source/output link rejection, overwrite refusal, source contamination refusal, and
 duplicate-key rejection.
 
