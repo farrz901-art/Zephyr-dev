@@ -3,14 +3,14 @@ goal_id: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01
 phase: Kernel-P-Phase6
 name: Scan Authority Replacement Work-Group Role Authority
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 3976c137d5df9d8b4a4ec0958f03f2c20330c79f
-accepted_sha: pending_review
+accepted_sha: eb1008c634394f1c66cbe06abb3df1064154ee16
 record_only: false
 latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF05
-hotfix_status: implemented_pending_review
+hotfix_status: accepted
 hotfix_baseline_sha: bc885ea75208a3bfdf427031bb053872d8d511e6
-hotfix_implementation_sha: pending_review
+hotfix_implementation_sha: eb1008c634394f1c66cbe06abb3df1064154ee16
 ---
 
 # Scope
