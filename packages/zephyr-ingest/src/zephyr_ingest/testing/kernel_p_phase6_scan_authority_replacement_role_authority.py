@@ -997,7 +997,7 @@ def write_scan_authority_replacement_role_authority_manifest_v1(
             stream.write(_canonical_json_bytes(manifest))
             stream.flush()
             os.fsync(stream.fileno())
-        verified = verify_scan_authority_replacement_role_authority_manifest_v1(
+        verify_scan_authority_replacement_role_authority_manifest_v1(
             acquisition_root=source,
             manifest_path=temporary,
         )
@@ -1028,7 +1028,15 @@ def write_scan_authority_replacement_role_authority_manifest_v1(
             "role authority publication cleanup failed after target creation; "
             "output was not rolled back"
         ) from cleanup_exc
-    return verified
+    try:
+        return verify_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=source,
+            manifest_path=output,
+        )
+    except ScanAuthorityReplacementRoleAuthorityValidationError as verification_exc:
+        raise ScanAuthorityReplacementRoleAuthorityValidationError(
+            "role authority published output failed final verification"
+        ) from verification_exc
 
 
 __all__ = [

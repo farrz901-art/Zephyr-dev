@@ -7,9 +7,9 @@ status: implemented_pending_review
 baseline_sha: 3976c137d5df9d8b4a4ec0958f03f2c20330c79f
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF03
+latest_hotfix: Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01-HF04
 hotfix_status: implemented_pending_review
-hotfix_baseline_sha: 5783acd9c1be0ff042857d6d108fb5ce061019d4
+hotfix_baseline_sha: da0414e22bd91dde50afa4dc0b7e1ef3a1b27fbc
 hotfix_implementation_sha: pending_review
 ---
 
@@ -134,6 +134,20 @@ that a replacement installed after publication survives unchanged. This trades a
 for filesystem safety: a failed call may leave an output and temporary hard link requiring operator
 inspection, but cannot delete a concurrently replaced output through the writer's cleanup path.
 
+## HF04 Final Persisted-Output Verification
+
+Independent HF03 review proved that accepting an already-removed temporary name could still return
+success if the published output was replaced during cleanup. HF04 makes strict verification of the
+persisted output the final success gate. The writer now reopens the final path through the bounded
+regular-file snapshot reader, validates the closed manifest contract, rebuilds the accepted source
+authority, and returns only the persisted result that matches that reconstruction.
+
+The adversarial cleanup test removes the temporary name and replaces the published output in the
+same cleanup operation. The writer must reject the replacement without deleting it and cannot
+return the previously verified temporary manifest as successful persisted evidence. This final
+verification does not add a lock or claim protection against mutations after the verification
+linearization point.
+
 # Real Evidence
 
 The authorized local-real OCR-D root was read without writing corpus data into the repository. The
@@ -153,11 +167,11 @@ holdout_group_set_sha256: d02926e07a9bbba2378cb04ceef54b769e9b08a48538bba0132ea2
 
 # Validation
 
-Hermetic focused tests pass `17` tests and cover the checked-in policy hash, closed public API,
+Hermetic focused tests pass `18` tests and cover the checked-in policy hash, closed public API,
 independently derived assignment seals, input-order determinism, group atomicity, holdout
 non-persistence, resealed role/holdout/authority/provider attacks, atomic writer reconstruction,
 pre-promotion verification cleanup, transient cleanup retry, persistent cleanup residue reporting,
-post-publication replacement preservation,
+post-publication replacement preservation, final persisted-output source reconstruction,
 lexical source/output link rejection, overwrite refusal, source contamination refusal, and
 duplicate-key rejection.
 

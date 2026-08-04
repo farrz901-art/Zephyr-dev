@@ -493,6 +493,47 @@ def test_writer_accepts_temporary_already_removed_after_promotion(
     assert written["manifest_sha256"]
 
 
+def test_writer_rejects_replacement_when_temporary_disappears(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "acquired"
+    root.mkdir()
+    policy, adapter, _, _ = _synthetic_authority()
+    _install_synthetic_authority(monkeypatch, policy=policy, adapter=adapter)
+    output = tmp_path / "evidence" / "role-authority.json"
+    real_unlink = Path.unlink
+    replacement = b"replacement must not be accepted\n"
+    replaced = False
+
+    def replace_output_and_remove_temporary(
+        self: Path,
+        *,
+        missing_ok: bool = False,
+    ) -> None:
+        nonlocal replaced
+        if self.suffix == ".tmp" and not replaced:
+            replaced = True
+            real_unlink(output)
+            real_unlink(self)
+            output.write_bytes(replacement)
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", replace_output_and_remove_temporary)
+
+    with pytest.raises(
+        ScanAuthorityReplacementRoleAuthorityValidationError,
+        match="published output failed final verification",
+    ):
+        write_scan_authority_replacement_role_authority_manifest_v1(
+            acquisition_root=root,
+            output_path=output,
+        )
+
+    assert output.read_bytes() == replacement
+    assert list(output.parent.glob(".*.tmp")) == []
+
+
 def test_writer_retries_transient_cleanup_after_reconstruction_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
