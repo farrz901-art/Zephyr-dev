@@ -15,9 +15,14 @@ from zephyr_ingest.testing.kernel_p_phase6_cord_v2_parquet_adapter import (
     validate_cord_v2_parquet_adapter_manifest_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
+    P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256,
     P6_Q01_DATA01_REGISTRY_PATH,
     OcrCorpusAuthorityValidationError,
     validate_ocr_selection_manifest_payload_v1,
+)
+from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority_reconciliation import (
+    P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
+    load_ocr_slice_authority_reconciliation_v1,
 )
 
 OcrSliceAxis = Literal[
@@ -32,8 +37,8 @@ OcrSliceCoverageStatus = Literal[
     "blocked_pending_authority_data",
 ]
 
-P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03"
-P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v4"
+P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01"
+P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v5"
 P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION: Final[str] = (
     "kernel_p_phase6_ocr_slice_label_manifest_v1"
 )
@@ -53,6 +58,9 @@ P6_Q01_SLICE01_REGISTRY_PATH: Final[Path] = (
 )
 P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION: Final[str] = (
     "kernel_p_phase6_ocr_slice_case_membership_authority_v1"
+)
+_LEGACY_CASE_MEMBERSHIP_AUTHORITY_GATE_ID: Final[str] = (
+    "Kernel-P-Phase6-P6-Q01-SLICE01-CONTRACT01-HF03"
 )
 P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH: Final[Path] = (
     P6_Q01_SLICE01_REPOSITORY_ROOT
@@ -82,11 +90,10 @@ _REQUIRED_SLICES: Final[tuple[str, ...]] = (
     "numeric_dense",
     "mixed_language",
 )
-_AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("receipt",)
+_AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("receipt", "scan")
 _BLOCKED_SLICES: Final[tuple[str, ...]] = (
     "clean",
     "degraded",
-    "scan",
     "chinese",
     "english",
     "numeric_dense",
@@ -470,6 +477,14 @@ class OcrSliceCaseMembershipBindingV1:
 
 
 @dataclass(frozen=True, slots=True)
+class OcrSliceReconciliationBindingV1:
+    authority_path: str
+    authority_sha256: str
+    authorized_dataset_ids: tuple[str, ...]
+    authorized_slices: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class OcrSliceCaseMembershipCaseV1:
     case_id: str
     dataset_id: str
@@ -582,6 +597,7 @@ class OcrSliceAuthorityRegistryV1:
     revision: str
     authority_status: str
     case_membership_authority: OcrSliceCaseMembershipBindingV1
+    supplemental_authority: OcrSliceReconciliationBindingV1
     corpus_authority_registry_sha256: str
     slice_definitions: tuple[OcrSliceDefinitionV1, ...]
     label_policy: OcrSliceLabelPolicyV1
@@ -596,6 +612,7 @@ class OcrSliceAuthorityRegistryV1:
         if (
             type(self.slice_definitions) is not tuple
             or type(self.case_membership_authority) is not OcrSliceCaseMembershipBindingV1
+            or type(self.supplemental_authority) is not OcrSliceReconciliationBindingV1
             or type(self.label_policy) is not OcrSliceLabelPolicyV1
             or type(self.coverage_contract) is not OcrSliceCoverageContractV1
             or type(self.nonclaims) is not tuple
@@ -948,6 +965,37 @@ def _parse_case_membership_binding(value: object) -> OcrSliceCaseMembershipBindi
     )
 
 
+def _parse_supplemental_authority(value: object) -> OcrSliceReconciliationBindingV1:
+    payload = _expect_object(value, label="supplemental_authority")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "authority_path",
+                "authority_sha256",
+                "authorized_dataset_ids",
+                "authorized_slices",
+            }
+        ),
+        label="supplemental_authority",
+    )
+    return OcrSliceReconciliationBindingV1(
+        authority_path=_expect_string(
+            payload["authority_path"], label="supplemental_authority.authority_path"
+        ),
+        authority_sha256=_expect_sha256(
+            payload["authority_sha256"], label="supplemental_authority.authority_sha256"
+        ),
+        authorized_dataset_ids=_expect_string_tuple(
+            payload["authorized_dataset_ids"],
+            label="supplemental_authority.authorized_dataset_ids",
+        ),
+        authorized_slices=_expect_string_tuple(
+            payload["authorized_slices"], label="supplemental_authority.authorized_slices"
+        ),
+    )
+
+
 def _parse_coverage_contract(value: object) -> OcrSliceCoverageContractV1:
     payload = _expect_object(value, label="coverage_contract")
     _expect_exact_keys(
@@ -1037,9 +1085,9 @@ def _expected_slice_policies() -> Mapping[str, tuple[object, ...]]:
         ),
         "scan": (
             "acquisition_mode",
-            "scan_v1_pending_data_gate",
-            "blocked_pending_authority_data",
-            (),
+            "scan-authority-replacement-source-provenance-v1",
+            "authorized_bounded_candidate",
+            ("ocr-d-gt-vd-sbb",),
             ("source_acquisition_metadata", "independent_document_annotation"),
             ("provider_output", "provider_error", "image_failure_heuristic_only"),
         ),
@@ -1378,7 +1426,7 @@ def _load_case_membership_authority_v1(
     )
     if (
         authority.schema_version != P6_Q01_SLICE01_CASE_MEMBERSHIP_SCHEMA_VERSION
-        or authority.authority_gate_id != P6_Q01_SLICE01_GATE_ID
+        or authority.authority_gate_id != _LEGACY_CASE_MEMBERSHIP_AUTHORITY_GATE_ID
         or authority.dataset_id != "cord-v2"
         or authority.revision_or_release != "7f0115a4b758a71d6473b8d085751692da2fef98"
         or authority.nonclaims != _CASE_MEMBERSHIP_NONCLAIMS
@@ -1530,7 +1578,7 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
         or registry.gate_id != P6_Q01_SLICE01_GATE_ID
-        or registry.revision != "4"
+        or registry.revision != "5"
     ):
         raise OcrSliceAuthorityValidationError("OCR slice authority identity drifted")
     if registry.authority_status != P6_Q01_SLICE01_AUTHORITY_STATUS:
@@ -1564,6 +1612,23 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     )
     if actual_membership_binding != expected_membership_binding:
         raise OcrSliceAuthorityValidationError("OCR slice case membership binding drifted")
+    supplemental = registry.supplemental_authority
+    if (
+        supplemental.authority_path
+        != "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json"
+        or supplemental.authority_sha256 != P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256
+        or supplemental.authorized_dataset_ids != ("ocr-d-gt-vd-sbb",)
+        or supplemental.authorized_slices != ("scan",)
+    ):
+        raise OcrSliceAuthorityValidationError("OCR supplemental slice authority binding drifted")
+    reconciliation = load_ocr_slice_authority_reconciliation_v1()
+    decision = _expect_object(reconciliation["decision"], label="reconciliation.decision")
+    if (
+        decision.get("authorized_slices") != list(_AUTHORIZED_SLICES)
+        or decision.get("blocked_slices") != list(_BLOCKED_SLICES)
+        or decision.get("mandatory_slice_coverage_complete") is not False
+    ):
+        raise OcrSliceAuthorityValidationError("OCR supplemental slice authority content drifted")
     membership_authority, membership_raw, _ = _load_case_membership_authority_v1(
         P6_Q01_SLICE01_CASE_MEMBERSHIP_PATH
     )
@@ -1698,6 +1763,7 @@ def load_ocr_slice_authority_registry_v1(
                 "revision",
                 "schema_version",
                 "slice_definitions",
+                "supplemental_authority",
             }
         ),
         label="P6-Q01 SLICE01 registry",
@@ -1714,6 +1780,7 @@ def load_ocr_slice_authority_registry_v1(
         case_membership_authority=_parse_case_membership_binding(
             payload["case_membership_authority"]
         ),
+        supplemental_authority=_parse_supplemental_authority(payload["supplemental_authority"]),
         corpus_authority_registry_sha256=_expect_sha256(
             payload["corpus_authority_registry_sha256"],
             label="registry.corpus_authority_registry_sha256",
@@ -2177,7 +2244,10 @@ def build_ocr_slice_label_manifest_v1(
         ) from exc
     registry, registry_sha256, policy_sha256 = _load_checked_in_slice_authority_v1()
     membership_authority = load_ocr_slice_case_membership_authority_v1()
-    if selection["authority_registry_sha256"] != registry.corpus_authority_registry_sha256:
+    if selection["authority_registry_sha256"] not in (
+        registry.corpus_authority_registry_sha256,
+        P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256,
+    ):
         raise OcrSliceAuthorityValidationError(
             "slice and selection corpus authority bindings do not match"
         )

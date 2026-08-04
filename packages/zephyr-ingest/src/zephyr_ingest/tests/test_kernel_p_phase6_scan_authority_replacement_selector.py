@@ -222,7 +222,7 @@ def test_resealed_semantic_and_integer_type_drift_are_rejected_directly(
         selector_module.validate_scan_authority_replacement_selector_v1(payload)
 
 
-def test_selection_does_not_assign_roles_or_change_slice_authority() -> None:
+def test_selection_does_not_assign_roles_or_grant_authority_by_itself() -> None:
     selector = load_scan_authority_replacement_selector_v1()
     roles = cast("dict[str, object]", selector["role_readiness"])
     authority_effect = cast("dict[str, object]", selector["authority_effect"])
@@ -238,8 +238,9 @@ def test_selection_does_not_assign_roles_or_change_slice_authority() -> None:
         "main_slice_authority_changed": False,
         "scan_authority_granted": False,
     }
-    assert "scan" in current_authority.coverage_contract.blocked_slices
-    assert "scan" not in current_authority.coverage_contract.authorized_slices
+    assert "scan" in current_authority.coverage_contract.authorized_slices
+    assert "scan" not in current_authority.coverage_contract.blocked_slices
+    assert current_authority.slice("scan").authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
 
 
 def test_historical_blocker_remains_real_and_dataset_scoped() -> None:

@@ -72,11 +72,10 @@ def test_registry_closes_legal_metric_and_slice_boundaries() -> None:
     assert registry.corpus("omnidocbench").authority_class == ("restricted_research_reference_only")
     assert registry.corpus("doclaynet").authority_class == "metric_domain_excluded"
     assert registry.corpus("pubtables1m").authority_class == "metric_domain_excluded"
-    assert registry.coverage.covered_release_candidate_slices == ("receipt",)
+    assert registry.coverage.covered_release_candidate_slices == ("receipt", "scan")
     assert registry.coverage.uncovered_release_slices == (
         "clean",
         "degraded",
-        "scan",
         "chinese",
         "english",
         "numeric_dense",
@@ -447,11 +446,10 @@ def test_selector_revalidates_supplied_in_memory_authority() -> None:
         registry,
         coverage=replace(
             registry.coverage,
-            covered_release_candidate_slices=("receipt", "numeric_dense"),
+            covered_release_candidate_slices=("receipt", "scan", "numeric_dense"),
             uncovered_release_slices=(
                 "clean",
                 "degraded",
-                "scan",
                 "chinese",
                 "english",
                 "mixed_language",

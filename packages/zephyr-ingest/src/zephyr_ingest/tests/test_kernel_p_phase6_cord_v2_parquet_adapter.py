@@ -251,7 +251,7 @@ def test_closed_runtime_profile_and_authority_migration_are_bound() -> None:
 
     registry = load_ocr_corpus_authority_registry_v1()
     adapter = registry.external_adapter_decisions[0]
-    assert registry.revision == "4"
+    assert registry.revision == "5"
     assert registry.authority_status == P6_Q01_DATA01_AUTHORITY_STATUS
     assert adapter.implementation_status == "implemented_external_profile_bound"
     assert adapter.runtime_profile_id == profile.profile_id

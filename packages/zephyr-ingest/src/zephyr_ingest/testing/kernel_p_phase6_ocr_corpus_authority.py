@@ -15,6 +15,11 @@ from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     DatasetEntry,
     load_data01_registry,
 )
+from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority_reconciliation import (
+    P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
+    P6_Q01_SLICE_AUTHORITY_RECONCILIATION_PATH,
+    load_ocr_slice_authority_reconciliation_v1,
+)
 
 OcrAuthorityClass = Literal[
     "bounded_release_authority_candidate",
@@ -30,7 +35,7 @@ OcrGroundTruthAccess = Literal[
 OcrSelectionPurpose = Literal["development", "release_evaluation"]
 
 P6_Q01_DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-DATA01"
-P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v4"
+P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v5"
 P6_Q01_DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
     P6_Q01_DATA01_REPOSITORY_ROOT
@@ -85,11 +90,14 @@ _EXPECTED_CORD_METRIC_FAMILIES: Final[tuple[str, ...]] = (
     "numeric_exact_match",
 )
 _EXPECTED_CORD_CLAIM_SCOPES: Final[tuple[str, ...]] = ("receipt_ocr_on_pinned_cord_v2",)
-_EXPECTED_CORD_COVERED_SLICES: Final[tuple[str, ...]] = ("receipt",)
-_EXPECTED_CORD_UNCOVERED_SLICES: Final[tuple[str, ...]] = (
+_EXPECTED_CORD_SELECTION_SLICES: Final[frozenset[str]] = frozenset({"receipt"})
+P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256: Final[str] = (
+    "2d42f4f9f78b7b2b26d9dd74dcf955b285dcba5fdf9ea2e01990a74ba234ae3f"
+)
+_EXPECTED_COVERED_SLICES: Final[tuple[str, ...]] = ("receipt", "scan")
+_EXPECTED_UNCOVERED_SLICES: Final[tuple[str, ...]] = (
     "clean",
     "degraded",
-    "scan",
     "chinese",
     "english",
     "numeric_dense",
@@ -418,6 +426,14 @@ class OcrCoverageV1:
 
 
 @dataclass(frozen=True, slots=True)
+class OcrSupplementalAuthorityBindingV1:
+    authority_path: str
+    authority_sha256: str
+    authorized_dataset_ids: tuple[str, ...]
+    authorized_slices: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class OcrCorpusAuthorityRegistryV1:
     schema_version: str
     gate_id: str
@@ -427,6 +443,7 @@ class OcrCorpusAuthorityRegistryV1:
     corpora: tuple[OcrCorpusPolicyV1, ...]
     selectors: tuple[OcrSelectorPolicyV1, ...]
     external_adapter_decisions: tuple[OcrExternalAdapterDecisionV1, ...]
+    supplemental_authority: OcrSupplementalAuthorityBindingV1
     coverage: OcrCoverageV1
     nonclaims: tuple[str, ...]
 
@@ -849,10 +866,44 @@ def _parse_coverage(value: object) -> OcrCoverageV1:
     )
 
 
+def _parse_supplemental_authority(value: object) -> OcrSupplementalAuthorityBindingV1:
+    payload = _expect_object(value, label="supplemental_authority")
+    _expect_exact_keys(
+        payload,
+        expected=frozenset(
+            {
+                "authority_path",
+                "authority_sha256",
+                "authorized_dataset_ids",
+                "authorized_slices",
+            }
+        ),
+        label="supplemental_authority",
+    )
+    return OcrSupplementalAuthorityBindingV1(
+        authority_path=_expect_string(
+            payload["authority_path"], label="supplemental_authority.authority_path"
+        ),
+        authority_sha256=_expect_sha256(
+            payload["authority_sha256"], label="supplemental_authority.authority_sha256"
+        ),
+        authorized_dataset_ids=_expect_string_tuple(
+            payload["authorized_dataset_ids"],
+            label="supplemental_authority.authorized_dataset_ids",
+            identifiers=True,
+        ),
+        authorized_slices=_expect_string_tuple(
+            payload["authorized_slices"],
+            label="supplemental_authority.authorized_slices",
+            identifiers=True,
+        ),
+    )
+
+
 def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     if registry.schema_version != P6_Q01_DATA01_SCHEMA_VERSION:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority schema drifted")
-    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "4":
+    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "5":
         raise OcrCorpusAuthorityValidationError("OCR corpus authority gate identity drifted")
     if registry.authority_status != P6_Q01_DATA01_AUTHORITY_STATUS:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority status is not fail-closed")
@@ -873,6 +924,31 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     data01_registry = load_data01_registry()
     for corpus in registry.corpora:
         corpus.data01_binding.validate_against(data01_registry.by_id(corpus.dataset_id))
+
+    supplemental = registry.supplemental_authority
+    expected_supplemental = (
+        "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
+        P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
+        ("ocr-d-gt-vd-sbb",),
+        ("scan",),
+    )
+    if (
+        supplemental.authority_path,
+        supplemental.authority_sha256,
+        supplemental.authorized_dataset_ids,
+        supplemental.authorized_slices,
+    ) != expected_supplemental:
+        raise OcrCorpusAuthorityValidationError("supplemental OCR authority binding drifted")
+    reconciliation = load_ocr_slice_authority_reconciliation_v1()
+    decision = _expect_object(reconciliation["decision"], label="reconciliation.decision")
+    scan = _expect_object(reconciliation["scan_authority"], label="reconciliation.scan_authority")
+    if (
+        scan.get("dataset_id") not in supplemental.authorized_dataset_ids
+        or decision.get("authorized_slices") != ["receipt", *supplemental.authorized_slices]
+        or P6_Q01_SLICE_AUTHORITY_RECONCILIATION_PATH.name
+        != PurePosixPath(supplemental.authority_path).name
+    ):
+        raise OcrCorpusAuthorityValidationError("supplemental OCR authority content drifted")
 
     expected_classes: Mapping[str, OcrAuthorityClass] = {
         "cord-v2": "bounded_release_authority_candidate",
@@ -976,9 +1052,9 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     coverage = registry.coverage
     if coverage.required_slices != _EXPECTED_REQUIRED_SLICES:
         raise OcrCorpusAuthorityValidationError("OCR required slice policy drifted")
-    if coverage.covered_release_candidate_slices != _EXPECTED_CORD_COVERED_SLICES:
+    if coverage.covered_release_candidate_slices != _EXPECTED_COVERED_SLICES:
         raise OcrCorpusAuthorityValidationError("OCR covered slice policy drifted")
-    if coverage.uncovered_release_slices != _EXPECTED_CORD_UNCOVERED_SLICES:
+    if coverage.uncovered_release_slices != _EXPECTED_UNCOVERED_SLICES:
         raise OcrCorpusAuthorityValidationError("OCR uncovered slice policy drifted")
     covered = frozenset(coverage.covered_release_candidate_slices)
     uncovered = frozenset(coverage.uncovered_release_slices)
@@ -1006,6 +1082,7 @@ def load_ocr_corpus_authority_registry_v1(
                 "revision",
                 "schema_version",
                 "selectors",
+                "supplemental_authority",
             }
         ),
         label="P6-Q01 DATA01 registry",
@@ -1041,6 +1118,7 @@ def load_ocr_corpus_authority_registry_v1(
                 )
             )
         ),
+        supplemental_authority=_parse_supplemental_authority(payload["supplemental_authority"]),
         coverage=_parse_coverage(payload["coverage"]),
         nonclaims=_expect_string_tuple(
             payload["nonclaims"], label="registry.nonclaims", identifiers=True
@@ -1135,8 +1213,7 @@ def _validate_selected_case_against_authority(
             "selected case identity does not match the checked-in corpus policy"
         )
     selected_slices = frozenset(selected.slice_ids)
-    allowed_slices = frozenset(authority.coverage.covered_release_candidate_slices)
-    if "receipt" not in selected_slices or not selected_slices <= allowed_slices:
+    if "receipt" not in selected_slices or not selected_slices <= _EXPECTED_CORD_SELECTION_SLICES:
         raise OcrCorpusAuthorityValidationError(
             "selected case slices exceed the bounded CORD OCR authority"
         )
@@ -1207,8 +1284,10 @@ def select_ocr_cases_v1(
         if candidate.source_case_ref in source_refs:
             raise OcrCorpusAuthorityValidationError("duplicate source_case_ref")
         candidate_slices = frozenset(candidate.slice_ids)
-        allowed_slices = frozenset(authority.coverage.covered_release_candidate_slices)
-        if "receipt" not in candidate_slices or not candidate_slices <= allowed_slices:
+        if (
+            "receipt" not in candidate_slices
+            or not candidate_slices <= _EXPECTED_CORD_SELECTION_SLICES
+        ):
             raise OcrCorpusAuthorityValidationError(
                 "candidate slices exceed the bounded CORD OCR authority"
             )
@@ -1442,7 +1521,16 @@ def validate_ocr_selection_manifest_payload_v1(
         _parse_selected_case_payload(item, index=index) for index, item in enumerate(cases_payload)
     )
     expected = build_ocr_selection_manifest_v1(selected, selector_id=selector_id)
-    if payload != expected:
+    legacy_expected = dict(expected)
+    legacy_expected["authority_registry_sha256"] = (
+        P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256
+    )
+    legacy_expected_without_seal = dict(legacy_expected)
+    del legacy_expected_without_seal["selection_manifest_sha256"]
+    legacy_expected["selection_manifest_sha256"] = _canonical_json_sha256(
+        legacy_expected_without_seal
+    )
+    if payload != expected and payload != legacy_expected:
         raise OcrCorpusAuthorityValidationError(
             "selection manifest does not match checked-in authority or content"
         )
@@ -1454,6 +1542,7 @@ __all__ = [
     "P6_Q01_DATA01_CORD_ADAPTER_ID",
     "P6_Q01_DATA01_CORD_SELECTOR_ID",
     "P6_Q01_DATA01_GATE_ID",
+    "P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256",
     "P6_Q01_DATA01_REGISTRY_PATH",
     "P6_Q01_DATA01_SELECTION_SCHEMA_VERSION",
     "OcrCaseCandidateV1",

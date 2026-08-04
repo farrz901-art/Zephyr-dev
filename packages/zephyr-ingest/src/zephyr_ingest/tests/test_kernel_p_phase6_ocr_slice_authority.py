@@ -140,15 +140,14 @@ def test_registry_freezes_multidimensional_mandatory_slice_taxonomy() -> None:
     assert registry.slice("numeric_dense").axis == "content_risk"
 
 
-def test_registry_preserves_one_authorized_and_seven_blocked_slices() -> None:
+def test_registry_reconciles_scan_and_preserves_six_blocked_slices() -> None:
     registry = load_ocr_slice_authority_registry_v1()
     coverage = registry.coverage_contract
 
-    assert coverage.authorized_slices == ("receipt",)
+    assert coverage.authorized_slices == ("receipt", "scan")
     assert coverage.blocked_slices == (
         "clean",
         "degraded",
-        "scan",
         "chinese",
         "english",
         "numeric_dense",
@@ -156,6 +155,8 @@ def test_registry_preserves_one_authorized_and_seven_blocked_slices() -> None:
     )
     assert registry.slice("receipt").coverage_status == "authorized_bounded_candidate"
     assert registry.slice("receipt").authorized_dataset_ids == ("cord-v2",)
+    assert registry.slice("scan").coverage_status == "authorized_bounded_candidate"
+    assert registry.slice("scan").authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
     assert all(
         registry.slice(slice_id).coverage_status == "blocked_pending_authority_data"
         and not registry.slice(slice_id).authorized_dataset_ids
@@ -429,11 +430,10 @@ def test_registry_rejects_slice_coverage_elevation(tmp_path: Path) -> None:
 
     payload = _registry_payload()
     coverage = cast("dict[str, object]", payload["coverage_contract"])
-    coverage["authorized_slices"] = ["receipt", "chinese"]
+    coverage["authorized_slices"] = ["receipt", "scan", "chinese"]
     coverage["blocked_slices"] = [
         "clean",
         "degraded",
-        "scan",
         "english",
         "numeric_dense",
         "mixed_language",
@@ -612,7 +612,10 @@ def test_label_manifest_binds_selection_slice_corpus_policy_and_case_seals() -> 
     assert payload["authority_gate_id"] == P6_Q01_SLICE01_GATE_ID
     assert payload["selection_manifest_sha256"] == selection["selection_manifest_sha256"]
     assert payload["selection_case_set_sha256"] == selection["case_set_sha256"]
-    assert payload["corpus_authority_registry_sha256"] == (selection["authority_registry_sha256"])
+    assert payload["corpus_authority_registry_sha256"] == (
+        load_ocr_slice_authority_registry_v1().corpus_authority_registry_sha256
+    )
+    assert payload["corpus_authority_registry_sha256"] != selection["authority_registry_sha256"]
     assert (
         payload["slice_authority_registry_sha256"]
         == hashlib.sha256(P6_Q01_SLICE01_REGISTRY_PATH.read_bytes()).hexdigest()
@@ -1095,6 +1098,7 @@ def test_direct_registry_construction_cannot_bypass_closed_policy() -> None:
             revision=registry.revision,
             authority_status=registry.authority_status,
             case_membership_authority=registry.case_membership_authority,
+            supplemental_authority=registry.supplemental_authority,
             corpus_authority_registry_sha256=registry.corpus_authority_registry_sha256,
             slice_definitions=cast(
                 "tuple[OcrSliceDefinitionV1, ...]",

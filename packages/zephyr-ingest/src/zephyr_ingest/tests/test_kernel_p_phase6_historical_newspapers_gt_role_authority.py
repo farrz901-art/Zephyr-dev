@@ -251,14 +251,14 @@ def test_role_authority_adds_no_historical_rejection_for_replacement_dataset(
     assert decision["dataset_id"] == "historical-newspapers-ground-truth-v1"
 
 
-def test_slice_authority_directly_consumes_role_decision() -> None:
+def test_slice_authority_keeps_historical_blocked_after_replacement_authorization() -> None:
     registry = load_ocr_slice_authority_registry_v1()
     scan = next(
         definition for definition in registry.slice_definitions if definition.slice_id == "scan"
     )
 
-    assert scan.coverage_status == "blocked_pending_authority_data"
-    assert scan.authorized_dataset_ids == ()
+    assert scan.coverage_status == "authorized_bounded_candidate"
+    assert scan.authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
 
 
 def test_slice_authority_rejects_missing_role_decision(

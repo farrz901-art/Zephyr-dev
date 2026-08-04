@@ -226,12 +226,13 @@ def test_selector_does_not_assign_roles_or_access_provider_or_corpus() -> None:
     assert decision["provider_executed"] is False
 
 
-def test_main_slice_authority_remains_receipt_only() -> None:
+def test_ocrd_terms_do_not_block_independent_scan_reconciliation() -> None:
     authority = load_ocr_slice_authority_registry_v1()
     coverage = authority.coverage_contract
 
-    assert coverage.authorized_slices == ("receipt",)
-    assert frozenset({"scan", "degraded", "clean", "english", "mixed_language"}).issubset(
+    assert coverage.authorized_slices == ("receipt", "scan")
+    assert authority.slice("scan").authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
+    assert frozenset({"degraded", "clean", "english", "mixed_language"}).issubset(
         coverage.blocked_slices
     )
 
