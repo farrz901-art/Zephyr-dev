@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01-HF02
 phase: Kernel-P-Phase6
 name: OCR Scan Canonical Role Count And Holdout Seal Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 5d3a2d84b55a6fc56ae20529ab5c974709ec4a81
-accepted_sha: pending_review
+accepted_sha: bd7e66ceb9803b9ff6a5eea81ff3e9af5b31ed05
 record_only: false
 parent_gate: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01-HF01
 parent_implementation_sha: 5d3a2d84b55a6fc56ae20529ab5c974709ec4a81
