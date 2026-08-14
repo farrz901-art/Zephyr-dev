@@ -144,7 +144,15 @@ main_slice_authority_changed: false
   authority regressions: `154 passed, 5 skipped`;
 - focused Ruff and Ruff format: PASS;
 - focused Pyright strict: PASS;
-- focused mypy: PASS.
+- focused mypy: PASS;
+- `make tidy`: PASS, 940 package files unchanged;
+- `make check`: repository format, Ruff, Pyright, mypy, and tool compilation PASS; the target then
+  stops on the pre-existing MIG01 legacy-content inventory drift, expected 742 versus actual 743;
+- clean-runtime-HEAD `make test`: `8,777 passed, 36 skipped, 4 failed`; three failures are the same
+  pre-existing MIG01 742/743 inventory debt and one is the pre-existing CI lean-install count debt,
+  expected 5 versus actual 6. The initial dirty-source run was intentionally rejected by benchmark
+  authority until the implementation files were committed, and that rejection disappeared on the
+  clean-runtime-HEAD replay.
 
 # Acceptance Matrix
 
