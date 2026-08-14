@@ -1927,6 +1927,11 @@ def _load_checked_in_slice_authority_v1() -> tuple[OcrSliceAuthorityRegistryV1, 
     )
 
 
+def load_ocr_slice_authority_binding_v1() -> tuple[OcrSliceAuthorityRegistryV1, str, str]:
+    """Return the validated registry with its exact registry and policy seals."""
+    return _load_checked_in_slice_authority_v1()
+
+
 def _slice_label_payload_v1(label: OcrSliceLabelEvidenceV1) -> dict[str, object]:
     return {
         "classifier_policy_id": label.classifier_policy_id,
@@ -2535,13 +2540,8 @@ def _validate_role_count_row(value: object, *, index: int) -> None:
         _expect_sha256(payload[field], label=f"{label}.{field}")
 
 
-def validate_ocr_slice_role_count_manifest_payload_v1(
-    value: object,
-    *,
-    label_manifest_payload: object,
-    selection_manifest_payload: object,
-    private_evidence_records: Sequence[OcrSlicePrivateEvidenceRecordV1],
-) -> dict[str, object]:
+def validate_ocr_slice_role_count_manifest_shape_v1(value: object) -> dict[str, object]:
+    """Validate the shared role-count envelope without assuming a corpus adapter."""
     payload = _expect_object(value, label="slice_role_count_manifest")
     _expect_exact_keys(
         payload,
@@ -2586,6 +2586,17 @@ def validate_ocr_slice_role_count_manifest_payload_v1(
     rows = _expect_list(payload["counts"], label="slice_role_count_manifest.counts")
     for index, row in enumerate(rows):
         _validate_role_count_row(row, index=index)
+    return dict(payload)
+
+
+def validate_ocr_slice_role_count_manifest_payload_v1(
+    value: object,
+    *,
+    label_manifest_payload: object,
+    selection_manifest_payload: object,
+    private_evidence_records: Sequence[OcrSlicePrivateEvidenceRecordV1],
+) -> dict[str, object]:
+    payload = validate_ocr_slice_role_count_manifest_shape_v1(value)
     expected = build_ocr_slice_role_count_manifest_v1(
         label_manifest_payload,
         selection_manifest_payload=selection_manifest_payload,
@@ -2623,6 +2634,7 @@ __all__ = [
     "build_ocr_slice_label_manifest_v1",
     "build_ocr_slice_private_receipt_evidence_v1",
     "build_ocr_slice_role_count_manifest_v1",
+    "load_ocr_slice_authority_binding_v1",
     "load_ocr_slice_authority_registry_v1",
     "load_ocr_slice_case_membership_authority_v1",
     "load_ocr_slice_case_membership_selection_v1",
@@ -2630,4 +2642,5 @@ __all__ = [
     "validate_ocr_slice_case_membership_source_v1",
     "validate_ocr_slice_label_manifest_payload_v1",
     "validate_ocr_slice_role_count_manifest_payload_v1",
+    "validate_ocr_slice_role_count_manifest_shape_v1",
 ]

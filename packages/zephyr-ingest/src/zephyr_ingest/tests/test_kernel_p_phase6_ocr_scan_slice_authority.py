@@ -18,8 +18,14 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_scan_slice_authority import (
     OcrScanSliceAuthorityValidationError,
     build_ocr_scan_selection_manifest_v1,
     build_ocr_scan_slice_authority_bundle_v1,
-    validate_ocr_scan_role_count_manifest_v1,
+    validate_ocr_scan_holdout_label_commitment_v1,
+    validate_ocr_scan_holdout_selection_commitment_v1,
+    validate_ocr_scan_role_count_manifests_v1,
     validate_ocr_scan_selection_manifest_v1,
+)
+from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
+    load_ocr_slice_authority_registry_v1,
+    validate_ocr_slice_role_count_manifest_shape_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_scan_authority_replacement_role_authority import (
     P6_Q01_SCAN_REPLACEMENT_ROLE_AUTHORITY_POLICY_SHA256,
@@ -135,7 +141,9 @@ def test_scan_bundle_projects_development_membership_and_sealed_holdout(
     bundle = build_ocr_scan_slice_authority_bundle_v1(role_manifest)
     selections = cast("list[dict[str, object]]", bundle["selection_manifests"])
     labels = cast("list[dict[str, object]]", bundle["label_manifests"])
-    counts = cast("dict[str, object]", bundle["role_count_manifest"])
+    counts = cast("list[dict[str, object]]", bundle["role_count_manifests"])
+    holdout_selection = cast("dict[str, object]", bundle["holdout_selection_commitment"])
+    holdout_label = cast("dict[str, object]", bundle["holdout_label_commitment"])
 
     assert [item["evaluation_role"] for item in selections] == ["calibration", "candidate"]
     assert [item["case_count"] for item in selections] == [2, 3]
@@ -144,21 +152,28 @@ def test_scan_bundle_projects_development_membership_and_sealed_holdout(
     assert all(item["public_artifact_allowed"] is False for item in selections)
     assert all(item["artifact_visibility"] == "evidence" for item in labels)
     assert all(item["public_safe"] is True for item in labels)
-    count_rows = cast("list[dict[str, object]]", counts["counts"])
-    assert [(row["evaluation_role"], row["case_count"]) for row in count_rows] == [
-        ("calibration", 2),
-        ("candidate", 3),
-        ("holdout", 2),
+    assert [item["evaluation_role"] for item in counts] == [
+        "calibration",
+        "candidate",
+        "holdout",
     ]
-    assert count_rows[-1]["evidence_status"] == "commitment_only_no_case_list"
-    assert counts["holdout_membership_persisted"] is False
-    assert counts["ground_truth_content_accessed"] is False
-    assert counts["provider_executed"] is False
-    assert counts["artifact_visibility"] == "evidence"
-    assert counts["public_safe"] is True
+    assert holdout_selection["membership_persisted"] is False
+    assert holdout_selection["public_artifact_allowed"] is False
+    assert holdout_label["classifier_policy_id"] == (
+        "scan-authority-replacement-source-provenance-v1"
+    )
+    assert holdout_label["evidence_kind"] == "source_acquisition_metadata"
+    assert holdout_label["ground_truth_content_persisted"] is False
+    assert (
+        holdout_label["selection_manifest_sha256"]
+        == (holdout_selection["selection_manifest_sha256"])
+    )
+    assert (
+        holdout_label["label_manifest_sha256"] != (holdout_selection["selection_manifest_sha256"])
+    )
     assert validator_calls
 
-    public_labels = json.dumps(labels, sort_keys=True)
+    public_labels = json.dumps([*labels, holdout_label], sort_keys=True)
     for selection in selections:
         for case in cast("list[dict[str, object]]", selection["cases"]):
             assert cast("str", case["source_case_ref"]) not in public_labels
@@ -167,7 +182,7 @@ def test_scan_bundle_projects_development_membership_and_sealed_holdout(
     assert "provider_output" not in public_labels
 
     assert (
-        validate_ocr_scan_role_count_manifest_v1(
+        validate_ocr_scan_role_count_manifests_v1(
             counts,
             label_manifests=labels,
             selection_manifests=selections,
@@ -175,6 +190,92 @@ def test_scan_bundle_projects_development_membership_and_sealed_holdout(
         )
         == counts
     )
+
+
+def test_scan_role_counts_use_the_canonical_contract(
+    synthetic_role_manifest: tuple[dict[str, object], list[Mapping[str, object]]],
+) -> None:
+    role_manifest, _ = synthetic_role_manifest
+    bundle = build_ocr_scan_slice_authority_bundle_v1(role_manifest)
+    manifests = cast("list[dict[str, object]]", bundle["role_count_manifests"])
+    policy = load_ocr_slice_authority_registry_v1().label_policy
+    expected_manifest_fields = frozenset(policy.role_count_manifest_required_fields)
+    expected_row_fields = frozenset(policy.role_count_required_fields)
+    expected_counts = {"calibration": 2, "candidate": 3, "holdout": 2}
+
+    for manifest in manifests:
+        assert frozenset(manifest) == expected_manifest_fields
+        assert validate_ocr_slice_role_count_manifest_shape_v1(manifest) == manifest
+        role = cast("str", manifest["evaluation_role"])
+        rows = cast("list[dict[str, object]]", manifest["counts"])
+        assert all(frozenset(row) == expected_row_fields for row in rows)
+        assert [row["slice_id"] for row in rows] == [
+            "clean",
+            "degraded",
+            "scan",
+            "receipt",
+            "chinese",
+            "english",
+            "numeric_dense",
+            "mixed_language",
+        ]
+        assert (
+            next(row["case_count"] for row in rows if row["slice_id"] == "scan")
+            == (expected_counts[role])
+        )
+        assert all(row["case_count"] == 0 for row in rows if row["slice_id"] != "scan")
+
+
+def test_scan_holdout_commitments_reject_policy_or_seal_substitution(
+    synthetic_role_manifest: tuple[dict[str, object], list[Mapping[str, object]]],
+) -> None:
+    role_manifest, _ = synthetic_role_manifest
+    bundle = build_ocr_scan_slice_authority_bundle_v1(role_manifest)
+    holdout_selection = cast("dict[str, object]", bundle["holdout_selection_commitment"])
+    holdout_label = cast("dict[str, object]", bundle["holdout_label_commitment"])
+    selections = cast("list[dict[str, object]]", bundle["selection_manifests"])
+    labels = cast("list[dict[str, object]]", bundle["label_manifests"])
+    counts = cast("list[dict[str, object]]", bundle["role_count_manifests"])
+
+    forged_selection = cast("dict[str, object]", json.loads(json.dumps(holdout_selection)))
+    forged_selection["case_set_sha256"] = "0" * 64
+    with pytest.raises(
+        OcrScanSliceAuthorityValidationError,
+        match="selection commitment does not match role authority",
+    ):
+        validate_ocr_scan_holdout_selection_commitment_v1(
+            forged_selection,
+            role_authority_manifest=role_manifest,
+        )
+
+    forged_label = cast("dict[str, object]", json.loads(json.dumps(holdout_label)))
+    forged_label["classifier_policy_id"] = "forged-scan-policy-v1"
+    with pytest.raises(
+        OcrScanSliceAuthorityValidationError,
+        match="label commitment does not match sealed selection and policy",
+    ):
+        validate_ocr_scan_holdout_label_commitment_v1(
+            forged_label,
+            selection_commitment=holdout_selection,
+            role_authority_manifest=role_manifest,
+        )
+
+    forged_counts = cast("list[dict[str, object]]", json.loads(json.dumps(counts)))
+    holdout_count = forged_counts[-1]
+    holdout_count["label_manifest_sha256"] = holdout_count["selection_manifest_sha256"]
+    rows = cast("list[dict[str, object]]", holdout_count["counts"])
+    for row in rows:
+        row["label_manifest_sha256"] = row["selection_manifest_sha256"]
+    with pytest.raises(
+        OcrScanSliceAuthorityValidationError,
+        match="role-count manifests do not match authority evidence",
+    ):
+        validate_ocr_scan_role_count_manifests_v1(
+            forged_counts,
+            label_manifests=labels,
+            selection_manifests=selections,
+            role_authority_manifest=role_manifest,
+        )
 
 
 def test_scan_selection_rejects_holdout_membership_projection(
@@ -241,10 +342,14 @@ def test_real_scan_role_authority_is_consumable_by_canonical_supplement() -> Non
 
     bundle = build_ocr_scan_slice_authority_bundle_v1(manifest)
     selections = cast("list[dict[str, object]]", bundle["selection_manifests"])
-    counts = cast("dict[str, object]", bundle["role_count_manifest"])
-    count_rows = cast("list[dict[str, object]]", counts["counts"])
+    counts = cast("list[dict[str, object]]", bundle["role_count_manifests"])
 
     assert [item["case_count"] for item in selections] == [75, 188]
-    assert [item["case_count"] for item in count_rows] == [75, 188, 85]
-    assert count_rows[-1]["evidence_status"] == "commitment_only_no_case_list"
-    assert counts["provider_executed"] is False
+    assert [
+        next(
+            row["case_count"]
+            for row in cast("list[dict[str, object]]", item["counts"])
+            if row["slice_id"] == "scan"
+        )
+        for item in counts
+    ] == [75, 188, 85]

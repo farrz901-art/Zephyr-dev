@@ -4,16 +4,16 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Final, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
-    P6_Q01_DATA01_REGISTRY_PATH,
     load_ocr_corpus_authority_registry_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
-    P6_Q01_SLICE01_REGISTRY_PATH,
-    load_ocr_slice_authority_registry_v1,
+    P6_Q01_SLICE01_GATE_ID,
+    P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION,
+    load_ocr_slice_authority_binding_v1,
+    validate_ocr_slice_role_count_manifest_shape_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority_reconciliation import (
     P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
@@ -29,8 +29,11 @@ P6_Q01_SCAN_SLICE_AUTHORITY_GATE_ID: Final[str] = (
 )
 P6_Q01_SCAN_SELECTION_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_ocr_scan_selection_manifest_v1"
 P6_Q01_SCAN_LABEL_MANIFEST_SCHEMA: Final[str] = "kernel_p_phase6_ocr_scan_label_manifest_v1"
-P6_Q01_SCAN_ROLE_COUNT_MANIFEST_SCHEMA: Final[str] = (
-    "kernel_p_phase6_ocr_scan_role_count_manifest_v1"
+P6_Q01_SCAN_HOLDOUT_SELECTION_COMMITMENT_SCHEMA: Final[str] = (
+    "kernel_p_phase6_ocr_scan_holdout_selection_commitment_v1"
+)
+P6_Q01_SCAN_HOLDOUT_LABEL_COMMITMENT_SCHEMA: Final[str] = (
+    "kernel_p_phase6_ocr_scan_holdout_label_commitment_v1"
 )
 
 _DATASET_ID: Final[str] = "ocr-d-gt-vd-sbb"
@@ -101,13 +104,9 @@ def _exact_int(value: object, *, label: str, minimum: int = 0) -> int:
     return value
 
 
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _authority_bindings() -> dict[str, str]:
     corpus = load_ocr_corpus_authority_registry_v1()
-    slices = load_ocr_slice_authority_registry_v1()
+    slices, slice_registry_sha256, slice_policy_sha256 = load_ocr_slice_authority_binding_v1()
     reconciliation = load_ocr_slice_authority_reconciliation_v1()
     supplemental = corpus.supplemental_dataset(_DATASET_ID)
     scan = slices.slice(_SLICE_ID)
@@ -121,9 +120,10 @@ def _authority_bindings() -> dict[str, str]:
     ):
         raise OcrScanSliceAuthorityValidationError("supplemental scan authority is not active")
     return {
-        "corpus_authority_registry_sha256": _file_sha256(P6_Q01_DATA01_REGISTRY_PATH),
+        "corpus_authority_registry_sha256": slices.corpus_authority_registry_sha256,
         "reconciliation_file_sha256": P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
-        "slice_authority_registry_sha256": _file_sha256(P6_Q01_SLICE01_REGISTRY_PATH),
+        "slice_authority_registry_sha256": slice_registry_sha256,
+        "slice_policy_sha256": slice_policy_sha256,
     }
 
 
@@ -350,13 +350,114 @@ def validate_ocr_scan_label_manifest_v1(
     return payload
 
 
-def build_ocr_scan_role_count_manifest_v1(
+def build_ocr_scan_holdout_selection_commitment_v1(
+    role_authority_manifest: Mapping[str, object],
+) -> dict[str, object]:
+    manifest = _validated_role_manifest(role_authority_manifest)
+    holdout = _mapping(manifest["holdout_commitment"], label="holdout_commitment")
+    bindings = _authority_bindings()
+    payload: dict[str, object] = {
+        **bindings,
+        "artifact_visibility": "internal",
+        "authority_gate_id": P6_Q01_SLICE01_GATE_ID,
+        "case_count": _exact_int(holdout.get("case_count"), label="holdout.case_count", minimum=1),
+        "case_set_sha256": _sha256(holdout.get("case_set_sha256"), label="holdout.case_set_sha256"),
+        "dataset_id": _DATASET_ID,
+        "evaluation_role": "holdout",
+        "group_count": _exact_int(
+            holdout.get("group_count"), label="holdout.group_count", minimum=1
+        ),
+        "group_set_sha256": _sha256(
+            holdout.get("group_set_sha256"), label="holdout.group_set_sha256"
+        ),
+        "membership_persisted": False,
+        "provider_executed": False,
+        "public_artifact_allowed": False,
+        "release_version": _RELEASE_VERSION,
+        "role_authority_manifest_sha256": _sha256(
+            manifest.get("manifest_sha256"), label="role_authority_manifest_sha256"
+        ),
+        "role_policy_sha256": P6_Q01_SCAN_REPLACEMENT_ROLE_AUTHORITY_POLICY_SHA256,
+        "schema_version": P6_Q01_SCAN_HOLDOUT_SELECTION_COMMITMENT_SCHEMA,
+        "selection_status": "sealed_commitment_no_case_membership",
+        "slice_id": _SLICE_ID,
+    }
+    payload["selection_manifest_sha256"] = _canonical_json_sha256(payload)
+    return payload
+
+
+def validate_ocr_scan_holdout_selection_commitment_v1(
+    value: Mapping[str, object],
+    *,
+    role_authority_manifest: Mapping[str, object],
+) -> dict[str, object]:
+    payload = dict(value)
+    expected = build_ocr_scan_holdout_selection_commitment_v1(role_authority_manifest)
+    if payload != expected:
+        raise OcrScanSliceAuthorityValidationError(
+            "scan holdout selection commitment does not match role authority"
+        )
+    return payload
+
+
+def build_ocr_scan_holdout_label_commitment_v1(
+    selection_commitment: Mapping[str, object],
+    *,
+    role_authority_manifest: Mapping[str, object],
+) -> dict[str, object]:
+    selection = validate_ocr_scan_holdout_selection_commitment_v1(
+        selection_commitment,
+        role_authority_manifest=role_authority_manifest,
+    )
+    payload: dict[str, object] = {
+        "artifact_visibility": "evidence",
+        "authority_gate_id": P6_Q01_SLICE01_GATE_ID,
+        "case_count": selection["case_count"],
+        "case_set_sha256": selection["case_set_sha256"],
+        "classifier_policy_id": _CLASSIFIER_POLICY_ID,
+        "corpus_authority_registry_sha256": selection["corpus_authority_registry_sha256"],
+        "dataset_id": _DATASET_ID,
+        "evaluation_role": "holdout",
+        "evidence_kind": "source_acquisition_metadata",
+        "ground_truth_content_persisted": False,
+        "label_status": "precomputed_scan_label_sealed_without_membership",
+        "provider_executed": False,
+        "public_safe": True,
+        "role_authority_manifest_sha256": selection["role_authority_manifest_sha256"],
+        "schema_version": P6_Q01_SCAN_HOLDOUT_LABEL_COMMITMENT_SCHEMA,
+        "selection_manifest_sha256": selection["selection_manifest_sha256"],
+        "slice_authority_registry_sha256": selection["slice_authority_registry_sha256"],
+        "slice_id": _SLICE_ID,
+        "slice_policy_sha256": selection["slice_policy_sha256"],
+    }
+    payload["label_manifest_sha256"] = _canonical_json_sha256(payload)
+    return payload
+
+
+def validate_ocr_scan_holdout_label_commitment_v1(
+    value: Mapping[str, object],
+    *,
+    selection_commitment: Mapping[str, object],
+    role_authority_manifest: Mapping[str, object],
+) -> dict[str, object]:
+    payload = dict(value)
+    expected = build_ocr_scan_holdout_label_commitment_v1(
+        selection_commitment,
+        role_authority_manifest=role_authority_manifest,
+    )
+    if payload != expected:
+        raise OcrScanSliceAuthorityValidationError(
+            "scan holdout label commitment does not match sealed selection and policy"
+        )
+    return payload
+
+
+def _validated_development_evidence(
     label_manifests: Sequence[Mapping[str, object]],
     *,
     selection_manifests: Sequence[Mapping[str, object]],
     role_authority_manifest: Mapping[str, object],
-) -> dict[str, object]:
-    manifest = _validated_role_manifest(role_authority_manifest)
+) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, object]]]:
     if len(label_manifests) != len(_DEVELOPMENT_ROLES) or len(selection_manifests) != len(
         _DEVELOPMENT_ROLES
     ):
@@ -368,12 +469,12 @@ def build_ocr_scan_role_count_manifest_v1(
     for selection_value, label_value in zip(selection_manifests, label_manifests, strict=True):
         selection = validate_ocr_scan_selection_manifest_v1(
             selection_value,
-            role_authority_manifest=manifest,
+            role_authority_manifest=role_authority_manifest,
         )
         label = validate_ocr_scan_label_manifest_v1(
             label_value,
             selection_manifest=selection,
-            role_authority_manifest=manifest,
+            role_authority_manifest=role_authority_manifest,
         )
         role = _string(selection["evaluation_role"], label="selection.evaluation_role")
         if role in selections_by_role:
@@ -384,99 +485,124 @@ def build_ocr_scan_role_count_manifest_v1(
         raise OcrScanSliceAuthorityValidationError(
             "scan role evidence must cover calibration and candidate"
         )
+    return selections_by_role, labels_by_role
 
-    assignment = _mapping(manifest["assignment"], label="assignment")
-    role_counts = _mapping(assignment["role_case_counts"], label="role_case_counts")
-    holdout = _mapping(manifest["holdout_commitment"], label="holdout_commitment")
-    rows: list[dict[str, object]] = []
-    for role in _DEVELOPMENT_ROLES:
-        selection = selections_by_role[role]
-        label = labels_by_role[role]
-        rows.append(
-            {
-                "case_count": selection["case_count"],
-                "case_set_sha256": selection["case_set_sha256"],
-                "evaluation_role": role,
-                "evidence_status": "case_membership_bound",
-                "label_evidence_sha256": label["label_manifest_sha256"],
-                "selection_evidence_sha256": selection["selection_manifest_sha256"],
-                "slice_id": _SLICE_ID,
-            }
-        )
-    holdout_evidence = {
-        "case_count": _exact_int(holdout.get("case_count"), label="holdout.case_count", minimum=1),
-        "case_set_sha256": _sha256(holdout.get("case_set_sha256"), label="holdout.case_set_sha256"),
-        "evaluation_role": "holdout",
-        "group_count": _exact_int(
-            holdout.get("group_count"), label="holdout.group_count", minimum=1
-        ),
-        "group_set_sha256": _sha256(
-            holdout.get("group_set_sha256"), label="holdout.group_set_sha256"
-        ),
-        "membership_persisted": False,
-        "role_authority_manifest_sha256": _sha256(
-            manifest.get("manifest_sha256"), label="role_authority_manifest_sha256"
-        ),
-        "slice_id": _SLICE_ID,
-    }
-    holdout_commitment_sha256 = _canonical_json_sha256(holdout_evidence)
-    rows.append(
+
+def _build_canonical_role_count_manifest(
+    *,
+    case_count: int,
+    evaluation_role: str,
+    label_manifest_sha256: str,
+    selection_manifest_sha256: str,
+) -> dict[str, object]:
+    registry, slice_registry_sha256, slice_policy_sha256 = load_ocr_slice_authority_binding_v1()
+    corpus_registry_sha256 = registry.corpus_authority_registry_sha256
+    rows = [
         {
-            "case_count": holdout_evidence["case_count"],
-            "case_set_sha256": holdout_evidence["case_set_sha256"],
-            "evaluation_role": "holdout",
-            "evidence_status": "commitment_only_no_case_list",
-            "label_evidence_sha256": holdout_commitment_sha256,
-            "selection_evidence_sha256": holdout_commitment_sha256,
-            "slice_id": _SLICE_ID,
+            "case_count": case_count if slice_id == _SLICE_ID else 0,
+            "corpus_authority_registry_sha256": corpus_registry_sha256,
+            "dataset_id": _DATASET_ID,
+            "evaluation_role": evaluation_role,
+            "label_manifest_sha256": label_manifest_sha256,
+            "selection_manifest_sha256": selection_manifest_sha256,
+            "slice_authority_registry_sha256": slice_registry_sha256,
+            "slice_id": slice_id,
+            "slice_policy_sha256": slice_policy_sha256,
         }
-    )
-    expected_counts = {
-        role: _exact_int(role_counts.get(role), label=f"role_case_counts.{role}", minimum=1)
-        for role in _ROLES
-    }
-    if {cast("str", row["evaluation_role"]): row["case_count"] for row in rows} != expected_counts:
-        raise OcrScanSliceAuthorityValidationError("scan role-count evidence drifted")
-    bindings = _authority_bindings()
+        for slice_id in registry.coverage_contract.required_slices
+    ]
     payload: dict[str, object] = {
-        **bindings,
-        "all_required_roles_positive": True,
-        "artifact_visibility": "evidence",
+        "authority_gate_id": P6_Q01_SLICE01_GATE_ID,
+        "corpus_authority_registry_sha256": corpus_registry_sha256,
+        "count_set_sha256": _canonical_json_sha256(rows),
         "counts": rows,
         "dataset_id": _DATASET_ID,
-        "gate_id": P6_Q01_SCAN_SLICE_AUTHORITY_GATE_ID,
-        "ground_truth_content_accessed": False,
-        "holdout_commitment_sha256": holdout_commitment_sha256,
-        "holdout_membership_persisted": False,
-        "nonclaims": list(_NONCLAIMS),
-        "provider_executed": False,
-        "public_safe": True,
-        "role_authority_manifest_sha256": manifest["manifest_sha256"],
-        "schema_version": P6_Q01_SCAN_ROLE_COUNT_MANIFEST_SCHEMA,
-        "slice_id": _SLICE_ID,
+        "evaluation_role": evaluation_role,
+        "label_manifest_sha256": label_manifest_sha256,
+        "schema_version": P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION,
+        "selection_manifest_sha256": selection_manifest_sha256,
+        "slice_authority_registry_sha256": slice_registry_sha256,
+        "slice_policy_sha256": slice_policy_sha256,
     }
     payload["role_count_manifest_sha256"] = _canonical_json_sha256(payload)
-    return payload
+    return validate_ocr_slice_role_count_manifest_shape_v1(payload)
 
 
-def validate_ocr_scan_role_count_manifest_v1(
-    value: Mapping[str, object],
+def build_ocr_scan_role_count_manifests_v1(
+    label_manifests: Sequence[Mapping[str, object]],
+    *,
+    selection_manifests: Sequence[Mapping[str, object]],
+    role_authority_manifest: Mapping[str, object],
+) -> list[dict[str, object]]:
+    manifest = _validated_role_manifest(role_authority_manifest)
+    selections_by_role, labels_by_role = _validated_development_evidence(
+        label_manifests,
+        selection_manifests=selection_manifests,
+        role_authority_manifest=manifest,
+    )
+    holdout_selection = build_ocr_scan_holdout_selection_commitment_v1(manifest)
+    holdout_label = build_ocr_scan_holdout_label_commitment_v1(
+        holdout_selection,
+        role_authority_manifest=manifest,
+    )
+    role_evidence = {
+        role: (
+            _exact_int(
+                selections_by_role[role]["case_count"],
+                label=f"{role}.case_count",
+                minimum=1,
+            ),
+            _sha256(
+                selections_by_role[role]["selection_manifest_sha256"],
+                label=f"{role}.selection_manifest_sha256",
+            ),
+            _sha256(
+                labels_by_role[role]["label_manifest_sha256"],
+                label=f"{role}.label_manifest_sha256",
+            ),
+        )
+        for role in _DEVELOPMENT_ROLES
+    }
+    role_evidence["holdout"] = (
+        _exact_int(holdout_selection["case_count"], label="holdout.case_count", minimum=1),
+        _sha256(
+            holdout_selection["selection_manifest_sha256"],
+            label="holdout.selection_manifest_sha256",
+        ),
+        _sha256(
+            holdout_label["label_manifest_sha256"],
+            label="holdout.label_manifest_sha256",
+        ),
+    )
+    return [
+        _build_canonical_role_count_manifest(
+            case_count=role_evidence[role][0],
+            evaluation_role=role,
+            selection_manifest_sha256=role_evidence[role][1],
+            label_manifest_sha256=role_evidence[role][2],
+        )
+        for role in _ROLES
+    ]
+
+
+def validate_ocr_scan_role_count_manifests_v1(
+    values: Sequence[Mapping[str, object]],
     *,
     label_manifests: Sequence[Mapping[str, object]],
     selection_manifests: Sequence[Mapping[str, object]],
     role_authority_manifest: Mapping[str, object],
-) -> dict[str, object]:
-    payload = dict(value)
-    expected = build_ocr_scan_role_count_manifest_v1(
+) -> list[dict[str, object]]:
+    payloads = [validate_ocr_slice_role_count_manifest_shape_v1(value) for value in values]
+    expected = build_ocr_scan_role_count_manifests_v1(
         label_manifests,
         selection_manifests=selection_manifests,
         role_authority_manifest=role_authority_manifest,
     )
-    if payload != expected:
+    if payloads != expected:
         raise OcrScanSliceAuthorityValidationError(
-            "scan role-count manifest does not match authority evidence"
+            "scan role-count manifests do not match authority evidence"
         )
-    return payload
+    return payloads
 
 
 def build_ocr_scan_slice_authority_bundle_v1(
@@ -496,29 +622,41 @@ def build_ocr_scan_slice_authority_bundle_v1(
         )
         for selection in selections
     ]
-    counts = build_ocr_scan_role_count_manifest_v1(
+    holdout_selection = build_ocr_scan_holdout_selection_commitment_v1(role_authority_manifest)
+    holdout_label = build_ocr_scan_holdout_label_commitment_v1(
+        holdout_selection,
+        role_authority_manifest=role_authority_manifest,
+    )
+    counts = build_ocr_scan_role_count_manifests_v1(
         labels,
         selection_manifests=selections,
         role_authority_manifest=role_authority_manifest,
     )
     return {
+        "holdout_label_commitment": holdout_label,
+        "holdout_selection_commitment": holdout_selection,
         "label_manifests": labels,
-        "role_count_manifest": counts,
+        "role_count_manifests": counts,
         "selection_manifests": selections,
     }
 
 
 __all__ = [
     "P6_Q01_SCAN_LABEL_MANIFEST_SCHEMA",
-    "P6_Q01_SCAN_ROLE_COUNT_MANIFEST_SCHEMA",
+    "P6_Q01_SCAN_HOLDOUT_LABEL_COMMITMENT_SCHEMA",
+    "P6_Q01_SCAN_HOLDOUT_SELECTION_COMMITMENT_SCHEMA",
     "P6_Q01_SCAN_SELECTION_MANIFEST_SCHEMA",
     "P6_Q01_SCAN_SLICE_AUTHORITY_GATE_ID",
     "OcrScanSliceAuthorityValidationError",
+    "build_ocr_scan_holdout_label_commitment_v1",
+    "build_ocr_scan_holdout_selection_commitment_v1",
     "build_ocr_scan_label_manifest_v1",
-    "build_ocr_scan_role_count_manifest_v1",
+    "build_ocr_scan_role_count_manifests_v1",
     "build_ocr_scan_selection_manifest_v1",
     "build_ocr_scan_slice_authority_bundle_v1",
+    "validate_ocr_scan_holdout_label_commitment_v1",
+    "validate_ocr_scan_holdout_selection_commitment_v1",
     "validate_ocr_scan_label_manifest_v1",
-    "validate_ocr_scan_role_count_manifest_v1",
+    "validate_ocr_scan_role_count_manifests_v1",
     "validate_ocr_scan_selection_manifest_v1",
 ]

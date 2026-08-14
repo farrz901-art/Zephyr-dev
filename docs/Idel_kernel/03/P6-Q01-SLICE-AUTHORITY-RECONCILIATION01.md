@@ -1,14 +1,14 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01-HF01
+goal_id: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01-HF02
 phase: Kernel-P-Phase6
-name: OCR Mandatory Slice Authority Reconciliation Consumer Hotfix
+name: OCR Scan Canonical Role Count And Holdout Seal Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 6f063e7c31ac69f19ac918ab9f64264cd9ff15d9
+baseline_sha: 5d3a2d84b55a6fc56ae20529ab5c974709ec4a81
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01
-parent_implementation_sha: 6f063e7c31ac69f19ac918ab9f64264cd9ff15d9
+parent_gate: Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01-HF01
+parent_implementation_sha: 5d3a2d84b55a6fc56ae20529ab5c974709ec4a81
 ---
 
 # Scope
@@ -50,18 +50,29 @@ Historical v4 CORD selection and case-membership artifacts remain readable only 
 legacy hashes and seals. Newly built label manifests bind the current v5 corpus authority, so legacy
 input compatibility does not create new v4 output.
 
-HF01 adds `kernel_p_phase6_ocr_scan_slice_authority.py`, the missing canonical supplemental
-consumer. It does not reinterpret the replacement corpus as a DATA01/CORD corpus. Instead it:
+HF01 added `kernel_p_phase6_ocr_scan_slice_authority.py`, the missing supplemental consumer, but
+independent source review blocked acceptance because its aggregate role-count payload did not use
+the canonical role-count envelope and reused one generic holdout commitment as both the selection
+and label evidence seal.
+
+HF02 keeps scan dataset-specific and leaves the generic CORD semantic validator unchanged. It:
 
 - exposes the replacement dataset through an explicit supplemental corpus-authority lookup;
 - requires an actual role-authority manifest that passes the fixed upstream validator;
 - projects calibration and candidate membership into deterministic selection manifests;
 - derives public-safe scan label evidence without source refs, work-group refs, ground-truth text,
   provider output, or backend payloads;
-- emits a three-role count manifest in which calibration and candidate bind selection/label seals,
-  while holdout remains count-and-hash-only through its existing sealed commitment;
+- extracts the existing canonical role-count envelope validation so dataset-specific consumers can
+  share the frozen field contract without inheriting CORD-only evidence reconstruction;
+- emits one canonical-shaped role-count manifest for each of calibration, candidate, and holdout,
+  with the exact registry-declared manifest and row fields;
+- derives a private holdout selection commitment from the sealed case/group sets and a separate
+  public-safe holdout label commitment bound to the accepted scan classifier policy and evidence
+  kind;
+- binds the holdout role-count manifest to those two distinct seals while keeping membership and
+  ground-truth content inaccessible;
 - rejects holdout membership projection, role-manifest failure, case tampering, missing development
-  roles, duplicate roles, and count drift.
+  roles, duplicate roles, count drift, policy substitution, and selection/label seal substitution.
 
 The generic CORD selector and receipt label APIs remain unchanged. Scan remains a supplemental
 dataset-specific authority path rather than silently broadening DATA01 or CORD semantics.
@@ -100,21 +111,22 @@ slice_authority_registry_sha256: ff7bd848f4b584106dc4861532d74067474c852780c32e5
 Focused tests cover canonical reconciliation loading, upstream count/seal binding, holdout and
 provider fail-closed behavior, blocker non-elevation, mandatory-coverage/threshold nonclaims,
 dataset-scoped scan authority, actual role-manifest consumption, deterministic development
-selection and label projection, sealed holdout role counts, CORD isolation, historical artifact
-compatibility, tamper rejection, and current-v5 output binding.
+selection and label projection, canonical role-count field compatibility, independently sealed
+holdout selection and label commitments, CORD isolation, historical artifact compatibility, tamper
+rejection, and current-v5 output binding.
 
-The HF01 implementation result before independent source review is:
+The HF02 implementation result before independent source review is:
 
-- scan supplemental consumer focused run: `5 passed, 1 skipped`;
-- corpus/slice/reconciliation/role-authority focused run: `132 passed, 3 skipped`;
-- broad hermetic Phase6 OCR/scan authority regression: `260 passed, 5 skipped, 2190 deselected`;
+- scan plus canonical slice-authority focused run: `72 passed, 2 skipped`;
+- corpus/slice/reconciliation/role-authority expanded run: `134 passed, 3 skipped`;
 - focused Ruff and Ruff format: PASS;
 - focused Pyright strict: PASS;
 - focused mypy: PASS;
-- `make tidy`: PASS, with 938 package files unchanged;
-- `make check`: Ruff, Pyright, mypy over 939 source files, and tool compilation passed before the
-  pre-existing MIG01 legacy-reference inventory debt stopped the target at expected 742 versus
-  actual 743;
+- `make tidy`: PASS with 938 package files unchanged;
+- `make check`: repository Ruff, Pyright, mypy, and tool compilation PASS before the pre-existing
+  MIG01 inventory debt stopped the target at expected 742 versus actual 743;
+- HF02-scoped `git diff --check`: PASS; the unrelated pre-existing Phase6 master-plan trailing
+  whitespace remains outside this gate and outside the commit;
 - the optional `auth_local_real` consumer proof remains environment-gated and reconstructs the
   accepted 75/188/85 role counts when the authorized external acquisition root is configured.
 
@@ -128,7 +140,11 @@ The HF01 implementation result before independent source review is:
 | supplemental scan dataset has explicit lookup | PASS |
 | actual role-authority manifest required before evidence production | PASS |
 | calibration/candidate selection and label evidence consumable | PASS |
-| scan per-role count manifest consumable | PASS |
+| shared canonical role-count envelope reused | PASS |
+| scan per-role count manifests match frozen canonical fields | PASS |
+| holdout selection and label seals are distinct | PASS |
+| holdout label seal binds classifier policy and evidence kind | PASS |
+| scan per-role count manifests consumable | PASS |
 | holdout remains commitment-only with no membership projection | PASS |
 | CORD receipt-only selection preserved | PASS |
 | holdout commitment remains sealed | PASS |
@@ -151,8 +167,8 @@ The HF01 implementation result before independent source review is:
 
 # Next Boundary
 
-Independent HF01 source review must first verify the supplemental consumer, actual role-manifest
-validation, development evidence projection, and sealed holdout boundary. After acceptance, the
-next gate must supply authoritative evidence for the remaining mandatory slices before
-`P6-Q01-SLICE01` coverage can close. Provider comparison, threshold calibration, and sealed-holdout
-evaluation remain later independent gates.
+Independent HF02 source review must first verify the canonical envelope reuse, supplemental
+semantic validation, independent holdout selection/label seals, and sealed holdout boundary. After
+acceptance, the next gate must supply authoritative evidence for the remaining mandatory slices
+before `P6-Q01-SLICE01` coverage can close. Provider comparison, threshold calibration, and
+sealed-holdout evaluation remain later independent gates.
