@@ -115,6 +115,17 @@ linked controls, read-time path identity drift, revision or licence substitution
 drift, archive-part drift, acquisition or role overclaims, authority claims, provider execution,
 and attempts to count screenshot compression or the digital-degraded track as real degradation.
 
+HF01 closes the independent-review resealing gaps by validating all 13 metadata receipt paths,
+sizes, and SHA256 values against immutable expected tuples, and by binding `observed_at` to the
+official metadata observation date. Resealed path, hash, size, and observation-date substitutions
+are now rejected independently of the checked-in file and semantic seals.
+
+```yaml
+hotfix_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01-HF01
+hotfix_baseline_sha: 6e3febea41d057daeabafbf6634647f5958be39e
+hotfix_status: implemented_pending_review
+```
+
 The acquisition assertion always fails closed and points to the separate
 `Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01` gate.
 
@@ -139,9 +150,9 @@ main_slice_authority_changed: false
 
 # Validation
 
-- focused selector tests: `18 passed`;
+- focused selector tests: `22 passed`;
 - selector plus existing OCR slice, scan reconciliation, CORD numeric, and Chinese synthetic
-  authority regressions: `154 passed, 5 skipped`;
+  authority regressions: `158 passed, 5 skipped`;
 - focused Ruff and Ruff format: PASS;
 - focused Pyright strict: PASS;
 - focused mypy: PASS;

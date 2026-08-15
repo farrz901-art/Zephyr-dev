@@ -133,6 +133,73 @@ _EXPECTED_ARCHIVE_PARTS: Final[tuple[tuple[str, int, str], ...]] = (
         "2db230331214356efbdb4be97e3e15528ed92c17259e1dd063dbfb126c5aa84d",
     ),
 )
+_EXPECTED_METADATA_RECEIPTS: Final[tuple[tuple[str, int, str], ...]] = (
+    (
+        "github/LICENSE_DATA",
+        409,
+        "683d1e62ec599d07f545aa7c85ab863f465b1aeaac165824ce7935650e006dae",
+    ),
+    (
+        "github/README.md",
+        26_282,
+        "d4f4c3f53194e7c65e5efe53cec7c3a254194e541511a6af2a7196a4de270916",
+    ),
+    (
+        "github/manifests/release_manifest_candidate_1475.csv",
+        939_732,
+        "1b99b3bb37deeefca8b53c72871448cee6fe4a35aa3ad361108d2ce349abd195",
+    ),
+    (
+        "hf/DATASET_CARD.md",
+        5_127,
+        "0f2a79ef0827cd873f8a2a1a1649b883cc994d4bc313c33624906bbb235979eb",
+    ),
+    (
+        "hf/LICENSE",
+        665,
+        "2b69655b654f0aedac901244ab9b56474d2a9f79cbbb0bc5826f3a0e7caaed38",
+    ),
+    (
+        "hf/SHA256SUMS.txt",
+        880,
+        "261b5b8282bc0e0763a467f2a5ec89215f4a6925a2d0bc50580a283181c778ac",
+    ),
+    (
+        "hf/README_FULL_DATASET_PARTS.txt",
+        186,
+        "5b94a23323cff2029c3d90047ec7a4efdaeee2c4d397281eeb0ebb9ccd6b027f",
+    ),
+    (
+        "hf/dataset-metadata.json",
+        465,
+        "4c9ed4c0ae0995ed2b6638d97aa97d145157b1d4237aa05639b5f5dd0f79f74a",
+    ),
+    (
+        "hf/release_manifest_candidate_1475.csv",
+        941_208,
+        "ab1f61b6a1b23eb310f53f4555f8ab0bcbacc53df9ec7a6f276ec611718faaf7",
+    ),
+    (
+        "hf/gt/latest.json",
+        583,
+        "a6707232a83ea464ccb5bd282ae197bab367b7e9adf2645abbf4cd86a1637f4a",
+    ),
+    (
+        "hf/gt/manifest.json",
+        1_337,
+        "ac2814c452e94a5981106103382d0d0c77f8106f23d062808ea9f67ec090bcb1",
+    ),
+    (
+        "hf/gt/puredocbench_gt_latest.sha256",
+        96,
+        "21ebac94904671162fc6cb085c93a279eea7157e2640c1ceba72403401b7cea9",
+    ),
+    (
+        "hf/pdb_full.tar.sha256",
+        79,
+        "add8d692fc70dbacf1ff875839cd6728086165e0841a97a7b72508166dd17698",
+    ),
+)
 
 
 class PureDocBenchTermsSelectorValidationError(ValueError):
@@ -374,18 +441,21 @@ def _validate_distribution(value: object) -> None:
     if type(receipts) is not list:
         _fail("metadata receipts")
     receipt_items = cast("list[object]", receipts)
-    if len(receipt_items) != 13:
+    if len(receipt_items) != len(_EXPECTED_METADATA_RECEIPTS):
         _fail("metadata receipts")
-    paths: set[str] = set()
-    for index, item in enumerate(receipt_items):
+    for index, (expected_path, expected_size, expected_sha256) in enumerate(
+        _EXPECTED_METADATA_RECEIPTS
+    ):
+        item = receipt_items[index]
         receipt = _object(item, label=f"metadata_receipts[{index}]")
         _exact_keys(receipt, frozenset({"path", "sha256", "size_bytes"}), label="receipt")
-        path = _string(receipt["path"], label="receipt path")
-        if path in paths:
-            _fail("metadata receipt paths")
-        paths.add(path)
-        _sha256(receipt["sha256"], label="metadata receipt SHA256")
-        _integer(receipt["size_bytes"], label="metadata receipt size", minimum=1)
+        if (
+            _string(receipt["path"], label="metadata receipt path") != expected_path
+            or _integer(receipt["size_bytes"], label="metadata receipt size", minimum=1)
+            != expected_size
+            or _sha256(receipt["sha256"], label="metadata receipt SHA256") != expected_sha256
+        ):
+            _fail("metadata receipt")
 
 
 def validate_puredocbench_terms_selector_v1(value: object) -> dict[str, object]:
@@ -397,6 +467,8 @@ def validate_puredocbench_terms_selector_v1(value: object) -> dict[str, object]:
         _fail("gate")
     if selector["decision"] != "selected_pending_acquisition":
         _fail("decision")
+    if selector["observed_at"] != "2026-08-14":
+        _fail("observed_at")
     if selector["corpus_downloaded"] is not False or selector["provider_executed"] is not False:
         _fail("execution boundary")
 

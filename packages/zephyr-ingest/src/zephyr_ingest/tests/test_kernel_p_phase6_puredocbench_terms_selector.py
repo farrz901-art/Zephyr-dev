@@ -108,6 +108,27 @@ def _use_bool_part_count(payload: dict[str, object]) -> None:
     cast("dict[str, object]", payload["distribution"])["full_archive_part_count"] = True
 
 
+def _metadata_receipt(payload: dict[str, object]) -> dict[str, object]:
+    distribution = cast("dict[str, object]", payload["distribution"])
+    return cast("list[dict[str, object]]", distribution["metadata_receipts"])[0]
+
+
+def _replace_metadata_receipt_path(payload: dict[str, object]) -> None:
+    _metadata_receipt(payload)["path"] = "forged/source.txt"
+
+
+def _replace_metadata_receipt_sha256(payload: dict[str, object]) -> None:
+    _metadata_receipt(payload)["sha256"] = "f" * 64
+
+
+def _replace_metadata_receipt_size(payload: dict[str, object]) -> None:
+    _metadata_receipt(payload)["size_bytes"] = 1
+
+
+def _replace_observed_at(payload: dict[str, object]) -> None:
+    payload["observed_at"] = "not-a-date"
+
+
 def test_checked_in_selector_is_revision_and_terms_bound() -> None:
     selector = load_puredocbench_terms_selector_v1()
     dataset = cast("dict[str, object]", selector["dataset"])
@@ -298,6 +319,25 @@ def test_revision_license_and_manifest_tamper_are_rejected_after_resealing(
         mutator(payload)
         with pytest.raises(PureDocBenchTermsSelectorValidationError):
             _validate_resealed(monkeypatch, payload)
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        _replace_metadata_receipt_path,
+        _replace_metadata_receipt_sha256,
+        _replace_metadata_receipt_size,
+        _replace_observed_at,
+    ],
+)
+def test_metadata_receipt_and_observation_drift_are_rejected_after_resealing(
+    monkeypatch: pytest.MonkeyPatch,
+    mutator: Callable[[dict[str, object]], None],
+) -> None:
+    payload = deepcopy(_payload())
+    mutator(payload)
+    with pytest.raises(PureDocBenchTermsSelectorValidationError):
+        _validate_resealed(monkeypatch, payload)
 
 
 def test_duplicate_unknown_and_linked_selector_files_are_rejected(tmp_path: Path) -> None:
