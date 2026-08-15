@@ -3,9 +3,13 @@ goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01
 phase: Kernel-P-Phase6
 name: PureDocBench Terms And Clean/Degraded Selector
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: e11503600c0b62a4105a15f65cd6dfa4d051de98
-accepted_sha: pending_review
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01-HF01
+hotfix_status: accepted
+hotfix_baseline_sha: 6e3febea41d057daeabafbf6634647f5958be39e
+hotfix_implementation_sha: 1568f70be06ce334af2a90f52ee8585e753b0dbe
+accepted_sha: f44554ff24357da41261e75ad47e5f836877b33e
 record_only: false
 ---
 
@@ -123,7 +127,9 @@ are now rejected independently of the checked-in file and semantic seals.
 ```yaml
 hotfix_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01-HF01
 hotfix_baseline_sha: 6e3febea41d057daeabafbf6634647f5958be39e
-hotfix_status: implemented_pending_review
+hotfix_implementation_sha: 1568f70be06ce334af2a90f52ee8585e753b0dbe
+hotfix_reviewed_sha: f44554ff24357da41261e75ad47e5f836877b33e
+hotfix_status: accepted
 ```
 
 The acquisition assertion always fails closed and points to the separate
@@ -132,7 +138,7 @@ The acquisition assertion always fails closed and points to the separate
 # Decision
 
 ```yaml
-result: PASS_IMPLEMENTED_PENDING_REVIEW
+result: PASS_ACCEPTED
 decision: selected_pending_acquisition
 metadata_files_inspected: 13
 full_archive_parts_downloaded: 0
