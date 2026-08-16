@@ -56,7 +56,7 @@ def _manifest_bytes() -> bytes:
 def _release_files() -> dict[str, bytes]:
     root = "puredocbench-v1.0"
     files = {
-        f"{root}/manifests/release_manifest_candidate_1475.csv": _manifest_bytes(),
+        f"{root}/manifests/release_manifest_1475.csv": _manifest_bytes(),
         f"{root}/gt/page-1.json": b'{"layout_dets":[],"page_info":{}}\n',
         f"{root}/html/page-1.html": b"<p>one</p>\n",
         f"{root}/images/clean/page-1.png": b"clean",
@@ -244,7 +244,7 @@ def test_extract_and_validate_release_manifest_with_five_bound_tracks(tmp_path: 
         staging / "puredocbench-v1.0",
         extracted_hashes=hashes,
         archive_root="puredocbench-v1.0",
-        manifest_rel=PurePosixPath("manifests/release_manifest_candidate_1475.csv"),
+        manifest_rel=PurePosixPath("manifests/release_manifest_1475.csv"),
         expected_page_count=1,
         expected_manifest_sha256=hashlib.sha256(_manifest_bytes()).hexdigest(),
     )
@@ -262,7 +262,7 @@ def test_extract_and_validate_release_manifest_with_five_bound_tracks(tmp_path: 
 
 def test_manifest_validation_rejects_missing_or_traversing_source(tmp_path: Path) -> None:
     files = _release_files()
-    manifest_name = "puredocbench-v1.0/manifests/release_manifest_candidate_1475.csv"
+    manifest_name = "puredocbench-v1.0/manifests/release_manifest_1475.csv"
     files[manifest_name] = _manifest_bytes().replace(b"page-1.json", b"../page.json")
     payload = _tar_bytes(files)
     paths = _parts(tmp_path / "parts", payload)
@@ -278,7 +278,7 @@ def test_manifest_validation_rejects_missing_or_traversing_source(tmp_path: Path
             staging / "puredocbench-v1.0",
             extracted_hashes=hashes,
             archive_root="puredocbench-v1.0",
-            manifest_rel=PurePosixPath("manifests/release_manifest_candidate_1475.csv"),
+            manifest_rel=PurePosixPath("manifests/release_manifest_1475.csv"),
             expected_page_count=1,
             expected_manifest_sha256=hashlib.sha256(files[manifest_name]).hexdigest(),
         )

@@ -45,7 +45,7 @@ P6_Q01_PUREDOCBENCH_ACQUISITION_RECEIPT_PATH: Final[Path] = (
 )
 
 _ARCHIVE_ROOT: Final[str] = "puredocbench-v1.0"
-_MANIFEST_REL: Final[PurePosixPath] = PurePosixPath("manifests/release_manifest_candidate_1475.csv")
+_MANIFEST_REL: Final[PurePosixPath] = PurePosixPath("manifests/release_manifest_1475.csv")
 _EXPECTED_ARCHIVE_SHA256: Final[str] = (
     "598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524"
 )
