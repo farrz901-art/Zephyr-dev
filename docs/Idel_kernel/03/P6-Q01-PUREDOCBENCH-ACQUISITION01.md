@@ -9,7 +9,7 @@ status: implemented_pending_review
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF05
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF06
 latest_hotfix_status: implemented_pending_review
 ---
 
@@ -228,6 +228,20 @@ HF05 closes the independent HF04 source-review finding:
 - a focused size-drift test changes LF to CRLF, deliberately updates the synthetic raw commitment,
   and still requires rejection by the pinned corpus byte count.
 
+## HF06 Atomic Manifest Snapshot And Revalidation
+
+HF06 closes the independent HF05 source-review finding:
+
+- raw SHA256, newline-normalized SHA256, byte count, and CSV parsing text are derived from one
+  bounded binary manifest snapshot rather than separate file generations;
+- the snapshot requires a regular single-link file and stable open/close/path identity;
+- promoted-corpus verification reloads and compares the complete manifest snapshot after the
+  corpus file-set scan, rejecting drift during verification;
+- release-manifest CSV validation parses the already-validated in-memory snapshot instead of
+  reopening the path after its semantic hash check;
+- a focused race regression changes the manifest during corpus scanning and requires the receipt
+  builder to reject the changed generation.
+
 ## Validation
 
 ```yaml
@@ -236,11 +250,13 @@ focused_acquisition_tests_after_HF02: 26_passed
 focused_acquisition_tests_after_HF03: 29_passed
 focused_acquisition_tests_after_HF04: 31_passed
 focused_acquisition_tests_after_HF05: 33_passed
+focused_acquisition_tests_after_HF06: 34_passed
 selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
 selector_acquisition_DATA01_scan_regression_after_HF02: 276_passed_9_skipped
 selector_acquisition_DATA01_scan_regression_after_HF03: 279_passed_9_skipped
 selector_acquisition_DATA01_scan_regression_after_HF04: 281_passed_9_skipped
 selector_acquisition_DATA01_scan_regression_after_HF05: 283_passed_9_skipped
+expanded_selector_acquisition_DATA01_scan_regression_after_HF06: 360_passed_10_skipped
 strengthened_external_full_corpus_verifier_after_HF01:
   status: PASS
   duration_seconds: 440.2
@@ -281,6 +297,14 @@ strengthened_external_full_corpus_verifier_after_HF05:
   corpus_size_bytes: 37597189853
   source_group_count: 1475
   cleanup_complete: true
+strengthened_external_full_corpus_verifier_after_HF06:
+  status: PASS
+  duration_seconds: 415.8
+  archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+  corpus_file_count: 7384
+  corpus_size_bytes: 37597189853
+  source_group_count: 1475
+  cleanup_complete: true
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
@@ -317,6 +341,14 @@ make_check_after_HF05:
   mypy_943_source_files: PASS
   tools_compile: PASS
   final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
+make_tidy_after_HF06: PASS_942_FILES_UNCHANGED
+make_check_after_HF06:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
 make_test_after_HF02_clean_runtime_source:
   passed: 8807
   skipped: 36
@@ -343,6 +375,14 @@ make_test_after_HF04_clean_runtime_source:
   puredocbench_acquisition_regressions: 0
 make_test_after_HF05_clean_runtime_source:
   passed: 8814
+  skipped: 36
+  failed: 4
+  failures:
+    - three pre-existing MIG01 expected_742_observed_743 inventory failures
+    - one pre-existing CI install-ci expected_5_observed_6 boundary failure
+  puredocbench_acquisition_regressions: 0
+make_test_after_HF06_clean_runtime_source:
+  passed: 8815
   skipped: 36
   failed: 4
   failures:
@@ -423,6 +463,9 @@ coordinated_metadata_descriptor_receipt_rebinding_rejected: PASS
 raw_release_manifest_sha256_pinned: PASS
 same_size_manifest_byte_drift_rejected: PASS
 pinned_corpus_byte_count_required: PASS
+manifest_raw_and_normalized_hashes_share_one_snapshot: PASS
+manifest_snapshot_identity_revalidated: PASS
+manifest_drift_during_verification_rejected: PASS
 offline_full_corpus_revalidation_original_implementation: PASS
 offline_full_corpus_revalidation_after_HF01: PASS
 archive_parts_remaining_zero: PASS
