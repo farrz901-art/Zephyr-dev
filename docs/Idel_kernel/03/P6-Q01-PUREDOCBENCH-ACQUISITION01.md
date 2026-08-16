@@ -258,6 +258,14 @@ make_test_after_HF02_clean_runtime_source:
     - three pre-existing MIG01 expected_742_observed_743 inventory failures
     - one pre-existing CI install-ci expected_5_observed_6 boundary failure
   puredocbench_acquisition_regressions: 0
+make_test_after_HF03_clean_runtime_source:
+  passed: 8810
+  skipped: 36
+  failed: 4
+  failures:
+    - three pre-existing MIG01 expected_742_observed_743 inventory failures
+    - one pre-existing CI install-ci expected_5_observed_6 boundary failure
+  puredocbench_acquisition_regressions: 0
 make_tidy_after_HF01: PASS_942_FILES_UNCHANGED
 make_check_after_HF01:
   ruff_format_packages: PASS
