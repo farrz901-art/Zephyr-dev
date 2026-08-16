@@ -57,6 +57,7 @@ _EXPECTED_MANIFEST_RAW_SHA256: Final[str] = (
 )
 _EXPECTED_PAGE_COUNT: Final[int] = 1_475
 _COPY_CHUNK_BYTES: Final[int] = 8 * 1024 * 1024
+_MAX_MANIFEST_BYTES: Final[int] = 2 * 1024 * 1024
 _MAX_MEMBERS: Final[int] = 20_000
 _MAX_DOWNLOAD_ATTEMPTS: Final[int] = 4
 _RESERVE_BYTES: Final[int] = 8 * 1024**3
@@ -189,6 +190,14 @@ class _CanonicalJsonSnapshot:
     value: Mapping[str, object]
     size_bytes: int
     sha256: str
+
+
+@dataclass(frozen=True)
+class _ManifestSnapshot:
+    text: str
+    size_bytes: int
+    raw_sha256: str
+    normalized_sha256: str
 
 
 @dataclass(frozen=True)
@@ -599,13 +608,47 @@ def _safe_manifest_rel(value: str, *, label: str) -> PurePosixPath:
     return path
 
 
-def _normalized_manifest_sha256(path: Path) -> str:
+def _load_manifest_snapshot(path: Path) -> _ManifestSnapshot:
+    if path.is_symlink() or path.is_junction() or not path.is_file():
+        raise PureDocBenchAcquisitionError("release manifest must be a regular file")
     try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
+        with path.open("rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
+                raise PureDocBenchAcquisitionError("release manifest is unsafe")
+            raw = stream.read(_MAX_MANIFEST_BYTES + 1)
+            closed = os.fstat(stream.fileno())
+        current = path.stat()
+    except PureDocBenchAcquisitionError:
+        raise
+    except OSError as exc:
+        raise PureDocBenchAcquisitionError("release manifest cannot be read") from exc
+    if len(raw) > _MAX_MANIFEST_BYTES:
+        raise PureDocBenchAcquisitionError("release manifest exceeds the size limit")
+    if (
+        not os.path.samestat(opened, closed)
+        or not os.path.samestat(closed, current)
+        or opened.st_size != len(raw)
+        or closed.st_size != len(raw)
+        or current.st_size != len(raw)
+    ):
+        raise PureDocBenchAcquisitionError("release manifest identity drifted")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
         raise PureDocBenchAcquisitionError("release manifest cannot be read") from exc
     normalized = text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
-    return hashlib.sha256(normalized).hexdigest()
+    return _ManifestSnapshot(
+        text=text,
+        size_bytes=len(raw),
+        raw_sha256=hashlib.sha256(raw).hexdigest(),
+        normalized_sha256=hashlib.sha256(normalized).hexdigest(),
+    )
+
+
+def _revalidate_manifest_snapshot(path: Path, expected: _ManifestSnapshot) -> None:
+    if _load_manifest_snapshot(path) != expected:
+        raise PureDocBenchAcquisitionError("release manifest drifted during verification")
 
 
 def validate_puredocbench_release_manifest_v1(
@@ -618,16 +661,15 @@ def validate_puredocbench_release_manifest_v1(
     expected_manifest_sha256: str,
 ) -> tuple[Mapping[str, object], ...]:
     manifest_path = release_root.joinpath(*manifest_rel.parts)
-    if _normalized_manifest_sha256(manifest_path) != expected_manifest_sha256:
+    manifest = _load_manifest_snapshot(manifest_path)
+    if manifest.normalized_sha256 != expected_manifest_sha256:
         raise PureDocBenchAcquisitionError("release manifest SHA256 drifted")
     try:
-        with manifest_path.open(newline="", encoding="utf-8") as stream:
-            reader = csv.DictReader(stream)
-            if reader.fieldnames is None or not _REQUIRED_MANIFEST_COLUMNS.issubset(
-                reader.fieldnames
-            ):
-                raise PureDocBenchAcquisitionError("release manifest columns drifted")
-            rows = list(reader)
+        stream = io.StringIO(manifest.text, newline="")
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None or not _REQUIRED_MANIFEST_COLUMNS.issubset(reader.fieldnames):
+            raise PureDocBenchAcquisitionError("release manifest columns drifted")
+        rows = list(reader)
     except PureDocBenchAcquisitionError:
         raise
     except (csv.Error, OSError, UnicodeError) as exc:
@@ -1568,14 +1610,15 @@ def _verify_promoted_corpus(
                 raise PureDocBenchAcquisitionError("promoted source identity drifted")
             corpus_size += size
     manifest_path = corpus_root.joinpath(*_MANIFEST_REL.parts)
-    manifest_size, manifest_sha = _sha256_file(manifest_path)
-    corpus_size += manifest_size
-    if manifest_sha != _EXPECTED_MANIFEST_RAW_SHA256:
+    manifest = _load_manifest_snapshot(manifest_path)
+    corpus_size += manifest.size_bytes
+    if manifest.raw_sha256 != _EXPECTED_MANIFEST_RAW_SHA256:
         raise PureDocBenchAcquisitionError("promoted release manifest raw SHA256 drifted")
-    if _normalized_manifest_sha256(manifest_path) != _EXPECTED_MANIFEST_NORMALIZED_SHA256:
+    if manifest.normalized_sha256 != _EXPECTED_MANIFEST_NORMALIZED_SHA256:
         raise PureDocBenchAcquisitionError("promoted release manifest drifted")
     if _scan_regular_files(corpus_root) != expected_paths:
         raise PureDocBenchAcquisitionError("promoted corpus file set drifted")
+    _revalidate_manifest_snapshot(manifest_path, manifest)
     if corpus_size != _EXPECTED_EXTRACTED_SIZE_BYTES:
         raise PureDocBenchAcquisitionError("promoted corpus pinned byte count drifted")
     if expected_corpus_size is not None and corpus_size != expected_corpus_size:

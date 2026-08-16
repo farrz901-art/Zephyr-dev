@@ -697,6 +697,42 @@ def test_repository_receipt_builder_rejects_same_size_raw_manifest_drift(
         )
 
 
+def test_repository_receipt_builder_rejects_manifest_drift_during_verification(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    manifest_path = layout.corpus_root / "manifests" / "release_manifest_1475.csv"
+    original_scan = cast(
+        "Callable[..., set[str]]",
+        getattr(acquisition, "_scan_regular_files"),
+    )
+
+    def mutate_manifest_during_scan(root: Path, *, max_nodes: int = 20_000) -> set[str]:
+        observed = original_scan(root, max_nodes=max_nodes)
+        if root != layout.corpus_root:
+            return observed
+        original = manifest_path.read_bytes()
+        tampered = original.replace(b"\n", b"\r")
+        assert len(tampered) == len(original)
+        manifest_path.write_bytes(tampered)
+        return observed
+
+    monkeypatch.setattr(acquisition, "_scan_regular_files", mutate_manifest_during_scan)
+
+    with pytest.raises(
+        acquisition.PureDocBenchAcquisitionError,
+        match="manifest drifted during verification",
+    ):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
 def test_repository_receipt_builder_rejects_manifest_pinned_byte_count_drift(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
