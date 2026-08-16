@@ -70,6 +70,10 @@ _ROOT_METADATA_FILES: Final[frozenset[str]] = frozenset(
         "release_file_manifest_sha256.txt",
     }
 )
+_EXPECTED_ARCHIVE_MEMBER_COUNT: Final[int] = 7_772
+_EXPECTED_ARCHIVE_REGULAR_FILE_COUNT: Final[int] = 7_384
+_EXPECTED_ARCHIVE_DIRECTORY_COUNT: Final[int] = 388
+_EXPECTED_EXTRACTED_SIZE_BYTES: Final[int] = 37_597_189_853
 _ALLOWED_DOWNLOAD_HOSTS: Final[frozenset[str]] = frozenset({"huggingface.co"})
 _ALLOWED_DOWNLOAD_HOST_SUFFIXES: Final[tuple[str, ...]] = (
     ".huggingface.co",
@@ -841,7 +845,7 @@ def _validate_base_evidence_snapshot(evidence: _EvidenceSnapshot) -> None:
     ):
         raise PureDocBenchAcquisitionError("acquisition receipt facts drifted")
     inventory = evidence.value("archive_inventory.json")
-    if set(inventory) != {
+    expected_inventory_keys = {
         "schema_version",
         "archive_sha256",
         "archive_size_bytes",
@@ -849,26 +853,36 @@ def _validate_base_evidence_snapshot(evidence: _EvidenceSnapshot) -> None:
         "regular_file_count",
         "directory_count",
         "extracted_size_bytes",
-    } or any(
+    }
+    if set(inventory) != expected_inventory_keys or any(
         inventory.get(key) != value
         for key, value in {
             "schema_version": "kernel_p_phase6_puredocbench_archive_inventory_v1",
             "archive_sha256": _EXPECTED_ARCHIVE_SHA256,
             "archive_size_bytes": sum(part.size_bytes for part in _PARTS),
+            "member_count": _EXPECTED_ARCHIVE_MEMBER_COUNT,
+            "regular_file_count": _EXPECTED_ARCHIVE_REGULAR_FILE_COUNT,
+            "directory_count": _EXPECTED_ARCHIVE_DIRECTORY_COUNT,
+            "extracted_size_bytes": _EXPECTED_EXTRACTED_SIZE_BYTES,
         }.items()
     ):
         raise PureDocBenchAcquisitionError("archive inventory facts drifted")
     metadata = evidence.value("archive_metadata.json")
+    metadata_files = _exact_mapping(metadata.get("files"), label="archive metadata files")
     if (
         set(metadata) != {"schema_version", "file_count", "files"}
         or metadata.get("schema_version") != "kernel_p_phase6_puredocbench_archive_metadata_v1"
+        or metadata.get("file_count") != len(_ROOT_METADATA_FILES)
+        or set(metadata_files) != set(_ROOT_METADATA_FILES)
     ):
         raise PureDocBenchAcquisitionError("archive metadata facts drifted")
     groups = evidence.value("source_groups.json")
+    source_groups = _exact_sequence(groups.get("source_groups"), label="source_groups")
     if set(groups) != {"schema_version", "dataset_id", "source_group_count", "source_groups"} or (
         groups.get("schema_version") != "kernel_p_phase6_puredocbench_source_groups_v1"
         or groups.get("dataset_id") != P6_Q01_PUREDOCBENCH_DATASET_ID
         or groups.get("source_group_count") != _EXPECTED_PAGE_COUNT
+        or len(source_groups) != _EXPECTED_PAGE_COUNT
     ):
         raise PureDocBenchAcquisitionError("source group evidence facts drifted")
 
@@ -1478,6 +1492,7 @@ def build_puredocbench_repository_receipt_v1(
         expected_corpus_size=None,
     )
     _revalidate_complete_evidence_snapshot(evidence_root, evidence)
+    _require_empty_safe_parts_root(parts_root)
     return _build_repository_receipt_from_snapshot(
         evidence=evidence,
         corpus_file_count=corpus_file_count,

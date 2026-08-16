@@ -318,11 +318,32 @@ def _configure_synthetic_acquisition(
     layout.parts_root.mkdir(parents=True)
     verified = layout.parts_root / f"{part.name}.verified"
     verified.write_bytes(payload)
+    inventory = acquisition.inspect_puredocbench_split_tar_v1(
+        (verified,),
+        expected_archive_sha256=part.sha256,
+        archive_root="puredocbench-v1.0",
+    )
     monkeypatch.setattr(acquisition, "_PARTS", (part,))
     monkeypatch.setattr(
         acquisition, "_EXPECTED_ARCHIVE_SHA256", hashlib.sha256(payload).hexdigest()
     )
     monkeypatch.setattr(acquisition, "_EXPECTED_PAGE_COUNT", 1)
+    monkeypatch.setattr(acquisition, "_EXPECTED_ARCHIVE_MEMBER_COUNT", inventory.member_count)
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_ARCHIVE_REGULAR_FILE_COUNT",
+        inventory.regular_file_count,
+    )
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_ARCHIVE_DIRECTORY_COUNT",
+        inventory.directory_count,
+    )
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_EXTRACTED_SIZE_BYTES",
+        inventory.extracted_size_bytes,
+    )
     monkeypatch.setattr(
         acquisition,
         "_EXPECTED_MANIFEST_NORMALIZED_SHA256",
@@ -647,6 +668,56 @@ def test_repository_receipt_builder_validates_embedded_evidence_hashes(
         )
 
 
+@pytest.mark.parametrize(
+    ("evidence_name", "field", "receipt_hash_field", "error"),
+    [
+        (
+            "archive_inventory.json",
+            "member_count",
+            "archive_inventory_sha256",
+            "archive inventory facts drifted",
+        ),
+        (
+            "archive_metadata.json",
+            "file_count",
+            "archive_metadata_sha256",
+            "archive metadata facts drifted",
+        ),
+    ],
+)
+def test_repository_receipt_builder_rejects_sha_rebound_false_evidence_semantics(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    evidence_name: str,
+    field: str,
+    receipt_hash_field: str,
+    error: str,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    evidence_path = layout.evidence_root / evidence_name
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    evidence[field] = -1
+    evidence_bytes = (json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n").encode(
+        "utf-8"
+    )
+    evidence_path.write_bytes(evidence_bytes)
+    receipt_path = layout.evidence_root / "acquisition_receipt.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt[receipt_hash_field] = hashlib.sha256(evidence_bytes).hexdigest()
+    receipt_path.write_bytes(
+        (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    )
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match=error):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
 def test_repository_receipt_builder_requires_empty_parts_plane(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -655,6 +726,44 @@ def test_repository_receipt_builder_requires_empty_parts_plane(
     layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
     acquisition.acquire_puredocbench_v1(layout=layout)
     (layout.parts_root / "unexpected.part").write_bytes(b"stale")
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="cleanup is incomplete"):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
+def test_repository_receipt_builder_rechecks_parts_plane_after_corpus_hash(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    original = cast(
+        "Callable[..., tuple[int, int, int]]",
+        getattr(acquisition, "_verify_promoted_corpus"),
+    )
+
+    def add_late_part(
+        *,
+        corpus_root: Path,
+        groups_payload: Mapping[str, object],
+        metadata_payload: Mapping[str, object],
+        expected_corpus_size: int | None,
+    ) -> tuple[int, int, int]:
+        result = original(
+            corpus_root=corpus_root,
+            groups_payload=groups_payload,
+            metadata_payload=metadata_payload,
+            expected_corpus_size=expected_corpus_size,
+        )
+        (layout.parts_root / "late.part").write_bytes(b"late")
+        return result
+
+    monkeypatch.setattr(acquisition, "_verify_promoted_corpus", add_late_part)
 
     with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="cleanup is incomplete"):
         acquisition.build_puredocbench_repository_receipt_v1(

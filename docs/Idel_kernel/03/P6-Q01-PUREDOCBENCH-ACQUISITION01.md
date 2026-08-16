@@ -9,7 +9,7 @@ status: implemented_pending_review
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF02
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF03
 latest_hotfix_status: implemented_pending_review
 ---
 
@@ -183,13 +183,30 @@ HF02 closes the independent HF01 source-review findings:
 - record claims now distinguish pre-promotion part preservation from recoverable deletion after a
   durable cleanup intent.
 
+## HF03 Evidence Semantics And Parts-Plane TOCTOU Hardening
+
+HF03 closes the independent HF02 source-review findings:
+
+- archive inventory validation now fixes the accepted member, regular-file, directory, and
+  extracted-byte counts instead of accepting SHA-rebound false count semantics;
+- archive metadata validation now requires the exact eight root metadata names and matching
+  `file_count`, while source-group evidence requires its declared and actual list counts to agree;
+- repository trust-receipt construction rechecks the authorized parts plane after corpus hashing
+  and complete evidence revalidation, closing the observed long-hash late-part window;
+- focused red-team tests rebuild acquisition-receipt SHA bindings around false inventory and
+  metadata counts and require rejection;
+- a focused race test injects a late archive part after corpus hashing and requires the builder to
+  reject receipt construction.
+
 ## Validation
 
 ```yaml
 focused_acquisition_tests_after_HF01: 21_passed
 focused_acquisition_tests_after_HF02: 26_passed
+focused_acquisition_tests_after_HF03: 29_passed
 selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
 selector_acquisition_DATA01_scan_regression_after_HF02: 276_passed_9_skipped
+selector_acquisition_DATA01_scan_regression_after_HF03: 279_passed_9_skipped
 strengthened_external_full_corpus_verifier_after_HF01:
   status: PASS
   duration_seconds: 440.2
@@ -205,12 +222,28 @@ strengthened_external_full_corpus_verifier_after_HF02:
   corpus_size_bytes: 37597189853
   source_group_count: 1475
   cleanup_complete: true
+strengthened_external_full_corpus_verifier_after_HF03:
+  status: PASS
+  duration_seconds: 420.9
+  archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+  corpus_file_count: 7384
+  corpus_size_bytes: 37597189853
+  source_group_count: 1475
+  cleanup_complete: true
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
 mypy_focused: PASS
 make_tidy_after_HF02: PASS_942_FILES_UNCHANGED
 make_check_after_HF02:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
+make_tidy_after_HF03: PASS_942_FILES_UNCHANGED
+make_check_after_HF03:
   ruff_format_packages: PASS
   ruff_check_packages: PASS
   pyright_repository: PASS
@@ -289,6 +322,10 @@ missing_parts_without_cleanup_intent_rejected: PASS
 post_intent_partial_or_complete_part_deletion_recoverable: PASS
 repository_trust_receipt_written: PASS
 repository_trust_receipt_builder_validates_full_corpus: PASS
+archive_inventory_semantics_exact: PASS
+archive_metadata_count_and_file_set_exact: PASS
+source_group_declared_and_actual_counts_aligned: PASS
+repository_receipt_builder_rechecks_parts_plane_after_hashing: PASS
 offline_full_corpus_revalidation_original_implementation: PASS
 offline_full_corpus_revalidation_after_HF01: PASS
 archive_parts_remaining_zero: PASS
