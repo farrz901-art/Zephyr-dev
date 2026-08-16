@@ -1,0 +1,192 @@
+{
+  "acquisition": {
+    "authorized": false,
+    "corpus_downloaded": false,
+    "future_gate": "Kernel-P-Phase6-P6-Q01-CCOCRV2-ACQUISITION01",
+    "metadata_files_inspected": 5,
+    "scope": "metadata_only_terms_selector",
+    "status": "blocked_pending_asset_rights_and_source_grouping"
+  },
+  "authority_effect": {
+    "chinese_authority_granted": false,
+    "english_authority_granted": false,
+    "main_slice_authority_changed": false,
+    "mixed_language_authority_granted": false,
+    "numeric_dense_authority_granted": false
+  },
+  "blockers": [
+    "dataset_asset_license_scope_unresolved",
+    "per_asset_provenance_manifest_absent",
+    "upstream_source_document_grouping_unresolved",
+    "recognition_corpus_not_locally_acquired_or_verified",
+    "ground_truth_selectors_not_executed",
+    "evaluation_roles_not_assigned",
+    "sealed_holdout_not_created",
+    "slice_authority_reconciliation_not_completed"
+  ],
+  "dataset": {
+    "dataset_id": "ccocrv2-hf-f80226d9",
+    "publisher": "Eioss",
+    "release_version": "hf-revision-f80226d958d748daa0bf805ed6f69c2d41823e80",
+    "title": "CC-OCR V2"
+  },
+  "decision": "blocked_pending_asset_rights_and_source_grouping",
+  "evidence_sha256": "c143ed14cd3b908cad6806b8248c11ad0ffd84c2ca4f76709d44fd6ff195707d",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01",
+  "inventory": {
+    "all_file_count": 21307,
+    "all_inventory_sha256": "5b744a2c0d77ee70befdba1389db3252fe4aacddee44e9b853175224b6ee2426",
+    "all_size_bytes": 5189952242,
+    "lfs_file_count": 7118,
+    "recognition": {
+      "answer_count": 1790,
+      "answer_zero_size_count": 0,
+      "file_count": 5370,
+      "fully_paired_stem_count": 1790,
+      "image_count": 1790,
+      "image_hash_overlap_outside_recognition_count": 0,
+      "image_unique_lfs_sha256_count": 1790,
+      "inventory_sha256": "c7433668f654bcc80a111007a045f389640a0cade77a500e9c85d2a7d13b7c7d",
+      "multi_lingual_sample_count": 640,
+      "natural_scene_sample_count": 1150,
+      "question_count": 1790,
+      "question_unique_blob_id_count": 3,
+      "size_bytes": 2442941217
+    },
+    "root_file_counts": {
+      ".DS_Store": 1,
+      ".gitattributes": 1,
+      "README.md": 1,
+      "extraction": 3052,
+      "grounding": 4404,
+      "parsing": 2478,
+      "qa": 6000,
+      "recognition": 5370
+    },
+    "sample_counts": {
+      "extraction": 1009,
+      "grounding": 1468,
+      "parsing": 826,
+      "qa": 2000,
+      "recognition": 1790,
+      "total": 7093
+    }
+  },
+  "nonclaims": [
+    "ccocrv2_acquisition_not_authorized",
+    "ccocrv2_dataset_asset_rights_not_claimed",
+    "ccocrv2_per_asset_provenance_not_claimed",
+    "ccocrv2_source_document_grouping_not_claimed",
+    "qa_parsing_extraction_grounding_as_ocr_truth_not_claimed",
+    "chinese_slice_authority_not_claimed",
+    "english_slice_authority_not_claimed",
+    "numeric_dense_slice_authority_not_claimed",
+    "mixed_language_slice_authority_not_claimed",
+    "evaluation_role_membership_not_claimed",
+    "sealed_holdout_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_executed_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "observed_at": "2026-08-16",
+  "official_sources": {
+    "github": {
+      "commit_sha": "8611458f4880866d5ab9436c1f1f44d4d55c179c",
+      "commit_timestamp": "2026-05-20T08:37:45Z",
+      "data_readme_sha256": "f29a47a66af84dcc07295e89e45c85cbad1e0c6ccb7e2c6705c0edd88c1934a1",
+      "license_blob_sha": "54145da5194c5f4baf7f8fc228a34af1d6aa6152",
+      "license_sha256": "16ccb6b716ac650f41fa593ad9d9dfb38c81863da7310a197bd50d2ca142981a",
+      "license_size_bytes": 1062,
+      "repository_url": "https://github.com/Eioss/CC-OCR-V2",
+      "root_tree_sha": "4ccec27504f385310ad1033c2723620f894c091f"
+    },
+    "huggingface": {
+      "dataset_url": "https://huggingface.co/datasets/Eioss/CC-OCR-V2",
+      "last_modified": "2026-05-18T09:43:43.000Z",
+      "readme_blob_id": "d95f69216aa4e4c86aadbbcb768de8d3c7e2359a",
+      "readme_sha256": "19025dd18dc1bb0f52808215b965c8d860ce292bc2b4364adba881f2cf553e1e",
+      "readme_size_bytes": 2718,
+      "revision_sha": "f80226d958d748daa0bf805ed6f69c2d41823e80",
+      "standalone_license_path_present": false
+    }
+  },
+  "provider_executed": false,
+  "role_readiness": {
+    "assigned_role_group_count": 0,
+    "holdout_membership_disclosed": false,
+    "image_hash_group_count": 1790,
+    "image_hashes_are_sufficient_source_groups": false,
+    "required_group_key": "image_lfs_sha256_plus_upstream_source_document_id",
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "role_assignment_status": "not_authorized",
+    "source_document_grouping_status": "unresolved"
+  },
+  "schema_version": "kernel_p_phase6_ccocrv2_terms_selector_v1",
+  "selector_policy": {
+    "eligible_answer_root": "recognition",
+    "english": {
+      "authority_positive_count": 0,
+      "directory_label_hint_count": 20,
+      "latin_letter_count_min": 12,
+      "latin_share_min": 0.9,
+      "status": "candidate_pending_acquisition_and_ground_truth_scan"
+    },
+    "ground_truth_field": "answer",
+    "language_denominator": "han_plus_latin_letters",
+    "mixed_language": {
+      "authority_positive_count": 0,
+      "han_count_min": 4,
+      "han_share_min": 0.15,
+      "latin_letter_count_min": 4,
+      "latin_share_min": 0.15,
+      "status": "candidate_pending_acquisition_and_ground_truth_scan"
+    },
+    "normalization": "NFKC_for_selection_only_original_ground_truth_retained_for_scoring",
+    "numeric_dense": {
+      "alphanumeric_denominator": "unicode_letters_plus_decimal_digits",
+      "authority_positive_count": 0,
+      "decimal_digit_count_min": 8,
+      "decimal_digit_share_min": 0.25,
+      "status": "candidate_pending_acquisition_and_ground_truth_scan"
+    },
+    "provider_output_allowed": false,
+    "script_counting": "unicode_codepoint_properties_without_model_inference",
+    "chinese": {
+      "authority_positive_count": 0,
+      "directory_label_hint_count": 190,
+      "han_count_min": 4,
+      "han_share_min": 0.6,
+      "status": "candidate_pending_acquisition_and_ground_truth_scan"
+    }
+  },
+  "task_scope": {
+    "eligible_subtasks": [
+      "recognition/multi_lingual_recognition",
+      "recognition/natural_scene_recognition"
+    ],
+    "excluded_task_roots": {
+      "extraction": "structured_key_information_answer_not_canonical_transcription",
+      "grounding": "coordinate_or_object_grounding_answer_not_canonical_transcription",
+      "parsing": "structured_document_parse_not_canonical_transcription",
+      "qa": "question_answer_not_canonical_transcription"
+    },
+    "question_contract": "request_text_only_without_additional_description_or_formatting",
+    "recognition_answer_status": "canonical_transcription_candidate_pending_asset_audit"
+  },
+  "terms": {
+    "dataset_asset_license_status": "unresolved",
+    "github_license_id": "MIT",
+    "github_license_scope": "software_and_associated_documentation_only",
+    "huggingface_card_license_declaration": "mit",
+    "huggingface_license_status": "aggregate_metadata_label_without_standalone_data_license",
+    "per_asset_provenance_manifest_present": false,
+    "redistribution_authorized": false,
+    "terms_status": "blocked_not_eligible_for_acquisition"
+  }
+}
