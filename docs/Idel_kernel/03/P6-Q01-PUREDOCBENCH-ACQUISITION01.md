@@ -1,0 +1,208 @@
+# Kernel-P-Phase6 P6-Q01 PureDocBench Acquisition 01
+
+---
+goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01
+phase: Kernel-P-Phase6
+name: PureDocBench Controlled Split-Archive Acquisition
+mode: Dataset_Acquisition_Implementation_Gate
+status: implemented_pending_review
+baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
+accepted_sha: pending_review
+record_only: false
+---
+
+## Scope
+
+This gate acquires the immutable PureDocBench v1.0 full release selected by the accepted
+`Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01` gate. It establishes a locally verified
+corpus and source-group evidence plane only. It does not assign evaluation roles or grant clean,
+degraded, language, numeric-dense, holdout, provider-quality, or release authority.
+
+## Pinned Source
+
+```yaml
+dataset_id: puredocbench-v1.0
+huggingface_revision: dbc6d20b49c7feba5aa43ba7a191dd56374943b6
+archive_part_count: 10
+archive_part_bytes: 37607116800
+reconstructed_archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+archive_root: puredocbench-v1.0
+release_manifest_in_archive: manifests/release_manifest_1475.csv
+release_manifest_bytes: 941208
+release_manifest_sha256: ab1f61b6a1b23eb310f53f4555f8ab0bcbacc53df9ec7a6f276ec611718faaf7
+release_manifest_normalized_sha256: 1b99b3bb37deeefca8b53c72871448cee6fe4a35aa3ad361108d2ce349abd195
+```
+
+The archive-internal manifest name differs from the Hugging Face root metadata receipt name
+`release_manifest_candidate_1475.csv`. Its exact raw and normalized content hashes match the
+accepted selector evidence.
+
+## Storage And Streaming Discipline
+
+```yaml
+parts_plane: D:\Zephyr_Runtime-P\benchmarks\quarantine\puredocbench\1.0\parts
+corpus_plane: E:\Zephyr_Runtime\benchmarks\authority\puredocbench\1.0\corpus
+evidence_plane: E:\Zephyr_Runtime\benchmarks\authority\puredocbench\1.0\evidence
+combined_tar_materialized: false
+download_mode: sequential_resumable_parts
+inspection_mode: logical_split_stream
+extraction_mode: second_pass_manual_regular_file_only
+promotion_mode: staging_then_atomic_directory_promotion
+cleanup_mode: after_corpus_and_evidence_promotion_only
+```
+
+Every part is first downloaded to a `.partial` file, bound to exact Range response semantics,
+checked against its pinned size and SHA256, and atomically promoted to `.verified`. The full tar is
+never reconstructed on disk. Tar inspection rejects absolute paths, traversal, backslashes,
+duplicate members, links, devices, special files, unexpected roots, unexpected top-level names,
+and excessive members before extraction begins.
+
+## Archive And Corpus Evidence
+
+The official archive contains exactly:
+
+```yaml
+tar_member_count: 7772
+regular_file_count: 7384
+directory_count: 388
+extracted_regular_file_bytes: 37597189853
+source_group_count: 1475
+source_file_count: 7375
+track_file_count_per_group: 5
+tracks:
+  - gt
+  - html
+  - clean
+  - digital_degraded
+  - real_degraded
+root_metadata_file_count: 8
+```
+
+The eight root metadata names are individually allowlisted and hash-accounted:
+`DATASET_CARD.md`, `LICENSE`, `README.md`, `croissant.json`, `dataset-metadata.json`,
+`dataset-metadata.template.json`, `datasets-metadata.json`, and
+`release_file_manifest_sha256.txt`.
+
+For every manifest row, acquisition validates unique page and track paths, regular-file identity,
+content size/SHA256, GT JSON shape, `layout_dets`, `page_info`, and contiguous integer `anno_id`
+values. The extracted regular-file set must equal the five-track source files, the bound release
+manifest, and the eight root metadata files exactly.
+
+## Fail-Closed Runtime Observations
+
+The first real execution downloaded and verified all ten parts, then rejected the unexpected
+root-level `DATASET_CARD.md`. No staging corpus was created, no evidence was promoted, and no part
+was deleted. A full read-only inventory established the exact eight-file metadata allowlist.
+
+The second execution inspected and temporarily extracted the archive, then rejected the assumed
+manifest filename. Staging was removed automatically, no result was promoted, and all parts were
+retained. A separate read-only stream proved the actual archive path and both manifest hashes.
+
+The third execution passed the complete archive, manifest, source-group, promotion, and cleanup
+sequence. These observations demonstrate that validation failures preserve resumable source parts
+and cannot create a promoted corpus.
+
+## Runtime Result
+
+```yaml
+result: PASS_IMPLEMENTED_PENDING_INDEPENDENT_REVIEW
+archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+corpus_file_count: 7384
+corpus_size_bytes: 37597189853
+source_group_count: 1475
+source_file_count: 7375
+deleted_part_count: 10
+deleted_archive_bytes: 37607116800
+parts_remaining: 0
+combined_archive_materialized: false
+provider_executed: false
+authority_granted: false
+```
+
+The repository trust anchor is
+`benchmarks/registry/kernel_p_phase6_puredocbench_acquisition_receipt.json`. It contains only
+revision, archive/corpus counts, evidence hashes, and nonclaim facts. It contains no corpus page,
+GT payload, path list, signed URL, credential, or external absolute path.
+
+## Offline Revalidation
+
+The independent no-network verifier re-read the checked-in receipt, all five external evidence
+files, the exact promoted corpus tree, and all 7,384 corpus files. It recomputed each source and
+metadata file hash rather than trusting extraction-time hashes.
+
+```yaml
+offline_verifier: PASS
+corpus_file_count: 7384
+corpus_size_bytes: 37597189853
+source_group_count: 1475
+archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+cleanup_complete: true
+```
+
+## Validation
+
+```yaml
+focused_acquisition_tests: 16_passed
+selector_acquisition_DATA01_scan_regression: 200_passed_6_skipped
+ruff_check: PASS
+ruff_format_check: PASS
+pyright_focused: PASS
+mypy_focused: PASS
+pre_commit_implementation_commits: PASS
+make_check:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
+make_test_before_implementation_commit:
+  passed: 8776
+  skipped: 36
+  failed: 25
+  classification:
+    - benchmark-authority tests correctly rejected the three uncommitted runtime files
+    - pre-existing MIG01 inventory and CI install-count debts remained present
+make_test_after_clean_implementation_commit: pending_final_run
+```
+
+## Acceptance Matrix
+
+```yaml
+pinned_revision_downloaded: PASS
+all_part_sizes_and_hashes_verified: PASS
+reconstructed_archive_sha256_verified: PASS
+combined_tar_not_materialized: PASS
+unsafe_tar_members_rejected: PASS
+exact_archive_file_set_accounted: PASS
+release_manifest_content_bound: PASS
+source_groups_1475_validated: PASS
+five_tracks_per_source_group_validated: PASS
+GT_shape_and_anno_sequence_validated: PASS
+corpus_and_evidence_atomically_promoted: PASS
+failed_attempts_promoted_nothing: PASS
+failed_attempts_preserved_parts: PASS
+repository_trust_receipt_written: PASS
+offline_full_corpus_revalidation: PASS
+archive_parts_deleted_after_success_only: PASS
+archive_parts_remaining_zero: PASS
+provider_not_executed: PASS
+authority_not_granted: PASS
+no_production_readiness_claim: PASS
+```
+
+## Nonclaims
+
+- Clean slice authority is not claimed.
+- Degraded slice authority is not claimed.
+- Digital degradation is not treated as real degradation.
+- Evaluation role membership and sealed holdout are not claimed.
+- OCR provider execution and OCR provider quality are not claimed.
+- Threshold calibration and mandatory slice coverage completion are not claimed.
+- Production readiness and Kernel-P-Phase6 completion are not claimed.
+
+## Next Boundary
+
+Independent source review must validate this implementation and external receipt before record
+acceptance. Subsequent classifier and role-authority gates may consume the acquired source groups;
+they must not infer authority from acquisition alone.
