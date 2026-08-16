@@ -146,7 +146,8 @@ the verifier so each control JSON value and SHA comes from one bounded stable fi
 the same evidence snapshot drives receipt construction and corpus verification, and all control
 files are re-read after corpus hashing to reject mid-verification drift. The first HF01 run against
 the 37.6 GB external corpus was terminated after an extended no-output hashing interval and is not
-recorded as a PASS; a completed strengthened external run remains required before acceptance.
+recorded as a PASS. A subsequent uninterrupted run completed in 440.2 seconds and revalidated all
+7,384 files, 37,597,189,853 bytes, and 1,475 source groups with cleanup complete.
 
 ## HF01 Crash And Trust-Boundary Hardening
 
@@ -168,10 +169,33 @@ manifest, external paths, or authority boundary:
 ```yaml
 focused_acquisition_tests_after_HF01: 21_passed
 selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
+strengthened_external_full_corpus_verifier_after_HF01:
+  status: PASS
+  duration_seconds: 440.2
+  corpus_file_count: 7384
+  corpus_size_bytes: 37597189853
+  source_group_count: 1475
+  cleanup_complete: true
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
 mypy_focused: PASS
+make_tidy_after_HF01: PASS_942_FILES_UNCHANGED
+make_check_after_HF01:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
+make_test_after_HF01_clean_runtime_source:
+  passed: 8802
+  skipped: 36
+  failed: 4
+  failures:
+    - three pre-existing MIG01 expected_742_observed_743 inventory failures
+    - one pre-existing CI install-ci expected_5_observed_6 boundary failure
+  puredocbench_acquisition_regressions: 0
 pre_commit_implementation_commits: PASS
 make_check:
   ruff_format_packages: PASS
@@ -217,7 +241,7 @@ post_promotion_cleanup_failures_reentrant: PASS
 failed_attempts_preserved_parts: PASS
 repository_trust_receipt_written: PASS
 offline_full_corpus_revalidation_original_implementation: PASS
-offline_full_corpus_revalidation_after_HF01: PENDING_COMPLETED_EXTERNAL_RUN
+offline_full_corpus_revalidation_after_HF01: PASS
 archive_parts_deleted_after_success_only: PASS
 archive_parts_remaining_zero: PASS
 provider_not_executed: PASS
