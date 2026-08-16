@@ -1,0 +1,401 @@
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import tarfile
+from collections.abc import Mapping
+from email.message import Message
+from pathlib import Path, PurePosixPath
+from typing import cast
+
+import pytest
+
+from zephyr_ingest.testing import kernel_p_phase6_puredocbench_acquisition as acquisition
+
+
+class _FakeResponse:
+    def __init__(
+        self,
+        payload: bytes,
+        *,
+        status: int,
+        content_range: str | None = None,
+    ) -> None:
+        self._payload = io.BytesIO(payload)
+        self._status = status
+        self.headers = Message()
+        self.headers["Content-Length"] = str(len(payload))
+        if content_range is not None:
+            self.headers["Content-Range"] = content_range
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def geturl(self) -> str:
+        return "https://cdn-lfs.hf.co/puredocbench-part"
+
+    def getcode(self) -> int:
+        return self._status
+
+    def read(self, size: int = -1) -> bytes:
+        return self._payload.read(size)
+
+
+def _manifest_bytes() -> bytes:
+    return (
+        "page_id,category,subcategory,gt_rel,html_rel,clean_rel,digital_rel,real_rel\n"
+        "page-1,category,subcategory,page-1.json,page-1.html,page-1.png,"
+        "page-1.png,page-1-real.png\n"
+    ).encode()
+
+
+def _release_files() -> dict[str, bytes]:
+    root = "puredocbench-v1.0"
+    files = {
+        f"{root}/manifests/release_manifest_candidate_1475.csv": _manifest_bytes(),
+        f"{root}/gt/page-1.json": b'{"layout_dets":[],"page_info":{}}\n',
+        f"{root}/html/page-1.html": b"<p>one</p>\n",
+        f"{root}/images/clean/page-1.png": b"clean",
+        f"{root}/images/digital_degraded/page-1.png": b"digital",
+        f"{root}/images/real_degraded/page-1-real.png": b"real",
+    }
+    for name in (
+        "DATASET_CARD.md",
+        "LICENSE",
+        "README.md",
+        "croissant.json",
+        "dataset-metadata.json",
+        "dataset-metadata.template.json",
+        "datasets-metadata.json",
+        "release_file_manifest_sha256.txt",
+    ):
+        files[f"{root}/{name}"] = f"metadata:{name}\n".encode()
+    return files
+
+
+def _tar_bytes(
+    files: dict[str, bytes] | None = None,
+    *,
+    extra: tarfile.TarInfo | None = None,
+) -> bytes:
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w") as archive:
+        for name, payload in (files or _release_files()).items():
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+        if extra is not None:
+            archive.addfile(extra)
+    return output.getvalue()
+
+
+def _parts(tmp_path: Path, payload: bytes, *, count: int = 3) -> tuple[Path, ...]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    boundaries = [len(payload) * index // count for index in range(count + 1)]
+    result: list[Path] = []
+    for index in range(count):
+        path = tmp_path / f"part-{index:03d}.verified"
+        path.write_bytes(payload[boundaries[index] : boundaries[index + 1]])
+        result.append(path)
+    return tuple(result)
+
+
+def _inspect(paths: tuple[Path, ...], payload: bytes):
+    return acquisition.inspect_puredocbench_split_tar_v1(
+        paths,
+        expected_archive_sha256=hashlib.sha256(payload).hexdigest(),
+        archive_root="puredocbench-v1.0",
+    )
+
+
+def test_split_tar_inventory_crosses_part_boundaries_without_combined_archive(
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    paths = _parts(tmp_path, payload, count=7)
+
+    inventory = _inspect(paths, payload)
+
+    assert inventory.archive_size_bytes == len(payload)
+    assert inventory.regular_file_count == 14
+    assert inventory.archive_sha256 == hashlib.sha256(payload).hexdigest()
+    assert not (tmp_path / "pdb_full.tar").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "member_type"),
+    [
+        ("../escape.txt", tarfile.REGTYPE),
+        ("/absolute.txt", tarfile.REGTYPE),
+        ("other-root/file.txt", tarfile.REGTYPE),
+        ("puredocbench-v1.0/unknown/file.txt", tarfile.REGTYPE),
+        ("puredocbench-v1.0/gt/link", tarfile.SYMTYPE),
+        ("puredocbench-v1.0/gt/hardlink", tarfile.LNKTYPE),
+    ],
+)
+def test_split_tar_rejects_unsafe_members(
+    tmp_path: Path,
+    name: str,
+    member_type: bytes,
+) -> None:
+    member = tarfile.TarInfo(name)
+    member.type = member_type
+    member.linkname = "target"
+    payload = _tar_bytes(extra=member)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError):
+        _inspect(_parts(tmp_path, payload), payload)
+
+
+def test_split_tar_rejects_duplicate_member(tmp_path: Path) -> None:
+    duplicate = tarfile.TarInfo("puredocbench-v1.0/gt/page-1.json")
+    payload = _tar_bytes(extra=duplicate)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="duplicate"):
+        _inspect(_parts(tmp_path, payload), payload)
+
+
+def test_split_tar_rejects_wrong_order_or_reconstructed_hash(tmp_path: Path) -> None:
+    payload = _tar_bytes()
+    paths = _parts(tmp_path, payload)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError):
+        _inspect(tuple(reversed(paths)), payload)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="SHA256"):
+        acquisition.inspect_puredocbench_split_tar_v1(
+            paths,
+            expected_archive_sha256="0" * 64,
+            archive_root="puredocbench-v1.0",
+        )
+
+
+def test_part_download_resumes_only_from_exact_bound_range(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b"0123456789"
+    part = acquisition.PureDocBenchArchivePart(
+        "pdb_full.tar.part-000",
+        len(payload),
+        hashlib.sha256(payload).hexdigest(),
+    )
+    partial = tmp_path / f".{part.name}.partial"
+    partial.write_bytes(payload[:4])
+    response = _FakeResponse(
+        payload[4:],
+        status=206,
+        content_range="bytes 4-9/10",
+    )
+
+    def open_response(_request: object, *, timeout: float) -> _FakeResponse:
+        assert timeout == 1.0
+        return response
+
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", open_response)
+
+    verified = acquisition.download_puredocbench_archive_part_v1(part, tmp_path, timeout=1.0)
+
+    assert verified.read_bytes() == payload
+    assert not partial.exists()
+
+
+def test_part_download_rejects_wrong_content_range(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b"0123456789"
+    part = acquisition.PureDocBenchArchivePart(
+        "pdb_full.tar.part-000",
+        len(payload),
+        hashlib.sha256(payload).hexdigest(),
+    )
+    partial = tmp_path / f".{part.name}.partial"
+    partial.write_bytes(payload[:4])
+    response = _FakeResponse(payload[4:], status=206, content_range="bytes 0-5/10")
+
+    def open_response(_request: object, *, timeout: float) -> _FakeResponse:
+        assert timeout == 1.0
+        return response
+
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", open_response)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="range resume"):
+        acquisition.download_puredocbench_archive_part_v1(part, tmp_path, timeout=1.0)
+
+    assert partial.read_bytes() == payload[:4]
+
+
+def test_extract_and_validate_release_manifest_with_five_bound_tracks(tmp_path: Path) -> None:
+    payload = _tar_bytes()
+    paths = _parts(tmp_path / "parts", payload)
+    staging = tmp_path / "staging"
+
+    hashes = acquisition.extract_puredocbench_split_tar_v1(
+        paths,
+        staging_root=staging,
+        archive_root="puredocbench-v1.0",
+    )
+    groups = acquisition.validate_puredocbench_release_manifest_v1(
+        staging / "puredocbench-v1.0",
+        extracted_hashes=hashes,
+        archive_root="puredocbench-v1.0",
+        manifest_rel=PurePosixPath("manifests/release_manifest_candidate_1475.csv"),
+        expected_page_count=1,
+        expected_manifest_sha256=hashlib.sha256(_manifest_bytes()).hexdigest(),
+    )
+
+    assert len(groups) == 1
+    files = cast("Mapping[str, object]", groups[0]["files"])
+    assert set(files) == {
+        "gt",
+        "html",
+        "clean",
+        "digital_degraded",
+        "real_degraded",
+    }
+
+
+def test_manifest_validation_rejects_missing_or_traversing_source(tmp_path: Path) -> None:
+    files = _release_files()
+    manifest_name = "puredocbench-v1.0/manifests/release_manifest_candidate_1475.csv"
+    files[manifest_name] = _manifest_bytes().replace(b"page-1.json", b"../page.json")
+    payload = _tar_bytes(files)
+    paths = _parts(tmp_path / "parts", payload)
+    staging = tmp_path / "staging"
+    hashes = acquisition.extract_puredocbench_split_tar_v1(
+        paths,
+        staging_root=staging,
+        archive_root="puredocbench-v1.0",
+    )
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="unsafe gt_rel"):
+        acquisition.validate_puredocbench_release_manifest_v1(
+            staging / "puredocbench-v1.0",
+            extracted_hashes=hashes,
+            archive_root="puredocbench-v1.0",
+            manifest_rel=PurePosixPath("manifests/release_manifest_candidate_1475.csv"),
+            expected_page_count=1,
+            expected_manifest_sha256=hashlib.sha256(files[manifest_name]).hexdigest(),
+        )
+
+
+def _configure_synthetic_acquisition(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    payload: bytes,
+) -> tuple[acquisition.PureDocBenchAcquisitionLayout, Path]:
+    part = acquisition.PureDocBenchArchivePart(
+        "pdb_full.tar.part-000",
+        len(payload),
+        hashlib.sha256(payload).hexdigest(),
+    )
+    layout = acquisition.PureDocBenchAcquisitionLayout(
+        parts_root=tmp_path / "D" / "parts",
+        corpus_root=tmp_path / "E" / "corpus",
+        evidence_root=tmp_path / "E" / "evidence",
+    )
+    layout.parts_root.mkdir(parents=True)
+    verified = layout.parts_root / f"{part.name}.verified"
+    verified.write_bytes(payload)
+    monkeypatch.setattr(acquisition, "_PARTS", (part,))
+    monkeypatch.setattr(
+        acquisition, "_EXPECTED_ARCHIVE_SHA256", hashlib.sha256(payload).hexdigest()
+    )
+    monkeypatch.setattr(acquisition, "_EXPECTED_PAGE_COUNT", 1)
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_MANIFEST_NORMALIZED_SHA256",
+        hashlib.sha256(_manifest_bytes()).hexdigest(),
+    )
+
+    def allow_layout(_layout: acquisition.PureDocBenchAcquisitionLayout) -> None:
+        return None
+
+    monkeypatch.setattr(acquisition, "_validate_authorized_layout", allow_layout)
+    monkeypatch.setattr(acquisition, "_storage_preflight", allow_layout)
+    return layout, verified
+
+
+def test_full_acquisition_promotes_evidence_then_cleans_archive_parts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+
+    result = acquisition.acquire_puredocbench_v1(layout=layout)
+
+    assert result.page_count == 1
+    assert result.source_file_count == 5
+    assert result.deleted_archive_bytes == len(payload)
+    assert not verified.exists()
+    assert list(layout.parts_root.iterdir()) == []
+    assert (layout.corpus_root / "gt" / "page-1.json").is_file()
+    cleanup = json.loads((layout.evidence_root / "cleanup_receipt.json").read_text())
+    receipt = json.loads((layout.evidence_root / "acquisition_receipt.json").read_text())
+    assert cleanup["parts_remaining"] == 0
+    assert cleanup["combined_archive_materialized"] is False
+    assert receipt["authority_granted"] is False
+    assert receipt["provider_executed"] is False
+    assert all("D:\\" not in item and "E:\\" not in item for item in receipt["nonclaims"])
+
+    repository_receipt = acquisition.build_puredocbench_repository_receipt_v1(
+        corpus_root=layout.corpus_root,
+        evidence_root=layout.evidence_root,
+    )
+    receipt_path = tmp_path / "repository_receipt.json"
+    receipt_path.write_bytes(
+        (
+            json.dumps(
+                repository_receipt,
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode("utf-8")
+    )
+    monkeypatch.setattr(acquisition, "P6_Q01_PUREDOCBENCH_PARTS_ROOT", str(layout.parts_root))
+    monkeypatch.setattr(acquisition, "P6_Q01_PUREDOCBENCH_CORPUS_ROOT", str(layout.corpus_root))
+    monkeypatch.setattr(acquisition, "P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT", str(layout.evidence_root))
+    monkeypatch.setattr(acquisition, "P6_Q01_PUREDOCBENCH_ACQUISITION_RECEIPT_PATH", receipt_path)
+
+    verification = acquisition.verify_puredocbench_acquisition_v1()
+
+    assert verification.corpus_file_count == 14
+    assert verification.source_group_count == 1
+    assert verification.cleanup_complete is True
+
+
+def test_failed_manifest_validation_preserves_verified_parts_and_no_promotion(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    monkeypatch.setattr(acquisition, "_EXPECTED_PAGE_COUNT", 2)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="page count"):
+        acquisition.acquire_puredocbench_v1(layout=layout)
+
+    assert verified.is_file()
+    assert not layout.corpus_root.exists()
+    assert not layout.evidence_root.exists()
+    assert not layout.corpus_root.with_name(".corpus.staging").exists()
+
+
+def test_cleanup_rejects_targets_outside_bound_parts_root(tmp_path: Path) -> None:
+    root = tmp_path / "parts"
+    root.mkdir()
+    outside = tmp_path / "outside.verified"
+    outside.write_bytes(b"archive")
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="escaped"):
+        acquisition.cleanup_puredocbench_verified_parts_v1((outside,), parts_root=root)
+
+    assert outside.is_file()
