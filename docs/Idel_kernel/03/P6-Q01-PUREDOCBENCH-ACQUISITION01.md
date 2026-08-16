@@ -5,12 +5,12 @@ goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01
 phase: Kernel-P-Phase6
 name: PureDocBench Controlled Split-Archive Acquisition
 mode: Dataset_Acquisition_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
-accepted_sha: pending_review
+accepted_sha: e07169f874532626a1402d03e92340087dc6fb34
 record_only: false
 latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF06
-latest_hotfix_status: implemented_pending_review
+latest_hotfix_status: accepted
 ---
 
 ## Scope
