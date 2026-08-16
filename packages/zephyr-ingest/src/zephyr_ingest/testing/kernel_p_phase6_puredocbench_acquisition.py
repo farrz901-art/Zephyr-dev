@@ -52,6 +52,9 @@ _EXPECTED_ARCHIVE_SHA256: Final[str] = (
 _EXPECTED_MANIFEST_NORMALIZED_SHA256: Final[str] = (
     "1b99b3bb37deeefca8b53c72871448cee6fe4a35aa3ad361108d2ce349abd195"
 )
+_EXPECTED_MANIFEST_RAW_SHA256: Final[str] = (
+    "ab1f61b6a1b23eb310f53f4555f8ab0bcbacc53df9ec7a6f276ec611718faaf7"
+)
 _EXPECTED_PAGE_COUNT: Final[int] = 1_475
 _COPY_CHUNK_BYTES: Final[int] = 8 * 1024 * 1024
 _MAX_MEMBERS: Final[int] = 20_000
@@ -1565,12 +1568,16 @@ def _verify_promoted_corpus(
                 raise PureDocBenchAcquisitionError("promoted source identity drifted")
             corpus_size += size
     manifest_path = corpus_root.joinpath(*_MANIFEST_REL.parts)
-    manifest_size, _manifest_sha = _sha256_file(manifest_path)
+    manifest_size, manifest_sha = _sha256_file(manifest_path)
     corpus_size += manifest_size
+    if manifest_sha != _EXPECTED_MANIFEST_RAW_SHA256:
+        raise PureDocBenchAcquisitionError("promoted release manifest raw SHA256 drifted")
     if _normalized_manifest_sha256(manifest_path) != _EXPECTED_MANIFEST_NORMALIZED_SHA256:
         raise PureDocBenchAcquisitionError("promoted release manifest drifted")
     if _scan_regular_files(corpus_root) != expected_paths:
         raise PureDocBenchAcquisitionError("promoted corpus file set drifted")
+    if corpus_size != _EXPECTED_EXTRACTED_SIZE_BYTES:
+        raise PureDocBenchAcquisitionError("promoted corpus pinned byte count drifted")
     if expected_corpus_size is not None and corpus_size != expected_corpus_size:
         raise PureDocBenchAcquisitionError("promoted corpus byte count drifted")
     return len(expected_paths), corpus_size, len(groups)

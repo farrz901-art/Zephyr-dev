@@ -371,6 +371,11 @@ def _configure_synthetic_acquisition(
         "_EXPECTED_MANIFEST_NORMALIZED_SHA256",
         hashlib.sha256(_manifest_bytes()).hexdigest(),
     )
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_MANIFEST_RAW_SHA256",
+        hashlib.sha256(_manifest_bytes()).hexdigest(),
+    )
 
     def allow_layout(_layout: acquisition.PureDocBenchAcquisitionLayout) -> None:
         return None
@@ -661,6 +666,59 @@ def test_repository_receipt_builder_rejects_same_size_corpus_tamper(
     html_path.write_bytes(b"<p>two</p>\n")
 
     with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="source identity drifted"):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
+def test_repository_receipt_builder_rejects_same_size_raw_manifest_drift(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    manifest_path = layout.corpus_root / "manifests" / "release_manifest_1475.csv"
+    original = manifest_path.read_bytes()
+    tampered = original.replace(b"\n", b"\r")
+    assert len(tampered) == len(original)
+    manifest_path.write_bytes(tampered)
+
+    with pytest.raises(
+        acquisition.PureDocBenchAcquisitionError,
+        match="manifest raw SHA256 drifted",
+    ):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
+def test_repository_receipt_builder_rejects_manifest_pinned_byte_count_drift(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    manifest_path = layout.corpus_root / "manifests" / "release_manifest_1475.csv"
+    original = manifest_path.read_bytes()
+    tampered = original.replace(b"\n", b"\r\n")
+    assert len(tampered) > len(original)
+    manifest_path.write_bytes(tampered)
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_MANIFEST_RAW_SHA256",
+        hashlib.sha256(tampered).hexdigest(),
+    )
+
+    with pytest.raises(
+        acquisition.PureDocBenchAcquisitionError,
+        match="pinned byte count drifted",
+    ):
         acquisition.build_puredocbench_repository_receipt_v1(
             corpus_root=layout.corpus_root,
             evidence_root=layout.evidence_root,
