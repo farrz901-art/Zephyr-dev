@@ -9,6 +9,8 @@ status: implemented_pending_review
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
 accepted_sha: pending_review
 record_only: false
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF01
+latest_hotfix_status: implemented_pending_review
 ---
 
 ## Scope
@@ -47,7 +49,7 @@ combined_tar_materialized: false
 download_mode: sequential_resumable_parts
 inspection_mode: logical_split_stream
 extraction_mode: second_pass_manual_regular_file_only
-promotion_mode: staging_then_atomic_directory_promotion
+promotion_mode: individually_atomic_directory_promotion_with_rollback_and_reentrant_recovery
 cleanup_mode: after_corpus_and_evidence_promotion_only
 ```
 
@@ -139,11 +141,33 @@ archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
 cleanup_complete: true
 ```
 
+The PASS above records the acquisition implementation's original full-corpus run. HF01 strengthens
+the verifier so each control JSON value and SHA comes from one bounded stable file-handle snapshot,
+the same evidence snapshot drives receipt construction and corpus verification, and all control
+files are re-read after corpus hashing to reject mid-verification drift. The first HF01 run against
+the 37.6 GB external corpus was terminated after an extended no-output hashing interval and is not
+recorded as a PASS; a completed strengthened external run remains required before acceptance.
+
+## HF01 Crash And Trust-Boundary Hardening
+
+HF01 closes the independent source-review findings without changing the pinned dataset, archive,
+manifest, external paths, or authority boundary:
+
+- canonical control JSON is bounded, parsed, and hashed from one stable single-link file handle;
+- repository evidence hashes and semantic fields cannot come from separate path reads;
+- the offline verifier consumes one evidence snapshot and revalidates it after corpus hashing;
+- a failed evidence-directory promotion rolls the corpus directory back before reporting failure;
+- an interrupted part deletion or cleanup-receipt write resumes from promoted, fully revalidated
+  corpus and evidence without downloading already-deleted parts again;
+- a complete checksum-invalid `.partial` is removed so the next invocation can download cleanly;
+- corpus and evidence are described as individually atomic and transactionally recoverable, not as
+  one cross-directory atomic rename.
+
 ## Validation
 
 ```yaml
-focused_acquisition_tests: 16_passed
-selector_acquisition_DATA01_scan_regression: 200_passed_6_skipped
+focused_acquisition_tests_after_HF01: 21_passed
+selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
@@ -187,11 +211,13 @@ release_manifest_content_bound: PASS
 source_groups_1475_validated: PASS
 five_tracks_per_source_group_validated: PASS
 GT_shape_and_anno_sequence_validated: PASS
-corpus_and_evidence_atomically_promoted: PASS
-failed_attempts_promoted_nothing: PASS
+corpus_and_evidence_individually_atomic_and_recoverable: PASS
+pre_promotion_validation_failures_promoted_nothing: PASS
+post_promotion_cleanup_failures_reentrant: PASS
 failed_attempts_preserved_parts: PASS
 repository_trust_receipt_written: PASS
-offline_full_corpus_revalidation: PASS
+offline_full_corpus_revalidation_original_implementation: PASS
+offline_full_corpus_revalidation_after_HF01: PENDING_COMPLETED_EXTERNAL_RUN
 archive_parts_deleted_after_success_only: PASS
 archive_parts_remaining_zero: PASS
 provider_not_executed: PASS

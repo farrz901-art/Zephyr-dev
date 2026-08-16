@@ -78,6 +78,23 @@ _ALLOWED_DOWNLOAD_HOST_SUFFIXES: Final[tuple[str, ...]] = (
 _REQUIRED_MANIFEST_COLUMNS: Final[frozenset[str]] = frozenset(
     {"page_id", "gt_rel", "html_rel", "clean_rel", "digital_rel", "real_rel"}
 )
+_BASE_EVIDENCE_NAMES: Final[tuple[str, ...]] = (
+    "acquisition_receipt.json",
+    "archive_metadata.json",
+    "archive_inventory.json",
+    "source_groups.json",
+)
+_COMPLETE_EVIDENCE_NAMES: Final[tuple[str, ...]] = (
+    *_BASE_EVIDENCE_NAMES,
+    "cleanup_receipt.json",
+)
+_EVIDENCE_JSON_LIMITS: Final[Mapping[str, int]] = {
+    "acquisition_receipt.json": 64_000,
+    "archive_metadata.json": 64_000,
+    "archive_inventory.json": 64_000,
+    "cleanup_receipt.json": 64_000,
+    "source_groups.json": 8_000_000,
+}
 _NONCLAIMS: Final[tuple[str, ...]] = (
     "clean_slice_authority_not_claimed",
     "degraded_slice_authority_not_claimed",
@@ -151,6 +168,24 @@ class PureDocBenchAcquisitionVerification:
     source_group_count: int
     archive_sha256: str
     cleanup_complete: bool
+
+
+@dataclass(frozen=True)
+class _CanonicalJsonSnapshot:
+    value: Mapping[str, object]
+    size_bytes: int
+    sha256: str
+
+
+@dataclass(frozen=True)
+class _EvidenceSnapshot:
+    files: Mapping[str, _CanonicalJsonSnapshot]
+
+    def value(self, name: str) -> Mapping[str, object]:
+        snapshot = self.files.get(name)
+        if snapshot is None:
+            raise PureDocBenchAcquisitionError(f"required evidence file is missing: {name}")
+        return snapshot.value
 
 
 _PARTS: Final[tuple[PureDocBenchArchivePart, ...]] = (
@@ -332,6 +367,7 @@ def download_puredocbench_archive_part_v1(
             _download_part_once(part, partial, timeout=timeout)
             size, sha256 = _sha256_file(partial, expected_size=part.size_bytes)
             if (size, sha256) != (part.size_bytes, part.sha256):
+                partial.unlink()
                 raise PureDocBenchAcquisitionError(f"downloaded part checksum drifted: {part.name}")
             partial.replace(verified)
             _assert_part(verified, part)
@@ -660,6 +696,10 @@ def _write_json(path: Path, value: object) -> str:
     payload = _canonical_json_bytes(value)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f".{path.name}.partial")
+    if partial.exists() or partial.is_symlink() or partial.is_junction():
+        if partial.is_symlink() or partial.is_junction() or not partial.is_file():
+            raise PureDocBenchAcquisitionError(f"unsafe stale JSON partial: {partial.name}")
+        partial.unlink()
     with partial.open("xb") as stream:
         stream.write(payload)
         stream.flush()
@@ -705,34 +745,149 @@ def _storage_preflight(layout: PureDocBenchAcquisitionLayout) -> None:
         raise PureDocBenchAcquisitionError("corpus volume lacks required free space")
 
 
-def cleanup_puredocbench_verified_parts_v1(paths: Sequence[Path], *, parts_root: Path) -> int:
+def cleanup_puredocbench_verified_parts_v1(
+    paths: Sequence[Path],
+    *,
+    parts_root: Path,
+    allow_already_deleted: bool = False,
+) -> int:
     deleted = 0
     root = parts_root.resolve(strict=True)
     for path in paths:
         if path.parent.resolve(strict=True) != root:
             raise PureDocBenchAcquisitionError("cleanup target escaped parts root")
     expected = {path.name for path in paths}
-    observed = {
-        item.name
-        for item in parts_root.iterdir()
-        if item.name.endswith(".verified") or item.name.endswith(".partial")
-    }
-    if observed != expected:
+    observed = {item.name for item in parts_root.iterdir()}
+    if (allow_already_deleted and not observed.issubset(expected)) or (
+        not allow_already_deleted and observed != expected
+    ):
         raise PureDocBenchAcquisitionError("archive cleanup set does not match verified parts")
     for path in paths:
+        if allow_already_deleted and not path.exists():
+            continue
         if path.is_symlink() or path.is_junction() or not path.is_file():
             raise PureDocBenchAcquisitionError(f"cleanup target is unsafe: {path.name}")
         size = path.stat().st_size
         path.unlink()
         deleted += size
-    leftovers = sorted(
-        item.name
-        for item in parts_root.iterdir()
-        if item.name.endswith(".verified") or item.name.endswith(".partial")
-    )
+    leftovers = sorted(item.name for item in parts_root.iterdir())
     if leftovers:
         raise PureDocBenchAcquisitionError("archive cleanup left part files behind")
     return deleted
+
+
+def _cleanup_receipt_payload(*, deleted_archive_bytes: int) -> Mapping[str, object]:
+    return {
+        "schema_version": "kernel_p_phase6_puredocbench_archive_cleanup_v1",
+        "deleted_part_count": len(_PARTS),
+        "deleted_archive_bytes": deleted_archive_bytes,
+        "parts_remaining": 0,
+        "combined_archive_materialized": False,
+        "corpus_promoted": True,
+    }
+
+
+def _validate_cleanup_receipt(value: Mapping[str, object]) -> None:
+    expected = _cleanup_receipt_payload(
+        deleted_archive_bytes=sum(part.size_bytes for part in _PARTS)
+    )
+    if value != expected:
+        raise PureDocBenchAcquisitionError("cleanup receipt drifted")
+
+
+def _promote_directory(source: Path, target: Path) -> None:
+    source.replace(target)
+
+
+def _promoted_acquisition_result(
+    *,
+    active: PureDocBenchAcquisitionLayout,
+    evidence: _EvidenceSnapshot,
+) -> PureDocBenchAcquisitionResult:
+    acquisition_receipt = evidence.value("acquisition_receipt.json")
+    archive_sha256 = _exact_string(
+        acquisition_receipt.get("archive_sha256"), label="archive_sha256"
+    )
+    if archive_sha256 != _EXPECTED_ARCHIVE_SHA256:
+        raise PureDocBenchAcquisitionError("promoted archive identity drifted")
+    _verify_promoted_corpus(
+        corpus_root=active.corpus_root,
+        groups_payload=evidence.value("source_groups.json"),
+        metadata_payload=evidence.value("archive_metadata.json"),
+        expected_corpus_size=None,
+    )
+    return PureDocBenchAcquisitionResult(
+        corpus_root=active.corpus_root,
+        evidence_root=active.evidence_root,
+        page_count=_EXPECTED_PAGE_COUNT,
+        source_file_count=_EXPECTED_PAGE_COUNT * 5,
+        archive_sha256=archive_sha256,
+        deleted_archive_bytes=sum(part.size_bytes for part in _PARTS),
+    )
+
+
+def _resume_promoted_acquisition(
+    *,
+    active: PureDocBenchAcquisitionLayout,
+    corpus_staging: Path,
+    evidence_staging: Path,
+) -> PureDocBenchAcquisitionResult | None:
+    corpus_exists = active.corpus_root.exists()
+    evidence_exists = active.evidence_root.exists()
+    if not corpus_exists and not evidence_exists:
+        return None
+    if evidence_exists and not corpus_exists:
+        raise PureDocBenchAcquisitionError("evidence exists without its promoted corpus")
+    if not evidence_exists:
+        evidence = _load_evidence_snapshot(
+            evidence_staging,
+            require_cleanup=False,
+            require_exact_file_set=True,
+        )
+        _promoted_acquisition_result(active=active, evidence=evidence)
+        _promote_directory(evidence_staging, active.evidence_root)
+    if corpus_staging.exists():
+        try:
+            corpus_staging.rmdir()
+        except OSError as exc:
+            raise PureDocBenchAcquisitionError("stale corpus staging root is not empty") from exc
+    evidence = _load_evidence_snapshot(
+        active.evidence_root,
+        require_cleanup=False,
+        require_exact_file_set=False,
+    )
+    result = _promoted_acquisition_result(active=active, evidence=evidence)
+    cleanup_path = active.evidence_root / "cleanup_receipt.json"
+    if cleanup_path.exists():
+        complete = _load_evidence_snapshot(
+            active.evidence_root,
+            require_cleanup=True,
+            require_exact_file_set=True,
+        )
+        _validate_cleanup_receipt(complete.value("cleanup_receipt.json"))
+        if any(active.parts_root.iterdir()):
+            raise PureDocBenchAcquisitionError("cleanup receipt exists while archive parts remain")
+        return result
+    allowed_before_cleanup = set(_BASE_EVIDENCE_NAMES) | {".cleanup_receipt.json.partial"}
+    if _scan_regular_files(active.evidence_root, max_nodes=32) - allowed_before_cleanup:
+        raise PureDocBenchAcquisitionError("unexpected evidence file blocks cleanup recovery")
+    part_paths = tuple(active.parts_root / f"{part.name}.verified" for part in _PARTS)
+    cleanup_puredocbench_verified_parts_v1(
+        part_paths,
+        parts_root=active.parts_root,
+        allow_already_deleted=True,
+    )
+    _write_json(
+        cleanup_path,
+        _cleanup_receipt_payload(deleted_archive_bytes=sum(part.size_bytes for part in _PARTS)),
+    )
+    complete = _load_evidence_snapshot(
+        active.evidence_root,
+        require_cleanup=True,
+        require_exact_file_set=True,
+    )
+    _validate_cleanup_receipt(complete.value("cleanup_receipt.json"))
+    return result
 
 
 def acquire_puredocbench_v1(
@@ -748,9 +903,16 @@ def acquire_puredocbench_v1(
         evidence_root=Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
     )
     _validate_authorized_layout(active)
+    corpus_staging = active.corpus_root.with_name(f".{active.corpus_root.name}.staging")
+    evidence_staging = active.evidence_root.with_name(f".{active.evidence_root.name}.staging")
+    resumed = _resume_promoted_acquisition(
+        active=active,
+        corpus_staging=corpus_staging,
+        evidence_staging=evidence_staging,
+    )
+    if resumed is not None:
+        return resumed
     _storage_preflight(active)
-    if active.corpus_root.exists() or active.evidence_root.exists():
-        raise PureDocBenchAcquisitionError("promoted corpus or evidence already exists")
     part_paths = tuple(
         download_puredocbench_archive_part_v1(part, active.parts_root, timeout=timeout_seconds)
         for part in _PARTS
@@ -762,8 +924,6 @@ def acquire_puredocbench_v1(
         expected_archive_sha256=_EXPECTED_ARCHIVE_SHA256,
         archive_root=_ARCHIVE_ROOT,
     )
-    corpus_staging = active.corpus_root.with_name(f".{active.corpus_root.name}.staging")
-    evidence_staging = active.evidence_root.with_name(f".{active.evidence_root.name}.staging")
     if evidence_staging.exists():
         raise PureDocBenchAcquisitionError("evidence staging root must not pre-exist")
     try:
@@ -857,9 +1017,15 @@ def acquire_puredocbench_v1(
                 "nonclaims": _NONCLAIMS,
             },
         )
-        release_root.replace(active.corpus_root)
-        corpus_staging.rmdir()
-        evidence_staging.replace(active.evidence_root)
+        _promote_directory(release_root, active.corpus_root)
+        try:
+            corpus_staging.rmdir()
+            _promote_directory(evidence_staging, active.evidence_root)
+        except Exception:
+            if active.corpus_root.exists() and not active.evidence_root.exists():
+                corpus_staging.mkdir(exist_ok=True)
+                _promote_directory(active.corpus_root, corpus_staging / _ARCHIVE_ROOT)
+            raise
     except Exception:
         if not active.corpus_root.exists():
             shutil.rmtree(corpus_staging, ignore_errors=True)
@@ -868,17 +1034,11 @@ def acquire_puredocbench_v1(
         raise
     for path, part in zip(part_paths, _PARTS, strict=True):
         _assert_part(path, part)
-    deleted = cleanup_puredocbench_verified_parts_v1(part_paths, parts_root=active.parts_root)
+    cleanup_puredocbench_verified_parts_v1(part_paths, parts_root=active.parts_root)
+    deleted = sum(part.size_bytes for part in _PARTS)
     _write_json(
         active.evidence_root / "cleanup_receipt.json",
-        {
-            "schema_version": "kernel_p_phase6_puredocbench_archive_cleanup_v1",
-            "deleted_part_count": len(part_paths),
-            "deleted_archive_bytes": deleted,
-            "parts_remaining": 0,
-            "combined_archive_materialized": False,
-            "corpus_promoted": True,
-        },
+        _cleanup_receipt_payload(deleted_archive_bytes=deleted),
     )
     return PureDocBenchAcquisitionResult(
         corpus_root=active.corpus_root,
@@ -899,21 +1059,92 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, ob
     return result
 
 
-def _load_canonical_json(path: Path, *, max_bytes: int) -> Mapping[str, object]:
-    size, _sha256 = _sha256_file(path)
-    if size > max_bytes:
-        raise PureDocBenchAcquisitionError(f"control JSON exceeds size limit: {path.name}")
+def _stable_file_identity(before: os.stat_result, after: os.stat_result) -> bool:
+    return (
+        os.path.samestat(before, after)
+        and before.st_mode == after.st_mode
+        and before.st_nlink == after.st_nlink
+        and before.st_size == after.st_size
+        and before.st_mtime_ns == after.st_mtime_ns
+        and before.st_ctime_ns == after.st_ctime_ns
+    )
+
+
+def _load_canonical_json_snapshot(path: Path, *, max_bytes: int) -> _CanonicalJsonSnapshot:
     try:
-        payload = path.read_bytes()
+        path_before = path.lstat()
+        if not stat.S_ISREG(path_before.st_mode) or path_before.st_nlink != 1:
+            raise PureDocBenchAcquisitionError(
+                f"control JSON must be a single-link regular file: {path.name}"
+            )
+        with path.open("rb") as stream:
+            opened_before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened_before.st_mode) or opened_before.st_nlink != 1:
+                raise PureDocBenchAcquisitionError(
+                    f"control JSON must be a single-link regular file: {path.name}"
+                )
+            if opened_before.st_size > max_bytes:
+                raise PureDocBenchAcquisitionError(f"control JSON exceeds size limit: {path.name}")
+            payload = stream.read(max_bytes + 1)
+            opened_after = os.fstat(stream.fileno())
+        path_after = path.lstat()
+    except PureDocBenchAcquisitionError:
+        raise
+    except OSError as exc:
+        raise PureDocBenchAcquisitionError(f"control JSON is invalid: {path.name}") from exc
+    if (
+        len(payload) > max_bytes
+        or not _stable_file_identity(opened_before, opened_after)
+        or not _stable_file_identity(path_before, path_after)
+        or not os.path.samestat(opened_before, path_before)
+        or not os.path.samestat(opened_after, path_after)
+    ):
+        raise PureDocBenchAcquisitionError(f"control JSON identity drifted: {path.name}")
+    try:
         value = json.loads(payload, object_pairs_hook=_reject_duplicate_json_keys)
-    except (json.JSONDecodeError, OSError, UnicodeError) as exc:
+    except (json.JSONDecodeError, UnicodeError) as exc:
         raise PureDocBenchAcquisitionError(f"control JSON is invalid: {path.name}") from exc
     if not isinstance(value, dict):
         raise PureDocBenchAcquisitionError(f"control JSON must be an object: {path.name}")
     mapping = cast("Mapping[str, object]", value)
     if payload != _canonical_json_bytes(mapping):
         raise PureDocBenchAcquisitionError(f"control JSON is not canonical: {path.name}")
-    return mapping
+    return _CanonicalJsonSnapshot(
+        value=mapping,
+        size_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+    )
+
+
+def _load_evidence_snapshot(
+    evidence_root: Path,
+    *,
+    require_cleanup: bool,
+    require_exact_file_set: bool,
+) -> _EvidenceSnapshot:
+    names = _COMPLETE_EVIDENCE_NAMES if require_cleanup else _BASE_EVIDENCE_NAMES
+    if evidence_root.is_symlink() or evidence_root.is_junction() or not evidence_root.is_dir():
+        raise PureDocBenchAcquisitionError("evidence root is unsafe")
+    if require_exact_file_set:
+        observed = _scan_regular_files(evidence_root, max_nodes=32)
+        if observed != set(names):
+            raise PureDocBenchAcquisitionError("evidence file set drifted")
+    return _EvidenceSnapshot(
+        files={
+            name: _load_canonical_json_snapshot(
+                evidence_root / name,
+                max_bytes=_EVIDENCE_JSON_LIMITS[name],
+            )
+            for name in names
+        }
+    )
+
+
+def _revalidate_json_snapshot(
+    path: Path, snapshot: _CanonicalJsonSnapshot, *, max_bytes: int
+) -> None:
+    if _load_canonical_json_snapshot(path, max_bytes=max_bytes) != snapshot:
+        raise PureDocBenchAcquisitionError(f"control JSON drifted during verification: {path.name}")
 
 
 def _exact_mapping(value: object, *, label: str) -> Mapping[str, object]:
@@ -974,24 +1205,14 @@ def _scan_regular_files(root: Path, *, max_nodes: int = _MAX_MEMBERS) -> set[str
     return observed
 
 
-def build_puredocbench_repository_receipt_v1(
+def _build_repository_receipt_from_snapshot(
     *,
-    corpus_root: Path = Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
-    evidence_root: Path = Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
+    corpus_root: Path,
+    evidence: _EvidenceSnapshot,
 ) -> Mapping[str, object]:
-    evidence_names = (
-        "acquisition_receipt.json",
-        "archive_metadata.json",
-        "archive_inventory.json",
-        "cleanup_receipt.json",
-        "source_groups.json",
-    )
-    evidence_hashes = {name: _sha256_file(evidence_root / name)[1] for name in evidence_names}
-    acquisition_receipt = _load_canonical_json(
-        evidence_root / "acquisition_receipt.json", max_bytes=64_000
-    )
-    cleanup_receipt = _load_canonical_json(evidence_root / "cleanup_receipt.json", max_bytes=64_000)
-    source_groups = _load_canonical_json(evidence_root / "source_groups.json", max_bytes=8_000_000)
+    acquisition_receipt = evidence.value("acquisition_receipt.json")
+    cleanup_receipt = evidence.value("cleanup_receipt.json")
+    source_groups = evidence.value("source_groups.json")
     corpus_files = _scan_regular_files(corpus_root)
     corpus_size = sum((corpus_root / Path(path)).stat().st_size for path in corpus_files)
     return {
@@ -1010,29 +1231,35 @@ def build_puredocbench_repository_receipt_v1(
         "deleted_archive_bytes": _exact_int(
             cleanup_receipt.get("deleted_archive_bytes"), label="deleted_archive_bytes"
         ),
-        "evidence_sha256": evidence_hashes,
+        "evidence_sha256": {name: evidence.files[name].sha256 for name in _COMPLETE_EVIDENCE_NAMES},
         "authority_granted": False,
         "provider_executed": False,
     }
 
 
-def verify_puredocbench_acquisition_v1() -> PureDocBenchAcquisitionVerification:
-    corpus_root = Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT)
-    evidence_root = Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT)
-    receipt = _load_canonical_json(P6_Q01_PUREDOCBENCH_ACQUISITION_RECEIPT_PATH, max_bytes=64_000)
-    observed_receipt = build_puredocbench_repository_receipt_v1(
-        corpus_root=corpus_root,
-        evidence_root=evidence_root,
+def build_puredocbench_repository_receipt_v1(
+    *,
+    corpus_root: Path = Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
+    evidence_root: Path = Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
+) -> Mapping[str, object]:
+    evidence = _load_evidence_snapshot(
+        evidence_root,
+        require_cleanup=True,
+        require_exact_file_set=True,
     )
-    if receipt != observed_receipt:
-        raise PureDocBenchAcquisitionError("repository acquisition receipt drifted")
-    groups_payload = _load_canonical_json(evidence_root / "source_groups.json", max_bytes=8_000_000)
+    return _build_repository_receipt_from_snapshot(corpus_root=corpus_root, evidence=evidence)
+
+
+def _verify_promoted_corpus(
+    *,
+    corpus_root: Path,
+    groups_payload: Mapping[str, object],
+    metadata_payload: Mapping[str, object],
+    expected_corpus_size: int | None,
+) -> tuple[int, int, int]:
     groups = _exact_sequence(groups_payload.get("source_groups"), label="source_groups")
     if len(groups) != _EXPECTED_PAGE_COUNT:
         raise PureDocBenchAcquisitionError("source group count drifted")
-    metadata_payload = _load_canonical_json(
-        evidence_root / "archive_metadata.json", max_bytes=64_000
-    )
     metadata_files = _exact_mapping(metadata_payload.get("files"), label="archive metadata files")
     if set(metadata_files) != set(_ROOT_METADATA_FILES):
         raise PureDocBenchAcquisitionError("archive metadata file set drifted")
@@ -1083,15 +1310,56 @@ def verify_puredocbench_acquisition_v1() -> PureDocBenchAcquisitionVerification:
         raise PureDocBenchAcquisitionError("promoted release manifest drifted")
     if _scan_regular_files(corpus_root) != expected_paths:
         raise PureDocBenchAcquisitionError("promoted corpus file set drifted")
-    if corpus_size != _exact_int(receipt.get("corpus_size_bytes"), label="corpus_size_bytes"):
+    if expected_corpus_size is not None and corpus_size != expected_corpus_size:
         raise PureDocBenchAcquisitionError("promoted corpus byte count drifted")
+    return len(expected_paths), corpus_size, len(groups)
+
+
+def verify_puredocbench_acquisition_v1() -> PureDocBenchAcquisitionVerification:
+    corpus_root = Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT)
+    evidence_root = Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT)
+    receipt_snapshot = _load_canonical_json_snapshot(
+        P6_Q01_PUREDOCBENCH_ACQUISITION_RECEIPT_PATH,
+        max_bytes=64_000,
+    )
+    receipt = receipt_snapshot.value
+    evidence = _load_evidence_snapshot(
+        evidence_root,
+        require_cleanup=True,
+        require_exact_file_set=True,
+    )
+    observed_receipt = _build_repository_receipt_from_snapshot(
+        corpus_root=corpus_root,
+        evidence=evidence,
+    )
+    if receipt != observed_receipt:
+        raise PureDocBenchAcquisitionError("repository acquisition receipt drifted")
+    corpus_file_count, corpus_size, source_group_count = _verify_promoted_corpus(
+        corpus_root=corpus_root,
+        groups_payload=evidence.value("source_groups.json"),
+        metadata_payload=evidence.value("archive_metadata.json"),
+        expected_corpus_size=_exact_int(
+            receipt.get("corpus_size_bytes"), label="corpus_size_bytes"
+        ),
+    )
     parts_root = Path(P6_Q01_PUREDOCBENCH_PARTS_ROOT)
     if not parts_root.is_dir() or any(parts_root.iterdir()):
         raise PureDocBenchAcquisitionError("archive part cleanup is incomplete")
+    for name, snapshot in evidence.files.items():
+        _revalidate_json_snapshot(
+            evidence_root / name,
+            snapshot,
+            max_bytes=_EVIDENCE_JSON_LIMITS[name],
+        )
+    _revalidate_json_snapshot(
+        P6_Q01_PUREDOCBENCH_ACQUISITION_RECEIPT_PATH,
+        receipt_snapshot,
+        max_bytes=64_000,
+    )
     return PureDocBenchAcquisitionVerification(
-        corpus_file_count=len(expected_paths),
+        corpus_file_count=corpus_file_count,
         corpus_size_bytes=corpus_size,
-        source_group_count=len(groups),
+        source_group_count=source_group_count,
         archive_sha256=_EXPECTED_ARCHIVE_SHA256,
         cleanup_complete=True,
     )
