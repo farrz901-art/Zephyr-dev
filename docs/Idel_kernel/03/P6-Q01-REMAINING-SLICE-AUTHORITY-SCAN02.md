@@ -7,6 +7,9 @@ status: implemented_pending_review
 baseline_sha: 7e6f7975ad7913b73b4e2d1e8a0dc6d96e3d7d1c
 accepted_sha: pending_review
 record_only: true
+latest_hotfix: Kernel-P-Phase6-P6-Q01-REMAINING-SLICE-AUTHORITY-SCAN02-HF01
+latest_hotfix_status: implemented_pending_review
+hotfix_baseline_sha: 093fcf3591c8c1b798b11737cca3aa834e826ea4
 ---
 
 # Scope
@@ -17,6 +20,10 @@ facts and official candidate-source metadata. It does not acquire corpus bytes, 
 roles, inspect sealed holdout ground truth, change an authority registry, execute a provider,
 calibrate a threshold, or claim OCR quality.
 
+HF01 reconciles this planning record with accepted work completed after its original baseline. It
+does not retroactively attribute those implementations to SCAN02 and does not change the authority
+registry.
+
 # Accepted Source Reality
 
 The checked-in OCR slice authority revision authorizes only two bounded slices:
@@ -25,6 +32,11 @@ The checked-in OCR slice authority revision authorizes only two bounded slices:
 | --- | --- | --- |
 | receipt | `cord-v2` | authorized bounded candidate |
 | scan | `ocr-d-gt-vd-sbb` | authorized bounded candidate |
+
+PureDocBench terms/selector and controlled acquisition are now accepted. The acquired corpus and
+source-group evidence remain pre-authority inputs: no clean/degraded classifier, evaluation-role
+assignment, sealed-holdout evidence, or slice-authority reconciliation has been accepted for that
+dataset.
 
 The same authority contract blocks `clean`, `degraded`, `chinese`, `english`, `numeric_dense`, and
 `mixed_language`. Every mandatory slice needs positive calibration, candidate, and sealed-holdout
@@ -101,7 +113,7 @@ manifest, per-role count manifest, and independently sealed holdout evidence.
 
 | Candidate or evidence | Decision | Boundary |
 | --- | --- | --- |
-| PureDocBench | selected for terms/selector audit | no acquisition or slice authority yet |
+| PureDocBench | terms/selector and controlled acquisition accepted | no clean/degraded classifier, role assignment, or slice authority yet |
 | CC-OCR V2 | selected for terms/selector audit | no acquisition or slice authority yet |
 | OCR-D `gt_structure_text` | deferred fallback | blocked on image rights and immutable asset receipts |
 | CORD v2 numeric classifier | retained development evidence | cannot extend receipt authority or satisfy numeric-dense release coverage |
@@ -109,23 +121,24 @@ manifest, per-role count manifest, and independently sealed holdout evidence.
 | DDI-100 synthetic distortions | rejected as sole degraded authority | synthetic-only evidence is insufficient |
 | tw-OCR | rejected from first execution wave | public metadata presents inconsistent licence statements and unresolved per-asset provenance |
 
-# Accepted Execution Order
+# Reconciled Execution State And Order
 
 1. `Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01`
-   pins the exact release, licences, manifests, checksums, degradation semantics, source-document
-   grouping, and role-capable counts without downloading the full corpus or running a provider.
+   is accepted and pins the release, terms, manifest, degradation semantics, and source grouping.
 2. `Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01`
-   pins the exact release and files, audits per-asset provenance and licences, separates canonical
-   OCR-transcription cases from QA/parsing tasks, defines provider-independent language and numeric
-   selectors, and proves group-safe role feasibility.
-3. Each candidate that passes receives a separate acquisition gate in the authorized external
-   runtime plane. Acquisition must verify local bytes, checksums, bounded extraction, and complete
-   file/source-group manifests.
-4. Each acquired corpus receives dataset-specific adapter/classifier and role-authority gates.
+   is the next implementation gate. It must pin exact files and terms, audit per-asset provenance,
+   separate OCR transcription from QA/parsing tasks, define provider-independent language/numeric
+   selectors, and prove group-safe role feasibility.
+3. `Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01` is accepted. Its earlier completion before
+   the CCOCRV2 selector does not grant slice authority or remove CCOCRV2's independent audit.
+4. A CCOCRV2 candidate that passes its selector receives a separate controlled acquisition gate.
+   Acquisition must verify local bytes, checksums, bounded extraction, and complete manifests.
+5. Each acquired corpus receives dataset-specific adapter/classifier and role-authority gates.
    Classification must use source or ground-truth facts only, never provider output.
-5. `Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02` may update the canonical registries
+   PureDocBench therefore remains pending its adapter/classifier and role-authority chain.
+6. `Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02` may update the canonical registries
    only after all six slices have valid calibration, candidate, and sealed-holdout evidence.
-6. Provider comparison, threshold freeze, and sealed-holdout evaluation remain the later
+7. Provider comparison, threshold freeze, and sealed-holdout evaluation remain the later
    `P6-Q01-COMPARE01`, `P6-Q01-THRESHOLD01`, and `P6-Q01-HOLDOUT01` boundaries.
 
 The PureDocBench terms/selector gate is first because it addresses the currently unfilled
@@ -152,9 +165,9 @@ true:
 # Decision
 
 ```yaml
-result: PASS_PLANNING_WITH_TWO_CANDIDATE_AUDITS
+result: PASS_PLANNING_RECONCILED_WITH_TWO_CANDIDATE_AUDITS
 authority_registry_changed: false
-corpus_downloaded: false
+scan02_downloaded_corpus: false
 provider_executed: false
 authorized_slices_preserved:
   - receipt
@@ -166,8 +179,11 @@ blocked_slices_preserved:
   - english
   - numeric_dense
   - mixed_language
-first_next_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01
-second_candidate_gate: Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01
+puredocbench_terms_selector: accepted
+puredocbench_controlled_acquisition: accepted
+puredocbench_slice_authority: not_granted
+first_next_gate: Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01
+puredocbench_later_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01
 mandatory_slice_coverage_complete: false
 ```
 
@@ -178,7 +194,7 @@ mandatory_slice_coverage_complete: false
 | current receipt and scan authority preserved | PASS |
 | all six remaining slice gaps recorded | PASS |
 | official candidate sources reviewed | PASS |
-| clean and degraded candidate chain selected | PASS, pending terms/selector proof |
+| clean and degraded candidate chain selected | PASS, terms/acquisition accepted; classifier and role authority pending |
 | Chinese, English, numeric-dense, and mixed-language candidate chain selected | PASS, pending terms/selector proof |
 | dataset-level licence distinguished from per-asset authority | PASS |
 | canonical OCR truth distinguished from QA/parsing answers | PASS |
@@ -187,7 +203,7 @@ mandatory_slice_coverage_complete: false
 | sealed holdout boundary preserved | PASS |
 | synthetic evidence prevented from satisfying real authority alone | PASS |
 | authority registry changed | NO |
-| corpus bytes acquired | NO |
+| corpus bytes acquired | PureDocBench only, by its later accepted acquisition gate; not by SCAN02 |
 | mandatory slice coverage complete | NOT CLAIMED |
 | thresholds frozen | NOT CLAIMED |
 | OCR quality proven | NOT CLAIMED |
@@ -195,7 +211,8 @@ mandatory_slice_coverage_complete: false
 
 # Nonclaims
 
-- PureDocBench or CC-OCR V2 corpus acceptance, acquisition, or slice authority;
+- PureDocBench clean/degraded classifier, role assignment, or slice authority;
+- CC-OCR V2 terms acceptance, acquisition, or slice authority;
 - clean, degraded, Chinese, English, numeric-dense, or mixed-language release authority;
 - provider execution, provider comparison, threshold calibration, or provider promotion;
 - sealed-holdout access or evaluation;
@@ -203,7 +220,7 @@ mandatory_slice_coverage_complete: false
 
 # Next Boundary
 
-Independent source review must verify that this record does not convert candidate metadata into
-authority, that the two candidate chains preserve per-asset rights and source-group isolation, and
-that every missing slice remains blocked. After review, enter
-`Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-TERMS-SELECTOR01`.
+Independent source review must verify that this reconciliation does not convert accepted
+PureDocBench acquisition into slice authority, that both candidate chains preserve per-asset
+rights and source-group isolation, and that every missing slice remains blocked. After review,
+enter `Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01`.
