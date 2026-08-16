@@ -9,7 +9,7 @@ status: implemented_pending_review
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF03
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF04
 latest_hotfix_status: implemented_pending_review
 ---
 
@@ -198,15 +198,33 @@ HF03 closes the independent HF02 source-review findings:
 - a focused race test injects a late archive part after corpus hashing and requires the builder to
   reject receipt construction.
 
+## HF04 Pinned Evidence Commitment Authority
+
+HF04 closes the independent HF03 source-review finding:
+
+- the pinned PureDocBench revision now owns fixed SHA256 commitments for archive inventory, root
+  metadata descriptors, and all source-group descriptors;
+- acquisition receipt validation requires both the current evidence bytes and the receipt's
+  embedded hashes to match those pinned commitments;
+- repository trust-receipt construction can no longer bootstrap a new trust root from coordinated
+  corpus, descriptor, and acquisition-receipt mutation;
+- focused red-team tests modify a source document and a root metadata file, rewrite their
+  descriptors, and rebind the acquisition receipt SHA; both coordinated mutations are rejected by
+  the pinned commitment boundary;
+- synthetic tests retain separate proof for pinned commitments, receipt-to-evidence hash binding,
+  and exact evidence semantics rather than allowing the earliest guard to hide downstream checks.
+
 ## Validation
 
 ```yaml
 focused_acquisition_tests_after_HF01: 21_passed
 focused_acquisition_tests_after_HF02: 26_passed
 focused_acquisition_tests_after_HF03: 29_passed
+focused_acquisition_tests_after_HF04: 31_passed
 selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
 selector_acquisition_DATA01_scan_regression_after_HF02: 276_passed_9_skipped
 selector_acquisition_DATA01_scan_regression_after_HF03: 279_passed_9_skipped
+selector_acquisition_DATA01_scan_regression_after_HF04: 281_passed_9_skipped
 strengthened_external_full_corpus_verifier_after_HF01:
   status: PASS
   duration_seconds: 440.2
@@ -230,6 +248,14 @@ strengthened_external_full_corpus_verifier_after_HF03:
   corpus_size_bytes: 37597189853
   source_group_count: 1475
   cleanup_complete: true
+strengthened_external_full_corpus_verifier_after_HF04:
+  status: PASS
+  duration_seconds: 455.0
+  archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+  corpus_file_count: 7384
+  corpus_size_bytes: 37597189853
+  source_group_count: 1475
+  cleanup_complete: true
 ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
@@ -244,6 +270,14 @@ make_check_after_HF02:
   final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
 make_tidy_after_HF03: PASS_942_FILES_UNCHANGED
 make_check_after_HF03:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
+make_tidy_after_HF04: PASS_942_FILES_UNCHANGED
+make_check_after_HF04:
   ruff_format_packages: PASS
   ruff_check_packages: PASS
   pyright_repository: PASS
@@ -334,6 +368,9 @@ archive_inventory_semantics_exact: PASS
 archive_metadata_count_and_file_set_exact: PASS
 source_group_declared_and_actual_counts_aligned: PASS
 repository_receipt_builder_rechecks_parts_plane_after_hashing: PASS
+pinned_inventory_metadata_source_group_commitments: PASS
+coordinated_source_descriptor_receipt_rebinding_rejected: PASS
+coordinated_metadata_descriptor_receipt_rebinding_rejected: PASS
 offline_full_corpus_revalidation_original_implementation: PASS
 offline_full_corpus_revalidation_after_HF01: PASS
 archive_parts_remaining_zero: PASS

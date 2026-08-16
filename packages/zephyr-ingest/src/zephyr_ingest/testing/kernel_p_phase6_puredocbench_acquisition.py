@@ -74,6 +74,11 @@ _EXPECTED_ARCHIVE_MEMBER_COUNT: Final[int] = 7_772
 _EXPECTED_ARCHIVE_REGULAR_FILE_COUNT: Final[int] = 7_384
 _EXPECTED_ARCHIVE_DIRECTORY_COUNT: Final[int] = 388
 _EXPECTED_EXTRACTED_SIZE_BYTES: Final[int] = 37_597_189_853
+_EXPECTED_PINNED_EVIDENCE_SHA256: Final[Mapping[str, str]] = {
+    "archive_inventory.json": "32c529fef668243a9d8a891d97b026e0795d3067e30f2876ae5135a9f5ff0a78",
+    "archive_metadata.json": "b01352d0d264ccca5789213714d3ee93b7bd73c0bebc487bd472401e3b212fe7",
+    "source_groups.json": "6d594cf9ba93309d02bd5431db75334f49175eeb87c5a2ce6f122cc89ef4ff62",
+}
 _ALLOWED_DOWNLOAD_HOSTS: Final[frozenset[str]] = frozenset({"huggingface.co"})
 _ALLOWED_DOWNLOAD_HOST_SUFFIXES: Final[tuple[str, ...]] = (
     ".huggingface.co",
@@ -802,6 +807,11 @@ def _validate_cleanup_receipt(value: Mapping[str, object]) -> None:
 
 
 def _validate_base_evidence_snapshot(evidence: _EvidenceSnapshot) -> None:
+    if any(
+        evidence.files[name].sha256 != expected_sha256
+        for name, expected_sha256 in _EXPECTED_PINNED_EVIDENCE_SHA256.items()
+    ):
+        raise PureDocBenchAcquisitionError("pinned evidence commitment drifted")
     receipt = evidence.value("acquisition_receipt.json")
     expected_receipt_keys = {
         "schema_version",
@@ -830,9 +840,9 @@ def _validate_base_evidence_snapshot(evidence: _EvidenceSnapshot) -> None:
         "hf_revision": P6_Q01_PUREDOCBENCH_HF_REVISION,
         "archive_sha256": _EXPECTED_ARCHIVE_SHA256,
         "archive_size_bytes": sum(part.size_bytes for part in _PARTS),
-        "archive_inventory_sha256": evidence.files["archive_inventory.json"].sha256,
-        "archive_metadata_sha256": evidence.files["archive_metadata.json"].sha256,
-        "source_groups_sha256": evidence.files["source_groups.json"].sha256,
+        "archive_inventory_sha256": _EXPECTED_PINNED_EVIDENCE_SHA256["archive_inventory.json"],
+        "archive_metadata_sha256": _EXPECTED_PINNED_EVIDENCE_SHA256["archive_metadata.json"],
+        "source_groups_sha256": _EXPECTED_PINNED_EVIDENCE_SHA256["source_groups.json"],
         "source_group_count": _EXPECTED_PAGE_COUNT,
         "source_file_count": _EXPECTED_PAGE_COUNT * 5,
         "combined_archive_materialized": False,

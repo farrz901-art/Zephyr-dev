@@ -344,6 +344,28 @@ def _configure_synthetic_acquisition(
         "_EXPECTED_EXTRACTED_SIZE_BYTES",
         inventory.extracted_size_bytes,
     )
+    expected_evidence_sha256: dict[str, str] = {}
+    monkeypatch.setattr(
+        acquisition,
+        "_EXPECTED_PINNED_EVIDENCE_SHA256",
+        expected_evidence_sha256,
+    )
+    original_write_json = cast(
+        "Callable[[Path, object], str]",
+        getattr(acquisition, "_write_json"),
+    )
+
+    def capture_pinned_evidence_sha256(path: Path, value: object) -> str:
+        sha256 = original_write_json(path, value)
+        if path.name in {
+            "archive_inventory.json",
+            "archive_metadata.json",
+            "source_groups.json",
+        }:
+            expected_evidence_sha256[path.name] = sha256
+        return sha256
+
+    monkeypatch.setattr(acquisition, "_write_json", capture_pinned_evidence_sha256)
     monkeypatch.setattr(
         acquisition,
         "_EXPECTED_MANIFEST_NORMALIZED_SHA256",
@@ -646,6 +668,78 @@ def test_repository_receipt_builder_rejects_same_size_corpus_tamper(
         )
 
 
+def test_repository_receipt_builder_rejects_rebound_source_descriptor_and_receipt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    tampered = b"<p>two</p>\n"
+    (layout.corpus_root / "html" / "page-1.html").write_bytes(tampered)
+    source_groups_path = layout.evidence_root / "source_groups.json"
+    source_groups = json.loads(source_groups_path.read_text(encoding="utf-8"))
+    descriptor = source_groups["source_groups"][0]["files"]["html"]
+    descriptor["size_bytes"] = len(tampered)
+    descriptor["sha256"] = hashlib.sha256(tampered).hexdigest()
+    source_groups_bytes = (
+        json.dumps(source_groups, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
+    source_groups_path.write_bytes(source_groups_bytes)
+    receipt_path = layout.evidence_root / "acquisition_receipt.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["source_groups_sha256"] = hashlib.sha256(source_groups_bytes).hexdigest()
+    receipt_path.write_bytes(
+        (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    )
+
+    with pytest.raises(
+        acquisition.PureDocBenchAcquisitionError,
+        match="pinned evidence commitment drifted",
+    ):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
+def test_repository_receipt_builder_rejects_rebound_metadata_descriptor_and_receipt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    tampered = b"tampered README\n"
+    (layout.corpus_root / "README.md").write_bytes(tampered)
+    metadata_path = layout.evidence_root / "archive_metadata.json"
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    descriptor = metadata["files"]["README.md"]
+    descriptor["size_bytes"] = len(tampered)
+    descriptor["sha256"] = hashlib.sha256(tampered).hexdigest()
+    metadata_bytes = (json.dumps(metadata, sort_keys=True, separators=(",", ":")) + "\n").encode(
+        "utf-8"
+    )
+    metadata_path.write_bytes(metadata_bytes)
+    receipt_path = layout.evidence_root / "acquisition_receipt.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["archive_metadata_sha256"] = hashlib.sha256(metadata_bytes).hexdigest()
+    receipt_path.write_bytes(
+        (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    )
+
+    with pytest.raises(
+        acquisition.PureDocBenchAcquisitionError,
+        match="pinned evidence commitment drifted",
+    ):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
 def test_repository_receipt_builder_validates_embedded_evidence_hashes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -656,9 +750,15 @@ def test_repository_receipt_builder_validates_embedded_evidence_hashes(
     source_groups_path = layout.evidence_root / "source_groups.json"
     source_groups = json.loads(source_groups_path.read_text(encoding="utf-8"))
     source_groups["unbound_extension"] = True
-    source_groups_path.write_bytes(
-        (json.dumps(source_groups, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    source_groups_bytes = (
+        json.dumps(source_groups, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
+    source_groups_path.write_bytes(source_groups_bytes)
+    expected_commitments = cast(
+        "dict[str, str]",
+        getattr(acquisition, "_EXPECTED_PINNED_EVIDENCE_SHA256"),
     )
+    expected_commitments["source_groups.json"] = hashlib.sha256(source_groups_bytes).hexdigest()
 
     with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="receipt facts drifted"):
         acquisition.build_puredocbench_repository_receipt_v1(
@@ -703,6 +803,11 @@ def test_repository_receipt_builder_rejects_sha_rebound_false_evidence_semantics
         "utf-8"
     )
     evidence_path.write_bytes(evidence_bytes)
+    expected_commitments = cast(
+        "dict[str, str]",
+        getattr(acquisition, "_EXPECTED_PINNED_EVIDENCE_SHA256"),
+    )
+    expected_commitments[evidence_name] = hashlib.sha256(evidence_bytes).hexdigest()
     receipt_path = layout.evidence_root / "acquisition_receipt.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     receipt[receipt_hash_field] = hashlib.sha256(evidence_bytes).hexdigest()
