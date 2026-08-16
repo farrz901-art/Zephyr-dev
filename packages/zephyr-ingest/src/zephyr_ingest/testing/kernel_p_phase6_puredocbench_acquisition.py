@@ -88,6 +88,7 @@ _COMPLETE_EVIDENCE_NAMES: Final[tuple[str, ...]] = (
     *_BASE_EVIDENCE_NAMES,
     "cleanup_receipt.json",
 )
+_CLEANUP_INTENT_NAME: Final[str] = ".cleanup_intent.json"
 _EVIDENCE_JSON_LIMITS: Final[Mapping[str, int]] = {
     "acquisition_receipt.json": 64_000,
     "archive_metadata.json": 64_000,
@@ -95,6 +96,7 @@ _EVIDENCE_JSON_LIMITS: Final[Mapping[str, int]] = {
     "cleanup_receipt.json": 64_000,
     "source_groups.json": 8_000_000,
 }
+_CLEANUP_INTENT_MAX_BYTES: Final[int] = 64_000
 _NONCLAIMS: Final[tuple[str, ...]] = (
     "clean_slice_authority_not_claimed",
     "degraded_slice_authority_not_claimed",
@@ -795,8 +797,174 @@ def _validate_cleanup_receipt(value: Mapping[str, object]) -> None:
         raise PureDocBenchAcquisitionError("cleanup receipt drifted")
 
 
+def _validate_base_evidence_snapshot(evidence: _EvidenceSnapshot) -> None:
+    receipt = evidence.value("acquisition_receipt.json")
+    expected_receipt_keys = {
+        "schema_version",
+        "gate_id",
+        "dataset_id",
+        "hf_revision",
+        "acquired_at",
+        "archive_sha256",
+        "archive_size_bytes",
+        "archive_inventory_sha256",
+        "archive_metadata_sha256",
+        "source_groups_sha256",
+        "source_group_count",
+        "source_file_count",
+        "combined_archive_materialized",
+        "authority_granted",
+        "provider_executed",
+        "nonclaims",
+    }
+    if set(receipt) != expected_receipt_keys:
+        raise PureDocBenchAcquisitionError("acquisition receipt keys drifted")
+    expected_scalars: Mapping[str, object] = {
+        "schema_version": P6_Q01_PUREDOCBENCH_ACQUISITION_SCHEMA,
+        "gate_id": P6_Q01_PUREDOCBENCH_ACQUISITION_GATE_ID,
+        "dataset_id": P6_Q01_PUREDOCBENCH_DATASET_ID,
+        "hf_revision": P6_Q01_PUREDOCBENCH_HF_REVISION,
+        "archive_sha256": _EXPECTED_ARCHIVE_SHA256,
+        "archive_size_bytes": sum(part.size_bytes for part in _PARTS),
+        "archive_inventory_sha256": evidence.files["archive_inventory.json"].sha256,
+        "archive_metadata_sha256": evidence.files["archive_metadata.json"].sha256,
+        "source_groups_sha256": evidence.files["source_groups.json"].sha256,
+        "source_group_count": _EXPECTED_PAGE_COUNT,
+        "source_file_count": _EXPECTED_PAGE_COUNT * 5,
+        "combined_archive_materialized": False,
+        "authority_granted": False,
+        "provider_executed": False,
+        "nonclaims": list(_NONCLAIMS),
+    }
+    if any(receipt.get(key) != value for key, value in expected_scalars.items()) or not isinstance(
+        receipt.get("acquired_at"), str
+    ):
+        raise PureDocBenchAcquisitionError("acquisition receipt facts drifted")
+    inventory = evidence.value("archive_inventory.json")
+    if set(inventory) != {
+        "schema_version",
+        "archive_sha256",
+        "archive_size_bytes",
+        "member_count",
+        "regular_file_count",
+        "directory_count",
+        "extracted_size_bytes",
+    } or any(
+        inventory.get(key) != value
+        for key, value in {
+            "schema_version": "kernel_p_phase6_puredocbench_archive_inventory_v1",
+            "archive_sha256": _EXPECTED_ARCHIVE_SHA256,
+            "archive_size_bytes": sum(part.size_bytes for part in _PARTS),
+        }.items()
+    ):
+        raise PureDocBenchAcquisitionError("archive inventory facts drifted")
+    metadata = evidence.value("archive_metadata.json")
+    if (
+        set(metadata) != {"schema_version", "file_count", "files"}
+        or metadata.get("schema_version") != "kernel_p_phase6_puredocbench_archive_metadata_v1"
+    ):
+        raise PureDocBenchAcquisitionError("archive metadata facts drifted")
+    groups = evidence.value("source_groups.json")
+    if set(groups) != {"schema_version", "dataset_id", "source_group_count", "source_groups"} or (
+        groups.get("schema_version") != "kernel_p_phase6_puredocbench_source_groups_v1"
+        or groups.get("dataset_id") != P6_Q01_PUREDOCBENCH_DATASET_ID
+        or groups.get("source_group_count") != _EXPECTED_PAGE_COUNT
+    ):
+        raise PureDocBenchAcquisitionError("source group evidence facts drifted")
+
+
+def _cleanup_intent_payload(evidence: _EvidenceSnapshot) -> Mapping[str, object]:
+    return {
+        "schema_version": "kernel_p_phase6_puredocbench_cleanup_intent_v1",
+        "archive_sha256": _EXPECTED_ARCHIVE_SHA256,
+        "evidence_sha256": {name: evidence.files[name].sha256 for name in _BASE_EVIDENCE_NAMES},
+        "parts": [
+            {"name": part.name, "size_bytes": part.size_bytes, "sha256": part.sha256}
+            for part in _PARTS
+        ],
+    }
+
+
+def _load_and_validate_cleanup_intent(
+    path: Path,
+    *,
+    evidence: _EvidenceSnapshot,
+) -> _CanonicalJsonSnapshot:
+    snapshot = _load_canonical_json_snapshot(path, max_bytes=_CLEANUP_INTENT_MAX_BYTES)
+    if snapshot.value != _cleanup_intent_payload(evidence):
+        raise PureDocBenchAcquisitionError("cleanup intent drifted")
+    return snapshot
+
+
+def _remove_cleanup_intent(path: Path, snapshot: _CanonicalJsonSnapshot) -> None:
+    _revalidate_json_snapshot(path, snapshot, max_bytes=_CLEANUP_INTENT_MAX_BYTES)
+    try:
+        path.unlink()
+    except OSError as exc:
+        raise PureDocBenchAcquisitionError("cleanup intent cannot be removed") from exc
+
+
+def _revalidate_base_evidence_snapshot(
+    evidence_root: Path,
+    evidence: _EvidenceSnapshot,
+) -> None:
+    for name in _BASE_EVIDENCE_NAMES:
+        _revalidate_json_snapshot(
+            evidence_root / name,
+            evidence.files[name],
+            max_bytes=_EVIDENCE_JSON_LIMITS[name],
+        )
+
+
+def _revalidate_complete_evidence_snapshot(
+    evidence_root: Path,
+    evidence: _EvidenceSnapshot,
+) -> None:
+    for name in _COMPLETE_EVIDENCE_NAMES:
+        _revalidate_json_snapshot(
+            evidence_root / name,
+            evidence.files[name],
+            max_bytes=_EVIDENCE_JSON_LIMITS[name],
+        )
+
+
+def _prepare_cleanup_intent(
+    *,
+    evidence_root: Path,
+    evidence: _EvidenceSnapshot,
+    parts_root: Path,
+    part_paths: Sequence[Path],
+) -> _CanonicalJsonSnapshot:
+    intent_path = evidence_root / _CLEANUP_INTENT_NAME
+    if intent_path.exists():
+        intent = _load_and_validate_cleanup_intent(intent_path, evidence=evidence)
+    else:
+        expected_names = {path.name for path in part_paths}
+        observed_names = {path.name for path in parts_root.iterdir()}
+        if observed_names != expected_names:
+            raise PureDocBenchAcquisitionError(
+                "archive parts are missing without a valid cleanup intent"
+            )
+        for path, part in zip(part_paths, _PARTS, strict=True):
+            _assert_part(path, part)
+        _write_json(intent_path, _cleanup_intent_payload(evidence))
+        intent = _load_and_validate_cleanup_intent(intent_path, evidence=evidence)
+    _revalidate_base_evidence_snapshot(evidence_root, evidence)
+    return intent
+
+
 def _promote_directory(source: Path, target: Path) -> None:
     source.replace(target)
+
+
+def _require_empty_safe_parts_root(parts_root: Path) -> None:
+    if (
+        parts_root.is_symlink()
+        or parts_root.is_junction()
+        or not parts_root.is_dir()
+        or any(parts_root.iterdir())
+    ):
+        raise PureDocBenchAcquisitionError("archive part cleanup is incomplete or unsafe")
 
 
 def _promoted_acquisition_result(
@@ -804,6 +972,7 @@ def _promoted_acquisition_result(
     active: PureDocBenchAcquisitionLayout,
     evidence: _EvidenceSnapshot,
 ) -> PureDocBenchAcquisitionResult:
+    _validate_base_evidence_snapshot(evidence)
     acquisition_receipt = evidence.value("acquisition_receipt.json")
     archive_sha256 = _exact_string(
         acquisition_receipt.get("archive_sha256"), label="archive_sha256"
@@ -858,20 +1027,47 @@ def _resume_promoted_acquisition(
     )
     result = _promoted_acquisition_result(active=active, evidence=evidence)
     cleanup_path = active.evidence_root / "cleanup_receipt.json"
+    intent_path = active.evidence_root / _CLEANUP_INTENT_NAME
     if cleanup_path.exists():
+        allowed_after_cleanup = set(_COMPLETE_EVIDENCE_NAMES) | {_CLEANUP_INTENT_NAME}
+        if _scan_regular_files(active.evidence_root, max_nodes=32) - allowed_after_cleanup:
+            raise PureDocBenchAcquisitionError("unexpected evidence file blocks cleanup recovery")
         complete = _load_evidence_snapshot(
+            active.evidence_root,
+            require_cleanup=True,
+            require_exact_file_set=not intent_path.exists(),
+        )
+        _validate_base_evidence_snapshot(complete)
+        if any(complete.files[name] != evidence.files[name] for name in _BASE_EVIDENCE_NAMES):
+            raise PureDocBenchAcquisitionError("evidence drifted during cleanup recovery")
+        _validate_cleanup_receipt(complete.value("cleanup_receipt.json"))
+        _require_empty_safe_parts_root(active.parts_root)
+        if intent_path.exists():
+            intent = _load_and_validate_cleanup_intent(intent_path, evidence=evidence)
+            _remove_cleanup_intent(intent_path, intent)
+        final = _load_evidence_snapshot(
             active.evidence_root,
             require_cleanup=True,
             require_exact_file_set=True,
         )
-        _validate_cleanup_receipt(complete.value("cleanup_receipt.json"))
-        if any(active.parts_root.iterdir()):
-            raise PureDocBenchAcquisitionError("cleanup receipt exists while archive parts remain")
+        _validate_base_evidence_snapshot(final)
+        _validate_cleanup_receipt(final.value("cleanup_receipt.json"))
+        if final != complete:
+            raise PureDocBenchAcquisitionError("evidence drifted during cleanup recovery")
         return result
-    allowed_before_cleanup = set(_BASE_EVIDENCE_NAMES) | {".cleanup_receipt.json.partial"}
+    allowed_before_cleanup = set(_BASE_EVIDENCE_NAMES) | {
+        _CLEANUP_INTENT_NAME,
+        ".cleanup_receipt.json.partial",
+    }
     if _scan_regular_files(active.evidence_root, max_nodes=32) - allowed_before_cleanup:
         raise PureDocBenchAcquisitionError("unexpected evidence file blocks cleanup recovery")
     part_paths = tuple(active.parts_root / f"{part.name}.verified" for part in _PARTS)
+    intent = _prepare_cleanup_intent(
+        evidence_root=active.evidence_root,
+        evidence=evidence,
+        parts_root=active.parts_root,
+        part_paths=part_paths,
+    )
     cleanup_puredocbench_verified_parts_v1(
         part_paths,
         parts_root=active.parts_root,
@@ -881,11 +1077,16 @@ def _resume_promoted_acquisition(
         cleanup_path,
         _cleanup_receipt_payload(deleted_archive_bytes=sum(part.size_bytes for part in _PARTS)),
     )
+    _revalidate_base_evidence_snapshot(active.evidence_root, evidence)
+    _remove_cleanup_intent(intent_path, intent)
     complete = _load_evidence_snapshot(
         active.evidence_root,
         require_cleanup=True,
         require_exact_file_set=True,
     )
+    _validate_base_evidence_snapshot(complete)
+    if any(complete.files[name] != evidence.files[name] for name in _BASE_EVIDENCE_NAMES):
+        raise PureDocBenchAcquisitionError("evidence drifted during cleanup recovery")
     _validate_cleanup_receipt(complete.value("cleanup_receipt.json"))
     return result
 
@@ -1034,12 +1235,34 @@ def acquire_puredocbench_v1(
         raise
     for path, part in zip(part_paths, _PARTS, strict=True):
         _assert_part(path, part)
+    evidence = _load_evidence_snapshot(
+        active.evidence_root,
+        require_cleanup=False,
+        require_exact_file_set=True,
+    )
+    _validate_base_evidence_snapshot(evidence)
+    intent_path = active.evidence_root / _CLEANUP_INTENT_NAME
+    intent = _prepare_cleanup_intent(
+        evidence_root=active.evidence_root,
+        evidence=evidence,
+        parts_root=active.parts_root,
+        part_paths=part_paths,
+    )
     cleanup_puredocbench_verified_parts_v1(part_paths, parts_root=active.parts_root)
     deleted = sum(part.size_bytes for part in _PARTS)
     _write_json(
         active.evidence_root / "cleanup_receipt.json",
         _cleanup_receipt_payload(deleted_archive_bytes=deleted),
     )
+    _revalidate_base_evidence_snapshot(active.evidence_root, evidence)
+    _remove_cleanup_intent(intent_path, intent)
+    complete = _load_evidence_snapshot(
+        active.evidence_root,
+        require_cleanup=True,
+        require_exact_file_set=True,
+    )
+    _validate_base_evidence_snapshot(complete)
+    _validate_cleanup_receipt(complete.value("cleanup_receipt.json"))
     return PureDocBenchAcquisitionResult(
         corpus_root=active.corpus_root,
         evidence_root=active.evidence_root,
@@ -1207,14 +1430,13 @@ def _scan_regular_files(root: Path, *, max_nodes: int = _MAX_MEMBERS) -> set[str
 
 def _build_repository_receipt_from_snapshot(
     *,
-    corpus_root: Path,
     evidence: _EvidenceSnapshot,
+    corpus_file_count: int,
+    corpus_size: int,
+    source_group_count: int,
 ) -> Mapping[str, object]:
     acquisition_receipt = evidence.value("acquisition_receipt.json")
     cleanup_receipt = evidence.value("cleanup_receipt.json")
-    source_groups = evidence.value("source_groups.json")
-    corpus_files = _scan_regular_files(corpus_root)
-    corpus_size = sum((corpus_root / Path(path)).stat().st_size for path in corpus_files)
     return {
         "schema_version": "kernel_p_phase6_puredocbench_acquisition_receipt_v1",
         "gate_id": P6_Q01_PUREDOCBENCH_ACQUISITION_GATE_ID,
@@ -1223,11 +1445,9 @@ def _build_repository_receipt_from_snapshot(
         "archive_sha256": _exact_string(
             acquisition_receipt.get("archive_sha256"), label="archive_sha256"
         ),
-        "corpus_file_count": len(corpus_files),
+        "corpus_file_count": corpus_file_count,
         "corpus_size_bytes": corpus_size,
-        "source_group_count": _exact_int(
-            source_groups.get("source_group_count"), label="source_group_count"
-        ),
+        "source_group_count": source_group_count,
         "deleted_archive_bytes": _exact_int(
             cleanup_receipt.get("deleted_archive_bytes"), label="deleted_archive_bytes"
         ),
@@ -1241,13 +1461,29 @@ def build_puredocbench_repository_receipt_v1(
     *,
     corpus_root: Path = Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
     evidence_root: Path = Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
+    parts_root: Path = Path(P6_Q01_PUREDOCBENCH_PARTS_ROOT),
 ) -> Mapping[str, object]:
     evidence = _load_evidence_snapshot(
         evidence_root,
         require_cleanup=True,
         require_exact_file_set=True,
     )
-    return _build_repository_receipt_from_snapshot(corpus_root=corpus_root, evidence=evidence)
+    _validate_base_evidence_snapshot(evidence)
+    _validate_cleanup_receipt(evidence.value("cleanup_receipt.json"))
+    _require_empty_safe_parts_root(parts_root)
+    corpus_file_count, corpus_size, source_group_count = _verify_promoted_corpus(
+        corpus_root=corpus_root,
+        groups_payload=evidence.value("source_groups.json"),
+        metadata_payload=evidence.value("archive_metadata.json"),
+        expected_corpus_size=None,
+    )
+    _revalidate_complete_evidence_snapshot(evidence_root, evidence)
+    return _build_repository_receipt_from_snapshot(
+        evidence=evidence,
+        corpus_file_count=corpus_file_count,
+        corpus_size=corpus_size,
+        source_group_count=source_group_count,
+    )
 
 
 def _verify_promoted_corpus(
@@ -1328,12 +1564,8 @@ def verify_puredocbench_acquisition_v1() -> PureDocBenchAcquisitionVerification:
         require_cleanup=True,
         require_exact_file_set=True,
     )
-    observed_receipt = _build_repository_receipt_from_snapshot(
-        corpus_root=corpus_root,
-        evidence=evidence,
-    )
-    if receipt != observed_receipt:
-        raise PureDocBenchAcquisitionError("repository acquisition receipt drifted")
+    _validate_base_evidence_snapshot(evidence)
+    _validate_cleanup_receipt(evidence.value("cleanup_receipt.json"))
     corpus_file_count, corpus_size, source_group_count = _verify_promoted_corpus(
         corpus_root=corpus_root,
         groups_payload=evidence.value("source_groups.json"),
@@ -1342,9 +1574,16 @@ def verify_puredocbench_acquisition_v1() -> PureDocBenchAcquisitionVerification:
             receipt.get("corpus_size_bytes"), label="corpus_size_bytes"
         ),
     )
+    observed_receipt = _build_repository_receipt_from_snapshot(
+        evidence=evidence,
+        corpus_file_count=corpus_file_count,
+        corpus_size=corpus_size,
+        source_group_count=source_group_count,
+    )
+    if receipt != observed_receipt:
+        raise PureDocBenchAcquisitionError("repository acquisition receipt drifted")
     parts_root = Path(P6_Q01_PUREDOCBENCH_PARTS_ROOT)
-    if not parts_root.is_dir() or any(parts_root.iterdir()):
-        raise PureDocBenchAcquisitionError("archive part cleanup is incomplete")
+    _require_empty_safe_parts_root(parts_root)
     for name, snapshot in evidence.files.items():
         _revalidate_json_snapshot(
             evidence_root / name,

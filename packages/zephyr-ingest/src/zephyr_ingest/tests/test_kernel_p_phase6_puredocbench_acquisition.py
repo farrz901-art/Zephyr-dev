@@ -363,6 +363,7 @@ def test_full_acquisition_promotes_evidence_then_cleans_archive_parts(
     repository_receipt = acquisition.build_puredocbench_repository_receipt_v1(
         corpus_root=layout.corpus_root,
         evidence_root=layout.evidence_root,
+        parts_root=layout.parts_root,
     )
     receipt_path = tmp_path / "repository_receipt.json"
     receipt_path.write_bytes(
@@ -513,13 +514,154 @@ def test_cleanup_receipt_failure_resumes_without_redownloading_parts(
     assert not verified.exists()
     assert list(layout.parts_root.iterdir()) == []
     assert not (layout.evidence_root / "cleanup_receipt.json").exists()
+    assert (layout.evidence_root / ".cleanup_intent.json").is_file()
 
     monkeypatch.setattr(acquisition, "_write_json", original)
     result = acquisition.acquire_puredocbench_v1(layout=layout)
 
     assert result.page_count == 1
     assert (layout.evidence_root / "cleanup_receipt.json").is_file()
+    assert not (layout.evidence_root / ".cleanup_intent.json").exists()
     assert list(layout.parts_root.iterdir()) == []
+
+
+def test_cleanup_recovery_rejects_missing_parts_without_intent(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    original = cast(
+        "Callable[[Path, object], str]",
+        getattr(acquisition, "_write_json"),
+    )
+
+    def fail_cleanup_receipt(path: Path, value: object) -> str:
+        if path.name == "cleanup_receipt.json":
+            raise OSError("injected cleanup receipt failure")
+        return original(path, value)
+
+    monkeypatch.setattr(acquisition, "_write_json", fail_cleanup_receipt)
+    with pytest.raises(OSError, match="injected cleanup receipt failure"):
+        acquisition.acquire_puredocbench_v1(layout=layout)
+
+    (layout.evidence_root / ".cleanup_intent.json").unlink()
+    monkeypatch.setattr(acquisition, "_write_json", original)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="without a valid cleanup"):
+        acquisition.acquire_puredocbench_v1(layout=layout)
+
+
+def test_cleanup_recovery_rejects_evidence_drift_after_corpus_check(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    original_write = cast(
+        "Callable[[Path, object], str]",
+        getattr(acquisition, "_write_json"),
+    )
+
+    def fail_cleanup_receipt(path: Path, value: object) -> str:
+        if path.name == "cleanup_receipt.json":
+            raise OSError("injected cleanup receipt failure")
+        return original_write(path, value)
+
+    monkeypatch.setattr(acquisition, "_write_json", fail_cleanup_receipt)
+    with pytest.raises(OSError, match="injected cleanup receipt failure"):
+        acquisition.acquire_puredocbench_v1(layout=layout)
+    monkeypatch.setattr(acquisition, "_write_json", original_write)
+    original_verify = cast(
+        "Callable[..., tuple[int, int, int]]",
+        getattr(acquisition, "_verify_promoted_corpus"),
+    )
+
+    def mutate_after_corpus_check(
+        *,
+        corpus_root: Path,
+        groups_payload: Mapping[str, object],
+        metadata_payload: Mapping[str, object],
+        expected_corpus_size: int | None,
+    ) -> tuple[int, int, int]:
+        result = original_verify(
+            corpus_root=corpus_root,
+            groups_payload=groups_payload,
+            metadata_payload=metadata_payload,
+            expected_corpus_size=expected_corpus_size,
+        )
+        source_groups_path = layout.evidence_root / "source_groups.json"
+        source_groups = json.loads(source_groups_path.read_text(encoding="utf-8"))
+        source_groups["mutated_during_recovery"] = True
+        source_groups_path.write_bytes(
+            (json.dumps(source_groups, sort_keys=True, separators=(",", ":")) + "\n").encode(
+                "utf-8"
+            )
+        )
+        return result
+
+    monkeypatch.setattr(acquisition, "_verify_promoted_corpus", mutate_after_corpus_check)
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="drifted"):
+        acquisition.acquire_puredocbench_v1(layout=layout)
+
+
+def test_repository_receipt_builder_rejects_same_size_corpus_tamper(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    html_path = layout.corpus_root / "html" / "page-1.html"
+    assert len(b"<p>one</p>\n") == len(b"<p>two</p>\n")
+    html_path.write_bytes(b"<p>two</p>\n")
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="source identity drifted"):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
+def test_repository_receipt_builder_validates_embedded_evidence_hashes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    source_groups_path = layout.evidence_root / "source_groups.json"
+    source_groups = json.loads(source_groups_path.read_text(encoding="utf-8"))
+    source_groups["unbound_extension"] = True
+    source_groups_path.write_bytes(
+        (json.dumps(source_groups, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    )
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="receipt facts drifted"):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
+
+
+def test_repository_receipt_builder_requires_empty_parts_plane(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _tar_bytes()
+    layout, _verified = _configure_synthetic_acquisition(monkeypatch, tmp_path, payload)
+    acquisition.acquire_puredocbench_v1(layout=layout)
+    (layout.parts_root / "unexpected.part").write_bytes(b"stale")
+
+    with pytest.raises(acquisition.PureDocBenchAcquisitionError, match="cleanup is incomplete"):
+        acquisition.build_puredocbench_repository_receipt_v1(
+            corpus_root=layout.corpus_root,
+            evidence_root=layout.evidence_root,
+            parts_root=layout.parts_root,
+        )
 
 
 def test_offline_verifier_rejects_control_evidence_mutated_during_corpus_check(
@@ -532,6 +674,7 @@ def test_offline_verifier_rejects_control_evidence_mutated_during_corpus_check(
     repository_receipt = acquisition.build_puredocbench_repository_receipt_v1(
         corpus_root=layout.corpus_root,
         evidence_root=layout.evidence_root,
+        parts_root=layout.parts_root,
     )
     receipt_path = tmp_path / "repository_receipt.json"
     receipt_path.write_bytes(

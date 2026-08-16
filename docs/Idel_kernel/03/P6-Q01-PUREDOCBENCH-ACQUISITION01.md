@@ -9,7 +9,7 @@ status: implemented_pending_review
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF01
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF02
 latest_hotfix_status: implemented_pending_review
 ---
 
@@ -164,14 +164,43 @@ manifest, external paths, or authority boundary:
 - corpus and evidence are described as individually atomic and transactionally recoverable, not as
   one cross-directory atomic rename.
 
+## HF02 Recovery Authority And Trust-Receipt Hardening
+
+HF02 closes the independent HF01 source-review findings:
+
+- the acquisition receipt now has an exact validated shape and its archive inventory, archive
+  metadata, and source-group SHA fields must match the same loaded evidence snapshot;
+- cleanup writes a temporary canonical intent before deleting any verified part; the intent binds
+  the fixed part descriptors, archive SHA, and all four base evidence SHA values;
+- missing parts without a valid cleanup intent stop recovery instead of being treated as previously
+  deleted parts;
+- recovery revalidates the original evidence snapshot after corpus hashing and compares it with the
+  final complete snapshot before returning success;
+- repository receipt construction now validates every promoted corpus file against its evidence
+  descriptor, requires an empty parts plane, and revalidates all five evidence files after hashing;
+- the temporary cleanup intent is removed before final evidence validation and is never part of the
+  repository trust receipt or accepted five-file evidence set;
+- record claims now distinguish pre-promotion part preservation from recoverable deletion after a
+  durable cleanup intent.
+
 ## Validation
 
 ```yaml
 focused_acquisition_tests_after_HF01: 21_passed
+focused_acquisition_tests_after_HF02: 26_passed
 selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
+selector_acquisition_DATA01_scan_regression_after_HF02: 276_passed_9_skipped
 strengthened_external_full_corpus_verifier_after_HF01:
   status: PASS
   duration_seconds: 440.2
+  corpus_file_count: 7384
+  corpus_size_bytes: 37597189853
+  source_group_count: 1475
+  cleanup_complete: true
+strengthened_external_full_corpus_verifier_after_HF02:
+  status: PASS
+  duration_seconds: 228.1
+  archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
   corpus_file_count: 7384
   corpus_size_bytes: 37597189853
   source_group_count: 1475
@@ -180,6 +209,14 @@ ruff_check: PASS
 ruff_format_check: PASS
 pyright_focused: PASS
 mypy_focused: PASS
+make_tidy_after_HF02: PASS_942_FILES_UNCHANGED
+make_check_after_HF02:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
 make_tidy_after_HF01: PASS_942_FILES_UNCHANGED
 make_check_after_HF01:
   ruff_format_packages: PASS
@@ -238,11 +275,14 @@ GT_shape_and_anno_sequence_validated: PASS
 corpus_and_evidence_individually_atomic_and_recoverable: PASS
 pre_promotion_validation_failures_promoted_nothing: PASS
 post_promotion_cleanup_failures_reentrant: PASS
-failed_attempts_preserved_parts: PASS
+pre_promotion_failures_preserved_verified_parts: PASS
+cleanup_intent_required_before_part_deletion: PASS
+missing_parts_without_cleanup_intent_rejected: PASS
+post_intent_partial_or_complete_part_deletion_recoverable: PASS
 repository_trust_receipt_written: PASS
+repository_trust_receipt_builder_validates_full_corpus: PASS
 offline_full_corpus_revalidation_original_implementation: PASS
 offline_full_corpus_revalidation_after_HF01: PASS
-archive_parts_deleted_after_success_only: PASS
 archive_parts_remaining_zero: PASS
 provider_not_executed: PASS
 authority_not_granted: PASS
