@@ -3,12 +3,12 @@ goal_id: Kernel-P-Phase6-P6-Q01-REMAINING-SLICE-AUTHORITY-SCAN02
 phase: Kernel-P-Phase6
 name: Remaining OCR Mandatory Slice Authority Scan 02
 mode: Planning_Decision_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 7e6f7975ad7913b73b4e2d1e8a0dc6d96e3d7d1c
-accepted_sha: pending_review
+accepted_sha: e951f645f9e1fe67ad87e80c11ea0b42ec430142
 record_only: true
 latest_hotfix: Kernel-P-Phase6-P6-Q01-REMAINING-SLICE-AUTHORITY-SCAN02-HF01
-latest_hotfix_status: implemented_pending_review
+latest_hotfix_status: accepted
 hotfix_baseline_sha: 093fcf3591c8c1b798b11737cca3aa834e826ea4
 ---
 
