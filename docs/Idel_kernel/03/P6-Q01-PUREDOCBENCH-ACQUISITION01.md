@@ -9,7 +9,7 @@ status: implemented_pending_review
 baseline_sha: f4e0a3704a4ffdaae570bbda279eef023a433238
 accepted_sha: pending_review
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF04
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ACQUISITION01-HF05
 latest_hotfix_status: implemented_pending_review
 ---
 
@@ -214,6 +214,20 @@ HF04 closes the independent HF03 source-review finding:
 - synthetic tests retain separate proof for pinned commitments, receipt-to-evidence hash binding,
   and exact evidence semantics rather than allowing the earliest guard to hide downstream checks.
 
+## HF05 Raw Manifest And Corpus Byte Identity
+
+HF05 closes the independent HF04 source-review finding:
+
+- the pinned PureDocBench revision now fixes the raw release-manifest SHA256 in addition to its
+  newline-normalized semantic SHA;
+- every promoted-corpus verification requires the recomputed total corpus bytes to equal the pinned
+  extracted-byte count, including repository trust-receipt construction;
+- normalized manifest hashing remains a CSV semantic check but is no longer accepted as raw archive
+  identity;
+- a focused same-size test changes manifest LF bytes to CR and requires raw-SHA rejection;
+- a focused size-drift test changes LF to CRLF, deliberately updates the synthetic raw commitment,
+  and still requires rejection by the pinned corpus byte count.
+
 ## Validation
 
 ```yaml
@@ -221,10 +235,12 @@ focused_acquisition_tests_after_HF01: 21_passed
 focused_acquisition_tests_after_HF02: 26_passed
 focused_acquisition_tests_after_HF03: 29_passed
 focused_acquisition_tests_after_HF04: 31_passed
+focused_acquisition_tests_after_HF05: 33_passed
 selector_acquisition_DATA01_scan_regression_after_HF01: 264_passed_8_skipped
 selector_acquisition_DATA01_scan_regression_after_HF02: 276_passed_9_skipped
 selector_acquisition_DATA01_scan_regression_after_HF03: 279_passed_9_skipped
 selector_acquisition_DATA01_scan_regression_after_HF04: 281_passed_9_skipped
+selector_acquisition_DATA01_scan_regression_after_HF05: 283_passed_9_skipped
 strengthened_external_full_corpus_verifier_after_HF01:
   status: PASS
   duration_seconds: 440.2
@@ -252,6 +268,15 @@ strengthened_external_full_corpus_verifier_after_HF04:
   status: PASS
   duration_seconds: 455.0
   archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+  corpus_file_count: 7384
+  corpus_size_bytes: 37597189853
+  source_group_count: 1475
+  cleanup_complete: true
+strengthened_external_full_corpus_verifier_after_HF05:
+  status: PASS
+  duration_seconds: 422.0
+  archive_sha256: 598815f9b93c63858dc7a435cd8c5cd52921196541070d4011f05164a931b524
+  manifest_raw_sha256: ab1f61b6a1b23eb310f53f4555f8ab0bcbacc53df9ec7a6f276ec611718faaf7
   corpus_file_count: 7384
   corpus_size_bytes: 37597189853
   source_group_count: 1475
@@ -284,6 +309,14 @@ make_check_after_HF04:
   mypy_943_source_files: PASS
   tools_compile: PASS
   final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
+make_tidy_after_HF05: PASS_942_FILES_UNCHANGED
+make_check_after_HF05:
+  ruff_format_packages: PASS
+  ruff_check_packages: PASS
+  pyright_repository: PASS
+  mypy_943_source_files: PASS
+  tools_compile: PASS
+  final_status: STOPPED_AT_PREEXISTING_MIG01_742_743_DRIFT
 make_test_after_HF02_clean_runtime_source:
   passed: 8807
   skipped: 36
@@ -302,6 +335,14 @@ make_test_after_HF03_clean_runtime_source:
   puredocbench_acquisition_regressions: 0
 make_test_after_HF04_clean_runtime_source:
   passed: 8812
+  skipped: 36
+  failed: 4
+  failures:
+    - three pre-existing MIG01 expected_742_observed_743 inventory failures
+    - one pre-existing CI install-ci expected_5_observed_6 boundary failure
+  puredocbench_acquisition_regressions: 0
+make_test_after_HF05_clean_runtime_source:
+  passed: 8814
   skipped: 36
   failed: 4
   failures:
@@ -379,6 +420,9 @@ repository_receipt_builder_rechecks_parts_plane_after_hashing: PASS
 pinned_inventory_metadata_source_group_commitments: PASS
 coordinated_source_descriptor_receipt_rebinding_rejected: PASS
 coordinated_metadata_descriptor_receipt_rebinding_rejected: PASS
+raw_release_manifest_sha256_pinned: PASS
+same_size_manifest_byte_drift_rejected: PASS
+pinned_corpus_byte_count_required: PASS
 offline_full_corpus_revalidation_original_implementation: PASS
 offline_full_corpus_revalidation_after_HF01: PASS
 archive_parts_remaining_zero: PASS
