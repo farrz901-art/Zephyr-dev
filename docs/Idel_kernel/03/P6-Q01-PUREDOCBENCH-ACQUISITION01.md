@@ -163,7 +163,15 @@ make_test_before_implementation_commit:
   classification:
     - benchmark-authority tests correctly rejected the three uncommitted runtime files
     - pre-existing MIG01 inventory and CI install-count debts remained present
-make_test_after_clean_implementation_commit: pending_final_run
+make_test_after_clean_implementation_commit:
+  passed: 8797
+  skipped: 36
+  failed: 4
+  failures:
+    - three pre-existing MIG01 expected_742_observed_743 inventory failures
+    - one pre-existing CI install-ci expected_5_observed_6 boundary failure
+  puredocbench_acquisition_regressions: 0
+  benchmark_authority_dirty_source_failures_from_precommit_run: 0
 ```
 
 ## Acceptance Matrix
