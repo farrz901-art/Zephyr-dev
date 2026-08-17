@@ -927,6 +927,82 @@ def test_recovery_rejects_hard_linked_marker_without_mutating_staging(
     assert marker.is_file()
 
 
+def test_recovery_post_move_marker_drift_restores_topology_and_allows_retry(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    (layout.corpus_root / "payload.bin").write_bytes(b"payload")
+    layout.staging_evidence_root.mkdir()
+    (layout.staging_evidence_root / "evidence.json").write_text("{}\n", encoding="utf-8")
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "corpus_promoted")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    hardlink = tmp_path / "marker-hardlink.json"
+
+    def replace_then_link_marker(source: Path, target: Path) -> None:
+        os.replace(source, target)
+        if source == layout.corpus_root:
+            os.link(marker, hardlink)
+
+    with pytest.raises(
+        Ccocrv2QuarantineAcquisitionError,
+        match="corpus move was rolled back",
+    ):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(
+            layout=layout,
+            file_replacer=replace_then_link_marker,
+        )
+
+    assert layout.corpus_root.is_dir()
+    assert not layout.staging_corpus_root.exists()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+    assert marker.stat().st_nlink == 2
+
+    hardlink.unlink()
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not marker.exists()
+
+
+def test_recovery_post_move_marker_drift_preserves_restore_failure(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "corpus_promoted")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    hardlink = tmp_path / "marker-hardlink.json"
+
+    def fail_compensating_restore(source: Path, target: Path) -> None:
+        if source == layout.staging_corpus_root:
+            raise OSError("injected compensating restore failure")
+        os.replace(source, target)
+        os.link(marker, hardlink)
+
+    with pytest.raises(
+        Ccocrv2QuarantineAcquisitionError,
+        match="corpus restore failed",
+    ) as captured:
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(
+            layout=layout,
+            file_replacer=fail_compensating_restore,
+        )
+
+    cause = captured.value.__cause__
+    assert isinstance(cause, ExceptionGroup)
+    typed_cause = cast("ExceptionGroup[Exception]", cause)
+    assert len(typed_cause.exceptions) == 2
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+
+
 def test_recovery_rejects_marker_state_topology_mismatch(tmp_path: Path) -> None:
     layout = _layout(tmp_path)
     layout.corpus_root.mkdir(parents=True)

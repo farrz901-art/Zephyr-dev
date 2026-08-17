@@ -921,6 +921,31 @@ def _plain_directory_exists(path: Path, *, label: str) -> bool:
     return True
 
 
+def _move_corpus_to_staging_for_recovery(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    expected: _PromotionRecoveryEvidence,
+    file_replacer: FileReplacer,
+) -> None:
+    file_replacer(layout.corpus_root, layout.staging_corpus_root)
+    try:
+        _assert_expected_promotion_recovery_evidence(layout, expected)
+    except Ccocrv2QuarantineAcquisitionError as validation_error:
+        try:
+            file_replacer(layout.staging_corpus_root, layout.corpus_root)
+        except OSError as restore_error:
+            failures = ExceptionGroup(
+                "CC-OCR-V2 recovery marker validation and corpus restore both failed",
+                [validation_error, restore_error],
+            )
+            raise Ccocrv2QuarantineAcquisitionError(
+                "promotion marker changed during recovery and corpus restore failed"
+            ) from failures
+        raise Ccocrv2QuarantineAcquisitionError(
+            "promotion marker changed during recovery; corpus move was rolled back"
+        ) from validation_error
+
+
 def _recover_interrupted_promotion(
     layout: Ccocrv2AcquisitionLayout,
     *,
@@ -961,7 +986,11 @@ def _recover_interrupted_promotion(
         }
         and corpus_promoted
     ):
-        file_replacer(layout.corpus_root, layout.staging_corpus_root)
+        _move_corpus_to_staging_for_recovery(
+            layout,
+            expected=recovery,
+            file_replacer=file_replacer,
+        )
         _remove_owned_staging_evidence(layout)
         _clear_promotion_markers(layout, expected=recovery)
         return "retry_ready"
