@@ -508,6 +508,74 @@ def test_evidence_promotion_failure_rolls_back_and_allows_clean_reentry(
     assert result.layout.evidence_root.is_dir()
 
 
+def test_success_cleanup_rejects_hard_linked_marker(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    hardlink = tmp_path / "promotion-state-hardlink.json"
+
+    def replace_and_link_marker(source: Path, target: Path) -> None:
+        os.replace(source, target)
+        if source == layout.staging_evidence_root:
+            marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+            os.link(marker, hardlink)
+
+    with pytest.raises(
+        Ccocrv2QuarantineAcquisitionError,
+        match="state cleanup requires recovery",
+    ):
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+            file_replacer=replace_and_link_marker,
+        )
+
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    assert marker.is_file()
+    assert hardlink.is_file()
+    assert marker.stat().st_nlink == 2
+    assert layout.corpus_root.is_dir()
+    assert layout.evidence_root.is_dir()
+
+
+def test_rollback_rejects_hard_linked_marker_before_mutating_promoted_corpus(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    hardlink = tmp_path / "promotion-state-hardlink.json"
+
+    def fail_evidence_after_linking_marker(source: Path, target: Path) -> None:
+        if source == layout.staging_evidence_root:
+            marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+            os.link(marker, hardlink)
+            raise OSError("injected evidence promotion failure")
+        os.replace(source, target)
+
+    with pytest.raises(
+        Ccocrv2QuarantineAcquisitionError,
+        match="requires operator recovery",
+    ) as captured:
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+            file_replacer=fail_evidence_after_linking_marker,
+        )
+
+    assert isinstance(captured.value.__cause__, ExceptionGroup)
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    assert marker.is_file()
+    assert hardlink.is_file()
+    assert marker.stat().st_nlink == 2
+    assert layout.corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+
+
 def test_corpus_promotion_failure_is_recoverable_before_retry(
     tmp_path: Path,
     fixture_inventory_boundary: None,
@@ -820,6 +888,21 @@ def test_marker_cleanup_rejects_dangling_entry(tmp_path: Path, marker_kind: str)
         acquisition.clear_ccocrv2_promotion_markers_test_seam_v1(layout)
 
     assert marker.is_symlink()
+
+
+def test_marker_cleanup_validates_all_entries_before_unlinking(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    main = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    partial = main.with_name(f".{main.name}.partial")
+    partial.mkdir()
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="single-link regular"):
+        acquisition.clear_ccocrv2_promotion_markers_test_seam_v1(layout)
+
+    assert main.is_file()
+    assert partial.is_dir()
 
 
 def test_recovery_rejects_hard_linked_marker_without_mutating_staging(

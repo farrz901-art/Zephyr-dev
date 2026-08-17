@@ -740,7 +740,6 @@ def _promote_acquisition(
     *,
     file_replacer: FileReplacer,
 ) -> None:
-    state_path = _promotion_state_path(layout)
     _write_promotion_state(layout, "prepared")
     try:
         file_replacer(layout.staging_corpus_root, layout.corpus_root)
@@ -758,10 +757,15 @@ def _promote_acquisition(
         file_replacer(layout.staging_evidence_root, layout.evidence_root)
     except OSError as promotion_error:
         try:
+            expected = _PromotionRecoveryEvidence(
+                origin="main_only",
+                state="corpus_promoted",
+            )
+            _assert_expected_promotion_recovery_evidence(layout, expected)
             file_replacer(layout.corpus_root, layout.staging_corpus_root)
             shutil.rmtree(layout.staging_evidence_root)
-            state_path.unlink()
-        except OSError as recovery_error:
+            _clear_promotion_markers(layout, expected=expected)
+        except (OSError, Ccocrv2QuarantineAcquisitionError) as recovery_error:
             failures = ExceptionGroup(
                 "CC-OCR-V2 evidence promotion and recovery both failed",
                 [promotion_error, recovery_error],
@@ -773,8 +777,14 @@ def _promote_acquisition(
             "evidence promotion failed; corpus promotion was fully rolled back"
         ) from promotion_error
     try:
-        state_path.unlink()
-    except OSError as exc:
+        _clear_promotion_markers(
+            layout,
+            expected=_PromotionRecoveryEvidence(
+                origin="main_only",
+                state="corpus_promoted",
+            ),
+        )
+    except (OSError, Ccocrv2QuarantineAcquisitionError) as exc:
         raise Ccocrv2QuarantineAcquisitionError(
             "promotion completed but state cleanup requires recovery"
         ) from exc
@@ -789,7 +799,10 @@ def _remove_owned_staging_evidence(layout: Ccocrv2AcquisitionLayout) -> None:
     shutil.rmtree(layout.staging_evidence_root)
 
 
-def _clear_promotion_markers(layout: Ccocrv2AcquisitionLayout) -> None:
+def _validated_promotion_marker_paths(
+    layout: Ccocrv2AcquisitionLayout,
+) -> tuple[Path, ...]:
+    validated: list[Path] = []
     for path in (_promotion_state_path(layout), _promotion_state_partial_path(layout)):
         info = _lstat_entry_or_none(path, label="promotion state marker")
         if info is None:
@@ -803,6 +816,27 @@ def _clear_promotion_markers(layout: Ccocrv2AcquisitionLayout) -> None:
             raise Ccocrv2QuarantineAcquisitionError(
                 "promotion state marker is not a single-link regular file"
             )
+        validated.append(path)
+    return tuple(validated)
+
+
+def _assert_expected_promotion_recovery_evidence(
+    layout: Ccocrv2AcquisitionLayout,
+    expected: _PromotionRecoveryEvidence,
+) -> None:
+    if _validated_recovery_state(layout) != expected:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state evidence drifted")
+
+
+def _clear_promotion_markers(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    expected: _PromotionRecoveryEvidence | None = None,
+) -> None:
+    if expected is not None:
+        _assert_expected_promotion_recovery_evidence(layout, expected)
+    paths = _validated_promotion_marker_paths(layout)
+    for path in paths:
         path.unlink()
 
 
@@ -916,7 +950,7 @@ def _recover_interrupted_promotion(
         and initial_staging
     ):
         _remove_owned_staging_evidence(layout)
-        _clear_promotion_markers(layout)
+        _clear_promotion_markers(layout, expected=recovery)
         return "retry_ready"
     if (
         recovery
@@ -929,14 +963,14 @@ def _recover_interrupted_promotion(
     ):
         file_replacer(layout.corpus_root, layout.staging_corpus_root)
         _remove_owned_staging_evidence(layout)
-        _clear_promotion_markers(layout)
+        _clear_promotion_markers(layout, expected=recovery)
         return "retry_ready"
     if (
         recovery == _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted")
         and promotion_complete
     ):
         _verify_promoted_local_evidence(layout)
-        _clear_promotion_markers(layout)
+        _clear_promotion_markers(layout, expected=recovery)
         return "promoted_complete"
     raise Ccocrv2QuarantineAcquisitionError(
         "interrupted promotion topology is ambiguous; operator recovery refused"
