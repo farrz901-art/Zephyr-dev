@@ -8,9 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF05
-latest_hotfix_baseline_sha: f3aad5a32d792af9535a251dc00a1976a57aa78b
-latest_hotfix_implementation_sha: 250118348e3bbeee85799da0ca01c1c9cf500a51
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF06
+latest_hotfix_baseline_sha: b2291d7750292c1ec42fb28be75297a6ddf60840
+latest_hotfix_implementation_sha: 6ea822f77067825300ee5923f7768f27af0102eb
 record_only: false
 ---
 
@@ -308,11 +308,44 @@ marker-origin/state/topology matrix and production acquisition API remain unchan
   same recorded MIG01 `742` versus `743` inventory debt;
 - implementation commit hooks: PASS.
 
+## HF06 Closed Marker Cleanup Lifecycle
+
+HF06 closes the independent HF05 review findings by removing both direct `state_path.unlink()`
+calls from normal promotion. Successful promotion, evidence-promotion rollback, and operator
+recovery now use the same marker cleanup discipline and bind cleanup to the exact expected marker
+origin and state. A hard-linked, linked, missing, extra, or state-drifted marker therefore blocks
+cleanup instead of allowing the acquisition or rollback path to report a clean result.
+
+Cleanup is now explicitly two-phase. It first validates every existing main and partial marker as
+a single-link regular file and only then starts unlinking. An invalid second marker can no longer
+cause the valid first marker to be deleted before the error is reported. The rollback path also
+validates the expected `main_only/corpus_promoted` evidence before moving the promoted corpus back
+or deleting staging evidence, and revalidates it immediately before cleanup.
+
+## HF06 Validation
+
+- implementation commit: `6ea822f77067825300ee5923f7768f27af0102eb`;
+- focused quarantine acquisition tests: `39 passed, 8 skipped`;
+- selector, acquisition, and canonical OCR slice/scan/reconciliation tests:
+  `136 passed, 10 skipped`;
+- normal-success hard-link injection rejects without deleting either marker link: PASS;
+- evidence-promotion rollback hard-link injection rejects before moving corpus or deleting staging
+  evidence: PASS;
+- valid main plus invalid partial cleanup rejects while preserving both entries: PASS;
+- focused Ruff, Ruff format, Pyright strict, mypy, and HF06-only diff check: PASS;
+- clean-runtime-HEAD `make test`: `8,868 passed, 44 skipped, 4 failed`; the four failures remain
+  the recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean-install
+  assertion at expected `5` versus actual `6`;
+- `make check`: all formatting, Ruff, Pyright, mypy, and tool compilation stages PASS before the
+  same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent HF05 source review must verify lexical-entry handling for dangling main and partial
-markers across acquisition preflight, atomic writes, recovery detection, and cleanup. It must also
-confirm that a symlink-capable environment executes the six new cases and that the marker-origin
-matrix, production API, inventory, receipt, and nonclaim trust chain remain unchanged.
+An independent HF06 source review must verify that normal promotion and recovery use the same
+closed cleanup discipline, all marker entries are validated before deletion, rollback mutation is
+ordered after marker validation, and hard-link injection cannot produce false success. It must
+also confirm that the marker-origin matrix, production API, inventory, receipt, and nonclaim trust
+chain remain unchanged.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
