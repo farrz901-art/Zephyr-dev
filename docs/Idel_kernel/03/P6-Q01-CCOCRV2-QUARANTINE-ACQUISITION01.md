@@ -8,8 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF01
-latest_hotfix_baseline_sha: 28af8639dd465468ecefa0118345e615487de78c
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF02
+latest_hotfix_baseline_sha: b7e2310350f504f6b97af6c9d2f5c802c27a7ada
+latest_hotfix_implementation_sha: 50dd5da189d5f8b9d5cad4296e38545fdc8c6bc9
 record_only: false
 ---
 
@@ -163,10 +164,50 @@ promotion_failure_recovery_tested: true
   assertion at expected 5 versus actual 6;
 - implementation commit hooks: PASS.
 
+## HF02 Cache And Promotion Recovery Hardening
+
+HF02 closes the independent HF01 review findings without changing the quarantine authority scope.
+The downloader now validates both the authorized `HF_HOME`/`HF_XET_CACHE` environment and the
+effective `huggingface_hub.constants` values after import. It passes the sealed D-drive hub cache
+path explicitly to `snapshot_download`. A process that loaded `huggingface_hub` against another
+cache plane before authorization fails closed instead of silently retaining that cache.
+
+Promotion recovery is now an explicit operation. It accepts only three exact, link-checked
+topologies under the sealed production root:
+
+- untouched promoted roots plus complete staging roots: discard invocation-owned staging evidence
+  and retain corpus staging for retry;
+- promoted corpus plus staging evidence: atomically roll the corpus back to staging, discard
+  invocation-owned staging evidence, and retain retryable corpus bytes;
+- promoted corpus and evidence with no staging roots: revalidate the complete inventory, every
+  corpus object, and the local acquisition receipt before removing a stale state marker.
+
+Any other topology remains blocked for manual inspection. The production recovery entrypoint has no
+layout parameter and therefore cannot recover an arbitrary runtime root.
+
+## HF02 Validation
+
+- implementation commit: `50dd5da189d5f8b9d5cad4296e38545fdc8c6bc9`;
+- selector and quarantine acquisition focused tests: `31 passed, 1 skipped`;
+- preloaded wrong effective Hugging Face cache rejection and explicit D-drive `cache_dir`: PASS;
+- corpus-promotion failure recovery, failed rollback recovery, retry re-entry, and validated
+  completed-promotion marker cleanup: PASS;
+- canonical OCR slice/scan/reconciliation regression: `83 passed, 2 skipped`;
+- focused Ruff and Ruff format: PASS;
+- focused Pyright strict: PASS;
+- focused mypy: PASS;
+- actual D-drive offline verification: PASS for `21,307` files, `5,189,952,242` bytes, revision
+  `f80226d958d748daa0bf805ed6f69c2d41823e80`, and inventory
+  `debc65e57ca9f6d06092f74c380f1627ffb8e9ce8767b520b8f7f654acdc9a16`;
+- benchmark-authority rerun: NOT COMPLETED; the isolated-worktree run could not use the clean
+  editable source under `python -I`, and the main-worktree host-temp rerun exceeded 300 seconds
+  without an assertion result. No HF02 benchmark-authority PASS is claimed;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent source review must verify the downloader's complete-snapshot semantics, sealed
-authorization binding, inventory and receipt trust chain, external path/cache/link boundaries,
-promotion recovery protocol, and offline verifier.
+An independent HF02 source review must verify effective Hugging Face cache binding, the explicit
+hub cache argument, the promotion topology recovery protocol, complete-state revalidation, and the
+unchanged inventory/receipt/nonclaim trust chain.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
