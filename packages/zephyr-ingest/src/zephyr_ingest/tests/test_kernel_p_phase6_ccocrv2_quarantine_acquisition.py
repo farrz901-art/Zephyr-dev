@@ -79,6 +79,22 @@ def _effective_cache_constants() -> SimpleNamespace:
     )
 
 
+def _write_promotion_marker(path: Path, state: str) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                "state": state,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def _write_fixture_snapshot(target: Path) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     (target / "README.md").write_bytes(b"CC-OCR-V2\n")
@@ -763,19 +779,7 @@ def test_recovery_accepts_valid_initial_partial_marker(tmp_path: Path) -> None:
     layout.staging_evidence_root.mkdir()
     marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
     partial = marker.with_name(f".{marker.name}.partial")
-    partial.write_text(
-        json.dumps(
-            {
-                "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
-                "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
-                "state": "prepared",
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    _write_promotion_marker(partial, "prepared")
 
     assert (
         acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
@@ -804,3 +808,138 @@ def test_recovery_rejects_ambiguous_marker_transition_without_mutation(
     assert layout.staging_evidence_root.is_dir()
     assert marker.is_file()
     assert partial.is_file()
+
+
+def test_recovery_rejects_partial_only_prepared_after_corpus_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    _write_promotion_marker(partial, "prepared")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="topology is ambiguous"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.corpus_root.is_dir()
+    assert not layout.staging_corpus_root.exists()
+    assert layout.staging_evidence_root.is_dir()
+    assert partial.is_file()
+
+
+def test_recovery_accepts_valid_transition_pair_after_corpus_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    _write_promotion_marker(partial, "corpus_promoted")
+
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert not layout.corpus_root.exists()
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not marker.exists()
+    assert not partial.exists()
+
+
+def test_recovery_rejects_transition_pair_after_completed_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    _write_promotion_marker(partial, "corpus_promoted")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="topology is ambiguous"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.corpus_root.is_dir()
+    assert layout.evidence_root.is_dir()
+    assert marker.is_file()
+    assert partial.is_file()
+
+
+def test_recovery_accepts_main_prepared_marker_after_corpus_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert not layout.corpus_root.exists()
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not marker.exists()
+
+
+def test_recovery_rejects_partial_prepared_marker_after_completed_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    _write_promotion_marker(partial, "prepared")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="topology is ambiguous"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.corpus_root.is_dir()
+    assert layout.evidence_root.is_dir()
+    assert partial.is_file()
+
+
+def test_recovery_rejects_transition_pair_before_corpus_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    _write_promotion_marker(partial, "corpus_promoted")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="topology is ambiguous"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+    assert partial.is_file()
+
+
+def test_recovery_rejects_main_corpus_promoted_marker_before_corpus_promotion(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "corpus_promoted")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="topology is ambiguous"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()

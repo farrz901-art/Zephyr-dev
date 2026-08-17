@@ -10,7 +10,7 @@ import stat
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Final, Protocol, cast
+from typing import BinaryIO, Final, Literal, Protocol, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_terms_selector import (
     P6_Q01_CCOCRV2_HF_REVISION,
@@ -195,6 +195,14 @@ class _HuggingFaceConstantsLike(Protocol):
 InventoryLoader = Callable[[], Sequence[Ccocrv2RemoteFileV1]]
 SnapshotDownloader = Callable[[Path], Path]
 FileReplacer = Callable[[Path, Path], None]
+PromotionState = Literal["prepared", "corpus_promoted"]
+PromotionMarkerOrigin = Literal["main_only", "partial_only", "transition_pair"]
+
+
+@dataclass(frozen=True, slots=True)
+class _PromotionRecoveryEvidence:
+    origin: PromotionMarkerOrigin
+    state: PromotionState
 
 
 def default_ccocrv2_acquisition_layout_v1() -> Ccocrv2AcquisitionLayout:
@@ -795,7 +803,7 @@ def _verify_promoted_local_evidence(
     return verification
 
 
-def _load_promotion_state(path: Path) -> str:
+def _load_promotion_state(path: Path) -> PromotionState:
     try:
         info = path.lstat()
     except OSError as exc:
@@ -830,10 +838,10 @@ def _load_promotion_state(path: Path) -> str:
     state = marker["state"]
     if type(state) is not str or state not in _PROMOTION_STATES:
         raise Ccocrv2QuarantineAcquisitionError("promotion state marker state drifted")
-    return state
+    return cast("PromotionState", state)
 
 
-def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> str:
+def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> _PromotionRecoveryEvidence:
     marker_path = _promotion_state_path(layout)
     partial_path = _promotion_state_partial_path(layout)
     marker_exists = marker_path.exists() or marker_path.is_symlink()
@@ -848,12 +856,12 @@ def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> str:
             raise Ccocrv2QuarantineAcquisitionError(
                 "promotion state partial has no valid predecessor"
             )
-        return partial_state
+        return _PromotionRecoveryEvidence(origin="partial_only", state=partial_state)
     if partial_state is None:
-        return marker_state
+        return _PromotionRecoveryEvidence(origin="main_only", state=marker_state)
     if marker_state != "prepared" or partial_state != "corpus_promoted":
         raise Ccocrv2QuarantineAcquisitionError("promotion state transition evidence is ambiguous")
-    return partial_state
+    return _PromotionRecoveryEvidence(origin="transition_pair", state=partial_state)
 
 
 def _plain_directory_exists(path: Path, *, label: str) -> bool:
@@ -873,7 +881,7 @@ def _recover_interrupted_promotion(
     *,
     file_replacer: FileReplacer,
 ) -> str:
-    state = _validated_recovery_state(layout)
+    recovery = _validated_recovery_state(layout)
     corpus = _plain_directory_exists(layout.corpus_root, label="corpus root")
     evidence = _plain_directory_exists(layout.evidence_root, label="evidence root")
     staging_corpus = _plain_directory_exists(
@@ -885,16 +893,37 @@ def _recover_interrupted_promotion(
         label="staging evidence root",
     )
     topology = (corpus, evidence, staging_corpus, staging_evidence)
-    if state == "prepared" and topology == (False, False, True, True):
+    initial_staging = topology == (False, False, True, True)
+    corpus_promoted = topology == (True, False, False, True)
+    promotion_complete = topology == (True, True, False, False)
+    if (
+        recovery
+        in {
+            _PromotionRecoveryEvidence(origin="partial_only", state="prepared"),
+            _PromotionRecoveryEvidence(origin="main_only", state="prepared"),
+        }
+        and initial_staging
+    ):
         _remove_owned_staging_evidence(layout)
         _clear_promotion_markers(layout)
         return "retry_ready"
-    if state in _PROMOTION_STATES and topology == (True, False, False, True):
+    if (
+        recovery
+        in {
+            _PromotionRecoveryEvidence(origin="main_only", state="prepared"),
+            _PromotionRecoveryEvidence(origin="transition_pair", state="corpus_promoted"),
+            _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted"),
+        }
+        and corpus_promoted
+    ):
         file_replacer(layout.corpus_root, layout.staging_corpus_root)
         _remove_owned_staging_evidence(layout)
         _clear_promotion_markers(layout)
         return "retry_ready"
-    if state == "corpus_promoted" and topology == (True, True, False, False):
+    if (
+        recovery == _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted")
+        and promotion_complete
+    ):
         _verify_promoted_local_evidence(layout)
         _clear_promotion_markers(layout)
         return "promoted_complete"
