@@ -183,6 +183,12 @@ class _HuggingFaceModuleLike(Protocol):
     snapshot_download: Callable[..., str | list[object]]
 
 
+class _HuggingFaceConstantsLike(Protocol):
+    HF_HOME: str
+    HF_HUB_CACHE: str
+    HF_XET_CACHE: str
+
+
 InventoryLoader = Callable[[], Sequence[Ccocrv2RemoteFileV1]]
 SnapshotDownloader = Callable[[Path], Path]
 FileReplacer = Callable[[Path, Path], None]
@@ -343,6 +349,16 @@ def _huggingface_module() -> _HuggingFaceModuleLike:
     return cast("_HuggingFaceModuleLike", module)
 
 
+def _huggingface_constants_module() -> _HuggingFaceConstantsLike:
+    try:
+        module = importlib.import_module("huggingface_hub.constants")
+    except ImportError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "huggingface_hub constants are unavailable"
+        ) from exc
+    return cast("_HuggingFaceConstantsLike", module)
+
+
 def load_pinned_remote_inventory_v1() -> tuple[Ccocrv2RemoteFileV1, ...]:
     module = _huggingface_module()
     entries = module.HfApi().list_repo_tree(
@@ -381,7 +397,9 @@ def load_pinned_remote_inventory_v1() -> tuple[Ccocrv2RemoteFileV1, ...]:
 def download_full_pinned_snapshot_v1(target: Path) -> Path:
     _validate_huggingface_cache_plane()
     module = _huggingface_module()
+    _validate_effective_huggingface_cache_plane(_huggingface_constants_module())
     result = module.snapshot_download(
+        cache_dir=P6_Q01_CCOCRV2_HF_CACHE_ROOT / "hub",
         repo_id=P6_Q01_CCOCRV2_REPO_ID,
         repo_type="dataset",
         revision=P6_Q01_CCOCRV2_HF_REVISION,
@@ -426,6 +444,26 @@ def _validate_huggingface_cache_plane() -> None:
             raise Ccocrv2QuarantineAcquisitionError("Hugging Face cache plane traverses a link")
         current = current.parent
     _assert_plain_directory(cache_root, label="Hugging Face cache plane", required=False)
+
+
+def _validate_effective_huggingface_cache_plane(
+    constants: _HuggingFaceConstantsLike,
+) -> None:
+    expected_home = _normalized_external_path(P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT)
+    expected = {
+        "HF_HOME": expected_home,
+        "HF_HUB_CACHE": f"{expected_home}/hub",
+        "HF_XET_CACHE": f"{expected_home}/xet",
+    }
+    observed = {
+        "HF_HOME": _normalized_external_path(constants.HF_HOME),
+        "HF_HUB_CACHE": _normalized_external_path(constants.HF_HUB_CACHE),
+        "HF_XET_CACHE": _normalized_external_path(constants.HF_XET_CACHE),
+    }
+    if observed != expected:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "effective Hugging Face cache configuration was loaded before authorization"
+        )
 
 
 def _validate_layout(
@@ -634,6 +672,11 @@ def _promotion_state_path(layout: Ccocrv2AcquisitionLayout) -> Path:
     return layout.root / ".promotion-state.json"
 
 
+def _promotion_state_partial_path(layout: Ccocrv2AcquisitionLayout) -> Path:
+    path = _promotion_state_path(layout)
+    return path.with_name(f".{path.name}.partial")
+
+
 def _write_promotion_state(layout: Ccocrv2AcquisitionLayout, state: str) -> None:
     _write_bytes_atomic(
         _promotion_state_path(layout),
@@ -654,8 +697,18 @@ def _promote_acquisition(
 ) -> None:
     state_path = _promotion_state_path(layout)
     _write_promotion_state(layout, "prepared")
-    file_replacer(layout.staging_corpus_root, layout.corpus_root)
-    _write_promotion_state(layout, "corpus_promoted")
+    try:
+        file_replacer(layout.staging_corpus_root, layout.corpus_root)
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "corpus promotion failed and requires recovery before retry"
+        ) from exc
+    try:
+        _write_promotion_state(layout, "corpus_promoted")
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "promotion state transition failed and requires recovery before retry"
+        ) from exc
     try:
         file_replacer(layout.staging_evidence_root, layout.evidence_root)
     except OSError as promotion_error:
@@ -674,7 +727,77 @@ def _promote_acquisition(
         raise Ccocrv2QuarantineAcquisitionError(
             "evidence promotion failed; corpus promotion was fully rolled back"
         ) from promotion_error
-    state_path.unlink()
+    try:
+        state_path.unlink()
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "promotion completed but state cleanup requires recovery"
+        ) from exc
+
+
+def _remove_owned_staging_evidence(layout: Ccocrv2AcquisitionLayout) -> None:
+    _assert_plain_directory(
+        layout.staging_evidence_root,
+        label="staging evidence root",
+        required=True,
+    )
+    shutil.rmtree(layout.staging_evidence_root)
+
+
+def _clear_promotion_markers(layout: Ccocrv2AcquisitionLayout) -> None:
+    for path in (_promotion_state_path(layout), _promotion_state_partial_path(layout)):
+        if not path.exists():
+            continue
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "promotion state marker is not a single-link regular file"
+            )
+        path.unlink()
+
+
+def _verify_promoted_local_evidence(
+    layout: Ccocrv2AcquisitionLayout,
+) -> Ccocrv2AcquisitionVerification:
+    inventory = _load_inventory(layout.evidence_root / "source_inventory.jsonl")
+    verification = _verify_corpus(layout.corpus_root, inventory)
+    receipt = _load_repository_receipt(layout.evidence_root / "acquisition_receipt.json")
+    if receipt != _repository_receipt(verification):
+        raise Ccocrv2QuarantineAcquisitionError("promoted local acquisition receipt drifted")
+    return verification
+
+
+def _recover_interrupted_promotion(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    file_replacer: FileReplacer,
+) -> str:
+    marker_exists = _promotion_state_path(layout).exists()
+    partial_exists = _promotion_state_partial_path(layout).exists()
+    if not marker_exists and not partial_exists:
+        raise Ccocrv2QuarantineAcquisitionError("promotion recovery marker is missing")
+
+    corpus = layout.corpus_root.exists()
+    evidence = layout.evidence_root.exists()
+    staging_corpus = layout.staging_corpus_root.exists()
+    staging_evidence = layout.staging_evidence_root.exists()
+    topology = (corpus, evidence, staging_corpus, staging_evidence)
+    if topology == (False, False, True, True):
+        _remove_owned_staging_evidence(layout)
+        _clear_promotion_markers(layout)
+        return "retry_ready"
+    if topology == (True, False, False, True):
+        file_replacer(layout.corpus_root, layout.staging_corpus_root)
+        _remove_owned_staging_evidence(layout)
+        _clear_promotion_markers(layout)
+        return "retry_ready"
+    if topology == (True, True, False, False):
+        _verify_promoted_local_evidence(layout)
+        _clear_promotion_markers(layout)
+        return "promoted_complete"
+    raise Ccocrv2QuarantineAcquisitionError(
+        "interrupted promotion topology is ambiguous; operator recovery refused"
+    )
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -767,6 +890,13 @@ def acquire_ccocrv2_full_quarantine_v1(
     )
 
 
+def recover_ccocrv2_interrupted_promotion_v1() -> str:
+    layout = default_ccocrv2_acquisition_layout_v1()
+    _validate_layout(layout, allow_test_layout=False)
+    _validate_authorization(internal_evaluation_authorization_v1())
+    return _recover_interrupted_promotion(layout, file_replacer=os.replace)
+
+
 def run_ccocrv2_full_quarantine_test_seam_v1(
     *,
     layout: Ccocrv2AcquisitionLayout,
@@ -784,6 +914,16 @@ def run_ccocrv2_full_quarantine_test_seam_v1(
     )
 
 
+def recover_ccocrv2_interrupted_promotion_test_seam_v1(
+    *,
+    layout: Ccocrv2AcquisitionLayout,
+    file_replacer: FileReplacer = os.replace,
+) -> str:
+    _validate_layout(layout, allow_test_layout=True)
+    _validate_authorization(internal_evaluation_authorization_v1())
+    return _recover_interrupted_promotion(layout, file_replacer=file_replacer)
+
+
 def _acquire_ccocrv2_full_quarantine_v1(
     *,
     authorization: Ccocrv2InternalEvaluationAuthorization,
@@ -797,7 +937,7 @@ def _acquire_ccocrv2_full_quarantine_v1(
     _validate_layout(active, allow_test_layout=allow_test_layout)
     _validate_authorization(authorization)
     active.root.mkdir(parents=True, exist_ok=True)
-    if _promotion_state_path(active).exists():
+    if _promotion_state_path(active).exists() or _promotion_state_partial_path(active).exists():
         raise Ccocrv2QuarantineAcquisitionError(
             "interrupted acquisition promotion requires operator recovery"
         )
@@ -889,6 +1029,13 @@ def ccocrv2_promotion_state_path_test_seam_v1(
     return _promotion_state_path(layout)
 
 
+def write_ccocrv2_promotion_state_test_seam_v1(
+    layout: Ccocrv2AcquisitionLayout,
+    state: str,
+) -> None:
+    _write_promotion_state(layout, state)
+
+
 def validate_ccocrv2_storage_capacity_test_seam_v1(
     layout: Ccocrv2AcquisitionLayout,
     *,
@@ -950,5 +1097,6 @@ __all__ = [
     "internal_evaluation_authorization_v1",
     "load_ccocrv2_internal_quarantine_authorization_v1",
     "load_pinned_remote_inventory_v1",
+    "recover_ccocrv2_interrupted_promotion_v1",
     "verify_ccocrv2_quarantine_acquisition_v1",
 ]

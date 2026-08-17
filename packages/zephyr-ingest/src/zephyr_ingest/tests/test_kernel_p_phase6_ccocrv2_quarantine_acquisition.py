@@ -71,6 +71,15 @@ def _authorization() -> Ccocrv2InternalEvaluationAuthorization:
     return internal_evaluation_authorization_v1()
 
 
+def _effective_cache_constants() -> SimpleNamespace:
+    root = acquisition.P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT
+    return SimpleNamespace(
+        HF_HOME=root,
+        HF_HUB_CACHE=f"{root}/hub",
+        HF_XET_CACHE=f"{root}/xet",
+    )
+
+
 def _write_fixture_snapshot(target: Path) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     (target / "README.md").write_bytes(b"CC-OCR-V2\n")
@@ -266,6 +275,11 @@ def test_default_downloader_is_full_revision_without_subset_filters(
 
     module = SimpleNamespace(snapshot_download=snapshot_download)
     monkeypatch.setattr(acquisition, "_huggingface_module", lambda: module)
+    monkeypatch.setattr(
+        acquisition,
+        "_huggingface_constants_module",
+        _effective_cache_constants,
+    )
     monkeypatch.setenv("HF_HOME", acquisition.P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT)
     monkeypatch.setenv(
         "HF_XET_CACHE",
@@ -275,6 +289,7 @@ def test_default_downloader_is_full_revision_without_subset_filters(
 
     assert download_full_pinned_snapshot_v1(target) == target.resolve()
     assert observed == {
+        "cache_dir": P6_Q01_CCOCRV2_HF_CACHE_ROOT / "hub",
         "local_dir": target,
         "max_workers": 16,
         "repo_id": P6_Q01_CCOCRV2_REPO_ID,
@@ -293,6 +308,38 @@ def test_default_downloader_rejects_unapproved_cache_plane(
     monkeypatch.delenv("HF_XET_CACHE", raising=False)
 
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="authorized external D-drive"):
+        download_full_pinned_snapshot_v1(tmp_path / "snapshot")
+
+
+def test_default_downloader_rejects_preloaded_effective_cache_plane(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = acquisition.P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT
+    monkeypatch.setenv("HF_HOME", root)
+    monkeypatch.setenv("HF_XET_CACHE", f"{root}/xet")
+
+    def snapshot_download(**kwargs: object) -> str:
+        target = kwargs["local_dir"]
+        assert isinstance(target, Path)
+        return str(target)
+
+    monkeypatch.setattr(
+        acquisition,
+        "_huggingface_module",
+        lambda: SimpleNamespace(snapshot_download=snapshot_download),
+    )
+    monkeypatch.setattr(
+        acquisition,
+        "_huggingface_constants_module",
+        lambda: SimpleNamespace(
+            HF_HOME=str(tmp_path / "preloaded-cache"),
+            HF_HUB_CACHE=str(tmp_path / "preloaded-cache" / "hub"),
+            HF_XET_CACHE=str(tmp_path / "preloaded-cache" / "xet"),
+        ),
+    )
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="loaded before authorization"):
         download_full_pinned_snapshot_v1(tmp_path / "snapshot")
 
 
@@ -436,6 +483,70 @@ def test_evidence_promotion_failure_rolls_back_and_allows_clean_reentry(
     assert result.layout.evidence_root.is_dir()
 
 
+def test_corpus_promotion_failure_is_recoverable_before_retry(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+
+    def fail_corpus_promotion(source: Path, target: Path) -> None:
+        if source == layout.staging_corpus_root:
+            raise OSError("injected corpus promotion failure")
+        os.replace(source, target)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="corpus promotion failed"):
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+            file_replacer=fail_corpus_promotion,
+        )
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).is_file()
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+    )
+    assert result.layout.corpus_root.is_dir()
+    assert result.layout.evidence_root.is_dir()
+
+
+def test_completed_promotion_with_stale_marker_is_verified_before_cleanup(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+    )
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(
+        layout,
+        "corpus_promoted",
+    )
+
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "promoted_complete"
+    )
+    assert layout.corpus_root.is_dir()
+    assert layout.evidence_root.is_dir()
+    assert not acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).exists()
+
+
 def test_promotion_and_rollback_failure_preserves_both_errors_and_blocks_reentry(
     tmp_path: Path,
     fixture_inventory_boundary: None,
@@ -473,3 +584,10 @@ def test_promotion_and_rollback_failure_preserves_both_errors_and_blocks_reentry
             inventory_loader=_fixture_inventory,
             snapshot_downloader=_write_fixture_snapshot,
         )
+
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
