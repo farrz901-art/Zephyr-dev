@@ -12,6 +12,17 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Final, Literal, Protocol, cast
 
+from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_recovery_transaction import (
+    CCOCRV2_RECOVERY_TRANSACTION_SCHEMA,
+    Ccocrv2RecoveryJournalV2,
+    Ccocrv2RecoveryTopology,
+    Ccocrv2RecoveryTransactionError,
+    Ccocrv2TransactionState,
+    classify_ccocrv2_recovery_topology_v2,
+    exclusive_ccocrv2_recovery_transaction_v2,
+    is_ccocrv2_state_topology_compatible_v2,
+    is_ccocrv2_transaction_transition_allowed_v2,
+)
 from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_terms_selector import (
     P6_Q01_CCOCRV2_HF_REVISION,
     load_ccocrv2_terms_selector_v1,
@@ -108,6 +119,16 @@ _REPOSITORY_RECEIPT_KEYS: Final[frozenset[str]] = frozenset(
 )
 _PROMOTION_STATE_KEYS: Final[frozenset[str]] = frozenset({"gate_id", "revision_sha", "state"})
 _PROMOTION_STATES: Final[frozenset[str]] = frozenset({"prepared", "corpus_promoted"})
+_TRANSACTION_JOURNAL_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "gate_id",
+        "revision_sha",
+        "schema_version",
+        "sequence",
+        "state",
+        "transaction_id",
+    }
+)
 
 
 class Ccocrv2QuarantineAcquisitionError(ValueError):
@@ -203,6 +224,12 @@ PromotionMarkerOrigin = Literal["main_only", "partial_only", "transition_pair"]
 class _PromotionRecoveryEvidence:
     origin: PromotionMarkerOrigin
     state: PromotionState
+
+
+@dataclass(frozen=True, slots=True)
+class _TransactionRecoveryEvidence:
+    origin: PromotionMarkerOrigin
+    journal: Ccocrv2RecoveryJournalV2
 
 
 def default_ccocrv2_acquisition_layout_v1() -> Ccocrv2AcquisitionLayout:
@@ -721,6 +748,7 @@ def _promotion_state_partial_path(layout: Ccocrv2AcquisitionLayout) -> Path:
 
 
 def _write_promotion_state(layout: Ccocrv2AcquisitionLayout, state: str) -> None:
+    """Write the legacy v1 marker for migration tests only."""
     if state not in _PROMOTION_STATES:
         raise Ccocrv2QuarantineAcquisitionError("promotion state is unsupported")
     _write_bytes_atomic(
@@ -735,36 +763,293 @@ def _write_promotion_state(layout: Ccocrv2AcquisitionLayout, state: str) -> None
     )
 
 
+def _journal_payload(journal: Ccocrv2RecoveryJournalV2) -> Mapping[str, object]:
+    return {
+        "gate_id": P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+        "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+        "schema_version": CCOCRV2_RECOVERY_TRANSACTION_SCHEMA,
+        "sequence": journal.sequence,
+        "state": journal.state.value,
+        "transaction_id": journal.transaction_id,
+    }
+
+
+def _normalize_transaction_evidence(
+    layout: Ccocrv2AcquisitionLayout,
+    evidence: _TransactionRecoveryEvidence,
+) -> _TransactionRecoveryEvidence:
+    if evidence.origin == "main_only":
+        return evidence
+    if evidence.origin == "partial_only":
+        source = _promotion_state_partial_path(layout)
+    else:
+        source = _promotion_state_partial_path(layout)
+    try:
+        os.replace(source, _promotion_state_path(layout))
+    except OSError as exc:
+        try:
+            observed = _validated_transaction_recovery_state(layout)
+        except Ccocrv2QuarantineAcquisitionError:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "transaction journal transition cannot be normalized"
+            ) from exc
+        if observed.journal != evidence.journal or observed.origin != "main_only":
+            raise Ccocrv2QuarantineAcquisitionError(
+                "transaction journal normalization outcome is ambiguous"
+            ) from exc
+        return observed
+    normalized = _validated_transaction_recovery_state(layout)
+    if normalized.journal != evidence.journal or normalized.origin != "main_only":
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal changed while normalized")
+    return normalized
+
+
+def _write_initial_transaction_journal(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    transaction_id: str,
+) -> _TransactionRecoveryEvidence:
+    journal = Ccocrv2RecoveryJournalV2(
+        transaction_id=transaction_id,
+        sequence=1,
+        state=Ccocrv2TransactionState.PREPARED,
+    )
+    try:
+        _write_bytes_atomic(
+            _promotion_state_path(layout),
+            _canonical_json_bytes(_journal_payload(journal)),
+        )
+    except OSError as exc:
+        try:
+            observed = _validated_transaction_recovery_state(layout)
+        except Ccocrv2QuarantineAcquisitionError:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "initial transaction journal write failed"
+            ) from exc
+        if observed.journal != journal:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "initial transaction journal write outcome is ambiguous"
+            ) from exc
+        return _normalize_transaction_evidence(layout, observed)
+    return _TransactionRecoveryEvidence(origin="main_only", journal=journal)
+
+
+def _transition_transaction_journal(
+    layout: Ccocrv2AcquisitionLayout,
+    current: _TransactionRecoveryEvidence,
+    state: Ccocrv2TransactionState,
+) -> _TransactionRecoveryEvidence:
+    current = _normalize_transaction_evidence(layout, current)
+    if _validated_transaction_recovery_state(layout) != current:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal drifted")
+    if not is_ccocrv2_transaction_transition_allowed_v2(current.journal.state, state):
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal transition is invalid")
+    journal = Ccocrv2RecoveryJournalV2(
+        transaction_id=current.journal.transaction_id,
+        sequence=current.journal.sequence + 1,
+        state=state,
+    )
+    try:
+        _write_bytes_atomic(
+            _promotion_state_path(layout),
+            _canonical_json_bytes(_journal_payload(journal)),
+        )
+    except OSError as exc:
+        try:
+            observed = _validated_transaction_recovery_state(layout)
+        except Ccocrv2QuarantineAcquisitionError:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "transaction journal transition failed"
+            ) from exc
+        if observed.journal != journal:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "transaction journal transition outcome is ambiguous"
+            ) from exc
+        return _normalize_transaction_evidence(layout, observed)
+    return _TransactionRecoveryEvidence(origin="main_only", journal=journal)
+
+
+def _current_recovery_topology(
+    layout: Ccocrv2AcquisitionLayout,
+) -> Ccocrv2RecoveryTopology:
+    topology = classify_ccocrv2_recovery_topology_v2(
+        corpus=_plain_directory_exists(layout.corpus_root, label="corpus root"),
+        evidence=_plain_directory_exists(layout.evidence_root, label="evidence root"),
+        staging_corpus=_plain_directory_exists(
+            layout.staging_corpus_root,
+            label="staging corpus root",
+        ),
+        staging_evidence=_plain_directory_exists(
+            layout.staging_evidence_root,
+            label="staging evidence root",
+        ),
+    )
+    if topology is None:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "interrupted promotion topology is ambiguous; operator recovery refused"
+        )
+    return topology
+
+
+def _replace_and_reconcile_topology(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    source: Path,
+    target: Path,
+    before: Ccocrv2RecoveryTopology,
+    after: Ccocrv2RecoveryTopology,
+    file_replacer: FileReplacer,
+) -> OSError | None:
+    replacement_error: OSError | None = None
+    try:
+        file_replacer(source, target)
+    except OSError as exc:
+        replacement_error = exc
+    observed = _current_recovery_topology(layout)
+    if observed == after:
+        return replacement_error
+    if observed == before and replacement_error is not None:
+        raise replacement_error
+    raise Ccocrv2QuarantineAcquisitionError(
+        "filesystem replacement outcome is inconsistent with the transaction topology"
+    ) from replacement_error
+
+
+def _continue_transaction_rollback(
+    layout: Ccocrv2AcquisitionLayout,
+    recovery: _TransactionRecoveryEvidence,
+    *,
+    file_replacer: FileReplacer,
+) -> _TransactionRecoveryEvidence:
+    state = recovery.journal.state
+    if state is Ccocrv2TransactionState.PREPARED:
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.ROLLBACK_PENDING,
+        )
+        state = recovery.journal.state
+    if state in {
+        Ccocrv2TransactionState.CORPUS_PROMOTION_PENDING,
+        Ccocrv2TransactionState.CORPUS_PROMOTED,
+        Ccocrv2TransactionState.EVIDENCE_PROMOTION_PENDING,
+    }:
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.ROLLBACK_PENDING,
+        )
+        state = recovery.journal.state
+    if state is Ccocrv2TransactionState.ROLLBACK_PENDING:
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.CORPUS_RESTORE_PENDING,
+        )
+        state = recovery.journal.state
+    if state is Ccocrv2TransactionState.CORPUS_RESTORE_PENDING:
+        topology = _current_recovery_topology(layout)
+        if topology is Ccocrv2RecoveryTopology.CORPUS_PROMOTED:
+            _replace_and_reconcile_topology(
+                layout,
+                source=layout.corpus_root,
+                target=layout.staging_corpus_root,
+                before=Ccocrv2RecoveryTopology.CORPUS_PROMOTED,
+                after=Ccocrv2RecoveryTopology.STAGING_READY,
+                file_replacer=file_replacer,
+            )
+        elif topology is not Ccocrv2RecoveryTopology.STAGING_READY:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "corpus restore intent has an incompatible topology"
+            )
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.CORPUS_RESTORED,
+        )
+        state = recovery.journal.state
+    if state is Ccocrv2TransactionState.CORPUS_RESTORED:
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.EVIDENCE_CLEANUP_PENDING,
+        )
+        state = recovery.journal.state
+    if state is Ccocrv2TransactionState.EVIDENCE_CLEANUP_PENDING:
+        topology = _current_recovery_topology(layout)
+        if topology is Ccocrv2RecoveryTopology.STAGING_READY:
+            try:
+                _remove_owned_staging_evidence(layout)
+            except OSError:
+                if _current_recovery_topology(layout) is not Ccocrv2RecoveryTopology.RETRY_READY:
+                    raise
+        elif topology is not Ccocrv2RecoveryTopology.RETRY_READY:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "evidence cleanup intent has an incompatible topology"
+            )
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.RETRY_READY,
+        )
+    return recovery
+
+
 def _promote_acquisition(
     layout: Ccocrv2AcquisitionLayout,
     *,
+    verification: Ccocrv2AcquisitionVerification,
     file_replacer: FileReplacer,
 ) -> None:
-    _write_promotion_state(layout, "prepared")
+    recovery = _write_initial_transaction_journal(
+        layout,
+        transaction_id=verification.inventory_sha256,
+    )
+    recovery = _transition_transaction_journal(
+        layout,
+        recovery,
+        Ccocrv2TransactionState.CORPUS_PROMOTION_PENDING,
+    )
     try:
-        file_replacer(layout.staging_corpus_root, layout.corpus_root)
+        _replace_and_reconcile_topology(
+            layout,
+            source=layout.staging_corpus_root,
+            target=layout.corpus_root,
+            before=Ccocrv2RecoveryTopology.STAGING_READY,
+            after=Ccocrv2RecoveryTopology.CORPUS_PROMOTED,
+            file_replacer=file_replacer,
+        )
     except OSError as exc:
         raise Ccocrv2QuarantineAcquisitionError(
             "corpus promotion failed and requires recovery before retry"
         ) from exc
+    recovery = _transition_transaction_journal(
+        layout,
+        recovery,
+        Ccocrv2TransactionState.CORPUS_PROMOTED,
+    )
+    recovery = _transition_transaction_journal(
+        layout,
+        recovery,
+        Ccocrv2TransactionState.EVIDENCE_PROMOTION_PENDING,
+    )
     try:
-        _write_promotion_state(layout, "corpus_promoted")
-    except OSError as exc:
-        raise Ccocrv2QuarantineAcquisitionError(
-            "promotion state transition failed and requires recovery before retry"
-        ) from exc
-    try:
-        file_replacer(layout.staging_evidence_root, layout.evidence_root)
+        _replace_and_reconcile_topology(
+            layout,
+            source=layout.staging_evidence_root,
+            target=layout.evidence_root,
+            before=Ccocrv2RecoveryTopology.CORPUS_PROMOTED,
+            after=Ccocrv2RecoveryTopology.PROMOTION_COMPLETE,
+            file_replacer=file_replacer,
+        )
     except OSError as promotion_error:
         try:
-            expected = _PromotionRecoveryEvidence(
-                origin="main_only",
-                state="corpus_promoted",
+            recovery = _continue_transaction_rollback(
+                layout,
+                recovery,
+                file_replacer=file_replacer,
             )
-            _assert_expected_promotion_recovery_evidence(layout, expected)
-            file_replacer(layout.corpus_root, layout.staging_corpus_root)
-            shutil.rmtree(layout.staging_evidence_root)
-            _clear_promotion_markers(layout, expected=expected)
+            _clear_transaction_markers(layout, expected=recovery)
         except (OSError, Ccocrv2QuarantineAcquisitionError) as recovery_error:
             failures = ExceptionGroup(
                 "CC-OCR-V2 evidence promotion and recovery both failed",
@@ -777,13 +1062,23 @@ def _promote_acquisition(
             "evidence promotion failed; corpus promotion was fully rolled back"
         ) from promotion_error
     try:
-        _clear_promotion_markers(
+        recovery = _transition_transaction_journal(
             layout,
-            expected=_PromotionRecoveryEvidence(
-                origin="main_only",
-                state="corpus_promoted",
-            ),
+            recovery,
+            Ccocrv2TransactionState.EVIDENCE_PROMOTED,
         )
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.COMMIT_VERIFICATION_PENDING,
+        )
+        _verify_promoted_local_evidence(layout)
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.COMPLETE,
+        )
+        _clear_transaction_markers(layout, expected=recovery)
     except (OSError, Ccocrv2QuarantineAcquisitionError) as exc:
         raise Ccocrv2QuarantineAcquisitionError(
             "promotion completed but state cleanup requires recovery"
@@ -837,7 +1132,11 @@ def _clear_promotion_markers(
         _assert_expected_promotion_recovery_evidence(layout, expected)
     paths = _validated_promotion_marker_paths(layout)
     for path in paths:
-        path.unlink()
+        try:
+            path.unlink()
+        except OSError:
+            if _lstat_entry_or_none(path, label="transaction journal cleanup") is not None:
+                raise
 
 
 def _verify_promoted_local_evidence(
@@ -889,6 +1188,141 @@ def _load_promotion_state(path: Path) -> PromotionState:
     return cast("PromotionState", state)
 
 
+def _load_transaction_journal(path: Path) -> Ccocrv2RecoveryJournalV2:
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal cannot be inspected") from exc
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or path.is_symlink()
+        or path.is_junction()
+    ):
+        raise Ccocrv2QuarantineAcquisitionError(
+            "transaction journal must be a single-link regular file"
+        )
+    try:
+        value: object = json.loads(
+            _read_bounded_regular(path, max_bytes=_MAX_PROMOTION_STATE_BYTES),
+            object_pairs_hook=_reject_duplicate_keys,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal cannot be loaded") from exc
+    if type(value) is not dict:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal shape drifted")
+    marker = cast("dict[str, object]", value)
+    if frozenset(marker) != _TRANSACTION_JOURNAL_KEYS:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal shape drifted")
+    if marker["schema_version"] != CCOCRV2_RECOVERY_TRANSACTION_SCHEMA:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal schema drifted")
+    if marker["gate_id"] != P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal gate drifted")
+    if marker["revision_sha"] != P6_Q01_CCOCRV2_HF_REVISION:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal revision drifted")
+    transaction_id = marker["transaction_id"]
+    sequence = marker["sequence"]
+    state = marker["state"]
+    if type(transaction_id) is not str or _SHA256_RE.fullmatch(transaction_id) is None:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal id drifted")
+    if type(sequence) is not int or sequence < 1:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal sequence drifted")
+    if type(state) is not str:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal state drifted")
+    try:
+        typed_state = Ccocrv2TransactionState(state)
+    except (TypeError, ValueError) as exc:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal state drifted") from exc
+    return Ccocrv2RecoveryJournalV2(
+        transaction_id=transaction_id,
+        sequence=sequence,
+        state=typed_state,
+    )
+
+
+def _validated_transaction_recovery_state(
+    layout: Ccocrv2AcquisitionLayout,
+) -> _TransactionRecoveryEvidence:
+    marker_path = _promotion_state_path(layout)
+    partial_path = _promotion_state_partial_path(layout)
+    marker_exists = _lstat_entry_or_none(marker_path, label="transaction journal") is not None
+    partial_exists = (
+        _lstat_entry_or_none(partial_path, label="transaction journal partial") is not None
+    )
+    if not marker_exists and not partial_exists:
+        raise Ccocrv2QuarantineAcquisitionError("transaction recovery journal is missing")
+    marker = _load_transaction_journal(marker_path) if marker_exists else None
+    partial = _load_transaction_journal(partial_path) if partial_exists else None
+    if marker is None:
+        if (
+            partial is None
+            or partial.sequence != 1
+            or partial.state is not Ccocrv2TransactionState.PREPARED
+        ):
+            raise Ccocrv2QuarantineAcquisitionError(
+                "transaction journal partial has no valid predecessor"
+            )
+        return _TransactionRecoveryEvidence(origin="partial_only", journal=partial)
+    if partial is None:
+        return _TransactionRecoveryEvidence(origin="main_only", journal=marker)
+    if (
+        marker.transaction_id != partial.transaction_id
+        or partial.sequence != marker.sequence + 1
+        or not is_ccocrv2_transaction_transition_allowed_v2(marker.state, partial.state)
+    ):
+        raise Ccocrv2QuarantineAcquisitionError(
+            "transaction journal transition evidence is ambiguous"
+        )
+    return _TransactionRecoveryEvidence(origin="transition_pair", journal=partial)
+
+
+def _promotion_evidence_uses_v2(layout: Ccocrv2AcquisitionLayout) -> bool:
+    values: list[object] = []
+    for path in (_promotion_state_path(layout), _promotion_state_partial_path(layout)):
+        if _lstat_entry_or_none(path, label="promotion recovery evidence") is None:
+            continue
+        try:
+            values.append(
+                json.loads(
+                    _read_bounded_regular(path, max_bytes=_MAX_PROMOTION_STATE_BYTES),
+                    object_pairs_hook=_reject_duplicate_keys,
+                )
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "promotion state marker cannot be loaded"
+            ) from exc
+    schemas: set[object] = set()
+    for value in values:
+        if type(value) is dict:
+            marker = cast("dict[str, object]", value)
+            schemas.add(marker.get("schema_version"))
+    if CCOCRV2_RECOVERY_TRANSACTION_SCHEMA in schemas:
+        if schemas != {CCOCRV2_RECOVERY_TRANSACTION_SCHEMA}:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "legacy and v2 recovery evidence cannot be mixed"
+            )
+        return True
+    return False
+
+
+def _clear_transaction_markers(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    expected: _TransactionRecoveryEvidence,
+) -> None:
+    observed = _validated_transaction_recovery_state(layout)
+    if observed != expected:
+        raise Ccocrv2QuarantineAcquisitionError("transaction journal drifted before cleanup")
+    paths = _validated_promotion_marker_paths(layout)
+    for path in paths:
+        try:
+            path.unlink()
+        except OSError:
+            if _lstat_entry_or_none(path, label="transaction journal cleanup") is not None:
+                raise
+
+
 def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> _PromotionRecoveryEvidence:
     marker_path = _promotion_state_path(layout)
     partial_path = _promotion_state_partial_path(layout)
@@ -921,29 +1355,142 @@ def _plain_directory_exists(path: Path, *, label: str) -> bool:
     return True
 
 
-def _move_corpus_to_staging_for_recovery(
+def _migrate_legacy_recovery_evidence(
+    layout: Ccocrv2AcquisitionLayout,
+) -> _TransactionRecoveryEvidence:
+    recovery = _validated_recovery_state(layout)
+    topology = _current_recovery_topology(layout)
+    if (
+        recovery
+        in {
+            _PromotionRecoveryEvidence(origin="partial_only", state="prepared"),
+            _PromotionRecoveryEvidence(origin="main_only", state="prepared"),
+        }
+        and topology is Ccocrv2RecoveryTopology.STAGING_READY
+    ):
+        state = Ccocrv2TransactionState.PREPARED
+    elif (
+        recovery
+        in {
+            _PromotionRecoveryEvidence(origin="main_only", state="prepared"),
+            _PromotionRecoveryEvidence(origin="transition_pair", state="corpus_promoted"),
+            _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted"),
+        }
+        and topology is Ccocrv2RecoveryTopology.CORPUS_PROMOTED
+    ):
+        state = Ccocrv2TransactionState.EVIDENCE_PROMOTION_PENDING
+    elif (
+        recovery == _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted")
+        and topology is Ccocrv2RecoveryTopology.PROMOTION_COMPLETE
+    ):
+        state = Ccocrv2TransactionState.COMMIT_VERIFICATION_PENDING
+    else:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "interrupted promotion topology is ambiguous; operator recovery refused"
+        )
+
+    if recovery.origin != "main_only":
+        try:
+            os.replace(_promotion_state_partial_path(layout), _promotion_state_path(layout))
+        except OSError as exc:
+            try:
+                observed_legacy = _validated_recovery_state(layout)
+            except Ccocrv2QuarantineAcquisitionError:
+                raise Ccocrv2QuarantineAcquisitionError(
+                    "legacy recovery evidence cannot be normalized"
+                ) from exc
+            if observed_legacy.state != recovery.state or observed_legacy.origin != "main_only":
+                raise Ccocrv2QuarantineAcquisitionError(
+                    "legacy recovery evidence normalization outcome is ambiguous"
+                ) from exc
+        normalized = _validated_recovery_state(layout)
+        if normalized.state != recovery.state or normalized.origin != "main_only":
+            raise Ccocrv2QuarantineAcquisitionError(
+                "legacy recovery evidence changed while normalized"
+            )
+    journal = Ccocrv2RecoveryJournalV2(
+        transaction_id=P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256,
+        sequence=1,
+        state=state,
+    )
+    try:
+        _write_bytes_atomic(
+            _promotion_state_path(layout),
+            _canonical_json_bytes(_journal_payload(journal)),
+        )
+    except OSError as exc:
+        if not _promotion_evidence_uses_v2(layout):
+            raise Ccocrv2QuarantineAcquisitionError(
+                "legacy recovery evidence migration failed"
+            ) from exc
+    migrated = _validated_transaction_recovery_state(layout)
+    if migrated.journal != journal:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "legacy recovery evidence migration outcome is ambiguous"
+        )
+    return _normalize_transaction_evidence(layout, migrated)
+
+
+def _finish_promoted_transaction(
+    layout: Ccocrv2AcquisitionLayout,
+    recovery: _TransactionRecoveryEvidence,
+) -> _TransactionRecoveryEvidence:
+    state = recovery.journal.state
+    if state is Ccocrv2TransactionState.EVIDENCE_PROMOTION_PENDING:
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.EVIDENCE_PROMOTED,
+        )
+        state = recovery.journal.state
+    if state is Ccocrv2TransactionState.EVIDENCE_PROMOTED:
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.COMMIT_VERIFICATION_PENDING,
+        )
+        state = recovery.journal.state
+    if state is Ccocrv2TransactionState.COMMIT_VERIFICATION_PENDING:
+        _verify_promoted_local_evidence(layout)
+        recovery = _transition_transaction_journal(
+            layout,
+            recovery,
+            Ccocrv2TransactionState.COMPLETE,
+        )
+        state = recovery.journal.state
+    if state is not Ccocrv2TransactionState.COMPLETE:
+        raise Ccocrv2QuarantineAcquisitionError("promoted transaction journal state is incomplete")
+    return recovery
+
+
+def _recover_interrupted_promotion_unlocked(
     layout: Ccocrv2AcquisitionLayout,
     *,
-    expected: _PromotionRecoveryEvidence,
     file_replacer: FileReplacer,
-) -> None:
-    file_replacer(layout.corpus_root, layout.staging_corpus_root)
-    try:
-        _assert_expected_promotion_recovery_evidence(layout, expected)
-    except Ccocrv2QuarantineAcquisitionError as validation_error:
-        try:
-            file_replacer(layout.staging_corpus_root, layout.corpus_root)
-        except OSError as restore_error:
-            failures = ExceptionGroup(
-                "CC-OCR-V2 recovery marker validation and corpus restore both failed",
-                [validation_error, restore_error],
-            )
-            raise Ccocrv2QuarantineAcquisitionError(
-                "promotion marker changed during recovery and corpus restore failed"
-            ) from failures
+) -> str:
+    if _promotion_evidence_uses_v2(layout):
+        recovery = _validated_transaction_recovery_state(layout)
+    else:
+        recovery = _migrate_legacy_recovery_evidence(layout)
+    recovery = _normalize_transaction_evidence(layout, recovery)
+    topology = _current_recovery_topology(layout)
+    if not is_ccocrv2_state_topology_compatible_v2(recovery.journal.state, topology):
         raise Ccocrv2QuarantineAcquisitionError(
-            "promotion marker changed during recovery; corpus move was rolled back"
-        ) from validation_error
+            "transaction journal state and filesystem topology are incompatible"
+        )
+    if topology is Ccocrv2RecoveryTopology.PROMOTION_COMPLETE:
+        recovery = _finish_promoted_transaction(layout, recovery)
+        _clear_transaction_markers(layout, expected=recovery)
+        return "promoted_complete"
+    recovery = _continue_transaction_rollback(
+        layout,
+        recovery,
+        file_replacer=file_replacer,
+    )
+    if _current_recovery_topology(layout) is not Ccocrv2RecoveryTopology.RETRY_READY:
+        raise Ccocrv2QuarantineAcquisitionError("recovery did not converge to retry-ready topology")
+    _clear_transaction_markers(layout, expected=recovery)
+    return "retry_ready"
 
 
 def _recover_interrupted_promotion(
@@ -951,59 +1498,14 @@ def _recover_interrupted_promotion(
     *,
     file_replacer: FileReplacer,
 ) -> str:
-    recovery = _validated_recovery_state(layout)
-    corpus = _plain_directory_exists(layout.corpus_root, label="corpus root")
-    evidence = _plain_directory_exists(layout.evidence_root, label="evidence root")
-    staging_corpus = _plain_directory_exists(
-        layout.staging_corpus_root,
-        label="staging corpus root",
-    )
-    staging_evidence = _plain_directory_exists(
-        layout.staging_evidence_root,
-        label="staging evidence root",
-    )
-    topology = (corpus, evidence, staging_corpus, staging_evidence)
-    initial_staging = topology == (False, False, True, True)
-    corpus_promoted = topology == (True, False, False, True)
-    promotion_complete = topology == (True, True, False, False)
-    if (
-        recovery
-        in {
-            _PromotionRecoveryEvidence(origin="partial_only", state="prepared"),
-            _PromotionRecoveryEvidence(origin="main_only", state="prepared"),
-        }
-        and initial_staging
-    ):
-        _remove_owned_staging_evidence(layout)
-        _clear_promotion_markers(layout, expected=recovery)
-        return "retry_ready"
-    if (
-        recovery
-        in {
-            _PromotionRecoveryEvidence(origin="main_only", state="prepared"),
-            _PromotionRecoveryEvidence(origin="transition_pair", state="corpus_promoted"),
-            _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted"),
-        }
-        and corpus_promoted
-    ):
-        _move_corpus_to_staging_for_recovery(
-            layout,
-            expected=recovery,
-            file_replacer=file_replacer,
-        )
-        _remove_owned_staging_evidence(layout)
-        _clear_promotion_markers(layout, expected=recovery)
-        return "retry_ready"
-    if (
-        recovery == _PromotionRecoveryEvidence(origin="main_only", state="corpus_promoted")
-        and promotion_complete
-    ):
-        _verify_promoted_local_evidence(layout)
-        _clear_promotion_markers(layout, expected=recovery)
-        return "promoted_complete"
-    raise Ccocrv2QuarantineAcquisitionError(
-        "interrupted promotion topology is ambiguous; operator recovery refused"
-    )
+    try:
+        with exclusive_ccocrv2_recovery_transaction_v2(layout.root):
+            return _recover_interrupted_promotion_unlocked(
+                layout,
+                file_replacer=file_replacer,
+            )
+    except Ccocrv2RecoveryTransactionError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(str(exc)) from exc
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -1135,6 +1637,29 @@ def _acquire_ccocrv2_full_quarantine_v1(
     file_replacer: FileReplacer,
     allow_test_layout: bool,
 ) -> Ccocrv2AcquisitionResult:
+    try:
+        with exclusive_ccocrv2_recovery_transaction_v2(layout.root):
+            return _acquire_ccocrv2_full_quarantine_unlocked_v1(
+                authorization=authorization,
+                layout=layout,
+                inventory_loader=inventory_loader,
+                snapshot_downloader=snapshot_downloader,
+                file_replacer=file_replacer,
+                allow_test_layout=allow_test_layout,
+            )
+    except Ccocrv2RecoveryTransactionError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(str(exc)) from exc
+
+
+def _acquire_ccocrv2_full_quarantine_unlocked_v1(
+    *,
+    authorization: Ccocrv2InternalEvaluationAuthorization,
+    layout: Ccocrv2AcquisitionLayout,
+    inventory_loader: InventoryLoader,
+    snapshot_downloader: SnapshotDownloader,
+    file_replacer: FileReplacer,
+    allow_test_layout: bool,
+) -> Ccocrv2AcquisitionResult:
     active = layout
     _validate_layout(active, allow_test_layout=allow_test_layout)
     _validate_authorization(authorization)
@@ -1186,7 +1711,11 @@ def _acquire_ccocrv2_full_quarantine_v1(
         active.staging_evidence_root / "acquisition_receipt.json",
         _canonical_json_bytes(receipt),
     )
-    _promote_acquisition(active, file_replacer=file_replacer)
+    _promote_acquisition(
+        active,
+        verification=verification,
+        file_replacer=file_replacer,
+    )
     return Ccocrv2AcquisitionResult(
         layout=active,
         verification=verification,

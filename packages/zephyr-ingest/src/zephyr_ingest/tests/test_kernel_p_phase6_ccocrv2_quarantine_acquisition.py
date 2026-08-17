@@ -615,6 +615,73 @@ def test_corpus_promotion_failure_is_recoverable_before_retry(
     assert result.layout.evidence_root.is_dir()
 
 
+@pytest.mark.parametrize("raising_source", ["corpus", "evidence"])
+def test_promotion_reconciles_replace_that_moves_then_raises(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+    raising_source: str,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+
+    def replace_then_raise(source: Path, target: Path) -> None:
+        os.replace(source, target)
+        selected = (
+            source == layout.staging_corpus_root
+            if raising_source == "corpus"
+            else source == layout.staging_evidence_root
+        )
+        if selected:
+            raise OSError(f"injected post-{raising_source}-move error")
+
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+        file_replacer=replace_then_raise,
+    )
+
+    assert result.layout.corpus_root.is_dir()
+    assert result.layout.evidence_root.is_dir()
+    assert not acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).exists()
+
+
+def test_rollback_reconciles_evidence_cleanup_that_deletes_then_raises(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    actual_rmtree = acquisition.shutil.rmtree
+
+    def fail_evidence_promotion(source: Path, target: Path) -> None:
+        if source == layout.staging_evidence_root:
+            raise OSError("injected evidence promotion failure")
+        os.replace(source, target)
+
+    def remove_then_raise(path: Path) -> None:
+        actual_rmtree(path)
+        if path == layout.staging_evidence_root:
+            raise OSError("injected post-evidence-cleanup error")
+
+    monkeypatch.setattr(acquisition.shutil, "rmtree", remove_then_raise)
+    with pytest.raises(
+        Ccocrv2QuarantineAcquisitionError,
+        match="fully rolled back",
+    ):
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+            file_replacer=fail_evidence_promotion,
+        )
+
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).exists()
+
+
 def test_completed_promotion_with_stale_marker_is_verified_before_cleanup(
     tmp_path: Path,
     fixture_inventory_boundary: None,
@@ -927,7 +994,7 @@ def test_recovery_rejects_hard_linked_marker_without_mutating_staging(
     assert marker.is_file()
 
 
-def test_recovery_post_move_marker_drift_restores_topology_and_allows_retry(
+def test_recovery_post_move_marker_drift_preserves_recoverable_intent(
     tmp_path: Path,
 ) -> None:
     layout = _layout(tmp_path)
@@ -946,15 +1013,15 @@ def test_recovery_post_move_marker_drift_restores_topology_and_allows_retry(
 
     with pytest.raises(
         Ccocrv2QuarantineAcquisitionError,
-        match="corpus move was rolled back",
+        match="single-link regular",
     ):
         acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(
             layout=layout,
             file_replacer=replace_then_link_marker,
         )
 
-    assert layout.corpus_root.is_dir()
-    assert not layout.staging_corpus_root.exists()
+    assert not layout.corpus_root.exists()
+    assert layout.staging_corpus_root.is_dir()
     assert layout.staging_evidence_root.is_dir()
     assert marker.is_file()
     assert marker.stat().st_nlink == 2
@@ -969,38 +1036,30 @@ def test_recovery_post_move_marker_drift_restores_topology_and_allows_retry(
     assert not marker.exists()
 
 
-def test_recovery_post_move_marker_drift_preserves_restore_failure(
+def test_recovery_reconciles_corpus_restore_that_moves_then_raises(
     tmp_path: Path,
 ) -> None:
     layout = _layout(tmp_path)
     layout.corpus_root.mkdir(parents=True)
     layout.staging_evidence_root.mkdir()
     acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "corpus_promoted")
-    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
-    hardlink = tmp_path / "marker-hardlink.json"
 
-    def fail_compensating_restore(source: Path, target: Path) -> None:
-        if source == layout.staging_corpus_root:
-            raise OSError("injected compensating restore failure")
+    def replace_then_raise(source: Path, target: Path) -> None:
         os.replace(source, target)
-        os.link(marker, hardlink)
+        if source == layout.corpus_root:
+            raise OSError("injected post-restore error")
 
-    with pytest.raises(
-        Ccocrv2QuarantineAcquisitionError,
-        match="corpus restore failed",
-    ) as captured:
+    assert (
         acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(
             layout=layout,
-            file_replacer=fail_compensating_restore,
+            file_replacer=replace_then_raise,
         )
+        == "retry_ready"
+    )
 
-    cause = captured.value.__cause__
-    assert isinstance(cause, ExceptionGroup)
-    typed_cause = cast("ExceptionGroup[Exception]", cause)
-    assert len(typed_cause.exceptions) == 2
     assert layout.staging_corpus_root.is_dir()
-    assert layout.staging_evidence_root.is_dir()
-    assert marker.is_file()
+    assert not layout.staging_evidence_root.exists()
+    assert not acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).exists()
 
 
 def test_recovery_rejects_marker_state_topology_mismatch(tmp_path: Path) -> None:
@@ -1033,6 +1092,60 @@ def test_recovery_accepts_valid_initial_partial_marker(tmp_path: Path) -> None:
     assert layout.staging_corpus_root.is_dir()
     assert not layout.staging_evidence_root.exists()
     assert not partial.exists()
+
+
+def test_recovery_reconciles_journal_normalization_that_moves_then_raises(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    _write_promotion_marker(partial, "prepared")
+    actual_replace = acquisition.os.replace
+
+    def replace_then_raise(source: Path, target: Path) -> None:
+        actual_replace(source, target)
+        if source == partial and target == marker:
+            raise OSError("injected post-journal-normalization error")
+
+    monkeypatch.setattr(acquisition.os, "replace", replace_then_raise)
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not marker.exists()
+
+
+def test_success_reconciles_journal_unlink_that_deletes_then_raises(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    actual_unlink = Path.unlink
+
+    def unlink_then_raise(path: Path, missing_ok: bool = False) -> None:
+        actual_unlink(path, missing_ok=missing_ok)
+        if path == marker:
+            raise OSError("injected post-journal-cleanup error")
+
+    monkeypatch.setattr(Path, "unlink", unlink_then_raise)
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+    )
+
+    assert result.layout.corpus_root.is_dir()
+    assert result.layout.evidence_root.is_dir()
+    assert not marker.exists()
 
 
 def test_recovery_rejects_ambiguous_marker_transition_without_mutation(
