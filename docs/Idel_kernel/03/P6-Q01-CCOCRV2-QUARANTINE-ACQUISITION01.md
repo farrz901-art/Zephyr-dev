@@ -5,13 +5,14 @@ goal_id: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01
 phase: Kernel-P-Phase6
 name: CC-OCR-V2 Full Pinned Snapshot Internal Quarantine Acquisition
 mode: Dataset_Acquisition_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
-accepted_sha: pending_review
+accepted_sha: ce57b29afbf28bec4b9329bc0d4cb3f270d284f9
 latest_refactor: Kernel-P-Phase6-P6-Q01-CCOCRV2-RECOVERY-TRANSACTION-REFACTOR01
 latest_refactor_baseline_sha: fb90ca9bdc8489699eede7ee5d3ed1ded4b9efee
 latest_refactor_implementation_sha: 5041d79de03008f6322e2cdcc31401ac651cd70d
 latest_refactor_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-RECOVERY-TRANSACTION-REFACTOR01-HF01
+latest_refactor_hotfix_status: accepted
 latest_refactor_hotfix_baseline_sha: e791859a373ef78644ea99fa60c6fa938bfd9a7e
 latest_refactor_hotfix_implementation_sha: ce57b29afbf28bec4b9329bc0d4cb3f270d284f9
 record_only: false
@@ -456,11 +457,9 @@ is explicitly not claimed.
 
 ## Next Boundary
 
-An independent Recovery Transaction Refactor 01 HF01 source review must verify that stale v2
-`complete` journals cannot clear after corpus or evidence drift, the exact transition/topology
-matrices remain closed, cross-process lock exclusion remains effective, and the platform durability
-claim stays within the tested process-interruption and POSIX parent-directory-sync boundary. It must
-also confirm that the production API, pinned inventory, receipt, authorization, acquisition-only
-scope, and nonclaim trust chain remain unchanged.
+The independent Recovery Transaction Refactor 01 HF01 source review is accepted. It found no new
+source defect and confirmed stale v2 `complete` journal revalidation, exact transition/topology
+matrices, cross-process lock exclusion, the bounded platform durability statement, unchanged
+production APIs, pinned inventory and authorization, and the acquisition-only nonclaim chain.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
