@@ -8,9 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF02
-latest_hotfix_baseline_sha: b7e2310350f504f6b97af6c9d2f5c802c27a7ada
-latest_hotfix_implementation_sha: 50dd5da189d5f8b9d5cad4296e38545fdc8c6bc9
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF03
+latest_hotfix_baseline_sha: 36c33ff22ee1a7f213a9bea2616bb678082ee99e
+latest_hotfix_implementation_sha: a571573ab1f4dfd508ce417c37523985e6b069c8
 record_only: false
 ---
 
@@ -204,10 +204,45 @@ layout parameter and therefore cannot recover an arbitrary runtime root.
   without an assertion result. No HF02 benchmark-authority PASS is claimed;
 - implementation commit hooks: PASS.
 
+## HF03 Closed Production Entry And Recovery State Contract
+
+HF03 closes the independent HF02 review blockers. The production acquisition entrypoint is now
+parameterless and binds the accepted inventory loader and downloader internally. The downloader is
+no longer exported, and its production path rejects every target except the sealed quarantine
+staging corpus root. Dependency injection and arbitrary temporary targets remain available only
+through explicitly named, non-exported test seams.
+
+Promotion recovery now parses bounded marker JSON with duplicate-key rejection and requires the
+exact gate, revision, key set, and one of the two protocol states. A partial marker is accepted only
+for the initial `prepared` write or as the valid `prepared` to `corpus_promoted` transition pair.
+Before mutation, every corpus/evidence/staging path must be absent or a plain non-link directory,
+and every marker must be a single-link regular file. State/topology mismatches, malformed or linked
+markers, regular-file directory substitutions, and ambiguous transitions fail without deleting or
+moving recovery evidence.
+
+## HF03 Validation
+
+- implementation commit: `a571573ab1f4dfd508ce417c37523985e6b069c8`;
+- selector, acquisition, and canonical OCR slice/scan/reconciliation tests:
+  `126 passed, 4 skipped`;
+- malformed, duplicate-key, wrong-gate, wrong-revision, unknown-state, and extra-key marker
+  rejection: PASS;
+- regular-file staging substitution, linked/hard-linked marker, state/topology mismatch, valid
+  initial partial marker, retry re-entry, and completed-promotion verification: PASS;
+- production acquire signature closure, removed downloader export, and arbitrary target rejection:
+  PASS;
+- focused Ruff, Ruff format, Pyright strict, and mypy: PASS;
+- clean-runtime-HEAD `make test`: `8,858 passed, 38 skipped, 4 failed`; the four failures are the
+  already recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean
+  install assertion at expected `5` versus actual `6`;
+- `make check`: all formatting, Ruff, Pyright, mypy, and tool compilation stages PASS before the
+  same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent HF02 source review must verify effective Hugging Face cache binding, the explicit
-hub cache argument, the promotion topology recovery protocol, complete-state revalidation, and the
-unchanged inventory/receipt/nonclaim trust chain.
+An independent HF03 source review must verify the closed production API, authorized staging target
+binding, marker parser and transition contract, mutation-before-validation ordering, complete-state
+revalidation, and the unchanged inventory/receipt/nonclaim trust chain.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
