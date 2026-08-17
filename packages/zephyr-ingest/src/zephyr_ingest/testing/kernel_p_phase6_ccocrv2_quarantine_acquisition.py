@@ -60,6 +60,7 @@ _SHA1_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{40}")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _MAX_INVENTORY_BYTES: Final[int] = 16_000_000
 _MAX_AUTHORIZATION_BYTES: Final[int] = 32_000
+_MAX_PROMOTION_STATE_BYTES: Final[int] = 4_096
 _SELECTOR_EVIDENCE_SHA256: Final[str] = (
     "c143ed14cd3b908cad6806b8248c11ad0ffd84c2ca4f76709d44fd6ff195707d"
 )
@@ -105,6 +106,8 @@ _REPOSITORY_RECEIPT_KEYS: Final[frozenset[str]] = frozenset(
         "source_grouping_status",
     }
 )
+_PROMOTION_STATE_KEYS: Final[frozenset[str]] = frozenset({"gate_id", "revision_sha", "state"})
+_PROMOTION_STATES: Final[frozenset[str]] = frozenset({"prepared", "corpus_promoted"})
 
 
 class Ccocrv2QuarantineAcquisitionError(ValueError):
@@ -394,7 +397,18 @@ def load_pinned_remote_inventory_v1() -> tuple[Ccocrv2RemoteFileV1, ...]:
     return _validate_inventory(files)
 
 
-def download_full_pinned_snapshot_v1(target: Path) -> Path:
+def _download_full_pinned_snapshot_v1(
+    target: Path,
+    *,
+    allow_test_target: bool,
+) -> Path:
+    if not allow_test_target:
+        layout = default_ccocrv2_acquisition_layout_v1()
+        _validate_layout(layout)
+        if target.resolve(strict=False) != layout.staging_corpus_root.resolve(strict=False):
+            raise Ccocrv2QuarantineAcquisitionError(
+                "snapshot target is outside the authorized quarantine staging root"
+            )
     _validate_huggingface_cache_plane()
     module = _huggingface_module()
     _validate_effective_huggingface_cache_plane(_huggingface_constants_module())
@@ -412,6 +426,18 @@ def download_full_pinned_snapshot_v1(target: Path) -> Path:
     if resolved != target.resolve(strict=True):
         raise Ccocrv2QuarantineAcquisitionError("snapshot downloader changed the target path")
     return resolved
+
+
+def _download_authorized_full_pinned_snapshot_v1(target: Path) -> Path:
+    return _download_full_pinned_snapshot_v1(target, allow_test_target=False)
+
+
+def download_ccocrv2_full_pinned_snapshot_test_seam_v1(target: Path) -> Path:
+    return _download_full_pinned_snapshot_v1(target, allow_test_target=True)
+
+
+def download_ccocrv2_authorized_snapshot_test_seam_v1(target: Path) -> Path:
+    return _download_authorized_full_pinned_snapshot_v1(target)
 
 
 def _assert_plain_directory(path: Path, *, label: str, required: bool) -> None:
@@ -678,6 +704,8 @@ def _promotion_state_partial_path(layout: Ccocrv2AcquisitionLayout) -> Path:
 
 
 def _write_promotion_state(layout: Ccocrv2AcquisitionLayout, state: str) -> None:
+    if state not in _PROMOTION_STATES:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state is unsupported")
     _write_bytes_atomic(
         _promotion_state_path(layout),
         _canonical_json_bytes(
@@ -767,31 +795,106 @@ def _verify_promoted_local_evidence(
     return verification
 
 
+def _load_promotion_state(path: Path) -> str:
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "promotion state marker cannot be inspected"
+        ) from exc
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or path.is_symlink()
+        or path.is_junction()
+    ):
+        raise Ccocrv2QuarantineAcquisitionError(
+            "promotion state marker must be a single-link regular file"
+        )
+    try:
+        value: object = json.loads(
+            _read_bounded_regular(path, max_bytes=_MAX_PROMOTION_STATE_BYTES),
+            object_pairs_hook=_reject_duplicate_keys,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state marker cannot be loaded") from exc
+    if type(value) is not dict:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state marker shape drifted")
+    marker = cast("dict[str, object]", value)
+    if frozenset(marker) != _PROMOTION_STATE_KEYS:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state marker shape drifted")
+    if marker["gate_id"] != P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state marker gate drifted")
+    if marker["revision_sha"] != P6_Q01_CCOCRV2_HF_REVISION:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state marker revision drifted")
+    state = marker["state"]
+    if type(state) is not str or state not in _PROMOTION_STATES:
+        raise Ccocrv2QuarantineAcquisitionError("promotion state marker state drifted")
+    return state
+
+
+def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> str:
+    marker_path = _promotion_state_path(layout)
+    partial_path = _promotion_state_partial_path(layout)
+    marker_exists = marker_path.exists() or marker_path.is_symlink()
+    partial_exists = partial_path.exists() or partial_path.is_symlink()
+    if not marker_exists and not partial_exists:
+        raise Ccocrv2QuarantineAcquisitionError("promotion recovery marker is missing")
+
+    marker_state = _load_promotion_state(marker_path) if marker_exists else None
+    partial_state = _load_promotion_state(partial_path) if partial_exists else None
+    if marker_state is None:
+        if partial_state != "prepared":
+            raise Ccocrv2QuarantineAcquisitionError(
+                "promotion state partial has no valid predecessor"
+            )
+        return partial_state
+    if partial_state is None:
+        return marker_state
+    if marker_state != "prepared" or partial_state != "corpus_promoted":
+        raise Ccocrv2QuarantineAcquisitionError("promotion state transition evidence is ambiguous")
+    return partial_state
+
+
+def _plain_directory_exists(path: Path, *, label: str) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(f"{label} cannot be inspected") from exc
+    if not stat.S_ISDIR(info.st_mode) or path.is_symlink() or path.is_junction():
+        raise Ccocrv2QuarantineAcquisitionError(f"{label} must be a plain directory")
+    return True
+
+
 def _recover_interrupted_promotion(
     layout: Ccocrv2AcquisitionLayout,
     *,
     file_replacer: FileReplacer,
 ) -> str:
-    marker_exists = _promotion_state_path(layout).exists()
-    partial_exists = _promotion_state_partial_path(layout).exists()
-    if not marker_exists and not partial_exists:
-        raise Ccocrv2QuarantineAcquisitionError("promotion recovery marker is missing")
-
-    corpus = layout.corpus_root.exists()
-    evidence = layout.evidence_root.exists()
-    staging_corpus = layout.staging_corpus_root.exists()
-    staging_evidence = layout.staging_evidence_root.exists()
+    state = _validated_recovery_state(layout)
+    corpus = _plain_directory_exists(layout.corpus_root, label="corpus root")
+    evidence = _plain_directory_exists(layout.evidence_root, label="evidence root")
+    staging_corpus = _plain_directory_exists(
+        layout.staging_corpus_root,
+        label="staging corpus root",
+    )
+    staging_evidence = _plain_directory_exists(
+        layout.staging_evidence_root,
+        label="staging evidence root",
+    )
     topology = (corpus, evidence, staging_corpus, staging_evidence)
-    if topology == (False, False, True, True):
+    if state == "prepared" and topology == (False, False, True, True):
         _remove_owned_staging_evidence(layout)
         _clear_promotion_markers(layout)
         return "retry_ready"
-    if topology == (True, False, False, True):
+    if state in _PROMOTION_STATES and topology == (True, False, False, True):
         file_replacer(layout.corpus_root, layout.staging_corpus_root)
         _remove_owned_staging_evidence(layout)
         _clear_promotion_markers(layout)
         return "retry_ready"
-    if topology == (True, True, False, False):
+    if state == "corpus_promoted" and topology == (True, True, False, False):
         _verify_promoted_local_evidence(layout)
         _clear_promotion_markers(layout)
         return "promoted_complete"
@@ -875,16 +978,12 @@ def _load_inventory(path: Path) -> tuple[Ccocrv2RemoteFileV1, ...]:
     return _validate_inventory(items)
 
 
-def acquire_ccocrv2_full_quarantine_v1(
-    *,
-    inventory_loader: InventoryLoader = load_pinned_remote_inventory_v1,
-    snapshot_downloader: SnapshotDownloader = download_full_pinned_snapshot_v1,
-) -> Ccocrv2AcquisitionResult:
+def acquire_ccocrv2_full_quarantine_v1() -> Ccocrv2AcquisitionResult:
     return _acquire_ccocrv2_full_quarantine_v1(
         authorization=internal_evaluation_authorization_v1(),
         layout=default_ccocrv2_acquisition_layout_v1(),
-        inventory_loader=inventory_loader,
-        snapshot_downloader=snapshot_downloader,
+        inventory_loader=load_pinned_remote_inventory_v1,
+        snapshot_downloader=_download_authorized_full_pinned_snapshot_v1,
         file_replacer=os.replace,
         allow_test_layout=False,
     )
@@ -1093,7 +1192,6 @@ __all__ = [
     "acquire_ccocrv2_full_quarantine_v1",
     "canonical_ccocrv2_inventory_sha256_v1",
     "default_ccocrv2_acquisition_layout_v1",
-    "download_full_pinned_snapshot_v1",
     "internal_evaluation_authorization_v1",
     "load_ccocrv2_internal_quarantine_authorization_v1",
     "load_pinned_remote_inventory_v1",

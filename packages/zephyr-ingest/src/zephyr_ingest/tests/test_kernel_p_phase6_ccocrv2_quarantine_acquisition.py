@@ -23,7 +23,6 @@ from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_quarantine_acquisition import
     Ccocrv2RemoteFileV1,
     acquire_ccocrv2_full_quarantine_v1,
     canonical_ccocrv2_inventory_sha256_v1,
-    download_full_pinned_snapshot_v1,
     internal_evaluation_authorization_v1,
     load_pinned_remote_inventory_v1,
     verify_ccocrv2_quarantine_acquisition_v1,
@@ -140,13 +139,14 @@ def test_internal_authorization_rejects_registry_tampering(
         internal_evaluation_authorization_v1()
 
 
-def test_production_entrypoints_do_not_accept_arbitrary_layout_or_authorization() -> None:
+def test_production_entrypoints_are_closed_over_layout_authorization_and_io() -> None:
     acquire_parameters = inspect.signature(acquire_ccocrv2_full_quarantine_v1).parameters
     verify_parameters = inspect.signature(verify_ccocrv2_quarantine_acquisition_v1).parameters
 
-    assert "layout" not in acquire_parameters
-    assert "authorization" not in acquire_parameters
+    assert not acquire_parameters
     assert "layout" not in verify_parameters
+    assert "download_full_pinned_snapshot_v1" not in acquisition.__all__
+    assert not hasattr(acquisition, "download_full_pinned_snapshot_v1")
 
 
 def test_acquisition_writes_full_inventory_and_offline_verifies(
@@ -287,7 +287,9 @@ def test_default_downloader_is_full_revision_without_subset_filters(
     )
     target = tmp_path / "full-snapshot"
 
-    assert download_full_pinned_snapshot_v1(target) == target.resolve()
+    assert (
+        acquisition.download_ccocrv2_full_pinned_snapshot_test_seam_v1(target) == target.resolve()
+    )
     assert observed == {
         "cache_dir": P6_Q01_CCOCRV2_HF_CACHE_ROOT / "hub",
         "local_dir": target,
@@ -308,7 +310,7 @@ def test_default_downloader_rejects_unapproved_cache_plane(
     monkeypatch.delenv("HF_XET_CACHE", raising=False)
 
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="authorized external D-drive"):
-        download_full_pinned_snapshot_v1(tmp_path / "snapshot")
+        acquisition.download_ccocrv2_full_pinned_snapshot_test_seam_v1(tmp_path / "snapshot")
 
 
 def test_default_downloader_rejects_preloaded_effective_cache_plane(
@@ -340,7 +342,14 @@ def test_default_downloader_rejects_preloaded_effective_cache_plane(
     )
 
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="loaded before authorization"):
-        download_full_pinned_snapshot_v1(tmp_path / "snapshot")
+        acquisition.download_ccocrv2_full_pinned_snapshot_test_seam_v1(tmp_path / "snapshot")
+
+
+def test_production_downloader_rejects_arbitrary_snapshot_target(tmp_path: Path) -> None:
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="quarantine staging root"):
+        acquisition.download_ccocrv2_authorized_snapshot_test_seam_v1(
+            tmp_path / "outside-authorized-quarantine"
+        )
 
 
 def test_combined_corpus_and_cache_capacity_is_preflighted(
@@ -591,3 +600,207 @@ def test_promotion_and_rollback_failure_preserves_both_errors_and_blocks_reentry
     )
     assert layout.staging_corpus_root.is_dir()
     assert not layout.staging_evidence_root.exists()
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (b"not-json\n", "cannot be loaded"),
+        (
+            b'{"gate_id":"duplicate","gate_id":"duplicate",'
+            b'"revision_sha":"duplicate","state":"prepared"}\n',
+            "duplicate JSON key",
+        ),
+        (
+            json.dumps(
+                {
+                    "gate_id": "wrong-gate",
+                    "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                    "state": "prepared",
+                }
+            ).encode(),
+            "gate drifted",
+        ),
+        (
+            json.dumps(
+                {
+                    "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                    "revision_sha": "0" * 40,
+                    "state": "prepared",
+                }
+            ).encode(),
+            "revision drifted",
+        ),
+        (
+            json.dumps(
+                {
+                    "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                    "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                    "state": "unknown",
+                }
+            ).encode(),
+            "state drifted",
+        ),
+        (
+            json.dumps(
+                {
+                    "extra": False,
+                    "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                    "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                    "state": "prepared",
+                }
+            ).encode(),
+            "shape drifted",
+        ),
+    ],
+)
+def test_recovery_rejects_untrusted_marker_without_mutating_staging(
+    tmp_path: Path,
+    payload: bytes,
+    message: str,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    marker.write_bytes(payload)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match=message):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+
+
+def test_recovery_rejects_non_directory_staging_without_deleting_evidence(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    layout.staging_corpus_root.write_text("not a directory\n", encoding="utf-8")
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="plain directory"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_file()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+
+
+def test_recovery_rejects_linked_marker_without_mutating_staging(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    target = tmp_path / "marker-target.json"
+    target.write_text(
+        json.dumps(
+            {
+                "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                "state": "prepared",
+            }
+        ),
+        encoding="utf-8",
+    )
+    try:
+        marker.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="single-link regular"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_symlink()
+
+
+def test_recovery_rejects_hard_linked_marker_without_mutating_staging(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    hardlink = tmp_path / "marker-hardlink.json"
+    try:
+        os.link(marker, hardlink)
+    except OSError as exc:
+        pytest.skip(f"hard-link creation is unavailable: {exc}")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="single-link regular"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+
+
+def test_recovery_rejects_marker_state_topology_mismatch(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    layout.corpus_root.mkdir(parents=True)
+    layout.evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="topology is ambiguous"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.corpus_root.is_dir()
+    assert layout.evidence_root.is_dir()
+    assert marker.is_file()
+
+
+def test_recovery_accepts_valid_initial_partial_marker(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    partial.write_text(
+        json.dumps(
+            {
+                "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                "state": "prepared",
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "retry_ready"
+    )
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not partial.exists()
+
+
+def test_recovery_rejects_ambiguous_marker_transition_without_mutation(
+    tmp_path: Path,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    partial.write_bytes(marker.read_bytes())
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="transition evidence"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_file()
+    assert partial.is_file()
