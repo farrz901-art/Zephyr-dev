@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import json
 import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -93,6 +94,27 @@ def _write_promotion_marker(path: Path, state: str) -> None:
         + "\n",
         encoding="utf-8",
     )
+
+
+def _write_v2_transaction_journal(layout: Ccocrv2AcquisitionLayout, state: str) -> Path:
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    marker.write_text(
+        json.dumps(
+            {
+                "gate_id": acquisition.P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                "schema_version": acquisition.CCOCRV2_RECOVERY_TRANSACTION_SCHEMA,
+                "sequence": 7,
+                "state": state,
+                "transaction_id": (acquisition.P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return marker
 
 
 def _write_fixture_snapshot(target: Path) -> Path:
@@ -707,6 +729,56 @@ def test_completed_promotion_with_stale_marker_is_verified_before_cleanup(
     assert not acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).exists()
 
 
+def test_v2_complete_journal_revalidates_promoted_evidence_before_cleanup(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+    )
+    marker = _write_v2_transaction_journal(layout, "complete")
+
+    assert (
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+        == "promoted_complete"
+    )
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "replacement", "error_match"),
+    [
+        ("corpus/README.md", b"tampered\n", "corpus file identity drifted"),
+        ("evidence/acquisition_receipt.json", b"{}\n", "receipt shape drifted"),
+    ],
+)
+def test_v2_complete_journal_rejects_promoted_artifact_drift_before_cleanup(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+    relative_path: str,
+    replacement: bytes,
+    error_match: str,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+    acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+    )
+    marker = _write_v2_transaction_journal(layout, "complete")
+    (layout.root / relative_path).write_bytes(replacement)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match=error_match):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert marker.is_file()
+
+
 def test_promotion_and_rollback_failure_preserves_both_errors_and_blocks_reentry(
     tmp_path: Path,
     fixture_inventory_boundary: None,
@@ -920,6 +992,27 @@ def test_atomic_marker_write_rejects_dangling_partial(tmp_path: Path) -> None:
 
     assert not marker.exists()
     assert partial.is_symlink()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="directory fsync is a POSIX durability primitive")
+def test_atomic_journal_write_syncs_file_and_parent_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "evidence" / "journal.json"
+    synced_modes: list[int] = []
+    actual_fsync = acquisition.os.fsync
+
+    def record_fsync(descriptor: int) -> None:
+        synced_modes.append(acquisition.os.fstat(descriptor).st_mode)
+        actual_fsync(descriptor)
+
+    monkeypatch.setattr(acquisition.os, "fsync", record_fsync)
+    acquisition.write_ccocrv2_atomic_bytes_test_seam_v1(path, b"{}\n")
+
+    assert path.read_bytes() == b"{}\n"
+    assert any(stat.S_ISREG(mode) for mode in synced_modes)
+    assert any(stat.S_ISDIR(mode) for mode in synced_modes)
 
 
 def test_recovery_rejects_dangling_marker_without_mutating_staging(tmp_path: Path) -> None:

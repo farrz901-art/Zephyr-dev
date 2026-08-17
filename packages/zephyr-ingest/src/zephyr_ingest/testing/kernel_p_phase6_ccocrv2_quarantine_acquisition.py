@@ -697,6 +697,12 @@ def _write_bytes_atomic(path: Path, payload: bytes) -> None:
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(partial, path)
+    if os.name != "nt":
+        directory_descriptor = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_descriptor)
+        finally:
+            os.close(directory_descriptor)
 
 
 def _nearest_existing_ancestor(path: Path) -> Path:
@@ -1458,6 +1464,10 @@ def _finish_promoted_transaction(
             Ccocrv2TransactionState.COMPLETE,
         )
         state = recovery.journal.state
+    elif state is Ccocrv2TransactionState.COMPLETE:
+        # COMPLETE may survive a process interruption before journal cleanup. Re-establish
+        # corpus/evidence trust before treating that stale journal as safe to remove.
+        _verify_promoted_local_evidence(layout)
     if state is not Ccocrv2TransactionState.COMPLETE:
         raise Ccocrv2QuarantineAcquisitionError("promoted transaction journal state is incomplete")
     return recovery
@@ -1785,6 +1795,10 @@ def clear_ccocrv2_promotion_markers_test_seam_v1(
     layout: Ccocrv2AcquisitionLayout,
 ) -> None:
     _clear_promotion_markers(layout)
+
+
+def write_ccocrv2_atomic_bytes_test_seam_v1(path: Path, payload: bytes) -> None:
+    _write_bytes_atomic(path, payload)
 
 
 def validate_ccocrv2_storage_capacity_test_seam_v1(
