@@ -8,9 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF03
-latest_hotfix_baseline_sha: 36c33ff22ee1a7f213a9bea2616bb678082ee99e
-latest_hotfix_implementation_sha: a571573ab1f4dfd508ce417c37523985e6b069c8
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF04
+latest_hotfix_baseline_sha: ee3a393a1cec5b890254de54141aa3fbdfc07b65
+latest_hotfix_implementation_sha: 579939441c76081fdff7a2f31a4e3768aa3f88c0
 record_only: false
 ---
 
@@ -239,10 +239,47 @@ moving recovery evidence.
   same recorded MIG01 `742` versus `743` inventory debt;
 - implementation commit hooks: PASS.
 
+## HF04 Marker-Origin And Topology Matrix
+
+HF04 closes the independent HF03 review blocker by preserving marker provenance through recovery.
+Recovery evidence now distinguishes a completed main marker, an initial partial marker, and the
+valid `prepared` main plus `corpus_promoted` partial transition pair. The recovery state machine
+uses the following closed matrix before any filesystem mutation:
+
+- `partial_only/prepared` is valid only while both corpus and evidence remain in staging;
+- `main_only/prepared` is valid before corpus promotion or immediately after corpus promotion;
+- `transition_pair/corpus_promoted` is valid only after corpus promotion and before evidence
+  promotion;
+- `main_only/corpus_promoted` is valid after corpus promotion or after both promoted artifacts are
+  present and fully revalidated.
+
+All other marker-origin/state/topology combinations are rejected without moving corpus, deleting
+staging evidence, or clearing markers. In particular, partial-only `prepared` evidence can no
+longer authorize rollback of an already promoted corpus, and an incomplete transition pair cannot
+be treated as a completed promotion.
+
+## HF04 Validation
+
+- implementation commit: `579939441c76081fdff7a2f31a4e3768aa3f88c0`;
+- selector, acquisition, and canonical OCR slice/scan/reconciliation tests:
+  `133 passed, 4 skipped`;
+- every allowed marker-origin/topology family has focused behavior proof, including the valid
+  initial partial, main prepared, transition-pair, and completed main-marker paths;
+- impossible partial-only/promoted, partial-only/complete, transition-pair/initial,
+  transition-pair/complete, main-corpus-promoted/initial, and state/topology mismatch paths reject
+  before mutation: PASS;
+- focused Ruff, Ruff format, Pyright strict, and mypy: PASS;
+- clean-runtime-HEAD `make test`: `8,865 passed, 38 skipped, 4 failed`; the four failures remain the
+  recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean-install
+  assertion at expected `5` versus actual `6`;
+- `make check`: all formatting, Ruff, Pyright, mypy, and tool compilation stages PASS before the
+  same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent HF03 source review must verify the closed production API, authorized staging target
-binding, marker parser and transition contract, mutation-before-validation ordering, complete-state
-revalidation, and the unchanged inventory/receipt/nonclaim trust chain.
+An independent HF04 source review must verify the marker-origin/topology matrix, mutation ordering,
+all legitimate interrupted-write recovery paths, complete-state revalidation, and the unchanged
+production API, inventory, receipt, and nonclaim trust chain.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
