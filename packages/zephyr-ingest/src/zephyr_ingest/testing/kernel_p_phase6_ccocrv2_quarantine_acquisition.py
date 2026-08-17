@@ -23,14 +23,31 @@ P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_SCHEMA: Final[str] = (
 P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_GATE_ID: Final[str] = (
     "Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01"
 )
+P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_SCHEMA: Final[str] = (
+    "kernel_p_phase6_ccocrv2_quarantine_authorization_v1"
+)
+P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID: Final[str] = (
+    "Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF01"
+)
 P6_Q01_CCOCRV2_REPO_ID: Final[str] = "Eioss/CC-OCR-V2"
 P6_Q01_CCOCRV2_EXPECTED_FILE_COUNT: Final[int] = 21_307
 P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES: Final[int] = 5_189_952_242
 P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256: Final[str] = (
     "debc65e57ca9f6d06092f74c380f1627ffb8e9ce8767b520b8f7f654acdc9a16"
 )
-P6_Q01_CCOCRV2_QUARANTINE_ROOT: Final[Path] = Path(
-    rf"D:\Zephyr_Runtime-P\benchmarks\quarantine\ccocrv2\{P6_Q01_CCOCRV2_HF_REVISION}"
+P6_Q01_CCOCRV2_QUARANTINE_ROOT_TEXT: Final[str] = (
+    f"D:/Zephyr_Runtime-P/benchmarks/quarantine/ccocrv2/{P6_Q01_CCOCRV2_HF_REVISION}"
+)
+P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT: Final[str] = (
+    f"D:/Zephyr_Runtime-P/cache/huggingface/ccocrv2/{P6_Q01_CCOCRV2_HF_REVISION}"
+)
+P6_Q01_CCOCRV2_QUARANTINE_ROOT: Final[Path] = Path(P6_Q01_CCOCRV2_QUARANTINE_ROOT_TEXT)
+P6_Q01_CCOCRV2_HF_CACHE_ROOT: Final[Path] = Path(P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT)
+P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[5]
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_ccocrv2_quarantine_policy.json"
 )
 P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH: Final[Path] = (
     Path(__file__).resolve().parents[5]
@@ -42,6 +59,35 @@ P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH: Final[Path] = (
 _SHA1_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{40}")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
 _MAX_INVENTORY_BYTES: Final[int] = 16_000_000
+_MAX_AUTHORIZATION_BYTES: Final[int] = 32_000
+_SELECTOR_EVIDENCE_SHA256: Final[str] = (
+    "c143ed14cd3b908cad6806b8248c11ad0ffd84c2ca4f76709d44fd6ff195707d"
+)
+_AUTHORIZATION_EVIDENCE_SHA256: Final[str] = (
+    "9e486f5cb0a6bb423cc3efe91f11760a63f52cf22165f6fdd6b9e7acf3834b69"
+)
+_AUTHORIZATION_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "authorization_scope",
+        "benchmark_authority_authorized",
+        "dataset_asset_rights_status",
+        "evidence_sha256",
+        "gate_id",
+        "hf_cache_root",
+        "internal_quarantine_acquisition_authorized",
+        "provider_quality_promotion_authorized",
+        "public_or_redistributable_acquisition_authorized",
+        "quarantine_root",
+        "redistribution_authorized",
+        "release_authority_authorized",
+        "repository_id",
+        "revision_sha",
+        "schema_version",
+        "selector_evidence_sha256",
+        "selector_gate_id",
+        "source_grouping_status",
+    }
+)
 _REPOSITORY_RECEIPT_KEYS: Final[frozenset[str]] = frozenset(
     {
         "artifact_redistribution_authorized",
@@ -68,6 +114,9 @@ class Ccocrv2QuarantineAcquisitionError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Ccocrv2InternalEvaluationAuthorization:
     purpose: str
+    authorization_evidence_sha256: str
+    quarantine_root: Path
+    hf_cache_root: Path
     unresolved_asset_rights_acknowledged: bool
     redistribution_prohibited: bool
 
@@ -136,23 +185,7 @@ class _HuggingFaceModuleLike(Protocol):
 
 InventoryLoader = Callable[[], Sequence[Ccocrv2RemoteFileV1]]
 SnapshotDownloader = Callable[[Path], Path]
-
-
-def internal_evaluation_authorization_v1(
-    *,
-    acknowledge_unresolved_asset_rights: bool,
-    prohibit_redistribution: bool,
-) -> Ccocrv2InternalEvaluationAuthorization:
-    if not acknowledge_unresolved_asset_rights or not prohibit_redistribution:
-        raise Ccocrv2QuarantineAcquisitionError(
-            "internal evaluation requires explicit unresolved-rights "
-            "and no-redistribution acknowledgement"
-        )
-    return Ccocrv2InternalEvaluationAuthorization(
-        purpose="full_pinned_revision_internal_quality_evaluation_only",
-        unresolved_asset_rights_acknowledged=True,
-        redistribution_prohibited=True,
-    )
+FileReplacer = Callable[[Path, Path], None]
 
 
 def default_ccocrv2_acquisition_layout_v1() -> Ccocrv2AcquisitionLayout:
@@ -170,6 +203,73 @@ def _canonical_json_bytes(value: object) -> bytes:
     return (
         json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
     ).encode("utf-8")
+
+
+def _authorization_expected_unsigned_v1() -> Mapping[str, object]:
+    return {
+        "authorization_scope": "full_pinned_revision_internal_quality_evaluation_only",
+        "benchmark_authority_authorized": False,
+        "dataset_asset_rights_status": "unresolved",
+        "gate_id": P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+        "hf_cache_root": P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT,
+        "internal_quarantine_acquisition_authorized": True,
+        "provider_quality_promotion_authorized": False,
+        "public_or_redistributable_acquisition_authorized": False,
+        "quarantine_root": P6_Q01_CCOCRV2_QUARANTINE_ROOT_TEXT,
+        "redistribution_authorized": False,
+        "release_authority_authorized": False,
+        "repository_id": P6_Q01_CCOCRV2_REPO_ID,
+        "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+        "schema_version": P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_SCHEMA,
+        "selector_evidence_sha256": _SELECTOR_EVIDENCE_SHA256,
+        "selector_gate_id": "Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01",
+        "source_grouping_status": "unresolved",
+    }
+
+
+def load_ccocrv2_internal_quarantine_authorization_v1() -> Ccocrv2InternalEvaluationAuthorization:
+    try:
+        payload: object = json.loads(
+            _read_bounded_regular(
+                P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_PATH,
+                max_bytes=_MAX_AUTHORIZATION_BYTES,
+            ),
+            object_pairs_hook=_reject_duplicate_keys,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "quarantine authorization amendment cannot be loaded"
+        ) from exc
+    if type(payload) is not dict:
+        raise Ccocrv2QuarantineAcquisitionError("quarantine authorization shape drifted")
+    amendment = cast("dict[str, object]", payload)
+    if frozenset(amendment) != _AUTHORIZATION_KEYS:
+        raise Ccocrv2QuarantineAcquisitionError("quarantine authorization shape drifted")
+    evidence = amendment.get("evidence_sha256")
+    unsigned = dict(amendment)
+    del unsigned["evidence_sha256"]
+    expected = _authorization_expected_unsigned_v1()
+    if (
+        type(evidence) is not str
+        or evidence != _AUTHORIZATION_EVIDENCE_SHA256
+        or hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest() != evidence
+        or unsigned != expected
+    ):
+        raise Ccocrv2QuarantineAcquisitionError("quarantine authorization seal drifted")
+    return Ccocrv2InternalEvaluationAuthorization(
+        purpose="full_pinned_revision_internal_quality_evaluation_only",
+        authorization_evidence_sha256=evidence,
+        quarantine_root=P6_Q01_CCOCRV2_QUARANTINE_ROOT,
+        hf_cache_root=P6_Q01_CCOCRV2_HF_CACHE_ROOT,
+        unresolved_asset_rights_acknowledged=True,
+        redistribution_prohibited=True,
+    )
+
+
+def internal_evaluation_authorization_v1() -> Ccocrv2InternalEvaluationAuthorization:
+    """Load the sealed internal-quarantine amendment; callers cannot self-authorize."""
+
+    return load_ccocrv2_internal_quarantine_authorization_v1()
 
 
 def _inventory_row_value(item: Ccocrv2RemoteFileV1) -> Mapping[str, object]:
@@ -279,6 +379,7 @@ def load_pinned_remote_inventory_v1() -> tuple[Ccocrv2RemoteFileV1, ...]:
 
 
 def download_full_pinned_snapshot_v1(target: Path) -> Path:
+    _validate_huggingface_cache_plane()
     module = _huggingface_module()
     result = module.snapshot_download(
         repo_id=P6_Q01_CCOCRV2_REPO_ID,
@@ -305,7 +406,33 @@ def _assert_plain_directory(path: Path, *, label: str, required: bool) -> None:
         raise Ccocrv2QuarantineAcquisitionError(f"{label} must be a plain directory")
 
 
-def _validate_layout(layout: Ccocrv2AcquisitionLayout) -> None:
+def _normalized_external_path(value: str) -> str:
+    return value.replace("\\", "/").rstrip("/").casefold()
+
+
+def _validate_huggingface_cache_plane() -> None:
+    expected_home = _normalized_external_path(P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT)
+    expected_xet = f"{expected_home}/xet"
+    observed_home = _normalized_external_path(os.environ.get("HF_HOME", ""))
+    observed_xet = _normalized_external_path(os.environ.get("HF_XET_CACHE", ""))
+    if observed_home != expected_home or observed_xet != expected_xet:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "HF_HOME and HF_XET_CACHE must use the authorized external D-drive cache plane"
+        )
+    cache_root = P6_Q01_CCOCRV2_HF_CACHE_ROOT.absolute()
+    current = cache_root
+    while current != current.parent:
+        if current.exists() and (current.is_symlink() or current.is_junction()):
+            raise Ccocrv2QuarantineAcquisitionError("Hugging Face cache plane traverses a link")
+        current = current.parent
+    _assert_plain_directory(cache_root, label="Hugging Face cache plane", required=False)
+
+
+def _validate_layout(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    allow_test_layout: bool = False,
+) -> None:
     lexical_root = layout.root.absolute()
     current = lexical_root
     while current != current.parent:
@@ -321,23 +448,27 @@ def _validate_layout(layout: Ccocrv2AcquisitionLayout) -> None:
     }
     if any(path.resolve(strict=False) != root / name for name, path in expected.items()):
         raise Ccocrv2QuarantineAcquisitionError("acquisition layout drifted")
+    authorized_root = P6_Q01_CCOCRV2_QUARANTINE_ROOT.resolve(strict=False)
+    if not allow_test_layout and root != authorized_root:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "acquisition root is outside the authorized external quarantine plane"
+        )
     _assert_plain_directory(root, label="acquisition root", required=False)
 
 
 def _validate_authorization(value: Ccocrv2InternalEvaluationAuthorization) -> None:
-    expected = internal_evaluation_authorization_v1(
-        acknowledge_unresolved_asset_rights=True,
-        prohibit_redistribution=True,
-    )
+    expected = internal_evaluation_authorization_v1()
     if value != expected:
         raise Ccocrv2QuarantineAcquisitionError(
             "explicit unresolved-rights internal-evaluation authorization is required"
         )
     selector = load_ccocrv2_terms_selector_v1()
     terms = cast("Mapping[str, object]", selector["terms"])
+    acquisition = cast("Mapping[str, object]", selector["acquisition"])
     if (
         terms.get("dataset_asset_license_status") != "unresolved"
         or terms.get("redistribution_authorized") is not False
+        or acquisition.get("authorized") is not False
     ):
         raise Ccocrv2QuarantineAcquisitionError("terms-selector boundary drifted")
 
@@ -460,6 +591,92 @@ def _write_bytes_atomic(path: Path, payload: bytes) -> None:
     os.replace(partial, path)
 
 
+def _nearest_existing_ancestor(path: Path) -> Path:
+    current = path.resolve(strict=False)
+    while not current.exists() and current != current.parent:
+        current = current.parent
+    if not current.exists():
+        raise Ccocrv2QuarantineAcquisitionError("storage plane has no existing ancestor")
+    return current
+
+
+def _validate_storage_capacity(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    include_cache_plane: bool,
+) -> None:
+    overhead = 512 * 1024 * 1024
+    corpus_required = P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES + overhead
+    root_free = shutil.disk_usage(_nearest_existing_ancestor(layout.root)).free
+    if not include_cache_plane:
+        if root_free < corpus_required:
+            raise Ccocrv2QuarantineAcquisitionError("insufficient free space for full snapshot")
+        return
+
+    cache_free = shutil.disk_usage(_nearest_existing_ancestor(P6_Q01_CCOCRV2_HF_CACHE_ROOT)).free
+    same_drive = (
+        _normalized_external_path(P6_Q01_CCOCRV2_QUARANTINE_ROOT_TEXT).split("/", 1)[0]
+        == _normalized_external_path(P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT).split("/", 1)[0]
+    )
+    cache_required = P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES + overhead
+    if same_drive:
+        if root_free < corpus_required + cache_required:
+            raise Ccocrv2QuarantineAcquisitionError(
+                "insufficient free space for corpus and Hugging Face cache planes"
+            )
+    elif root_free < corpus_required or cache_free < cache_required:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "insufficient free space for corpus or Hugging Face cache plane"
+        )
+
+
+def _promotion_state_path(layout: Ccocrv2AcquisitionLayout) -> Path:
+    return layout.root / ".promotion-state.json"
+
+
+def _write_promotion_state(layout: Ccocrv2AcquisitionLayout, state: str) -> None:
+    _write_bytes_atomic(
+        _promotion_state_path(layout),
+        _canonical_json_bytes(
+            {
+                "gate_id": P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID,
+                "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
+                "state": state,
+            }
+        ),
+    )
+
+
+def _promote_acquisition(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    file_replacer: FileReplacer,
+) -> None:
+    state_path = _promotion_state_path(layout)
+    _write_promotion_state(layout, "prepared")
+    file_replacer(layout.staging_corpus_root, layout.corpus_root)
+    _write_promotion_state(layout, "corpus_promoted")
+    try:
+        file_replacer(layout.staging_evidence_root, layout.evidence_root)
+    except OSError as promotion_error:
+        try:
+            file_replacer(layout.corpus_root, layout.staging_corpus_root)
+            shutil.rmtree(layout.staging_evidence_root)
+            state_path.unlink()
+        except OSError as recovery_error:
+            failures = ExceptionGroup(
+                "CC-OCR-V2 evidence promotion and recovery both failed",
+                [promotion_error, recovery_error],
+            )
+            raise Ccocrv2QuarantineAcquisitionError(
+                "acquisition promotion is interrupted and requires operator recovery"
+            ) from failures
+        raise Ccocrv2QuarantineAcquisitionError(
+            "evidence promotion failed; corpus promotion was fully rolled back"
+        ) from promotion_error
+    state_path.unlink()
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     value: dict[str, object] = {}
     for key, item in pairs:
@@ -537,22 +754,58 @@ def _load_inventory(path: Path) -> tuple[Ccocrv2RemoteFileV1, ...]:
 
 def acquire_ccocrv2_full_quarantine_v1(
     *,
-    authorization: Ccocrv2InternalEvaluationAuthorization,
-    layout: Ccocrv2AcquisitionLayout | None = None,
     inventory_loader: InventoryLoader = load_pinned_remote_inventory_v1,
     snapshot_downloader: SnapshotDownloader = download_full_pinned_snapshot_v1,
 ) -> Ccocrv2AcquisitionResult:
-    active = layout or default_ccocrv2_acquisition_layout_v1()
-    _validate_layout(active)
+    return _acquire_ccocrv2_full_quarantine_v1(
+        authorization=internal_evaluation_authorization_v1(),
+        layout=default_ccocrv2_acquisition_layout_v1(),
+        inventory_loader=inventory_loader,
+        snapshot_downloader=snapshot_downloader,
+        file_replacer=os.replace,
+        allow_test_layout=False,
+    )
+
+
+def run_ccocrv2_full_quarantine_test_seam_v1(
+    *,
+    layout: Ccocrv2AcquisitionLayout,
+    inventory_loader: InventoryLoader,
+    snapshot_downloader: SnapshotDownloader,
+    file_replacer: FileReplacer = os.replace,
+) -> Ccocrv2AcquisitionResult:
+    return _acquire_ccocrv2_full_quarantine_v1(
+        authorization=internal_evaluation_authorization_v1(),
+        layout=layout,
+        inventory_loader=inventory_loader,
+        snapshot_downloader=snapshot_downloader,
+        file_replacer=file_replacer,
+        allow_test_layout=True,
+    )
+
+
+def _acquire_ccocrv2_full_quarantine_v1(
+    *,
+    authorization: Ccocrv2InternalEvaluationAuthorization,
+    layout: Ccocrv2AcquisitionLayout,
+    inventory_loader: InventoryLoader,
+    snapshot_downloader: SnapshotDownloader,
+    file_replacer: FileReplacer,
+    allow_test_layout: bool,
+) -> Ccocrv2AcquisitionResult:
+    active = layout
+    _validate_layout(active, allow_test_layout=allow_test_layout)
     _validate_authorization(authorization)
     active.root.mkdir(parents=True, exist_ok=True)
+    if _promotion_state_path(active).exists():
+        raise Ccocrv2QuarantineAcquisitionError(
+            "interrupted acquisition promotion requires operator recovery"
+        )
     if active.corpus_root.exists() or active.evidence_root.exists():
         raise Ccocrv2QuarantineAcquisitionError("promoted acquisition already exists")
     if active.staging_evidence_root.exists():
         raise Ccocrv2QuarantineAcquisitionError("stale evidence staging directory exists")
-    free = shutil.disk_usage(active.root).free
-    if free < P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES + 512 * 1024 * 1024:
-        raise Ccocrv2QuarantineAcquisitionError("insufficient free space for full snapshot")
+    _validate_storage_capacity(active, include_cache_plane=not allow_test_layout)
 
     inventory = tuple(inventory_loader())
     inventory = _validate_inventory(inventory)
@@ -577,12 +830,7 @@ def acquire_ccocrv2_full_quarantine_v1(
         active.staging_evidence_root / "acquisition_receipt.json",
         _canonical_json_bytes(receipt),
     )
-    os.replace(active.staging_corpus_root, active.corpus_root)
-    try:
-        os.replace(active.staging_evidence_root, active.evidence_root)
-    except OSError:
-        os.replace(active.corpus_root, active.staging_corpus_root)
-        raise
+    _promote_acquisition(active, file_replacer=file_replacer)
     return Ccocrv2AcquisitionResult(
         layout=active,
         verification=verification,
@@ -608,11 +856,55 @@ def _load_repository_receipt(path: Path) -> Mapping[str, object]:
 
 def verify_ccocrv2_quarantine_acquisition_v1(
     *,
-    layout: Ccocrv2AcquisitionLayout | None = None,
     receipt_path: Path = P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH,
 ) -> Ccocrv2AcquisitionVerification:
-    active = layout or default_ccocrv2_acquisition_layout_v1()
-    _validate_layout(active)
+    return _verify_ccocrv2_quarantine_acquisition_v1(
+        layout=default_ccocrv2_acquisition_layout_v1(),
+        receipt_path=receipt_path,
+        allow_test_layout=False,
+    )
+
+
+def verify_ccocrv2_quarantine_test_seam_v1(
+    *,
+    layout: Ccocrv2AcquisitionLayout,
+    receipt_path: Path,
+) -> Ccocrv2AcquisitionVerification:
+    return _verify_ccocrv2_quarantine_acquisition_v1(
+        layout=layout,
+        receipt_path=receipt_path,
+        allow_test_layout=True,
+    )
+
+
+def validate_ccocrv2_quarantine_layout_test_seam_v1(
+    layout: Ccocrv2AcquisitionLayout,
+) -> None:
+    _validate_layout(layout)
+
+
+def ccocrv2_promotion_state_path_test_seam_v1(
+    layout: Ccocrv2AcquisitionLayout,
+) -> Path:
+    return _promotion_state_path(layout)
+
+
+def validate_ccocrv2_storage_capacity_test_seam_v1(
+    layout: Ccocrv2AcquisitionLayout,
+    *,
+    include_cache_plane: bool,
+) -> None:
+    _validate_storage_capacity(layout, include_cache_plane=include_cache_plane)
+
+
+def _verify_ccocrv2_quarantine_acquisition_v1(
+    *,
+    layout: Ccocrv2AcquisitionLayout,
+    receipt_path: Path,
+    allow_test_layout: bool,
+) -> Ccocrv2AcquisitionVerification:
+    active = layout
+    _validate_layout(active, allow_test_layout=allow_test_layout)
     inventory_path = active.evidence_root / "source_inventory.jsonl"
     inventory = _load_inventory(inventory_path)
     verification = _verify_corpus(active.corpus_root, inventory)
@@ -639,6 +931,10 @@ __all__ = [
     "P6_Q01_CCOCRV2_HF_REVISION",
     "P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_GATE_ID",
     "P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_SCHEMA",
+    "P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_GATE_ID",
+    "P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_PATH",
+    "P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_SCHEMA",
+    "P6_Q01_CCOCRV2_HF_CACHE_ROOT",
     "P6_Q01_CCOCRV2_QUARANTINE_ROOT",
     "P6_Q01_CCOCRV2_REPO_ID",
     "Ccocrv2AcquisitionLayout",
@@ -652,6 +948,7 @@ __all__ = [
     "default_ccocrv2_acquisition_layout_v1",
     "download_full_pinned_snapshot_v1",
     "internal_evaluation_authorization_v1",
+    "load_ccocrv2_internal_quarantine_authorization_v1",
     "load_pinned_remote_inventory_v1",
     "verify_ccocrv2_quarantine_acquisition_v1",
 ]

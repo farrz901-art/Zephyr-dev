@@ -16,6 +16,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ccocrv2-acquisition = [
+  "huggingface-hub>=1.6.0,<2",
+]
 kafka = [
     "confluent-kafka>=2.3.0",
 ]

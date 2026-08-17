@@ -5225,6 +5225,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+ccocrv2-acquisition = [
+    { name = "huggingface-hub" },
+]
 kafka = [
     { name = "confluent-kafka" },
 ]
@@ -5240,13 +5243,14 @@ requires-dist = [
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.34" },
     { name = "confluent-kafka", marker = "extra == 'kafka'", specifier = ">=2.3.0" },
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "huggingface-hub", marker = "extra == 'ccocrv2-acquisition'", specifier = ">=1.6.0,<2" },
     { name = "it-stream", editable = "packages/it-stream" },
     { name = "pillow", specifier = "==12.1.1" },
     { name = "uns-stream", editable = "packages/uns-stream" },
     { name = "weaviate-client", marker = "extra == 'weaviate'", specifier = ">=4.20.4,<5" },
     { name = "zephyr-core", editable = "packages/zephyr-core" },
 ]
-provides-extras = ["kafka", "weaviate", "s3"]
+provides-extras = ["ccocrv2-acquisition", "kafka", "weaviate", "s3"]
 
 [[package]]
 name = "zephyr-vlm"

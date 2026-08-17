@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -10,7 +12,10 @@ import pytest
 
 import zephyr_ingest.testing.kernel_p_phase6_ccocrv2_quarantine_acquisition as acquisition
 from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_quarantine_acquisition import (
+    P6_Q01_CCOCRV2_HF_CACHE_ROOT,
     P6_Q01_CCOCRV2_HF_REVISION,
+    P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_PATH,
+    P6_Q01_CCOCRV2_QUARANTINE_ROOT,
     P6_Q01_CCOCRV2_REPO_ID,
     Ccocrv2AcquisitionLayout,
     Ccocrv2InternalEvaluationAuthorization,
@@ -63,16 +68,13 @@ def _layout(tmp_path: Path) -> Ccocrv2AcquisitionLayout:
 
 
 def _authorization() -> Ccocrv2InternalEvaluationAuthorization:
-    return internal_evaluation_authorization_v1(
-        acknowledge_unresolved_asset_rights=True,
-        prohibit_redistribution=True,
-    )
+    return internal_evaluation_authorization_v1()
 
 
 def _write_fixture_snapshot(target: Path) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     (target / "README.md").write_bytes(b"CC-OCR-V2\n")
-    (target / "recognition").mkdir()
+    (target / "recognition").mkdir(exist_ok=True)
     (target / "recognition" / "sample.png").write_bytes(b"fixture-image-bytes")
     cache = target / ".cache" / "huggingface" / "download"
     cache.mkdir(parents=True)
@@ -96,19 +98,46 @@ def fixture_inventory_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_internal_authorization_is_exact_and_preserves_rights_nonclaims() -> None:
+def test_internal_authorization_is_sealed_and_preserves_rights_nonclaims() -> None:
     authorization = _authorization()
 
     assert authorization == Ccocrv2InternalEvaluationAuthorization(
         purpose="full_pinned_revision_internal_quality_evaluation_only",
+        authorization_evidence_sha256=(
+            "9e486f5cb0a6bb423cc3efe91f11760a63f52cf22165f6fdd6b9e7acf3834b69"
+        ),
+        quarantine_root=P6_Q01_CCOCRV2_QUARANTINE_ROOT,
+        hf_cache_root=P6_Q01_CCOCRV2_HF_CACHE_ROOT,
         unresolved_asset_rights_acknowledged=True,
         redistribution_prohibited=True,
     )
-    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="explicit unresolved-rights"):
-        internal_evaluation_authorization_v1(
-            acknowledge_unresolved_asset_rights=False,
-            prohibit_redistribution=True,
-        )
+
+
+def test_internal_authorization_rejects_registry_tampering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = json.loads(P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_PATH.read_text("utf-8"))
+    payload["internal_quarantine_acquisition_authorized"] = False
+    tampered = tmp_path / "authorization.json"
+    tampered.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(
+        acquisition,
+        "P6_Q01_CCOCRV2_QUARANTINE_AUTHORIZATION_PATH",
+        tampered,
+    )
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="authorization seal drifted"):
+        internal_evaluation_authorization_v1()
+
+
+def test_production_entrypoints_do_not_accept_arbitrary_layout_or_authorization() -> None:
+    acquire_parameters = inspect.signature(acquire_ccocrv2_full_quarantine_v1).parameters
+    verify_parameters = inspect.signature(verify_ccocrv2_quarantine_acquisition_v1).parameters
+
+    assert "layout" not in acquire_parameters
+    assert "authorization" not in acquire_parameters
+    assert "layout" not in verify_parameters
 
 
 def test_acquisition_writes_full_inventory_and_offline_verifies(
@@ -117,8 +146,7 @@ def test_acquisition_writes_full_inventory_and_offline_verifies(
 ) -> None:
     del fixture_inventory_boundary
     layout = _layout(tmp_path)
-    result = acquire_ccocrv2_full_quarantine_v1(
-        authorization=_authorization(),
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
         layout=layout,
         inventory_loader=_fixture_inventory,
         snapshot_downloader=_write_fixture_snapshot,
@@ -129,7 +157,7 @@ def test_acquisition_writes_full_inventory_and_offline_verifies(
         encoding="utf-8",
     )
 
-    verification = verify_ccocrv2_quarantine_acquisition_v1(
+    verification = acquisition.verify_ccocrv2_quarantine_test_seam_v1(
         layout=layout,
         receipt_path=receipt_path,
     )
@@ -152,23 +180,11 @@ def test_acquisition_writes_full_inventory_and_offline_verifies(
         assert result.repository_receipt[key] is False
 
 
-def test_acquisition_rejects_inexact_authorization(
+def test_production_layout_validation_rejects_unapproved_root(
     tmp_path: Path,
-    fixture_inventory_boundary: None,
 ) -> None:
-    del fixture_inventory_boundary
-    authorization = Ccocrv2InternalEvaluationAuthorization(
-        purpose="quality_evaluation",
-        unresolved_asset_rights_acknowledged=True,
-        redistribution_prohibited=True,
-    )
-    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="explicit unresolved-rights"):
-        acquire_ccocrv2_full_quarantine_v1(
-            authorization=authorization,
-            layout=_layout(tmp_path),
-            inventory_loader=_fixture_inventory,
-            snapshot_downloader=_write_fixture_snapshot,
-        )
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="authorized external quarantine"):
+        acquisition.validate_ccocrv2_quarantine_layout_test_seam_v1(_layout(tmp_path))
 
 
 def test_acquisition_rejects_partial_or_extra_snapshot(
@@ -183,8 +199,7 @@ def test_acquisition_rejects_partial_or_extra_snapshot(
         return target
 
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="tree differs"):
-        acquire_ccocrv2_full_quarantine_v1(
-            authorization=_authorization(),
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
             layout=_layout(tmp_path),
             inventory_loader=_fixture_inventory,
             snapshot_downloader=incomplete,
@@ -197,8 +212,7 @@ def test_offline_verifier_rejects_corpus_and_receipt_tampering(
 ) -> None:
     del fixture_inventory_boundary
     layout = _layout(tmp_path)
-    result = acquire_ccocrv2_full_quarantine_v1(
-        authorization=_authorization(),
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
         layout=layout,
         inventory_loader=_fixture_inventory,
         snapshot_downloader=_write_fixture_snapshot,
@@ -208,7 +222,7 @@ def test_offline_verifier_rejects_corpus_and_receipt_tampering(
     (layout.corpus_root / "README.md").write_bytes(b"tampered\n")
 
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="identity drifted"):
-        verify_ccocrv2_quarantine_acquisition_v1(
+        acquisition.verify_ccocrv2_quarantine_test_seam_v1(
             layout=layout,
             receipt_path=receipt_path,
         )
@@ -220,8 +234,7 @@ def test_offline_verifier_rejects_reintroduced_downloader_metadata(
 ) -> None:
     del fixture_inventory_boundary
     layout = _layout(tmp_path)
-    result = acquire_ccocrv2_full_quarantine_v1(
-        authorization=_authorization(),
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
         layout=layout,
         inventory_loader=_fixture_inventory,
         snapshot_downloader=_write_fixture_snapshot,
@@ -233,7 +246,7 @@ def test_offline_verifier_rejects_reintroduced_downloader_metadata(
     (cache / "unexpected.metadata").write_text("not corpus\n", encoding="utf-8")
 
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="tree differs"):
-        verify_ccocrv2_quarantine_acquisition_v1(
+        acquisition.verify_ccocrv2_quarantine_test_seam_v1(
             layout=layout,
             receipt_path=receipt_path,
         )
@@ -253,6 +266,11 @@ def test_default_downloader_is_full_revision_without_subset_filters(
 
     module = SimpleNamespace(snapshot_download=snapshot_download)
     monkeypatch.setattr(acquisition, "_huggingface_module", lambda: module)
+    monkeypatch.setenv("HF_HOME", acquisition.P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT)
+    monkeypatch.setenv(
+        "HF_XET_CACHE",
+        f"{acquisition.P6_Q01_CCOCRV2_HF_CACHE_ROOT_TEXT}/xet",
+    )
     target = tmp_path / "full-snapshot"
 
     assert download_full_pinned_snapshot_v1(target) == target.resolve()
@@ -265,6 +283,51 @@ def test_default_downloader_is_full_revision_without_subset_filters(
     }
     assert "allow_patterns" not in observed
     assert "ignore_patterns" not in observed
+
+
+def test_default_downloader_rejects_unapproved_cache_plane(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "cache"))
+    monkeypatch.delenv("HF_XET_CACHE", raising=False)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="authorized external D-drive"):
+        download_full_pinned_snapshot_v1(tmp_path / "snapshot")
+
+
+def test_combined_corpus_and_cache_capacity_is_preflighted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    required_per_plane = acquisition.P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES + 512 * 1024 * 1024
+
+    def existing_ancestor(path: Path) -> Path:
+        del path
+        return tmp_path
+
+    def disk_usage(path: Path) -> SimpleNamespace:
+        del path
+        return SimpleNamespace(free=required_per_plane * 2 - 1)
+
+    monkeypatch.setattr(
+        acquisition,
+        "_nearest_existing_ancestor",
+        existing_ancestor,
+    )
+    monkeypatch.setattr(
+        acquisition.shutil,
+        "disk_usage",
+        disk_usage,
+    )
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="corpus and Hugging Face cache"):
+        acquisition.validate_ccocrv2_storage_capacity_test_seam_v1(
+            _layout(tmp_path),
+            include_cache_plane=True,
+        )
 
 
 def test_remote_inventory_loader_uses_pinned_full_tree_without_expand(
@@ -315,8 +378,7 @@ def test_inventory_path_and_link_boundaries_fail_closed(
         lfs_sha256=None,
     )
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="unsafe"):
-        acquire_ccocrv2_full_quarantine_v1(
-            authorization=_authorization(),
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
             layout=_layout(tmp_path),
             inventory_loader=lambda: unsafe,
             snapshot_downloader=_write_fixture_snapshot,
@@ -332,8 +394,81 @@ def test_inventory_path_and_link_boundaries_fail_closed(
     except OSError as exc:
         pytest.skip(f"symlink creation is unavailable: {exc}")
     with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="link"):
-        acquire_ccocrv2_full_quarantine_v1(
-            authorization=_authorization(),
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+        )
+
+
+def test_evidence_promotion_failure_rolls_back_and_allows_clean_reentry(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+
+    def fail_evidence_promotion(source: Path, target: Path) -> None:
+        if source == layout.staging_evidence_root:
+            raise OSError("injected evidence promotion failure")
+        os.replace(source, target)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="fully rolled back"):
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+            file_replacer=fail_evidence_promotion,
+        )
+
+    assert layout.staging_corpus_root.is_dir()
+    assert not layout.staging_evidence_root.exists()
+    assert not layout.corpus_root.exists()
+    assert not layout.evidence_root.exists()
+    assert not acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).exists()
+
+    result = acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+        layout=layout,
+        inventory_loader=_fixture_inventory,
+        snapshot_downloader=_write_fixture_snapshot,
+    )
+    assert result.layout.corpus_root.is_dir()
+    assert result.layout.evidence_root.is_dir()
+
+
+def test_promotion_and_rollback_failure_preserves_both_errors_and_blocks_reentry(
+    tmp_path: Path,
+    fixture_inventory_boundary: None,
+) -> None:
+    del fixture_inventory_boundary
+    layout = _layout(tmp_path)
+
+    def fail_evidence_and_rollback(source: Path, target: Path) -> None:
+        if source in {layout.staging_evidence_root, layout.corpus_root}:
+            raise OSError(f"injected failure for {source.name}")
+        os.replace(source, target)
+
+    with pytest.raises(
+        Ccocrv2QuarantineAcquisitionError,
+        match="requires operator recovery",
+    ) as captured:
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=_fixture_inventory,
+            snapshot_downloader=_write_fixture_snapshot,
+            file_replacer=fail_evidence_and_rollback,
+        )
+
+    cause = captured.value.__cause__
+    assert isinstance(cause, ExceptionGroup)
+    typed_cause = cast("ExceptionGroup[Exception]", cause)
+    assert len(typed_cause.exceptions) == 2
+    assert layout.corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout).is_file()
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="operator recovery"):
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
             layout=layout,
             inventory_loader=_fixture_inventory,
             snapshot_downloader=_write_fixture_snapshot,
