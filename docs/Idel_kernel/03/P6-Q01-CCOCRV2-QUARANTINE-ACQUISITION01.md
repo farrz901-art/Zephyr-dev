@@ -8,9 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF07
-latest_hotfix_baseline_sha: effedc9afa73b8f9af40cffd68a8bad8b13dc273
-latest_hotfix_implementation_sha: 9c9472a9fa884cdbf7b0e1a3183c6ccffb2cea70
+latest_refactor: Kernel-P-Phase6-P6-Q01-CCOCRV2-RECOVERY-TRANSACTION-REFACTOR01
+latest_refactor_baseline_sha: fb90ca9bdc8489699eede7ee5d3ed1ded4b9efee
+latest_refactor_implementation_sha: 5041d79de03008f6322e2cdcc31401ac651cd70d
 record_only: false
 ---
 
@@ -372,12 +372,57 @@ is removed after a successful compensation, the same recovery entrypoint can run
   same recorded MIG01 `742` versus `743` inventory debt;
 - implementation commit hooks: PASS.
 
+## Recovery Transaction Refactor 01
+
+The recovery protocol is no longer a sequence of marker checks around destructive operations. It
+is a versioned transaction contract with a single-writer operating-system lock, durable operation
+intent, a closed state-transition graph, and a closed filesystem-topology matrix. Production writes
+use `kernel_p_phase6_ccocrv2_recovery_transaction_v2`; the legacy `prepared` and
+`corpus_promoted` markers remain accepted only as validated migration inputs and are atomically
+converted before recovery mutates acquisition data.
+
+Only four stable topologies are accepted: `staging_ready`, `corpus_promoted`,
+`promotion_complete`, and `retry_ready`. Corpus promotion, evidence promotion, corpus restoration,
+staging-evidence cleanup, journal normalization, and journal cleanup reconcile the observed state
+after an operation reports failure. An operation that completed and then raised therefore cannot
+be mistaken for an operation that did not run. Invalid state/topology pairs and every other one of
+the sixteen directory-presence combinations fail closed before additional mutation.
+
+Rollback records `rollback_pending`, `corpus_restore_pending`, and
+`evidence_cleanup_pending` before the corresponding destructive operations. If journal evidence is
+changed after corpus restoration, recovery stops with the corpus in staging and evidence still
+present; once the external evidence violation is removed, the persisted intent resumes cleanup to
+`retry_ready`. It no longer performs HF07's unjournaled compensating move back to the promoted
+location.
+
+## Recovery Transaction Refactor 01 Validation
+
+- implementation commit: `5041d79de03008f6322e2cdcc31401ac651cd70d`;
+- focused transaction and quarantine acquisition tests: `49 passed, 8 skipped`;
+- selector, transaction, acquisition, canonical OCR slice, scan authority, and reconciliation
+  tests: `146 passed, 10 skipped`;
+- all sixteen directory-presence combinations are classified, with exactly four accepted stable
+  topologies: PASS;
+- same-root second-writer rejection and lock release/re-entry: PASS;
+- corpus promotion, evidence promotion, corpus restore, evidence cleanup, journal normalization,
+  and journal cleanup operation-completed-then-raised cases: PASS;
+- malformed, linked, hard-linked, mixed legacy/v2, invalid-transition, and incompatible-topology
+  evidence remains fail-closed: PASS;
+- focused Ruff, Ruff format, Pyright strict, mypy, and gate-only diff check: PASS;
+- clean-runtime-HEAD `make test`: `8,878 passed, 44 skipped, 4 failed`; the four failures remain
+  the recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean-install
+  assertion at expected `5` versus actual `6`;
+- `make check`: formatting over 948 files, Ruff, Pyright, mypy over 949 source files, and tool
+  compilation PASS before the same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent HF07 source review must verify post-move marker revalidation, successful compensation
-to the original topology, failed-compensation error preservation, repeatable second recovery, and
-the unchanged normal promotion and recovery cleanup discipline. It must also confirm that the
-marker-origin matrix, production API, inventory, receipt, and nonclaim trust chain remain
-unchanged.
+An independent Recovery Transaction Refactor 01 source review must verify that every destructive
+operation is preceded by durable intent, every operation exception is reconciled against actual
+topology, state/topology compatibility is closed, legacy evidence migration cannot bypass trust
+checks, and the operating-system lock cannot admit a second writer. It must also confirm that the
+production API, pinned inventory, receipt, authorization, acquisition-only scope, and nonclaim trust
+chain remain unchanged.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
