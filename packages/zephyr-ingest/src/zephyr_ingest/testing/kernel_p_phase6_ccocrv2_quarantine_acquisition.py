@@ -1,0 +1,657 @@
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import os
+import re
+import shutil
+import stat
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import BinaryIO, Final, Protocol, cast
+
+from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_terms_selector import (
+    P6_Q01_CCOCRV2_HF_REVISION,
+    load_ccocrv2_terms_selector_v1,
+)
+
+P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_SCHEMA: Final[str] = (
+    "kernel_p_phase6_ccocrv2_quarantine_acquisition_v1"
+)
+P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_GATE_ID: Final[str] = (
+    "Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01"
+)
+P6_Q01_CCOCRV2_REPO_ID: Final[str] = "Eioss/CC-OCR-V2"
+P6_Q01_CCOCRV2_EXPECTED_FILE_COUNT: Final[int] = 21_307
+P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES: Final[int] = 5_189_952_242
+P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256: Final[str] = (
+    "debc65e57ca9f6d06092f74c380f1627ffb8e9ce8767b520b8f7f654acdc9a16"
+)
+P6_Q01_CCOCRV2_QUARANTINE_ROOT: Final[Path] = Path(
+    rf"D:\Zephyr_Runtime-P\benchmarks\quarantine\ccocrv2\{P6_Q01_CCOCRV2_HF_REVISION}"
+)
+P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[5]
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_ccocrv2_quarantine_acquisition_receipt.json"
+)
+
+_SHA1_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{40}")
+_SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
+_MAX_INVENTORY_BYTES: Final[int] = 16_000_000
+_REPOSITORY_RECEIPT_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "artifact_redistribution_authorized",
+        "benchmark_authority_authorized",
+        "corpus_file_count",
+        "corpus_size_bytes",
+        "dataset_asset_rights_status",
+        "gate_id",
+        "inventory_sha256",
+        "provider_quality_promotion_authorized",
+        "release_authority_authorized",
+        "repository_id",
+        "revision_sha",
+        "schema_version",
+        "source_grouping_status",
+    }
+)
+
+
+class Ccocrv2QuarantineAcquisitionError(ValueError):
+    """Raised when the full pinned quarantine snapshot cannot be trusted."""
+
+
+@dataclass(frozen=True, slots=True)
+class Ccocrv2InternalEvaluationAuthorization:
+    purpose: str
+    unresolved_asset_rights_acknowledged: bool
+    redistribution_prohibited: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Ccocrv2RemoteFileV1:
+    path: str
+    size_bytes: int
+    blob_id: str
+    lfs_sha256: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Ccocrv2AcquisitionLayout:
+    root: Path
+    corpus_root: Path
+    evidence_root: Path
+    staging_corpus_root: Path
+    staging_evidence_root: Path
+
+
+@dataclass(frozen=True, slots=True)
+class Ccocrv2AcquisitionVerification:
+    corpus_file_count: int
+    corpus_size_bytes: int
+    inventory_sha256: str
+    revision_sha: str
+
+
+@dataclass(frozen=True, slots=True)
+class Ccocrv2AcquisitionResult:
+    layout: Ccocrv2AcquisitionLayout
+    verification: Ccocrv2AcquisitionVerification
+    repository_receipt: Mapping[str, object]
+
+
+class _LfsInfoLike(Protocol):
+    sha256: str
+
+
+class _RepoFileLike(Protocol):
+    path: str
+    size: int
+    blob_id: str
+    lfs: _LfsInfoLike | None
+
+
+class _HfApiLike(Protocol):
+    def list_repo_tree(
+        self,
+        repo_id: str,
+        path_in_repo: str | None = None,
+        *,
+        recursive: bool = False,
+        expand: bool = False,
+        revision: str | None = None,
+        repo_type: str | None = None,
+        token: str | bool | None = None,
+    ) -> Iterable[object]: ...
+
+
+class _HuggingFaceModuleLike(Protocol):
+    HfApi: Callable[[], _HfApiLike]
+    snapshot_download: Callable[..., str | list[object]]
+
+
+InventoryLoader = Callable[[], Sequence[Ccocrv2RemoteFileV1]]
+SnapshotDownloader = Callable[[Path], Path]
+
+
+def internal_evaluation_authorization_v1(
+    *,
+    acknowledge_unresolved_asset_rights: bool,
+    prohibit_redistribution: bool,
+) -> Ccocrv2InternalEvaluationAuthorization:
+    if not acknowledge_unresolved_asset_rights or not prohibit_redistribution:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "internal evaluation requires explicit unresolved-rights "
+            "and no-redistribution acknowledgement"
+        )
+    return Ccocrv2InternalEvaluationAuthorization(
+        purpose="full_pinned_revision_internal_quality_evaluation_only",
+        unresolved_asset_rights_acknowledged=True,
+        redistribution_prohibited=True,
+    )
+
+
+def default_ccocrv2_acquisition_layout_v1() -> Ccocrv2AcquisitionLayout:
+    root = P6_Q01_CCOCRV2_QUARANTINE_ROOT
+    return Ccocrv2AcquisitionLayout(
+        root=root,
+        corpus_root=root / "corpus",
+        evidence_root=root / "evidence",
+        staging_corpus_root=root / ".corpus.partial",
+        staging_evidence_root=root / ".evidence.partial",
+    )
+
+
+def _canonical_json_bytes(value: object) -> bytes:
+    return (
+        json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
+
+
+def _inventory_row_value(item: Ccocrv2RemoteFileV1) -> Mapping[str, object]:
+    return {
+        "blob_id": item.blob_id,
+        "lfs_sha256": item.lfs_sha256,
+        "path": item.path,
+        "size_bytes": item.size_bytes,
+    }
+
+
+def _inventory_bytes(items: Sequence[Ccocrv2RemoteFileV1]) -> bytes:
+    return b"".join(_canonical_json_bytes(_inventory_row_value(item)) for item in items)
+
+
+def canonical_ccocrv2_inventory_sha256_v1(
+    items: Sequence[Ccocrv2RemoteFileV1],
+) -> str:
+    return hashlib.sha256(_inventory_bytes(items)).hexdigest()
+
+
+def _validate_rel_path(value: str) -> str:
+    if "\\" in value:
+        raise Ccocrv2QuarantineAcquisitionError("inventory path uses a backslash")
+    path = PurePosixPath(value)
+    if not value or path.is_absolute() or ".." in path.parts or "." in path.parts:
+        raise Ccocrv2QuarantineAcquisitionError("inventory path is unsafe")
+    return path.as_posix()
+
+
+def _validate_inventory(
+    items: Sequence[Ccocrv2RemoteFileV1],
+    *,
+    expected_file_count: int | None = None,
+    expected_size_bytes: int | None = None,
+    expected_inventory_sha256: str | None = None,
+) -> tuple[Ccocrv2RemoteFileV1, ...]:
+    if expected_file_count is None:
+        expected_file_count = P6_Q01_CCOCRV2_EXPECTED_FILE_COUNT
+    if expected_size_bytes is None:
+        expected_size_bytes = P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES
+    if expected_inventory_sha256 is None:
+        expected_inventory_sha256 = P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256
+    ordered = tuple(sorted(items, key=lambda item: item.path))
+    if len(ordered) != expected_file_count:
+        raise Ccocrv2QuarantineAcquisitionError("remote inventory file count drifted")
+    if sum(item.size_bytes for item in ordered) != expected_size_bytes:
+        raise Ccocrv2QuarantineAcquisitionError("remote inventory byte count drifted")
+    seen: set[str] = set()
+    for item in ordered:
+        path = _validate_rel_path(item.path)
+        if path in seen:
+            raise Ccocrv2QuarantineAcquisitionError("remote inventory path is duplicated")
+        seen.add(path)
+        if item.size_bytes < 0 or _SHA1_RE.fullmatch(item.blob_id) is None:
+            raise Ccocrv2QuarantineAcquisitionError("remote inventory identity drifted")
+        if item.lfs_sha256 is not None and _SHA256_RE.fullmatch(item.lfs_sha256) is None:
+            raise Ccocrv2QuarantineAcquisitionError("remote LFS identity drifted")
+    if canonical_ccocrv2_inventory_sha256_v1(ordered) != expected_inventory_sha256:
+        raise Ccocrv2QuarantineAcquisitionError("remote inventory digest drifted")
+    return ordered
+
+
+def _huggingface_module() -> _HuggingFaceModuleLike:
+    try:
+        module = importlib.import_module("huggingface_hub")
+    except ImportError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "huggingface_hub is required only for the authorized acquisition command"
+        ) from exc
+    return cast("_HuggingFaceModuleLike", module)
+
+
+def load_pinned_remote_inventory_v1() -> tuple[Ccocrv2RemoteFileV1, ...]:
+    module = _huggingface_module()
+    entries = module.HfApi().list_repo_tree(
+        P6_Q01_CCOCRV2_REPO_ID,
+        recursive=True,
+        expand=False,
+        revision=P6_Q01_CCOCRV2_HF_REVISION,
+        repo_type="dataset",
+    )
+    files: list[Ccocrv2RemoteFileV1] = []
+    for value in entries:
+        entry = cast("_RepoFileLike", value)
+        if not all(
+            (
+                type(getattr(entry, "path", None)) is str,
+                type(getattr(entry, "size", None)) is int,
+                type(getattr(entry, "blob_id", None)) is str,
+            )
+        ):
+            continue
+        lfs = getattr(entry, "lfs", None)
+        lfs_sha256 = None if lfs is None else getattr(lfs, "sha256", None)
+        if lfs_sha256 is not None and type(lfs_sha256) is not str:
+            raise Ccocrv2QuarantineAcquisitionError("remote LFS metadata is invalid")
+        files.append(
+            Ccocrv2RemoteFileV1(
+                path=entry.path,
+                size_bytes=entry.size,
+                blob_id=entry.blob_id,
+                lfs_sha256=lfs_sha256,
+            )
+        )
+    return _validate_inventory(files)
+
+
+def download_full_pinned_snapshot_v1(target: Path) -> Path:
+    module = _huggingface_module()
+    result = module.snapshot_download(
+        repo_id=P6_Q01_CCOCRV2_REPO_ID,
+        repo_type="dataset",
+        revision=P6_Q01_CCOCRV2_HF_REVISION,
+        local_dir=target,
+        max_workers=16,
+    )
+    if type(result) is not str:
+        raise Ccocrv2QuarantineAcquisitionError("snapshot downloader returned an invalid path")
+    resolved = Path(result).resolve(strict=True)
+    if resolved != target.resolve(strict=True):
+        raise Ccocrv2QuarantineAcquisitionError("snapshot downloader changed the target path")
+    return resolved
+
+
+def _assert_plain_directory(path: Path, *, label: str, required: bool) -> None:
+    if not path.exists():
+        if required:
+            raise Ccocrv2QuarantineAcquisitionError(f"{label} is missing")
+        return
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or path.is_symlink() or path.is_junction():
+        raise Ccocrv2QuarantineAcquisitionError(f"{label} must be a plain directory")
+
+
+def _validate_layout(layout: Ccocrv2AcquisitionLayout) -> None:
+    lexical_root = layout.root.absolute()
+    current = lexical_root
+    while current != current.parent:
+        if current.exists() and (current.is_symlink() or current.is_junction()):
+            raise Ccocrv2QuarantineAcquisitionError("acquisition root traverses a link")
+        current = current.parent
+    root = layout.root.resolve(strict=False)
+    expected = {
+        "corpus": layout.corpus_root,
+        "evidence": layout.evidence_root,
+        ".corpus.partial": layout.staging_corpus_root,
+        ".evidence.partial": layout.staging_evidence_root,
+    }
+    if any(path.resolve(strict=False) != root / name for name, path in expected.items()):
+        raise Ccocrv2QuarantineAcquisitionError("acquisition layout drifted")
+    _assert_plain_directory(root, label="acquisition root", required=False)
+
+
+def _validate_authorization(value: Ccocrv2InternalEvaluationAuthorization) -> None:
+    expected = internal_evaluation_authorization_v1(
+        acknowledge_unresolved_asset_rights=True,
+        prohibit_redistribution=True,
+    )
+    if value != expected:
+        raise Ccocrv2QuarantineAcquisitionError(
+            "explicit unresolved-rights internal-evaluation authorization is required"
+        )
+    selector = load_ccocrv2_terms_selector_v1()
+    terms = cast("Mapping[str, object]", selector["terms"])
+    if (
+        terms.get("dataset_asset_license_status") != "unresolved"
+        or terms.get("redistribution_authorized") is not False
+    ):
+        raise Ccocrv2QuarantineAcquisitionError("terms-selector boundary drifted")
+
+
+def _safe_open_regular(path: Path) -> tuple[BinaryIO, os.stat_result]:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    for name in ("O_CLOEXEC", "O_NOINHERIT", "O_NOFOLLOW", "O_NONBLOCK"):
+        flag = getattr(os, name, None)
+        if type(flag) is int:
+            flags |= flag
+    descriptor = os.open(path, flags)
+    info = os.fstat(descriptor)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(descriptor)
+        raise Ccocrv2QuarantineAcquisitionError("corpus entry is not a single-link regular file")
+    return os.fdopen(descriptor, "rb"), info
+
+
+def _hash_local_file(path: Path, item: Ccocrv2RemoteFileV1) -> None:
+    stream, before = _safe_open_regular(path)
+    sha256 = hashlib.sha256()
+    git_blob = hashlib.sha1(usedforsecurity=False)
+    git_blob.update(f"blob {item.size_bytes}\0".encode())
+    with stream:
+        while chunk := stream.read(1024 * 1024):
+            sha256.update(chunk)
+            git_blob.update(chunk)
+        after = os.fstat(stream.fileno())
+    if before.st_size != item.size_bytes:
+        raise Ccocrv2QuarantineAcquisitionError(f"corpus file identity drifted: {item.path}")
+    if after.st_size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
+        raise Ccocrv2QuarantineAcquisitionError(f"corpus file changed while read: {item.path}")
+    observed = sha256.hexdigest() if item.lfs_sha256 is not None else git_blob.hexdigest()
+    expected = item.lfs_sha256 if item.lfs_sha256 is not None else item.blob_id
+    if observed != expected:
+        raise Ccocrv2QuarantineAcquisitionError(f"corpus file identity drifted: {item.path}")
+
+
+def _scan_corpus(root: Path, *, allow_hf_metadata: bool = False) -> set[str]:
+    _assert_plain_directory(root, label="corpus root", required=True)
+    result: set[str] = set()
+    for directory, names, files in os.walk(root, followlinks=False):
+        directory_path = Path(directory)
+        relative_directory = directory_path.relative_to(root)
+        if allow_hf_metadata and relative_directory.parts[:2] == (
+            ".cache",
+            "huggingface",
+        ):
+            names[:] = []
+            continue
+        for name in names:
+            child = directory_path / name
+            if child.is_symlink() or child.is_junction():
+                raise Ccocrv2QuarantineAcquisitionError("corpus directory contains a link")
+        for name in files:
+            path = directory_path / name
+            relative = path.relative_to(root).as_posix()
+            if allow_hf_metadata and relative.startswith(".cache/huggingface/"):
+                continue
+            result.add(_validate_rel_path(relative))
+    return result
+
+
+def _verify_corpus(
+    corpus_root: Path,
+    inventory: Sequence[Ccocrv2RemoteFileV1],
+    *,
+    allow_hf_metadata: bool = False,
+) -> Ccocrv2AcquisitionVerification:
+    expected_paths = {item.path for item in inventory}
+    if _scan_corpus(corpus_root, allow_hf_metadata=allow_hf_metadata) != expected_paths:
+        raise Ccocrv2QuarantineAcquisitionError("local corpus tree differs from remote inventory")
+    for item in inventory:
+        _hash_local_file(corpus_root.joinpath(*PurePosixPath(item.path).parts), item)
+    inventory_sha256 = canonical_ccocrv2_inventory_sha256_v1(inventory)
+    return Ccocrv2AcquisitionVerification(
+        corpus_file_count=len(inventory),
+        corpus_size_bytes=sum(item.size_bytes for item in inventory),
+        inventory_sha256=inventory_sha256,
+        revision_sha=P6_Q01_CCOCRV2_HF_REVISION,
+    )
+
+
+def _remove_hf_local_dir_metadata(corpus_root: Path) -> None:
+    cache_root = corpus_root / ".cache"
+    if not cache_root.exists():
+        return
+    _assert_plain_directory(cache_root, label="Hugging Face cache root", required=True)
+    children = list(cache_root.iterdir())
+    if len(children) != 1 or children[0].name != "huggingface":
+        raise Ccocrv2QuarantineAcquisitionError("unexpected local-dir cache content")
+    hf_root = children[0]
+    _assert_plain_directory(hf_root, label="Hugging Face metadata root", required=True)
+    for directory, names, files in os.walk(hf_root, followlinks=False):
+        directory_path = Path(directory)
+        for name in names:
+            child = directory_path / name
+            if child.is_symlink() or child.is_junction():
+                raise Ccocrv2QuarantineAcquisitionError(
+                    "local-dir cache contains a linked directory"
+                )
+        for name in files:
+            info = (directory_path / name).lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise Ccocrv2QuarantineAcquisitionError(
+                    "local-dir cache contains a non-regular file"
+                )
+    shutil.rmtree(cache_root)
+
+
+def _write_bytes_atomic(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.partial")
+    if partial.exists():
+        raise Ccocrv2QuarantineAcquisitionError("stale evidence partial exists")
+    with partial.open("xb") as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(partial, path)
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value: dict[str, object] = {}
+    for key, item in pairs:
+        if key in value:
+            raise Ccocrv2QuarantineAcquisitionError(f"duplicate JSON key: {key}")
+        value[key] = item
+    return value
+
+
+def _read_bounded_regular(path: Path, *, max_bytes: int) -> bytes:
+    stream, before = _safe_open_regular(path)
+    if before.st_size > max_bytes:
+        stream.close()
+        raise Ccocrv2QuarantineAcquisitionError("evidence file is oversized")
+    with stream:
+        raw = stream.read(max_bytes + 1)
+        after = os.fstat(stream.fileno())
+    if len(raw) > max_bytes:
+        raise Ccocrv2QuarantineAcquisitionError("evidence file is oversized")
+    if after.st_size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
+        raise Ccocrv2QuarantineAcquisitionError("evidence file changed while read")
+    return raw
+
+
+def _repository_receipt(
+    verification: Ccocrv2AcquisitionVerification,
+) -> Mapping[str, object]:
+    return {
+        "artifact_redistribution_authorized": False,
+        "benchmark_authority_authorized": False,
+        "corpus_file_count": verification.corpus_file_count,
+        "corpus_size_bytes": verification.corpus_size_bytes,
+        "dataset_asset_rights_status": "unresolved_internal_evaluation_only",
+        "gate_id": P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_GATE_ID,
+        "inventory_sha256": verification.inventory_sha256,
+        "provider_quality_promotion_authorized": False,
+        "release_authority_authorized": False,
+        "repository_id": P6_Q01_CCOCRV2_REPO_ID,
+        "revision_sha": verification.revision_sha,
+        "schema_version": P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_SCHEMA,
+        "source_grouping_status": "unresolved",
+    }
+
+
+def _load_inventory(path: Path) -> tuple[Ccocrv2RemoteFileV1, ...]:
+    raw = _read_bounded_regular(path, max_bytes=_MAX_INVENTORY_BYTES)
+    items: list[Ccocrv2RemoteFileV1] = []
+    for line in raw.splitlines():
+        try:
+            value: object = json.loads(line, object_pairs_hook=_reject_duplicate_keys)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise Ccocrv2QuarantineAcquisitionError("inventory evidence is invalid JSONL") from exc
+        if type(value) is not dict:
+            raise Ccocrv2QuarantineAcquisitionError("inventory evidence shape drifted")
+        row = cast("dict[str, object]", value)
+        if frozenset(row) != frozenset({"blob_id", "lfs_sha256", "path", "size_bytes"}):
+            raise Ccocrv2QuarantineAcquisitionError("inventory evidence shape drifted")
+        if (
+            type(row["path"]) is not str
+            or type(row["size_bytes"]) is not int
+            or type(row["blob_id"]) is not str
+            or (row["lfs_sha256"] is not None and type(row["lfs_sha256"]) is not str)
+        ):
+            raise Ccocrv2QuarantineAcquisitionError("inventory evidence type drifted")
+        items.append(
+            Ccocrv2RemoteFileV1(
+                path=row["path"],
+                size_bytes=row["size_bytes"],
+                blob_id=row["blob_id"],
+                lfs_sha256=row["lfs_sha256"],
+            )
+        )
+    return _validate_inventory(items)
+
+
+def acquire_ccocrv2_full_quarantine_v1(
+    *,
+    authorization: Ccocrv2InternalEvaluationAuthorization,
+    layout: Ccocrv2AcquisitionLayout | None = None,
+    inventory_loader: InventoryLoader = load_pinned_remote_inventory_v1,
+    snapshot_downloader: SnapshotDownloader = download_full_pinned_snapshot_v1,
+) -> Ccocrv2AcquisitionResult:
+    active = layout or default_ccocrv2_acquisition_layout_v1()
+    _validate_layout(active)
+    _validate_authorization(authorization)
+    active.root.mkdir(parents=True, exist_ok=True)
+    if active.corpus_root.exists() or active.evidence_root.exists():
+        raise Ccocrv2QuarantineAcquisitionError("promoted acquisition already exists")
+    if active.staging_evidence_root.exists():
+        raise Ccocrv2QuarantineAcquisitionError("stale evidence staging directory exists")
+    free = shutil.disk_usage(active.root).free
+    if free < P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES + 512 * 1024 * 1024:
+        raise Ccocrv2QuarantineAcquisitionError("insufficient free space for full snapshot")
+
+    inventory = tuple(inventory_loader())
+    inventory = _validate_inventory(inventory)
+    active.staging_corpus_root.mkdir(parents=True, exist_ok=True)
+    snapshot_downloader(active.staging_corpus_root)
+    verification = _verify_corpus(
+        active.staging_corpus_root,
+        inventory,
+        allow_hf_metadata=True,
+    )
+    _remove_hf_local_dir_metadata(active.staging_corpus_root)
+    if _scan_corpus(active.staging_corpus_root) != {item.path for item in inventory}:
+        raise Ccocrv2QuarantineAcquisitionError("cleaned corpus tree differs from remote inventory")
+
+    active.staging_evidence_root.mkdir(parents=True, exist_ok=False)
+    _write_bytes_atomic(
+        active.staging_evidence_root / "source_inventory.jsonl",
+        _inventory_bytes(inventory),
+    )
+    receipt = _repository_receipt(verification)
+    _write_bytes_atomic(
+        active.staging_evidence_root / "acquisition_receipt.json",
+        _canonical_json_bytes(receipt),
+    )
+    os.replace(active.staging_corpus_root, active.corpus_root)
+    try:
+        os.replace(active.staging_evidence_root, active.evidence_root)
+    except OSError:
+        os.replace(active.corpus_root, active.staging_corpus_root)
+        raise
+    return Ccocrv2AcquisitionResult(
+        layout=active,
+        verification=verification,
+        repository_receipt=receipt,
+    )
+
+
+def _load_repository_receipt(path: Path) -> Mapping[str, object]:
+    try:
+        value: object = json.loads(
+            _read_bounded_regular(path, max_bytes=64_000),
+            object_pairs_hook=_reject_duplicate_keys,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise Ccocrv2QuarantineAcquisitionError("repository receipt cannot be loaded") from exc
+    if type(value) is not dict:
+        raise Ccocrv2QuarantineAcquisitionError("repository receipt shape drifted")
+    receipt = cast("dict[str, object]", value)
+    if frozenset(receipt) != _REPOSITORY_RECEIPT_KEYS:
+        raise Ccocrv2QuarantineAcquisitionError("repository receipt shape drifted")
+    return receipt
+
+
+def verify_ccocrv2_quarantine_acquisition_v1(
+    *,
+    layout: Ccocrv2AcquisitionLayout | None = None,
+    receipt_path: Path = P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH,
+) -> Ccocrv2AcquisitionVerification:
+    active = layout or default_ccocrv2_acquisition_layout_v1()
+    _validate_layout(active)
+    inventory_path = active.evidence_root / "source_inventory.jsonl"
+    inventory = _load_inventory(inventory_path)
+    verification = _verify_corpus(active.corpus_root, inventory)
+    expected = _repository_receipt(verification)
+    external = _load_repository_receipt(active.evidence_root / "acquisition_receipt.json")
+    repository = _load_repository_receipt(receipt_path)
+    if external != expected or repository != expected:
+        raise Ccocrv2QuarantineAcquisitionError("acquisition receipt drifted")
+    if (
+        hashlib.sha256(
+            _read_bounded_regular(inventory_path, max_bytes=_MAX_INVENTORY_BYTES)
+        ).hexdigest()
+        != verification.inventory_sha256
+    ):
+        raise Ccocrv2QuarantineAcquisitionError("inventory evidence hash drifted")
+    return verification
+
+
+__all__ = [
+    "P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH",
+    "P6_Q01_CCOCRV2_EXPECTED_FILE_COUNT",
+    "P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256",
+    "P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES",
+    "P6_Q01_CCOCRV2_HF_REVISION",
+    "P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_GATE_ID",
+    "P6_Q01_CCOCRV2_QUARANTINE_ACQUISITION_SCHEMA",
+    "P6_Q01_CCOCRV2_QUARANTINE_ROOT",
+    "P6_Q01_CCOCRV2_REPO_ID",
+    "Ccocrv2AcquisitionLayout",
+    "Ccocrv2AcquisitionResult",
+    "Ccocrv2AcquisitionVerification",
+    "Ccocrv2InternalEvaluationAuthorization",
+    "Ccocrv2QuarantineAcquisitionError",
+    "Ccocrv2RemoteFileV1",
+    "acquire_ccocrv2_full_quarantine_v1",
+    "canonical_ccocrv2_inventory_sha256_v1",
+    "default_ccocrv2_acquisition_layout_v1",
+    "download_full_pinned_snapshot_v1",
+    "internal_evaluation_authorization_v1",
+    "load_pinned_remote_inventory_v1",
+    "verify_ccocrv2_quarantine_acquisition_v1",
+]
