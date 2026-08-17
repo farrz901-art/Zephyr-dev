@@ -154,11 +154,14 @@ promotion_failure_recovery_tested: true
   `f80226d958d748daa0bf805ed6f69c2d41823e80`, and inventory
   `debc65e57ca9f6d06092f74c380f1627ffb8e9ce8767b520b8f7f654acdc9a16`;
 - canonical OCR slice authority: `65 passed, 1 skipped`; reconciliation: `11 passed`;
+- clean-HEAD benchmark authority: `76 passed`;
 - repository `make check`: Ruff, formatting, Pyright, mypy over 947 source files, and tool
   compilation PASS; only the pre-existing MIG01 reference-count debt remains, expected 742 versus
   actual 743;
-- clean-HEAD benchmark-authority and full test gates remain required after the implementation
-  commit because runtime-source dirty state is intentionally release-blocking.
+- clean-HEAD `make test`: `8,843 passed, 37 skipped, 4 failed`; all four failures are pre-existing
+  repository debts: three MIG01 assertions at expected 742 versus actual 743, and one CI lean-install
+  assertion at expected 5 versus actual 6;
+- implementation commit hooks: PASS.
 
 ## Next Boundary
 
