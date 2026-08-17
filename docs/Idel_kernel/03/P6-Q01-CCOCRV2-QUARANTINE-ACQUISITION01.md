@@ -8,9 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF06
-latest_hotfix_baseline_sha: b2291d7750292c1ec42fb28be75297a6ddf60840
-latest_hotfix_implementation_sha: 6ea822f77067825300ee5923f7768f27af0102eb
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF07
+latest_hotfix_baseline_sha: effedc9afa73b8f9af40cffd68a8bad8b13dc273
+latest_hotfix_implementation_sha: 9c9472a9fa884cdbf7b0e1a3183c6ccffb2cea70
 record_only: false
 ---
 
@@ -340,12 +340,44 @@ or deleting staging evidence, and revalidates it immediately before cleanup.
   same recorded MIG01 `742` versus `743` inventory debt;
 - implementation commit hooks: PASS.
 
+## HF07 Recovery Move Compensation
+
+HF07 closes the independent HF06 review finding in the `corpus_promoted` recovery path. After the
+corpus is moved back to staging, recovery now immediately revalidates the exact marker origin and
+state before deleting staging evidence. If marker evidence changed during the move, recovery
+compensates by moving the corpus back to its original promoted location and leaves staging evidence
+untouched. The rejected attempt therefore preserves the original recoverable topology.
+
+If compensating corpus restoration also fails, the domain error retains both the marker-validation
+failure and filesystem restore failure in an `ExceptionGroup`. This path still preserves staging
+evidence and reports operator recovery rather than false success. Once an injected extra hard-link
+is removed after a successful compensation, the same recovery entrypoint can run again and reach
+`retry_ready` without manual topology reconstruction.
+
+## HF07 Validation
+
+- implementation commit: `9c9472a9fa884cdbf7b0e1a3183c6ccffb2cea70`;
+- focused quarantine acquisition tests: `41 passed, 8 skipped`;
+- selector, acquisition, and canonical OCR slice/scan/reconciliation tests:
+  `138 passed, 10 skipped`;
+- post-move hard-link injection restores corpus, preserves staging evidence, and retains marker
+  evidence: PASS;
+- removing the injected hard-link permits a second recovery to return `retry_ready`: PASS;
+- compensating restore failure preserves both root causes and staging evidence: PASS;
+- focused Ruff, Ruff format, Pyright strict, mypy, and HF07-only diff check: PASS;
+- clean-runtime-HEAD `make test`: `8,870 passed, 44 skipped, 4 failed`; the four failures remain
+  the recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean-install
+  assertion at expected `5` versus actual `6`;
+- `make check`: all formatting, Ruff, Pyright, mypy, and tool compilation stages PASS before the
+  same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent HF06 source review must verify that normal promotion and recovery use the same
-closed cleanup discipline, all marker entries are validated before deletion, rollback mutation is
-ordered after marker validation, and hard-link injection cannot produce false success. It must
-also confirm that the marker-origin matrix, production API, inventory, receipt, and nonclaim trust
-chain remain unchanged.
+An independent HF07 source review must verify post-move marker revalidation, successful compensation
+to the original topology, failed-compensation error preservation, repeatable second recovery, and
+the unchanged normal promotion and recovery cleanup discipline. It must also confirm that the
+marker-origin matrix, production API, inventory, receipt, and nonclaim trust chain remain
+unchanged.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
