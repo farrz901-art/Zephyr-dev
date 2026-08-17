@@ -11,6 +11,9 @@ accepted_sha: pending_review
 latest_refactor: Kernel-P-Phase6-P6-Q01-CCOCRV2-RECOVERY-TRANSACTION-REFACTOR01
 latest_refactor_baseline_sha: fb90ca9bdc8489699eede7ee5d3ed1ded4b9efee
 latest_refactor_implementation_sha: 5041d79de03008f6322e2cdcc31401ac651cd70d
+latest_refactor_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-RECOVERY-TRANSACTION-REFACTOR01-HF01
+latest_refactor_hotfix_baseline_sha: e791859a373ef78644ea99fa60c6fa938bfd9a7e
+latest_refactor_hotfix_implementation_sha: ce57b29afbf28bec4b9329bc0d4cb3f270d284f9
 record_only: false
 ---
 
@@ -375,11 +378,11 @@ is removed after a successful compensation, the same recovery entrypoint can run
 ## Recovery Transaction Refactor 01
 
 The recovery protocol is no longer a sequence of marker checks around destructive operations. It
-is a versioned transaction contract with a single-writer operating-system lock, durable operation
-intent, a closed state-transition graph, and a closed filesystem-topology matrix. Production writes
-use `kernel_p_phase6_ccocrv2_recovery_transaction_v2`; the legacy `prepared` and
-`corpus_promoted` markers remain accepted only as validated migration inputs and are atomically
-converted before recovery mutates acquisition data.
+is a versioned transaction contract with a single-writer operating-system lock, fsynced operation
+intent before atomic journal replacement, a closed state-transition graph, and a closed filesystem-
+topology matrix. Production writes use `kernel_p_phase6_ccocrv2_recovery_transaction_v2`; the
+legacy `prepared` and `corpus_promoted` markers remain accepted only as validated migration inputs
+and are atomically converted before recovery mutates acquisition data.
 
 Only four stable topologies are accepted: `staging_ready`, `corpus_promoted`,
 `promotion_complete`, and `retry_ready`. Corpus promotion, evidence promotion, corpus restoration,
@@ -416,13 +419,48 @@ location.
   compilation PASS before the same recorded MIG01 `742` versus `743` inventory debt;
 - implementation commit hooks: PASS.
 
+## Recovery Transaction Refactor 01 HF01
+
+HF01 closes the independent source-review blocker in the v2 completed-transaction path. A stale
+`complete` journal is no longer sufficient evidence for cleanup by itself. Recovery revalidates the
+promoted corpus inventory, every selected corpus object identity, the source inventory evidence,
+and the acquisition receipt before removing the journal. Corpus or evidence drift therefore leaves
+the journal inspectable and fails recovery instead of returning `promoted_complete`.
+
+The exact transition graph and complete state/topology compatibility matrix are frozen by focused
+tests. The single-writer contract now includes a real second-process test: the child process is
+rejected while the parent holds the lock and can acquire it after release. On POSIX, atomic journal
+replacement is followed by parent-directory `fsync`; the file payload is fsynced on every platform.
+Windows process-interruption recovery remains proven, but host power-loss transactional durability
+is explicitly not claimed.
+
+## Recovery Transaction Refactor 01 HF01 Validation
+
+- baseline: `e791859a373ef78644ea99fa60c6fa938bfd9a7e`;
+- implementation commit: `ce57b29afbf28bec4b9329bc0d4cb3f270d284f9`;
+- focused transaction and quarantine acquisition tests: `55 passed, 9 skipped`;
+- selector, transaction, acquisition, canonical OCR slice, scan authority, and reconciliation
+  tests: `152 passed, 11 skipped`;
+- valid stale v2 `complete` journal revalidation and cleanup: PASS;
+- stale v2 `complete` journal with corpus drift: rejected before cleanup;
+- stale v2 `complete` journal with acquisition-receipt drift: rejected before cleanup;
+- exact transition graph and complete state/topology matrix anti-drift: PASS;
+- cross-process lock exclusion and release/re-entry: PASS on Windows;
+- focused Ruff, Ruff format, Pyright strict, mypy, and implementation diff check: PASS;
+- clean-runtime-source `make test`: `8,884 passed, 45 skipped, 4 failed`; the four failures remain
+  the recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean-install
+  assertion at expected `5` versus actual `6`;
+- `make check`: formatting over 948 files, Ruff, Pyright, mypy over 949 source files, and tool
+  compilation PASS before the same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent Recovery Transaction Refactor 01 source review must verify that every destructive
-operation is preceded by durable intent, every operation exception is reconciled against actual
-topology, state/topology compatibility is closed, legacy evidence migration cannot bypass trust
-checks, and the operating-system lock cannot admit a second writer. It must also confirm that the
-production API, pinned inventory, receipt, authorization, acquisition-only scope, and nonclaim trust
-chain remain unchanged.
+An independent Recovery Transaction Refactor 01 HF01 source review must verify that stale v2
+`complete` journals cannot clear after corpus or evidence drift, the exact transition/topology
+matrices remain closed, cross-process lock exclusion remains effective, and the platform durability
+claim stays within the tested process-interruption and POSIX parent-directory-sync boundary. It must
+also confirm that the production API, pinned inventory, receipt, authorization, acquisition-only
+scope, and nonclaim trust chain remain unchanged.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
