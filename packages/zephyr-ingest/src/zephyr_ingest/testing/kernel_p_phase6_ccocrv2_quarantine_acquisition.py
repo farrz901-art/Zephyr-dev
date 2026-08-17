@@ -448,12 +448,21 @@ def download_ccocrv2_authorized_snapshot_test_seam_v1(target: Path) -> Path:
     return _download_authorized_full_pinned_snapshot_v1(target)
 
 
+def _lstat_entry_or_none(path: Path, *, label: str) -> os.stat_result | None:
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise Ccocrv2QuarantineAcquisitionError(f"{label} cannot be inspected") from exc
+
+
 def _assert_plain_directory(path: Path, *, label: str, required: bool) -> None:
-    if not path.exists():
+    info = _lstat_entry_or_none(path, label=label)
+    if info is None:
         if required:
             raise Ccocrv2QuarantineAcquisitionError(f"{label} is missing")
         return
-    info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or path.is_symlink() or path.is_junction():
         raise Ccocrv2QuarantineAcquisitionError(f"{label} must be a plain directory")
 
@@ -654,7 +663,7 @@ def _remove_hf_local_dir_metadata(corpus_root: Path) -> None:
 def _write_bytes_atomic(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f".{path.name}.partial")
-    if partial.exists():
+    if _lstat_entry_or_none(partial, label="evidence partial") is not None:
         raise Ccocrv2QuarantineAcquisitionError("stale evidence partial exists")
     with partial.open("xb") as stream:
         stream.write(payload)
@@ -782,10 +791,15 @@ def _remove_owned_staging_evidence(layout: Ccocrv2AcquisitionLayout) -> None:
 
 def _clear_promotion_markers(layout: Ccocrv2AcquisitionLayout) -> None:
     for path in (_promotion_state_path(layout), _promotion_state_partial_path(layout)):
-        if not path.exists():
+        info = _lstat_entry_or_none(path, label="promotion state marker")
+        if info is None:
             continue
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or path.is_symlink()
+            or path.is_junction()
+        ):
             raise Ccocrv2QuarantineAcquisitionError(
                 "promotion state marker is not a single-link regular file"
             )
@@ -844,8 +858,8 @@ def _load_promotion_state(path: Path) -> PromotionState:
 def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> _PromotionRecoveryEvidence:
     marker_path = _promotion_state_path(layout)
     partial_path = _promotion_state_partial_path(layout)
-    marker_exists = marker_path.exists() or marker_path.is_symlink()
-    partial_exists = partial_path.exists() or partial_path.is_symlink()
+    marker_exists = _lstat_entry_or_none(marker_path, label="promotion state marker") is not None
+    partial_exists = _lstat_entry_or_none(partial_path, label="promotion state partial") is not None
     if not marker_exists and not partial_exists:
         raise Ccocrv2QuarantineAcquisitionError("promotion recovery marker is missing")
 
@@ -865,12 +879,9 @@ def _validated_recovery_state(layout: Ccocrv2AcquisitionLayout) -> _PromotionRec
 
 
 def _plain_directory_exists(path: Path, *, label: str) -> bool:
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
+    info = _lstat_entry_or_none(path, label=label)
+    if info is None:
         return False
-    except OSError as exc:
-        raise Ccocrv2QuarantineAcquisitionError(f"{label} cannot be inspected") from exc
     if not stat.S_ISDIR(info.st_mode) or path.is_symlink() or path.is_junction():
         raise Ccocrv2QuarantineAcquisitionError(f"{label} must be a plain directory")
     return True
@@ -1065,7 +1076,21 @@ def _acquire_ccocrv2_full_quarantine_v1(
     _validate_layout(active, allow_test_layout=allow_test_layout)
     _validate_authorization(authorization)
     active.root.mkdir(parents=True, exist_ok=True)
-    if _promotion_state_path(active).exists() or _promotion_state_partial_path(active).exists():
+    marker_exists = (
+        _lstat_entry_or_none(
+            _promotion_state_path(active),
+            label="promotion state marker",
+        )
+        is not None
+    )
+    partial_exists = (
+        _lstat_entry_or_none(
+            _promotion_state_partial_path(active),
+            label="promotion state partial",
+        )
+        is not None
+    )
+    if marker_exists or partial_exists:
         raise Ccocrv2QuarantineAcquisitionError(
             "interrupted acquisition promotion requires operator recovery"
         )
@@ -1162,6 +1187,12 @@ def write_ccocrv2_promotion_state_test_seam_v1(
     state: str,
 ) -> None:
     _write_promotion_state(layout, state)
+
+
+def clear_ccocrv2_promotion_markers_test_seam_v1(
+    layout: Ccocrv2AcquisitionLayout,
+) -> None:
+    _clear_promotion_markers(layout)
 
 
 def validate_ccocrv2_storage_capacity_test_seam_v1(

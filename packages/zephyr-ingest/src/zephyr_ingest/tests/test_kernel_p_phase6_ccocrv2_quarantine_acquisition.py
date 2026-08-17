@@ -736,6 +736,92 @@ def test_recovery_rejects_linked_marker_without_mutating_staging(tmp_path: Path)
     assert marker.is_symlink()
 
 
+@pytest.mark.parametrize("marker_kind", ["main", "partial"])
+def test_acquisition_preflight_rejects_dangling_promotion_marker_before_inventory(
+    tmp_path: Path,
+    marker_kind: str,
+) -> None:
+    layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    main = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    marker = main if marker_kind == "main" else main.with_name(f".{main.name}.partial")
+    try:
+        marker.symlink_to(layout.root / "missing-marker-target.json")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+    calls: list[str] = []
+
+    def inventory_loader() -> tuple[Ccocrv2RemoteFileV1, ...]:
+        calls.append("inventory")
+        return _fixture_inventory()
+
+    def snapshot_downloader(target: Path) -> Path:
+        calls.append("download")
+        return _write_fixture_snapshot(target)
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="operator recovery"):
+        acquisition.run_ccocrv2_full_quarantine_test_seam_v1(
+            layout=layout,
+            inventory_loader=inventory_loader,
+            snapshot_downloader=snapshot_downloader,
+        )
+
+    assert calls == []
+    assert marker.is_symlink()
+
+
+def test_atomic_marker_write_rejects_dangling_partial(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    partial = marker.with_name(f".{marker.name}.partial")
+    try:
+        partial.symlink_to(layout.root / "missing-partial-target.json")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="stale evidence partial"):
+        acquisition.write_ccocrv2_promotion_state_test_seam_v1(layout, "prepared")
+
+    assert not marker.exists()
+    assert partial.is_symlink()
+
+
+def test_recovery_rejects_dangling_marker_without_mutating_staging(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    layout.staging_corpus_root.mkdir(parents=True)
+    layout.staging_evidence_root.mkdir()
+    marker = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    try:
+        marker.symlink_to(layout.root / "missing-marker-target.json")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="single-link regular"):
+        acquisition.recover_ccocrv2_interrupted_promotion_test_seam_v1(layout=layout)
+
+    assert layout.staging_corpus_root.is_dir()
+    assert layout.staging_evidence_root.is_dir()
+    assert marker.is_symlink()
+
+
+@pytest.mark.parametrize("marker_kind", ["main", "partial"])
+def test_marker_cleanup_rejects_dangling_entry(tmp_path: Path, marker_kind: str) -> None:
+    layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    main = acquisition.ccocrv2_promotion_state_path_test_seam_v1(layout)
+    marker = main if marker_kind == "main" else main.with_name(f".{main.name}.partial")
+    try:
+        marker.symlink_to(layout.root / "missing-marker-target.json")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+
+    with pytest.raises(Ccocrv2QuarantineAcquisitionError, match="single-link regular"):
+        acquisition.clear_ccocrv2_promotion_markers_test_seam_v1(layout)
+
+    assert marker.is_symlink()
+
+
 def test_recovery_rejects_hard_linked_marker_without_mutating_staging(
     tmp_path: Path,
 ) -> None:
