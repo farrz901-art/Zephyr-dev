@@ -8,9 +8,9 @@ mode: Dataset_Acquisition_Implementation_Gate
 status: implemented_pending_review
 baseline_sha: a11177ef99057fad6f4315b15311fe345271ef62
 accepted_sha: pending_review
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF04
-latest_hotfix_baseline_sha: ee3a393a1cec5b890254de54141aa3fbdfc07b65
-latest_hotfix_implementation_sha: 579939441c76081fdff7a2f31a4e3768aa3f88c0
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF05
+latest_hotfix_baseline_sha: f3aad5a32d792af9535a251dc00a1976a57aa78b
+latest_hotfix_implementation_sha: 250118348e3bbeee85799da0ca01c1c9cf500a51
 record_only: false
 ---
 
@@ -276,10 +276,43 @@ be treated as a completed promotion.
   same recorded MIG01 `742` versus `743` inventory debt;
 - implementation commit hooks: PASS.
 
+## HF05 Lexical Marker Entry Hardening
+
+HF05 closes the independent HF04 review finding that `Path.exists()` follows links and therefore
+reports a dangling symlink as absent. A single `lstat()`-based lexical-entry helper now governs
+promotion-marker existence checks. Acquisition preflight, atomic marker partial creation,
+recovery-state detection, marker cleanup, and plain-directory inspection therefore recognize a
+directory entry independently of whether its link target exists.
+
+Dangling main or partial markers now block acquisition before inventory loading or download.
+Atomic writes reject a dangling partial with the acquisition domain error rather than reaching a
+late raw `FileExistsError`. Recovery rejects dangling markers before mutating staging artifacts,
+and cleanup refuses to unlink any marker that is not a single-link regular file. The accepted
+marker-origin/state/topology matrix and production acquisition API remain unchanged.
+
+## HF05 Validation
+
+- implementation commit: `250118348e3bbeee85799da0ca01c1c9cf500a51`;
+- focused quarantine acquisition tests: `36 passed, 8 skipped`;
+- selector, acquisition, and canonical OCR slice/scan/reconciliation tests:
+  `133 passed, 10 skipped`;
+- dangling main/partial acquisition preflight, dangling atomic partial, dangling recovery marker,
+  and dangling main/partial cleanup cases are present; all six are skipped on this Windows host
+  because unprivileged symlink creation is unavailable and remain executable on a symlink-capable
+  CI host;
+- focused Ruff, Ruff format, Pyright strict, mypy, and HF05-only diff check: PASS;
+- clean-runtime-HEAD `make test`: `8,865 passed, 44 skipped, 4 failed`; the four failures remain
+  the recorded three MIG01 assertions at expected `742` versus actual `743` and the CI lean-install
+  assertion at expected `5` versus actual `6`;
+- `make check`: all formatting, Ruff, Pyright, mypy, and tool compilation stages PASS before the
+  same recorded MIG01 `742` versus `743` inventory debt;
+- implementation commit hooks: PASS.
+
 ## Next Boundary
 
-An independent HF04 source review must verify the marker-origin/topology matrix, mutation ordering,
-all legitimate interrupted-write recovery paths, complete-state revalidation, and the unchanged
-production API, inventory, receipt, and nonclaim trust chain.
+An independent HF05 source review must verify lexical-entry handling for dangling main and partial
+markers across acquisition preflight, atomic writes, recovery detection, and cleanup. It must also
+confirm that a symlink-capable environment executes the six new cases and that the marker-origin
+matrix, production API, inventory, receipt, and nonclaim trust chain remain unchanged.
 Only later role-authority and holdout gates may convert eligible CC-OCR-V2 examples into benchmark
 authority; this acquisition alone cannot do so.
