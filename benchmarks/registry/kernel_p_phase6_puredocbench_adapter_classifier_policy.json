@@ -1,0 +1,80 @@
+{
+  "adapter": {
+    "ground_truth_content_persisted": false,
+    "ground_truth_format": "puredocbench_layout_dets_json_v1",
+    "input_bytes_persisted": false,
+    "public_artifact_allowed": false,
+    "role_group_policy": "category_and_subcategory_sha256_v1",
+    "source_case_ref_policy": "dataset_revision_and_page_id_sha256_v1",
+    "source_group_policy": "page_id_sha256_v1",
+    "track_siblings_share_source_and_role_groups": true
+  },
+  "adapter_id": "p6-q01-puredocbench-track-pair-v1",
+  "classifier": {
+    "clean": {
+      "evidence_kind": "publisher_clean_track_and_pinned_release_manifest",
+      "track": "clean"
+    },
+    "degraded": {
+      "eligible_evidence_kind": "publisher_physical_or_capture_chain_metadata",
+      "excluded_real_chain_labels": [
+        "screenshot_compressed"
+      ],
+      "synthetic_or_digital_track_satisfies_real_degraded": false,
+      "track": "real_degraded"
+    },
+    "forbidden_inputs": [
+      "provider_output",
+      "provider_error",
+      "provider_quality_metric",
+      "model_output",
+      "evaluation_role",
+      "holdout_membership"
+    ],
+    "provider_output_allowed": false
+  },
+  "classifier_policy_id": "puredocbench-publisher-track-evidence-v1",
+  "dataset": {
+    "acquisition_receipt_sha256": "b5bc6f8134dcb744a5c3de325703d980c2733b845d2ce96a9c669b7e68345bc2",
+    "corpus_file_count": 7384,
+    "corpus_size_bytes": 37597189853,
+    "dataset_id": "puredocbench-v1.0",
+    "hf_revision": "dbc6d20b49c7feba5aa43ba7a191dd56374943b6",
+    "release_manifest_sha256": "ab1f61b6a1b23eb310f53f4555f8ab0bcbacc53df9ec7a6f276ec611718faaf7",
+    "source_group_count": 1475,
+    "source_groups_sha256": "6d594cf9ba93309d02bd5431db75334f49175eeb87c5a2ce6f122cc89ef4ff62"
+  },
+  "expected_classification_counts": {
+    "clean_candidate": 1475,
+    "digital_degraded_excluded": 1475,
+    "real_degraded_candidate": 1275,
+    "role_group_count": 66,
+    "screenshot_compressed_excluded": 200,
+    "total_candidate_cases": 2750
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01",
+  "nonclaims": [
+    "clean_slice_authority_not_claimed",
+    "degraded_slice_authority_not_claimed",
+    "digital_degradation_as_real_degradation_not_claimed",
+    "calibration_candidate_holdout_roles_not_assigned",
+    "sealed_holdout_not_created",
+    "ocr_provider_execution_not_run",
+    "ocr_provider_quality_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "production_readiness_not_claimed",
+    "Kernel-P-Phase6_complete_not_claimed"
+  ],
+  "role_isolation": {
+    "assignment_status": "not_assigned_pending_role_authority_gate",
+    "page_level_random_split_allowed": false,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "role_group_key": "category/subcategory",
+    "track_siblings_must_share_role": true
+  },
+  "schema_version": "kernel_p_phase6_puredocbench_adapter_classifier_policy_v1"
+}
