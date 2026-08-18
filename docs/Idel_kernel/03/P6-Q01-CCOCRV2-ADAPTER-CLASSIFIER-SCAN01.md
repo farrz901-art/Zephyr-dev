@@ -7,9 +7,9 @@ status: implemented_pending_review
 baseline_sha: 7e17a730ccd75b2846a8cffda7ddf804d97f7697
 accepted_sha: pending_review
 record_only: true
-latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER-SCAN01-HF01
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER-SCAN01-HF02
 latest_hotfix_status: implemented_pending_review
-hotfix_baseline_sha: baedcf8901742304a9c9ef6343ab185ce9cc51d9
+hotfix_baseline_sha: 35e8aaad50c316b6809d0a4ec3e7a346f2a33c79
 hotfix_implementation_sha: pending_review
 ---
 
@@ -100,11 +100,13 @@ The implementation gate must therefore use a closed, reviewed scenario policy to
 frozen ground-truth rules. It must not relabel every Latin-dominant case as English or every
 Han-dominant case as Chinese.
 
-# HF01 Exact Classifier Policy Freeze
+# HF02 Exact Classifier Policy Freeze
 
-HF01 closes the independent-review finding that the original planning record required an exact
-scenario allowlist without freezing it. The next implementation gate must reproduce this policy
-exactly or stop for a separately reviewed policy migration.
+HF01 closed the independent-review finding that the original planning record required an exact
+scenario allowlist without freezing it. HF02 closes the subsequent cross-platform review finding
+that the scenario inventory seal did not freeze a comparison key and could therefore inherit host
+path ordering. The next implementation gate must reproduce this policy exactly or stop for a
+separately reviewed policy migration.
 
 ## Runtime And Unicode Identity
 
@@ -174,8 +176,8 @@ multi_lingual_recognition:
   multi_lan_ocr_Swedish_Swedish_20: 20
   multi_lan_ocr_Vietnamese_Vietnamese_20: 20
 natural_scene_recognition:
-  multi_scene_ocr_document_text_Contract_Signature_100: 100
   multi_scene_ocr_document_text_CORD_100: 100
+  multi_scene_ocr_document_text_Contract_Signature_100: 100
   multi_scene_ocr_document_text_FUNSD_50: 50
   multi_scene_ocr_document_text_IAM_50: 50
   multi_scene_ocr_document_text_Receipt_Sign_350: 350
@@ -185,13 +187,15 @@ natural_scene_recognition:
   multi_scene_ocr_document_text_zh_handwriting_50: 50
 scenario_count: 41
 case_count: 1790
-scenario_inventory_sha256: 4aa36fa008fd2282f982779b75dc0edef007c6d4a6ef7b64ba25d071260bfc74
+scenario_inventory_sha256: 9b62adf2e5bd38ec36b7abd2d5d6313c73b14e713622994aa10831800bab34b4
 ```
 
-The scenario seal is SHA256 over UTF-8 canonical JSON for a list sorted by subtask and scenario.
-Each row has exactly `case_count`, `scenario`, and `subtask`; canonical JSON uses sorted object keys,
-ASCII escaping, and separators `,` and `:` with no added whitespace. Unknown, missing, renamed, or
-count-drifted scenarios are rejected.
+The scenario seal is SHA256 over UTF-8 canonical JSON for a list sorted by the tuple
+`(subtask, scenario)`. Both tuple fields use ascending Unicode code-point ordinal comparison over
+their unchanged strings; locale-aware, case-folded, filesystem, and host-path ordering are
+forbidden. Each row has exactly `case_count`, `scenario`, and `subtask`; canonical JSON uses sorted
+object keys, ASCII escaping, and separators `,` and `:` with no added whitespace. Unknown, missing,
+renamed, or count-drifted scenarios are rejected.
 
 ## Guarded Language Allowlists And Oracles
 
@@ -305,7 +309,7 @@ The implementation gate must test:
 - complete exclusion of extraction, grounding, parsing, and QA roots;
 - exact scenario allowlist behavior and rejection of unknown or renamed scenarios;
 - exact guarded candidate counts, scenario inventory seal, Unicode 15.0.0 identity, and source
-  extension counts frozen by HF01;
+  extension counts frozen by HF02;
 - Latin-dominant non-English and Han-dominant non-Chinese counterexamples;
 - numeric-dense and mixed-language multi-label behavior;
 - malformed UTF-8, missing plane, duplicate stem, path escape, symlink/reparse point, unsupported
@@ -335,7 +339,7 @@ result: PASS_PLANNING_ADAPTER_ALLOWED_AUTHORITY_BLOCKED
 next_implementation_gate: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01
 recognition_triplet_surface: complete_and_deterministically_pairable
 provider_independent_candidate_rules: feasible_with_language_guardrails
-exact_classifier_policy: frozen_by_SCAN01_HF01
+exact_classifier_policy: frozen_by_SCAN01_HF02
 internal_case_inventory: authorized_for_implementation
 role_assignment: blocked_pending_source_grouping_and_rights
 benchmark_authority: not_granted
@@ -378,9 +382,10 @@ canonical_slice_authority_changed: false
 
 # Next Boundary
 
-An independent HF01 source review must reconstruct the complete scenario inventory seal, exact
-source extension counts, raw-rule counts, guarded Chinese/English counts, and Unicode 15.0.0
-identity from the pinned external snapshot. It must also confirm that script-rule ambiguity and
+An independent HF02 source review must reconstruct the complete scenario inventory seal using the
+frozen Unicode code-point ordinal tuple ordering. It must also reconstruct the exact source
+extension counts, raw-rule counts, guarded Chinese/English counts, and Unicode 15.0.0 identity from
+the pinned external snapshot. It must confirm that script-rule ambiguity and
 source-grouping blockers are not understated and that the proposed adapter contract cannot grant
 role, benchmark, release, or canonical slice authority.
 
