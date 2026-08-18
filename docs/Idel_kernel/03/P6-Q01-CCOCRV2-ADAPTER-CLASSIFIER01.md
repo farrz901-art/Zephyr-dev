@@ -10,7 +10,7 @@ record_only: false
 latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01-HF01
 hotfix_status: implemented_pending_review
 hotfix_baseline_sha: 7caf48f9601778210e0aa0925915aab8c1cb3074
-hotfix_implementation_sha: pending_review
+hotfix_implementation_sha: d4d54249238f7d1242a58165c10dd0aebafd09a0
 ---
 
 # Scope
@@ -183,6 +183,16 @@ ruff_check: passed
 ruff_format_check: passed
 pyright_strict: 0_errors
 mypy_focused: passed
+repository_make_check:
+  format_ruff_pyright_mypy_tools: passed
+  blocking_preexisting_debt: MIG01_legacy_content_reference_count_743_observed_742_expected
+repository_make_test_after_clean_HF01_implementation_commit:
+  passed: 8909
+  skipped: 46
+  failed_preexisting: 4
+  failure_breakdown:
+    MIG01_legacy_content_reference_count_743_observed_742_expected: 3
+    CI_install_ci_count_6_observed_5_expected: 1
 independent_HF01_source_review: required_before_acceptance
 ```
 
