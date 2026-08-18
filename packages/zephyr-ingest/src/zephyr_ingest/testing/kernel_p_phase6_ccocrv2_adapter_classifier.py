@@ -16,6 +16,7 @@ from typing import Final, Mapping, Sequence, cast
 from PIL import Image, UnidentifiedImageError
 
 from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_quarantine_acquisition import (
+    P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH,
     P6_Q01_CCOCRV2_EXPECTED_CANONICAL_INVENTORY_SHA256,
     P6_Q01_CCOCRV2_EXPECTED_FILE_COUNT,
     P6_Q01_CCOCRV2_EXPECTED_SIZE_BYTES,
@@ -47,7 +48,7 @@ P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_PATH: Final[Path] = (
     / "kernel_p_phase6_ccocrv2_adapter_classifier_policy.json"
 )
 P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_SHA256: Final[str] = (
-    "52c3fcb398e583053e2749658ab4e11a1aee9b84dcb84a58b65e246c69926feb"
+    "5f48a58fbef0c5abaf8d3c0b6c93801b92bba013f57d3dce7be99f9c764a3eec"
 )
 P6_Q01_CCOCRV2_SCENARIO_INVENTORY_SHA256: Final[str] = (
     "9b62adf2e5bd38ec36b7abd2d5d6313c73b14e713622994aa10831800bab34b4"
@@ -429,6 +430,9 @@ def _expected_policy_payload() -> dict[str, object]:
     return {
         "adapter": {
             "answer_extension": ".txt",
+            "case_policy_binding": (
+                "classifier_policy_id_and_policy_sha256_in_case_rank_identity_v1"
+            ),
             "case_stem_policy": "12_lowercase_hex",
             "detected_image_formats_allowed": ["JPEG", "PNG"],
             "dispatch_extensions_casefolded": [".jpeg", ".jpg", ".png"],
@@ -783,6 +787,13 @@ def _case_source_ref(*, subtask: str, scenario: str, stem: str) -> str:
     return f"ccocrv2:{_sha256_bytes(_canonical_json_bytes(identity))[:24]}"
 
 
+def _selection_policy_binding() -> dict[str, str]:
+    return {
+        "classifier_policy_id": P6_Q01_CCOCRV2_CLASSIFIER_POLICY_ID,
+        "policy_sha256": P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_SHA256,
+    }
+
+
 def _build_case(
     *,
     corpus_root: Path,
@@ -827,12 +838,14 @@ def _build_case(
     image_ref = _relative_source_path(image_path, corpus_root=corpus_root)
     question_ref = _relative_source_path(question_path, corpus_root=corpus_root)
     source_case_ref = _case_source_ref(subtask=subtask, scenario=scenario, stem=stem)
+    selection_policy = _selection_policy_binding()
     identity = {
         "answer_sha256": answer.sha256,
         "image_sha256": image.sha256,
         "question_sha256": question.sha256,
         "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
         "scenario": scenario,
+        "selection_policy": selection_policy,
         "source_case_ref": source_case_ref,
         "subtask": subtask,
     }
@@ -856,6 +869,7 @@ def _build_case(
         "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
         "role_eligible": False,
         "scenario": scenario,
+        "selection_policy": selection_policy,
         "selection_statistics": {
             "all_letter_count": classification.all_letter_count,
             "decimal_digit_count": classification.decimal_digit_count,
@@ -1149,6 +1163,7 @@ def _validate_case(
                 "revision_sha",
                 "role_eligible",
                 "scenario",
+                "selection_policy",
                 "selection_statistics",
                 "source_case_ref",
                 "subtask",
@@ -1211,6 +1226,14 @@ def _validate_case(
     answer_sha = _sha256(answer["sha256"], label=f"{label}.answer.sha256")
     image_sha = _sha256(image["sha256"], label=f"{label}.image.sha256")
     question_sha = _sha256(question["sha256"], label=f"{label}.question.sha256")
+    selection_policy = _object(case["selection_policy"], label=f"{label}.selection_policy")
+    _exact_keys(
+        selection_policy,
+        frozenset({"classifier_policy_id", "policy_sha256"}),
+        label=f"{label}.selection_policy",
+    )
+    if selection_policy != _selection_policy_binding():
+        raise Ccocrv2AdapterClassifierValidationError(f"{label} selection policy binding drifted")
     statistics = _object(case["selection_statistics"], label=f"{label}.selection_statistics")
     _exact_keys(
         statistics,
@@ -1263,6 +1286,7 @@ def _validate_case(
         "question_sha256": question_sha,
         "revision_sha": P6_Q01_CCOCRV2_HF_REVISION,
         "scenario": scenario,
+        "selection_policy": selection_policy,
         "source_case_ref": source_case_ref,
         "subtask": subtask,
     }
@@ -1461,20 +1485,58 @@ def verify_ccocrv2_adapter_classifier_manifest_v1(
     return persisted
 
 
-def write_ccocrv2_adapter_classifier_manifest_v1(*, output_path: Path) -> dict[str, object]:
-    source_root = default_ccocrv2_acquisition_layout_v1().corpus_root.resolve(strict=True)
+def _validated_output_path(output_path: Path) -> Path:
+    layout = default_ccocrv2_acquisition_layout_v1()
     try:
         output = output_path.resolve(strict=False)
+        quarantine_root = layout.root.resolve(strict=False)
+        protected_files = {
+            P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH.resolve(strict=False),
+            P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_PATH.resolve(strict=False),
+        }
     except OSError as exc:
         raise Ccocrv2AdapterClassifierValidationError(
             "CC-OCR-V2 manifest output path is unavailable"
         ) from exc
-    if output == source_root or source_root in output.parents:
+    if output == quarantine_root or quarantine_root in output.parents or output in protected_files:
         raise Ccocrv2AdapterClassifierValidationError(
-            "CC-OCR-V2 evidence must not contaminate the acquired dataset"
+            "CC-OCR-V2 evidence output overlaps a protected trust root"
         )
+    return output
+
+
+def _validate_existing_output_target(output: Path) -> None:
+    try:
+        exists = output.exists()
+    except OSError as exc:
+        raise Ccocrv2AdapterClassifierValidationError(
+            "CC-OCR-V2 manifest output path is unavailable"
+        ) from exc
+    if not exists:
+        return
+    try:
+        validate_ccocrv2_adapter_classifier_manifest_v1(_read_manifest(output))
+    except Ccocrv2AdapterClassifierValidationError as exc:
+        raise Ccocrv2AdapterClassifierValidationError(
+            "existing CC-OCR-V2 output is not replaceable adapter evidence"
+        ) from exc
+
+
+def write_ccocrv2_adapter_classifier_manifest_v1(*, output_path: Path) -> dict[str, object]:
+    output = _validated_output_path(output_path)
+    _validate_existing_output_target(output)
     manifest = run_ccocrv2_adapter_classifier_v1()
+    rebuilt = run_ccocrv2_adapter_classifier_v1()
+    if manifest != rebuilt:
+        raise Ccocrv2AdapterClassifierValidationError(
+            "CC-OCR-V2 source reconstruction changed before evidence publication"
+        )
     output.parent.mkdir(parents=True, exist_ok=True)
+    if _validated_output_path(output_path) != output:
+        raise Ccocrv2AdapterClassifierValidationError(
+            "CC-OCR-V2 manifest output path changed before publication"
+        )
+    _validate_existing_output_target(output)
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{output.name}.",
         suffix=".tmp",
@@ -1486,11 +1548,21 @@ def write_ccocrv2_adapter_classifier_manifest_v1(*, output_path: Path) -> dict[s
             stream.write(_persisted_json_bytes(manifest))
             stream.flush()
             os.fsync(stream.fileno())
+        persisted = validate_ccocrv2_adapter_classifier_manifest_v1(_read_manifest(temporary))
+        if persisted != manifest:
+            raise Ccocrv2AdapterClassifierValidationError(
+                "staged CC-OCR-V2 manifest does not match source reconstruction"
+            )
+        if _validated_output_path(output_path) != output:
+            raise Ccocrv2AdapterClassifierValidationError(
+                "CC-OCR-V2 manifest output path changed before atomic replace"
+            )
+        _validate_existing_output_target(output)
         temporary.replace(output)
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
-    return verify_ccocrv2_adapter_classifier_manifest_v1(manifest_path=output)
+    return persisted
 
 
 __all__ = [

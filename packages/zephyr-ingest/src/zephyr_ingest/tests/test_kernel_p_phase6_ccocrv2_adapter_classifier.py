@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 from pathlib import Path
@@ -22,6 +23,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_adapter_classifier import (
     write_ccocrv2_adapter_classifier_manifest_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ccocrv2_quarantine_acquisition import (
+    P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH,
     Ccocrv2AcquisitionVerification,
     default_ccocrv2_acquisition_layout_v1,
 )
@@ -80,6 +82,16 @@ def _strings(value: object) -> tuple[str, ...]:
 def _objects(value: object) -> tuple[Mapping[str, object], ...]:
     assert isinstance(value, list)
     return tuple(_object(item) for item in cast("list[object]", value))
+
+
+def _canonical_sha256(value: object) -> str:
+    payload = json.dumps(
+        value,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def test_policy_is_hash_pinned_and_freezes_hf02_scenario_contract() -> None:
@@ -159,6 +171,25 @@ def test_triplet_inspection_is_hash_only_internal_and_deterministic(tmp_path: Pa
     assert first["role_eligible"] is False
     assert first["internal_evaluation_only"] is True
     assert _object(first["image"])["detected_format"] == "PNG"
+    selection_policy = _object(first["selection_policy"])
+    assert selection_policy == {
+        "classifier_policy_id": subject.P6_Q01_CCOCRV2_CLASSIFIER_POLICY_ID,
+        "policy_sha256": P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_SHA256,
+    }
+    answer = _object(first["answer"])
+    image = _object(first["image"])
+    question = _object(first["question"])
+    expected_rank_identity = {
+        "answer_sha256": answer["sha256"],
+        "image_sha256": image["sha256"],
+        "question_sha256": question["sha256"],
+        "revision_sha": first["revision_sha"],
+        "scenario": first["scenario"],
+        "selection_policy": dict(selection_policy),
+        "source_case_ref": first["source_case_ref"],
+        "subtask": first["subtask"],
+    }
+    assert first["case_rank_sha256"] == _canonical_sha256(expected_rank_identity)
     assert "中文识别文本" not in serialized
     assert str(root.resolve()) not in serialized
     assert "ground_truth" not in first
@@ -203,6 +234,27 @@ def test_missing_or_ambiguous_image_fails_closed(tmp_path: Path) -> None:
         _inspect(root)
 
 
+@pytest.mark.parametrize("missing_plane", ["answer", "question"])
+def test_missing_triplet_plane_fails_closed(tmp_path: Path, missing_plane: str) -> None:
+    root = tmp_path / "corpus"
+    _write_triplet(root)
+    missing = root / "recognition" / _SUBTASK / missing_plane / _CHINESE_SCENARIO / f"{_STEM}.txt"
+    missing.unlink()
+    missing.parent.rmdir()
+    missing.parent.parent.rmdir()
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="unavailable"):
+        _inspect(root)
+
+
+def test_unsupported_image_extension_fails_closed(tmp_path: Path) -> None:
+    root = tmp_path / "corpus"
+    _write_triplet(root, image_extension=".gif", image_format="PNG")
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="extension drifted"):
+        _inspect(root)
+
+
 def test_symlinked_triplet_input_is_rejected_when_supported(tmp_path: Path) -> None:
     root = tmp_path / "corpus"
     _write_triplet(root)
@@ -234,6 +286,18 @@ def test_policy_tamper_and_duplicate_keys_fail_closed(tmp_path: Path) -> None:
         load_ccocrv2_adapter_classifier_policy_v1(duplicate)
 
 
+def test_unicode_database_identity_drift_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(subject.unicodedata, "unidata_version", "14.0.0")
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="Unicode database 15.0.0"):
+        classify_ccocrv2_ground_truth_test_seam_v1(
+            "中文文字样本",
+            scenario=_CHINESE_SCENARIO,
+        )
+
+
 def test_unaccepted_acquisition_verification_stops_before_source_scan(tmp_path: Path) -> None:
     verification = Ccocrv2AcquisitionVerification(
         corpus_file_count=21_307,
@@ -257,6 +321,92 @@ def test_manifest_validator_rejects_noncanonical_empty_claim() -> None:
                 "provider_executed": False,
             }
         )
+
+
+@pytest.mark.parametrize(
+    "protected_output",
+    [
+        default_ccocrv2_acquisition_layout_v1().evidence_root / "source_inventory.jsonl",
+        P6_Q01_CCOCRV2_ACQUISITION_RECEIPT_PATH,
+        subject.P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_PATH,
+    ],
+)
+def test_writer_rejects_protected_trust_root_before_source_scan(
+    protected_output: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("protected output must be rejected before source verification")
+
+    monkeypatch.setattr(subject, "run_ccocrv2_adapter_classifier_v1", unexpected_source_scan)
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="protected trust root"):
+        write_ccocrv2_adapter_classifier_manifest_v1(output_path=protected_output)
+
+
+def test_writer_source_drift_does_not_publish_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output = tmp_path / "manifest.json"
+    manifests = iter(({"revision": "first"}, {"revision": "second"}))
+    monkeypatch.setattr(
+        subject,
+        "run_ccocrv2_adapter_classifier_v1",
+        lambda: next(manifests),
+    )
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="changed before"):
+        write_ccocrv2_adapter_classifier_manifest_v1(output_path=output)
+
+    assert not output.exists()
+    assert list(tmp_path.glob(".manifest.json.*.tmp")) == []
+
+
+def test_writer_staged_validation_failure_does_not_publish_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output = tmp_path / "manifest.json"
+    manifest: dict[str, object] = {"revision": "stable"}
+    monkeypatch.setattr(
+        subject,
+        "run_ccocrv2_adapter_classifier_v1",
+        lambda: dict(manifest),
+    )
+
+    def reject_staged(_value: Mapping[str, object]) -> dict[str, object]:
+        raise Ccocrv2AdapterClassifierValidationError("staged validation failed")
+
+    monkeypatch.setattr(
+        subject,
+        "validate_ccocrv2_adapter_classifier_manifest_v1",
+        reject_staged,
+    )
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="staged validation"):
+        write_ccocrv2_adapter_classifier_manifest_v1(output_path=output)
+
+    assert not output.exists()
+    assert list(tmp_path.glob(".manifest.json.*.tmp")) == []
+
+
+def test_writer_rejects_unrelated_existing_target_before_source_scan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output = tmp_path / "unrelated.json"
+    output.write_text('{"not":"adapter-evidence"}\n', encoding="utf-8")
+
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("unrelated existing output must be rejected before source verification")
+
+    monkeypatch.setattr(subject, "run_ccocrv2_adapter_classifier_v1", unexpected_source_scan)
+
+    with pytest.raises(Ccocrv2AdapterClassifierValidationError, match="not replaceable"):
+        write_ccocrv2_adapter_classifier_manifest_v1(output_path=output)
+
+    assert output.read_text(encoding="utf-8") == '{"not":"adapter-evidence"}\n'
 
 
 @pytest.mark.auth_local_real
@@ -289,6 +439,14 @@ def test_real_ccocrv2_writer_rebuilds_deterministic_hash_only_manifest(tmp_path:
     cases = _objects(manifest["cases"])
     assert all(case["evaluation_role"] is None for case in cases)
     assert all(case["role_eligible"] is False for case in cases)
+    assert all(
+        case["selection_policy"]
+        == {
+            "classifier_policy_id": subject.P6_Q01_CCOCRV2_CLASSIFIER_POLICY_ID,
+            "policy_sha256": P6_Q01_CCOCRV2_ADAPTER_CLASSIFIER_POLICY_SHA256,
+        }
+        for case in cases
+    )
     serialized = output.read_text(encoding="utf-8")
     assert str(layout.corpus_root.resolve()) not in serialized
     assert "provider_output" not in serialized

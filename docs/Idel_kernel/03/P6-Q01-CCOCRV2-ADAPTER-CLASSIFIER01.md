@@ -7,6 +7,10 @@ status: implemented_pending_review
 baseline_sha: 2db71b99106357eea6b7f6cd56779b61076847f2
 accepted_sha: pending_review
 record_only: false
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01-HF01
+hotfix_status: implemented_pending_review
+hotfix_baseline_sha: 7caf48f9601778210e0aa0925915aab8c1cb3074
+hotfix_implementation_sha: pending_review
 ---
 
 # Scope
@@ -147,3 +151,53 @@ public_or_release_authority_not_granted: PASS
 An independent source review must verify the fail-closed topology, policy pin, content/path safety,
 classifier rules, real-corpus aggregate facts, role isolation, and manifest reconstruction before a
 separate record-acceptance gate may mark this implementation accepted.
+
+# HF01 Policy Binding And Safe Publication
+
+HF01 closes the three blockers identified by the independent source review without granting role,
+benchmark, or release authority:
+
+- every case now binds the classifier policy id and exact policy SHA256 into both the persisted case
+  and `case_rank_sha256` identity;
+- publication rejects the acquisition quarantine tree, acquisition receipt, classifier policy, and
+  unrelated existing targets before source reconstruction, then validates staged evidence before
+  atomic replacement;
+- focused negative tests now cover missing triplet planes, ambiguous image stems, unsupported image
+  extensions, Unicode database drift, protected or unrelated outputs, reconstruction drift, staged
+  validation failure, and temporary-file cleanup.
+
+The writer performs two independent source reconstructions before publication and requires exact
+equality. This closes the verify-to-publish drift window for the bounded local writer without
+turning the source corpus or control-plane assets into replaceable output targets.
+
+## HF01 Checks
+
+```yaml
+focused_unit_tests: 25_passed_1_platform_symlink_skip_1_local_real_deselected
+ccocrv2_control_chain_regression: 94_passed_10_skipped_1_local_real_deselected
+authorized_real_corpus_test:
+  result: 1_passed_26_deselected
+  recognition_cases: 1790
+  repeated_source_reconstruction: passed
+ruff_check: passed
+ruff_format_check: passed
+pyright_strict: 0_errors
+mypy_focused: passed
+independent_HF01_source_review: required_before_acceptance
+```
+
+## HF01 Acceptance Matrix
+
+```yaml
+case_rank_identity_binds_classifier_policy_id: PASS
+case_rank_identity_binds_classifier_policy_sha256: PASS
+protected_quarantine_and_control_plane_outputs_rejected: PASS
+unrelated_existing_output_rejected: PASS
+source_reconstruction_drift_rejected_before_publish: PASS
+staged_manifest_validated_before_atomic_replace: PASS
+publication_failure_leaves_no_partial_or_temporary_output: PASS
+missing_ambiguous_and_unsupported_triplet_inputs_fail_closed: PASS
+unicode_runtime_drift_fails_closed: PASS
+real_1790_case_reconstruction: PASS
+roles_and_release_authority_remain_unassigned: PASS
+```

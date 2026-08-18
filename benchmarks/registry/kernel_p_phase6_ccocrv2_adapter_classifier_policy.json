@@ -1,6 +1,7 @@
 {
   "adapter": {
     "answer_extension": ".txt",
+    "case_policy_binding": "classifier_policy_id_and_policy_sha256_in_case_rank_identity_v1",
     "case_stem_policy": "12_lowercase_hex",
     "detected_image_formats_allowed": [
       "JPEG",
