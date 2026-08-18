@@ -38,7 +38,7 @@ P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_PATH: Final[Path] = (
     / "kernel_p_phase6_puredocbench_adapter_classifier_policy.json"
 )
 P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_SHA256: Final[str] = (
-    "a38ab2baca8a818c987b1f78da9da98aeacb7562da5fdc6ae3bd9f426c86221c"
+    "e1a24f14d3d97e538e31ced8ab5de71f0adfb765be1947e3b07703570e4cbdb5"
 )
 
 _DATASET_ID: Final[str] = "puredocbench-v1.0"
@@ -63,6 +63,43 @@ _EXPECTED_ROLE_GROUP_COUNT: Final[int] = 66
 _EXPECTED_CORPUS_FILE_COUNT: Final[int] = 7_384
 _EXPECTED_CORPUS_SIZE_BYTES: Final[int] = 37_597_189_853
 _EXCLUDED_REAL_CHAIN_LABELS: Final[frozenset[str]] = frozenset({"screenshot_compressed"})
+_ELIGIBLE_REAL_CHAIN_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        "phone_bent_flash_oblique",
+        "phone_bent_flash_top",
+        "phone_bent_indoor_normal_oblique",
+        "phone_bent_indoor_normal_top",
+        "phone_bent_shadow_oblique",
+        "phone_creased_flash_oblique",
+        "phone_creased_flash_top",
+        "phone_creased_indoor_low_oblique",
+        "phone_creased_indoor_low_top",
+        "phone_creased_indoor_normal_handheld_top",
+        "phone_creased_indoor_normal_oblique",
+        "phone_creased_indoor_normal_top",
+        "phone_creased_outdoor_handheld_top",
+        "phone_creased_outdoor_top",
+        "phone_flat_flash_oblique",
+        "phone_flat_flash_top",
+        "phone_flat_indoor_low_oblique",
+        "phone_flat_indoor_low_top",
+        "phone_flat_indoor_normal_oblique",
+        "phone_flat_indoor_normal_top",
+        "phone_flat_shadow_top",
+        "phone_handheld_flash_oblique",
+        "phone_handheld_indoor_normal_oblique",
+        "phone_photocopy",
+        "phone_through_cover_flash_oblique",
+        "phone_through_cover_flash_top",
+        "phone_through_cover_indoor_normal_oblique",
+        "phone_through_cover_indoor_normal_top",
+        "phone_through_cover_shadow_oblique",
+        "screen_photography",
+    }
+)
+_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256: Final[str] = (
+    "373210d9890de56a29e32d45427d41d5eaa6a650a7d6261eaaaae45709ac76d9"
+)
 _MANIFEST_COLUMNS: Final[tuple[str, ...]] = (
     "page_id",
     "category",
@@ -90,6 +127,14 @@ _MAX_RELEASE_MANIFEST_BYTES: Final[int] = 4 * 1024 * 1024
 _MAX_OUTPUT_BYTES: Final[int] = 16 * 1024 * 1024
 _SHA256_LENGTH: Final[int] = 64
 _WINDOWS_REPARSE_POINT: Final[int] = 0x400
+_FORBIDDEN_CLASSIFIER_INPUTS: Final[tuple[str, ...]] = (
+    "provider_output",
+    "provider_error",
+    "provider_quality_metric",
+    "model_output",
+    "evaluation_role",
+    "holdout_membership",
+)
 _NONCLAIMS: Final[tuple[str, ...]] = (
     "clean_slice_authority_not_claimed",
     "degraded_slice_authority_not_claimed",
@@ -173,6 +218,15 @@ def _path_has_link_component(path: Path) -> bool:
         if current.parent == current:
             return False
         current = current.parent
+
+
+def _path_is_within(path: Path, root: Path) -> bool:
+    candidate = os.path.normcase(os.path.abspath(path))
+    boundary = os.path.normcase(os.path.abspath(root))
+    try:
+        return os.path.commonpath((candidate, boundary)) == boundary
+    except ValueError:
+        return False
 
 
 def _read_regular_file(path: Path, *, max_bytes: int, label: str) -> _FileSnapshot:
@@ -373,10 +427,46 @@ def load_puredocbench_adapter_classifier_policy_v1() -> PureDocBenchAdapterClass
     if counts != expected_counts:
         raise PureDocBenchAdapterClassifierValidationError("policy classification counts drifted")
     classifier = _object(payload["classifier"], label="policy classifier")
+    _exact_keys(
+        classifier,
+        frozenset({"clean", "degraded", "forbidden_inputs", "provider_output_allowed"}),
+        label="policy classifier",
+    )
+    clean = _object(classifier["clean"], label="policy clean classifier")
+    if clean != {
+        "evidence_kind": "publisher_clean_track_and_pinned_release_manifest",
+        "track": "clean",
+    }:
+        raise PureDocBenchAdapterClassifierValidationError("clean classifier policy drifted")
     degraded = _object(classifier.get("degraded"), label="policy degraded classifier")
+    _exact_keys(
+        degraded,
+        frozenset(
+            {
+                "eligible_evidence_kind",
+                "eligible_real_chain_labels",
+                "excluded_real_chain_labels",
+                "synthetic_or_digital_track_satisfies_real_degraded",
+                "track",
+            }
+        ),
+        label="policy degraded classifier",
+    )
+    eligible = _array(degraded["eligible_real_chain_labels"], label="eligible labels")
+    if tuple(eligible) != tuple(sorted(_ELIGIBLE_REAL_CHAIN_LABELS)):
+        raise PureDocBenchAdapterClassifierValidationError("eligible real-chain labels drifted")
     excluded = _array(degraded.get("excluded_real_chain_labels"), label="excluded labels")
     if tuple(excluded) != tuple(sorted(_EXCLUDED_REAL_CHAIN_LABELS)):
         raise PureDocBenchAdapterClassifierValidationError("excluded real-chain labels drifted")
+    if (
+        degraded["eligible_evidence_kind"] != "publisher_physical_or_capture_chain_metadata"
+        or degraded["synthetic_or_digital_track_satisfies_real_degraded"] is not False
+        or degraded["track"] != "real_degraded"
+        or tuple(_array(classifier["forbidden_inputs"], label="forbidden classifier inputs"))
+        != _FORBIDDEN_CLASSIFIER_INPUTS
+        or classifier["provider_output_allowed"] is not False
+    ):
+        raise PureDocBenchAdapterClassifierValidationError("degraded classifier policy drifted")
     if tuple(_array(payload["nonclaims"], label="policy nonclaims")) != _NONCLAIMS:
         raise PureDocBenchAdapterClassifierValidationError("policy nonclaims drifted")
     return PureDocBenchAdapterClassifierPolicy(
@@ -475,7 +565,9 @@ def classify_puredocbench_track_test_seam_v1(
         )
     if real_chain_label in _EXCLUDED_REAL_CHAIN_LABELS:
         return ("screenshot_compressed_excluded",)
-    return ("real_degraded_candidate",)
+    if real_chain_label in _ELIGIBLE_REAL_CHAIN_LABELS:
+        return ("real_degraded_candidate",)
+    raise PureDocBenchAdapterClassifierValidationError("unknown real-degraded chain label")
 
 
 def _expected_track_path(track: str, relative: str) -> str:
@@ -570,6 +662,7 @@ def _build_manifest(
     release_manifest_bytes: bytes,
     acquisition: PureDocBenchAcquisitionVerification,
     policy: PureDocBenchAdapterClassifierPolicy,
+    expected_case_set_sha256: str | None,
 ) -> dict[str, object]:
     if (
         acquisition.corpus_file_count != _EXPECTED_CORPUS_FILE_COUNT
@@ -673,11 +766,16 @@ def _build_manifest(
         "source_verified": True,
     }
     manifest["manifest_sha256"] = _semantic_sha256(manifest)
-    return validate_puredocbench_adapter_classifier_manifest_v1(manifest)
+    return _validate_puredocbench_adapter_classifier_manifest_v1(
+        manifest,
+        expected_case_set_sha256=expected_case_set_sha256,
+    )
 
 
-def validate_puredocbench_adapter_classifier_manifest_v1(
+def _validate_puredocbench_adapter_classifier_manifest_v1(
     value: Mapping[str, object],
+    *,
+    expected_case_set_sha256: str | None,
 ) -> dict[str, object]:
     expected_keys = frozenset(
         {
@@ -858,8 +956,13 @@ def validate_puredocbench_adapter_classifier_manifest_v1(
         raise PureDocBenchAdapterClassifierValidationError("track sibling binding drifted")
     if len({next(iter(refs)) for refs in source_role_refs.values()}) != _EXPECTED_ROLE_GROUP_COUNT:
         raise PureDocBenchAdapterClassifierValidationError("role-group coverage drifted")
-    if value["case_set_sha256"] != _semantic_sha256(normalized_cases):
+    case_set_sha256 = _sha256(value["case_set_sha256"], label="case_set_sha256")
+    if case_set_sha256 != _semantic_sha256(normalized_cases):
         raise PureDocBenchAdapterClassifierValidationError("case-set seal drifted")
+    if expected_case_set_sha256 is not None and case_set_sha256 != expected_case_set_sha256:
+        raise PureDocBenchAdapterClassifierValidationError(
+            "authoritative case-set commitment drifted"
+        )
     if tuple(_array(value["nonclaims"], label="manifest nonclaims")) != _NONCLAIMS:
         raise PureDocBenchAdapterClassifierValidationError("manifest nonclaims drifted")
     unsigned = dict(value)
@@ -867,6 +970,15 @@ def validate_puredocbench_adapter_classifier_manifest_v1(
     if manifest_sha != _semantic_sha256(unsigned):
         raise PureDocBenchAdapterClassifierValidationError("manifest seal drifted")
     return dict(value)
+
+
+def validate_puredocbench_adapter_classifier_manifest_v1(
+    value: Mapping[str, object],
+) -> dict[str, object]:
+    return _validate_puredocbench_adapter_classifier_manifest_v1(
+        value,
+        expected_case_set_sha256=_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256,
+    )
 
 
 def run_puredocbench_adapter_classifier_test_seam_v1(
@@ -880,6 +992,7 @@ def run_puredocbench_adapter_classifier_test_seam_v1(
         release_manifest_bytes=release_manifest_bytes,
         acquisition=acquisition,
         policy=load_puredocbench_adapter_classifier_policy_v1(),
+        expected_case_set_sha256=None,
     )
 
 
@@ -916,6 +1029,7 @@ def run_puredocbench_adapter_classifier_v1() -> dict[str, object]:
         release_manifest_bytes=release_manifest.data,
         acquisition=acquisition,
         policy=policy,
+        expected_case_set_sha256=_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256,
     )
     _revalidate_snapshot(
         source_groups_path,
@@ -958,11 +1072,17 @@ def verify_puredocbench_adapter_classifier_manifest_v1(*, manifest_path: Path) -
 
 def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> dict[str, object]:
     output = Path(os.path.abspath(output_path))
+    protected_roots = (
+        Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
+        Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
+        DATA01_REPOSITORY_ROOT,
+    )
     if (
         output.exists()
         or output.is_symlink()
         or output.is_junction()
         or _path_has_link_component(output.parent)
+        or any(_path_is_within(output, root) for root in protected_roots)
     ):
         raise PureDocBenchAdapterClassifierValidationError("output path is not safely creatable")
     output.parent.mkdir(parents=True, exist_ok=True)

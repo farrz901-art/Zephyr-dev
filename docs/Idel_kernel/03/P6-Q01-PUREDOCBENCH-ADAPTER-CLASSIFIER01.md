@@ -1,12 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01
+goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF01
 phase: Kernel-P-Phase6
-name: PureDocBench Clean And Real-Degraded Adapter Classifier
-mode: Implementation_Gate
+name: PureDocBench Adapter Classifier Authority-Binding Hotfix
+mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 7eadee9407ed149d769932819beba1aa7000d0a7
+baseline_sha: d9430f71224a8ed856e3ca9948b0c66cb4f842e6
 accepted_sha: pending_review
 record_only: false
+parent_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01
 ---
 
 # Scope
@@ -15,6 +16,9 @@ This gate converts the accepted PureDocBench v1.0 acquisition into deterministic
 `clean` and real-`degraded` candidate evidence. It binds the pinned release manifest, source-group
 evidence, acquisition receipt, input hashes, ground-truth artifact hashes, publisher track facts,
 and category/subcategory role-group boundary without assigning evaluation roles.
+
+HF01 closes independent-review findings around self-resealed manifests, degradation-label
+default-allow behavior, and output contamination of accepted source/control roots.
 
 The gate does not grant slice authority. It does not create or inspect holdout membership, execute
 an OCR provider, measure OCR quality, freeze thresholds, or change the canonical eight-slice
@@ -42,7 +46,8 @@ degraded authority.
 
 The implementation:
 
-- loads a SHA-pinned adapter/classifier policy;
+- loads a SHA-pinned adapter/classifier policy with an explicit 30-label physical/capture
+  allowlist;
 - snapshots the pinned release manifest, source-group evidence, and repository acquisition receipt;
 - re-runs the accepted full-corpus acquisition verifier before adaptation;
 - closes every release-manifest row over the matching acquisition source group;
@@ -50,8 +55,11 @@ The implementation:
 - emits input SHA/size and GT artifact SHA/size without paths, bytes, or GT text;
 - forces clean and real-degraded siblings to share source-group, role-group, and GT identity;
 - emits no calibration, candidate, or holdout role;
-- validates exact classification counts, case ordering, seals, source coverage, and nonclaims;
+- validates exact classification counts, case ordering, seals, source coverage, the authoritative
+  case-set commitment, and nonclaims;
 - persists by atomic no-overwrite publication when explicitly requested.
+- rejects persistence inside the accepted corpus, acquisition evidence, or repository control
+  plane.
 
 # Real Evidence
 
@@ -70,8 +78,10 @@ classification_counts:
   digital_degraded_excluded: 1475
   screenshot_compressed_excluded: 200
 role_group_count: 66
-case_set_sha256: 023b9299181010bf6cb95eff402cb0d25d74e0c4ece651a28bc4e94e8825795a
-manifest_sha256: d90919e94ff4ff8cb9ffae445cb2167d651fe0289cf25b210fdd43f7f144910f
+policy_sha256: e1a24f14d3d97e538e31ced8ab5de71f0adfb765be1947e3b07703570e4cbdb5
+case_set_sha256: 373210d9890de56a29e32d45427d41d5eaa6a650a7d6261eaaaae45709ac76d9
+manifest_sha256: a899e5cfee7492a5f8f531e9456b7bb8e54279094611883cb887ef92fac0559f
+manifest_file_sha256: 38575e63f14f3dccc479e0d38afd3698a9b3022c818985c0b0d317c054fbb195
 provider_executed: false
 authority_granted: false
 ```
@@ -81,24 +91,30 @@ authority_granted: false
 - The manifest contains no raw page id, relative or absolute source path, GT text, input bytes,
   provider output, provider error, or quality metric.
 - Unknown or malformed tracks fail closed.
+- Unknown real-degraded chain labels fail closed; only the pinned 30-label physical/capture
+  allowlist is eligible.
 - Release/source-group path drift and page-info alignment drift fail closed.
 - Case roles remain `null` and role eligibility remains false.
 - Manifest validation rejects provider, role, or authority overclaims.
+- Public manifest validation rejects source/input/evidence drift even when an altered caller
+  recomputes both self-described seals.
 - Digital degradation and screenshot-compressed evidence cannot satisfy real degradation.
+- The writer rejects corpus, acquisition-evidence, and repository-control-plane output paths before
+  scanning real source data.
 - The canonical OCR slice authority and reconciliation registries remain unchanged.
 
 # Validation
 
 ```yaml
-focused_unit_tests: 10_passed_1_deselected
-local_real_full_corpus_test: 1_passed_8_deselected
-local_real_full_corpus_duration: 347.38_seconds
-real_evidence_write_duration: 208.9_seconds
-terms_acquisition_slice_authority_regression: 132_passed_1_deselected
+focused_unit_tests: 12_passed_1_skipped
+real_evidence_write_duration: 214.2_seconds
+terms_acquisition_adapter_slice_authority_regression: 144_passed_2_skipped
 ruff: passed
 pyright_strict: passed
 mypy: passed
 targeted_pre_commit: passed
+make_tidy: passed_952_files_unchanged
+make_check: static_checks_passed_blocked_only_by_existing_MIG01_742_743_inventory_debt
 git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_trailing_whitespace
 ```
 
@@ -115,6 +131,9 @@ git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_trailing_whit
 | source/input/GT hashes retained | PASS |
 | track siblings share source and role grouping | PASS |
 | hash-only manifest public-safety boundary | PASS |
+| authoritative case-set commitment enforced | PASS |
+| unknown degradation labels fail closed | PASS |
+| accepted source/control roots protected from writer output | PASS |
 | roles assigned | NOT_CLAIMED |
 | sealed holdout created | NOT_CLAIMED |
 | clean or degraded slice authority | NOT_CLAIMED |
@@ -134,9 +153,10 @@ git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_trailing_whit
 
 # Next Boundary
 
-An independent source review must validate source-control snapshot handling, publisher-evidence
-classification, sibling grouping, hash-only output, manifest reconstruction, and no-overwrite
-publication. After acceptance, a separate PureDocBench role-authority gate may assign disjoint
+An independent HF01 source review must validate source-control snapshot handling, explicit-label
+classification, authoritative case-set binding, sibling grouping, hash-only output, manifest
+reconstruction, protected-root isolation, and no-overwrite publication. After acceptance, a
+separate PureDocBench role-authority gate may assign disjoint
 calibration, candidate, and sealed-holdout groups. That later gate must keep category/subcategory
 groups atomic and all track siblings in the same role before `clean` or `degraded` authority can be
 considered.

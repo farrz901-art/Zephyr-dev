@@ -16,6 +16,38 @@
       "track": "clean"
     },
     "degraded": {
+      "eligible_real_chain_labels": [
+        "phone_bent_flash_oblique",
+        "phone_bent_flash_top",
+        "phone_bent_indoor_normal_oblique",
+        "phone_bent_indoor_normal_top",
+        "phone_bent_shadow_oblique",
+        "phone_creased_flash_oblique",
+        "phone_creased_flash_top",
+        "phone_creased_indoor_low_oblique",
+        "phone_creased_indoor_low_top",
+        "phone_creased_indoor_normal_handheld_top",
+        "phone_creased_indoor_normal_oblique",
+        "phone_creased_indoor_normal_top",
+        "phone_creased_outdoor_handheld_top",
+        "phone_creased_outdoor_top",
+        "phone_flat_flash_oblique",
+        "phone_flat_flash_top",
+        "phone_flat_indoor_low_oblique",
+        "phone_flat_indoor_low_top",
+        "phone_flat_indoor_normal_oblique",
+        "phone_flat_indoor_normal_top",
+        "phone_flat_shadow_top",
+        "phone_handheld_flash_oblique",
+        "phone_handheld_indoor_normal_oblique",
+        "phone_photocopy",
+        "phone_through_cover_flash_oblique",
+        "phone_through_cover_flash_top",
+        "phone_through_cover_indoor_normal_oblique",
+        "phone_through_cover_indoor_normal_top",
+        "phone_through_cover_shadow_oblique",
+        "screen_photography"
+      ],
       "eligible_evidence_kind": "publisher_physical_or_capture_chain_metadata",
       "excluded_real_chain_labels": [
         "screenshot_compressed"

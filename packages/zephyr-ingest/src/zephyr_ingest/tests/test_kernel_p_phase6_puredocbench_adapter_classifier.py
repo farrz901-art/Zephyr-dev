@@ -14,6 +14,7 @@ import pytest
 import zephyr_ingest.testing.kernel_p_phase6_puredocbench_adapter_classifier as subject
 from zephyr_ingest.testing.kernel_p_phase6_puredocbench_acquisition import (
     P6_Q01_PUREDOCBENCH_CORPUS_ROOT,
+    P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT,
     PureDocBenchAcquisitionVerification,
 )
 from zephyr_ingest.testing.kernel_p_phase6_puredocbench_adapter_classifier import (
@@ -47,6 +48,13 @@ _COLUMNS = (
 
 def _sha(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _semantic_sha(value: object) -> str:
+    payload = (
+        json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode()
+    return hashlib.sha256(payload).hexdigest()
 
 
 def _descriptor(path: str, *, index: int) -> dict[str, object]:
@@ -166,6 +174,10 @@ def test_track_classifier_excludes_digital_and_screenshot_inputs() -> None:
     assert classify_puredocbench_track_test_seam_v1(
         track="real_degraded", real_chain_label="phone_flat_indoor_normal_top"
     ) == ("real_degraded_candidate",)
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="unknown"):
+        classify_puredocbench_track_test_seam_v1(
+            track="real_degraded", real_chain_label="future_digital_only_label"
+        )
 
 
 def test_adapter_builds_deterministic_hash_only_clean_and_real_degraded_cases() -> None:
@@ -266,6 +278,28 @@ def test_manifest_rejects_resealed_summary_identity_and_sibling_drift() -> None:
         validate_puredocbench_adapter_classifier_manifest_v1(sibling_drift)
 
 
+def test_manifest_rejects_resealed_source_hash_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest = _manifest()
+    monkeypatch.setattr(
+        subject,
+        "_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256",
+        manifest["case_set_sha256"],
+    )
+    cases = cast("list[dict[str, object]]", manifest["cases"])
+    cases[0]["classifier_evidence_sha256"] = "0" * 64
+    input_descriptor = cast("dict[str, object]", cases[0]["input"])
+    input_descriptor["sha256"] = "1" * 64
+    manifest["case_set_sha256"] = _semantic_sha(cases)
+    unsigned = dict(manifest)
+    unsigned.pop("manifest_sha256")
+    manifest["manifest_sha256"] = _semantic_sha(unsigned)
+
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="authoritative"):
+        validate_puredocbench_adapter_classifier_manifest_v1(manifest)
+
+
 def test_writer_refuses_existing_output_before_real_source_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -281,15 +315,42 @@ def test_writer_refuses_existing_output_before_real_source_scan(
     assert output.read_text(encoding="utf-8") == "do not replace"
 
 
+def test_writer_refuses_source_and_control_plane_outputs_before_real_source_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("protected output roots must be rejected before source verification")
+
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", unexpected_source_scan)
+    protected_outputs = (
+        Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT) / ".hf01-forbidden-output.json",
+        Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT) / ".hf01-forbidden-output.json",
+        subject.DATA01_REPOSITORY_ROOT / ".hf01-forbidden-output.json",
+    )
+    for output in protected_outputs:
+        assert not output.exists()
+        with pytest.raises(
+            PureDocBenchAdapterClassifierValidationError, match="not safely creatable"
+        ):
+            write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+        assert not output.exists()
+
+
 def test_writer_publishes_without_rebuilding_or_overwriting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manifest = _manifest()
     output = tmp_path / "evidence" / "manifest.json"
+    monkeypatch.setattr(subject, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
     monkeypatch.setattr(
         subject,
         "run_puredocbench_adapter_classifier_v1",
         lambda: manifest,
+    )
+    monkeypatch.setattr(
+        subject,
+        "_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256",
+        manifest["case_set_sha256"],
     )
 
     assert write_puredocbench_adapter_classifier_manifest_v1(output_path=output) == manifest
