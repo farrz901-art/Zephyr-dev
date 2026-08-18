@@ -98,7 +98,18 @@ ruff_check: passed
 ruff_format_check: passed
 pyright_strict: 0_errors
 mypy_focused: passed
-git_diff_check: pending_commit_gate
+gate_files_git_diff_check: passed
+repository_make_check:
+  format_ruff_pyright_mypy_tools: passed
+  blocking_preexisting_debt: MIG01_legacy_content_reference_count_743_observed_742_expected
+repository_make_test_after_clean_runtime_commit:
+  passed: 8899
+  skipped: 46
+  failed_preexisting: 4
+  failure_breakdown:
+    MIG01_legacy_content_reference_count_743_observed_742_expected: 3
+    CI_install_ci_count_6_observed_5_expected: 1
+pre_commit_on_gate_files: passed
 independent_source_review: required_before_acceptance
 ```
 
