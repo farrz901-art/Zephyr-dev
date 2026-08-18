@@ -3,12 +3,12 @@ goal_id: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01
 phase: Kernel-P-Phase6
 name: CC-OCR-V2 Recognition Adapter And Classifier
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 2db71b99106357eea6b7f6cd56779b61076847f2
-accepted_sha: pending_review
+accepted_sha: d4d54249238f7d1242a58165c10dd0aebafd09a0
 record_only: false
 latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01-HF01
-hotfix_status: implemented_pending_review
+hotfix_status: accepted
 hotfix_baseline_sha: 7caf48f9601778210e0aa0925915aab8c1cb3074
 hotfix_implementation_sha: d4d54249238f7d1242a58165c10dd0aebafd09a0
 ---
