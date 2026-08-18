@@ -7,6 +7,10 @@ status: implemented_pending_review
 baseline_sha: 7e17a730ccd75b2846a8cffda7ddf804d97f7697
 accepted_sha: pending_review
 record_only: true
+latest_hotfix: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER-SCAN01-HF01
+latest_hotfix_status: implemented_pending_review
+hotfix_baseline_sha: baedcf8901742304a9c9ef6343ab185ce9cc51d9
+hotfix_implementation_sha: pending_review
 ---
 
 # Scope
@@ -96,6 +100,149 @@ The implementation gate must therefore use a closed, reviewed scenario policy to
 frozen ground-truth rules. It must not relabel every Latin-dominant case as English or every
 Han-dominant case as Chinese.
 
+# HF01 Exact Classifier Policy Freeze
+
+HF01 closes the independent-review finding that the original planning record required an exact
+scenario allowlist without freezing it. The next implementation gate must reproduce this policy
+exactly or stop for a separately reviewed policy migration.
+
+## Runtime And Unicode Identity
+
+```yaml
+implementation: CPython
+python_minor: "3.12"
+unicode_database_version: "15.0.0"
+selection_normalization: NFKC
+original_ground_truth_bytes_preserved: true
+han_codepoint_ranges_inclusive:
+  - 3400-4DBF
+  - 4E00-9FFF
+  - F900-FAFF
+  - 20000-2A6DF
+  - 2A700-2B73F
+  - 2B740-2B81F
+  - 2B820-2CEAF
+  - 2CEB0-2EBEF
+  - 30000-3134F
+  - 31350-323AF
+latin_letter_rule: Unicode general category starts with L and Unicode name contains LATIN
+all_letter_rule: Unicode general category starts with L
+decimal_digit_rule: Unicode general category equals Nd
+```
+
+The implementation must fail closed if `unicodedata.unidata_version` is not `15.0.0`. A future
+Unicode or Python-minor migration requires a new policy revision, full-count regeneration, and
+independent review; silently accepting a new Unicode database is forbidden.
+
+## Complete Scenario Inventory
+
+The exact recognition scenario inventory is the following closed set. Counts are answer cases and
+must equal the image and question counts for the same scenario.
+
+```yaml
+multi_lingual_recognition:
+  multi_lan_ocr_Arabic_Arabic_20: 20
+  multi_lan_ocr_Cebuano_Cebuano_20: 20
+  multi_lan_ocr_Chinese_Chinese_20: 20
+  multi_lan_ocr_Chinese_Traditional_Chinese_Traditional_20: 20
+  multi_lan_ocr_Czech_Czech_20: 20
+  multi_lan_ocr_Danish_Danish_20: 20
+  multi_lan_ocr_Dutch_Dutch_20: 20
+  multi_lan_ocr_English_English_20: 20
+  multi_lan_ocr_Filipino_Filipino_20: 20
+  multi_lan_ocr_Finnish_Finnish_20: 20
+  multi_lan_ocr_French_French_20: 20
+  multi_lan_ocr_German_German_20: 20
+  multi_lan_ocr_Indonesian_Indonesian_20: 20
+  multi_lan_ocr_Irish_Irish_20: 20
+  multi_lan_ocr_Italian_Italian_20: 20
+  multi_lan_ocr_Japanese_Japanese_20: 20
+  multi_lan_ocr_Korean_Korean_20: 20
+  multi_lan_ocr_Latin_Latin_20: 20
+  multi_lan_ocr_Luxembourgish_Luxembourgish_20: 20
+  multi_lan_ocr_Malagasy_Malagasy_20: 20
+  multi_lan_ocr_Malay_Malay_20: 20
+  multi_lan_ocr_Norwegian_Norwegian_20: 20
+  multi_lan_ocr_Portuguese_Portuguese_20: 20
+  multi_lan_ocr_Russian_Russian_20: 20
+  multi_lan_ocr_Slovak_Slovak_20: 20
+  multi_lan_ocr_Slovenian_Slovenian_20: 20
+  multi_lan_ocr_Somali_Somali_20: 20
+  multi_lan_ocr_Spanish_Spanish_20: 20
+  multi_lan_ocr_Sundanese_Sundanese_20: 20
+  multi_lan_ocr_Swahili_Swahili_20: 20
+  multi_lan_ocr_Swedish_Swedish_20: 20
+  multi_lan_ocr_Vietnamese_Vietnamese_20: 20
+natural_scene_recognition:
+  multi_scene_ocr_document_text_Contract_Signature_100: 100
+  multi_scene_ocr_document_text_CORD_100: 100
+  multi_scene_ocr_document_text_FUNSD_50: 50
+  multi_scene_ocr_document_text_IAM_50: 50
+  multi_scene_ocr_document_text_Receipt_Sign_350: 350
+  multi_scene_ocr_document_text_seal_200: 200
+  multi_scene_ocr_document_text_Utility_Bill_150: 150
+  multi_scene_ocr_document_text_zh_doc_100: 100
+  multi_scene_ocr_document_text_zh_handwriting_50: 50
+scenario_count: 41
+case_count: 1790
+scenario_inventory_sha256: 4aa36fa008fd2282f982779b75dc0edef007c6d4a6ef7b64ba25d071260bfc74
+```
+
+The scenario seal is SHA256 over UTF-8 canonical JSON for a list sorted by subtask and scenario.
+Each row has exactly `case_count`, `scenario`, and `subtask`; canonical JSON uses sorted object keys,
+ASCII escaping, and separators `,` and `:` with no added whitespace. Unknown, missing, renamed, or
+count-drifted scenarios are rejected.
+
+## Guarded Language Allowlists And Oracles
+
+Chinese and English internal candidate labels require both exact scenario membership and the
+accepted ground-truth script rule. The closed allowlists are:
+
+```yaml
+chinese_scenarios:
+  - multi_lan_ocr_Chinese_Chinese_20
+  - multi_lan_ocr_Chinese_Traditional_Chinese_Traditional_20
+  - multi_scene_ocr_document_text_zh_doc_100
+  - multi_scene_ocr_document_text_zh_handwriting_50
+chinese_scenario_hint_count: 190
+chinese_hint_and_han_rule_count: 187
+english_scenarios:
+  - multi_lan_ocr_English_English_20
+english_scenario_hint_count: 20
+english_hint_and_latin_rule_count: 20
+raw_rule_counts:
+  han_dominant: 1009
+  latin_dominant: 742
+  mixed_han_latin: 27
+  numeric_dense: 491
+```
+
+The three Chinese-hint cases that fail the Han rule remain unlabeled; the implementation must not
+weaken the threshold to recover them. No other Han-dominant scenario becomes Chinese, and no other
+Latin-dominant scenario becomes English. Mixed-language and numeric-dense remain provider-free,
+ground-truth-only multi-label rules over all eligible recognition cases.
+
+## Image Extension Inventory
+
+Image extensions are case-sensitive source facts but are normalized only for adapter dispatch. The
+adapter must account for this exact source inventory before dispatch:
+
+```yaml
+source_extension_counts:
+  .jpg: 1370
+  .JPG: 186
+  .jpeg: 34
+  .png: 200
+total: 1790
+dispatch_extensions_casefolded:
+  - .jpg
+  - .jpeg
+  - .png
+```
+
+No other source extension is accepted. Case folding must not alter the relative source path used
+for inventory and hash binding.
+
 # Source Grouping And Rights Decision
 
 The recognition tree exposes task, subtask, scenario, a hash-like file stem, image bytes, question
@@ -157,6 +304,8 @@ The implementation gate must test:
 - deterministic ordering, case IDs, hashes, classifier labels, and evidence seals;
 - complete exclusion of extraction, grounding, parsing, and QA roots;
 - exact scenario allowlist behavior and rejection of unknown or renamed scenarios;
+- exact guarded candidate counts, scenario inventory seal, Unicode 15.0.0 identity, and source
+  extension counts frozen by HF01;
 - Latin-dominant non-English and Han-dominant non-Chinese counterexamples;
 - numeric-dense and mixed-language multi-label behavior;
 - malformed UTF-8, missing plane, duplicate stem, path escape, symlink/reparse point, unsupported
@@ -186,6 +335,7 @@ result: PASS_PLANNING_ADAPTER_ALLOWED_AUTHORITY_BLOCKED
 next_implementation_gate: Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01
 recognition_triplet_surface: complete_and_deterministically_pairable
 provider_independent_candidate_rules: feasible_with_language_guardrails
+exact_classifier_policy: frozen_by_SCAN01_HF01
 internal_case_inventory: authorized_for_implementation
 role_assignment: blocked_pending_source_grouping_and_rights
 benchmark_authority: not_granted
@@ -228,10 +378,11 @@ canonical_slice_authority_changed: false
 
 # Next Boundary
 
-An independent source review must verify the scan counts against the pinned external snapshot,
-confirm that script-rule ambiguity and source-grouping blockers are not understated, and confirm
-that the proposed adapter contract cannot grant role, benchmark, release, or canonical slice
-authority.
+An independent HF01 source review must reconstruct the complete scenario inventory seal, exact
+source extension counts, raw-rule counts, guarded Chinese/English counts, and Unicode 15.0.0
+identity from the pinned external snapshot. It must also confirm that script-rule ambiguity and
+source-grouping blockers are not understated and that the proposed adapter contract cannot grant
+role, benchmark, release, or canonical slice authority.
 
 After that review, enter
 `Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01`. The implementation must remain an internal
