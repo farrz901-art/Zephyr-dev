@@ -1,0 +1,227 @@
+{
+  "adapter": {
+    "answer_extension": ".txt",
+    "case_stem_policy": "12_lowercase_hex",
+    "detected_image_formats_allowed": [
+      "JPEG",
+      "PNG"
+    ],
+    "dispatch_extensions_casefolded": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+    ],
+    "eligible_task_root": "recognition",
+    "excluded_control_files": [
+      {
+        "relative_path": ".DS_Store",
+        "sha256": "4e4c2ca8e71ff12656f46022af83cc5764a0e7b3a85e07ce6cd28f54ed463730",
+        "size_bytes": 14340
+      },
+      {
+        "relative_path": ".gitattributes",
+        "sha256": "62e288838b8dba703b9bad87d3ebcfdedfc2e4362e1c32aaea29885814231623",
+        "size_bytes": 58893
+      },
+      {
+        "relative_path": "README.md",
+        "sha256": "19025dd18dc1bb0f52808215b965c8d860ce292bc2b4364adba881f2cf553e1e",
+        "size_bytes": 2718
+      }
+    ],
+    "excluded_task_roots": [
+      "extraction",
+      "grounding",
+      "parsing",
+      "qa"
+    ],
+    "ground_truth_content_persisted": false,
+    "image_format_detection": "pillow_full_decode_source_extension_not_authoritative",
+    "input_bytes_persisted": false,
+    "public_artifact_allowed": false,
+    "question_extension": ".txt",
+    "required_planes": [
+      "answer",
+      "images",
+      "question"
+    ],
+    "source_case_ref_policy": "revision_subtask_scenario_stem_sha256_v1"
+  },
+  "adapter_id": "p6-q01-ccocrv2-recognition-triplet-v1",
+  "classifier": {
+    "all_letter_rule": "unicode_general_category_starts_with_L",
+    "chinese": {
+      "han_count_min": 4,
+      "han_share_basis_points_min": 6000,
+      "scenario_allowlist": [
+        "multi_lan_ocr_Chinese_Chinese_20",
+        "multi_lan_ocr_Chinese_Traditional_Chinese_Traditional_20",
+        "multi_scene_ocr_document_text_zh_doc_100",
+        "multi_scene_ocr_document_text_zh_handwriting_50"
+      ]
+    },
+    "decimal_digit_rule": "unicode_general_category_equals_Nd",
+    "english": {
+      "latin_letter_count_min": 12,
+      "latin_share_basis_points_min": 9000,
+      "scenario_allowlist": [
+        "multi_lan_ocr_English_English_20"
+      ]
+    },
+    "forbidden_inputs": [
+      "provider_output",
+      "provider_error",
+      "provider_language_detection",
+      "model_output",
+      "holdout_membership"
+    ],
+    "han_codepoint_ranges_inclusive": [
+      "3400-4DBF",
+      "4E00-9FFF",
+      "F900-FAFF",
+      "20000-2A6DF",
+      "2A700-2B73F",
+      "2B740-2B81F",
+      "2B820-2CEAF",
+      "2CEB0-2EBEF",
+      "30000-3134F",
+      "31350-323AF"
+    ],
+    "language_denominator": "han_plus_latin_letters",
+    "latin_letter_rule": "unicode_general_category_starts_with_L_and_name_contains_LATIN",
+    "mixed_language": {
+      "han_count_min": 4,
+      "han_share_basis_points_min": 1500,
+      "latin_letter_count_min": 4,
+      "latin_share_basis_points_min": 1500
+    },
+    "normalization": "NFKC_for_selection_only_original_ground_truth_retained_for_scoring",
+    "numeric_dense": {
+      "alphanumeric_denominator": "unicode_letters_plus_decimal_digits",
+      "decimal_digit_count_min": 8,
+      "decimal_digit_share_basis_points_min": 2500
+    },
+    "provider_output_allowed": false,
+    "python_minor": "3.12",
+    "unicode_database_version": "15.0.0"
+  },
+  "classifier_policy_id": "ccocrv2-recognition-ground-truth-unicode-v1",
+  "dataset": {
+    "corpus_file_count": 21307,
+    "corpus_size_bytes": 5189952242,
+    "dataset_id": "cc-ocr-v2",
+    "inventory_sha256": "debc65e57ca9f6d06092f74c380f1627ffb8e9ce8767b520b8f7f654acdc9a16",
+    "repository_id": "Eioss/CC-OCR-V2",
+    "revision_sha": "f80226d958d748daa0bf805ed6f69c2d41823e80"
+  },
+  "expected_classification_counts": {
+    "chinese_candidate": 187,
+    "english_candidate": 20,
+    "han_dominant": 1009,
+    "latin_dominant": 742,
+    "mixed_language_candidate": 27,
+    "numeric_dense_candidate": 491
+  },
+  "detected_image_format_counts": {
+    "JPEG": 1770,
+    "PNG": 20
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CCOCRV2-ADAPTER-CLASSIFIER01",
+  "image_extension_counts": {
+    ".JPG": 186,
+    ".jpeg": 34,
+    ".jpg": 1370,
+    ".png": 200
+  },
+  "nonclaims": [
+    "per_asset_rights_not_resolved",
+    "source_document_grouping_not_resolved",
+    "language_slice_authority_not_claimed",
+    "numeric_dense_slice_authority_not_claimed",
+    "mixed_language_slice_authority_not_claimed",
+    "calibration_candidate_holdout_roles_not_assigned",
+    "benchmark_authority_not_granted",
+    "release_authority_not_granted",
+    "provider_execution_not_run",
+    "OCR_quality_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "production_readiness_not_claimed",
+    "Kernel-P-Phase6_complete_not_claimed"
+  ],
+  "prompt_variant_sha256_counts": {
+    "34741b22f65bbbaf9d2e5f38a03e03f19ea1c52981f08fd4229ffd43c573db8d": 200,
+    "d233c642a829efc98a07a680100aca6e9594264d2d9005854220d43aa61f3ada": 990,
+    "df70da29b018dca947d859c4272338eb21094d59824513cfe48306a2a95c9094": 600
+  },
+  "source_extension_detected_format_counts": {
+    ".JPG|JPEG": 186,
+    ".jpeg|JPEG": 34,
+    ".jpg|JPEG": 1350,
+    ".jpg|PNG": 20,
+    ".png|JPEG": 200
+  },
+  "role_isolation": {
+    "assignment_status": "blocked_unresolved_rights_and_source_document_grouping",
+    "case_level_random_split_allowed": false,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "trusted_source_document_group_field": null
+  },
+  "scenario_inventory": {
+    "case_count": 1790,
+    "scenario_count": 41,
+    "scenario_inventory_sha256": "9b62adf2e5bd38ec36b7abd2d5d6313c73b14e713622994aa10831800bab34b4",
+    "sort_policy": "ascending_unicode_codepoint_ordinal_tuple_subtask_scenario",
+    "subtasks": {
+      "multi_lingual_recognition": {
+        "multi_lan_ocr_Arabic_Arabic_20": 20,
+        "multi_lan_ocr_Cebuano_Cebuano_20": 20,
+        "multi_lan_ocr_Chinese_Chinese_20": 20,
+        "multi_lan_ocr_Chinese_Traditional_Chinese_Traditional_20": 20,
+        "multi_lan_ocr_Czech_Czech_20": 20,
+        "multi_lan_ocr_Danish_Danish_20": 20,
+        "multi_lan_ocr_Dutch_Dutch_20": 20,
+        "multi_lan_ocr_English_English_20": 20,
+        "multi_lan_ocr_Filipino_Filipino_20": 20,
+        "multi_lan_ocr_Finnish_Finnish_20": 20,
+        "multi_lan_ocr_French_French_20": 20,
+        "multi_lan_ocr_German_German_20": 20,
+        "multi_lan_ocr_Indonesian_Indonesian_20": 20,
+        "multi_lan_ocr_Irish_Irish_20": 20,
+        "multi_lan_ocr_Italian_Italian_20": 20,
+        "multi_lan_ocr_Japanese_Japanese_20": 20,
+        "multi_lan_ocr_Korean_Korean_20": 20,
+        "multi_lan_ocr_Latin_Latin_20": 20,
+        "multi_lan_ocr_Luxembourgish_Luxembourgish_20": 20,
+        "multi_lan_ocr_Malagasy_Malagasy_20": 20,
+        "multi_lan_ocr_Malay_Malay_20": 20,
+        "multi_lan_ocr_Norwegian_Norwegian_20": 20,
+        "multi_lan_ocr_Portuguese_Portuguese_20": 20,
+        "multi_lan_ocr_Russian_Russian_20": 20,
+        "multi_lan_ocr_Slovak_Slovak_20": 20,
+        "multi_lan_ocr_Slovenian_Slovenian_20": 20,
+        "multi_lan_ocr_Somali_Somali_20": 20,
+        "multi_lan_ocr_Spanish_Spanish_20": 20,
+        "multi_lan_ocr_Sundanese_Sundanese_20": 20,
+        "multi_lan_ocr_Swahili_Swahili_20": 20,
+        "multi_lan_ocr_Swedish_Swedish_20": 20,
+        "multi_lan_ocr_Vietnamese_Vietnamese_20": 20
+      },
+      "natural_scene_recognition": {
+        "multi_scene_ocr_document_text_CORD_100": 100,
+        "multi_scene_ocr_document_text_Contract_Signature_100": 100,
+        "multi_scene_ocr_document_text_FUNSD_50": 50,
+        "multi_scene_ocr_document_text_IAM_50": 50,
+        "multi_scene_ocr_document_text_Receipt_Sign_350": 350,
+        "multi_scene_ocr_document_text_Utility_Bill_150": 150,
+        "multi_scene_ocr_document_text_seal_200": 200,
+        "multi_scene_ocr_document_text_zh_doc_100": 100,
+        "multi_scene_ocr_document_text_zh_handwriting_50": 50
+      }
+    }
+  },
+  "schema_version": "kernel_p_phase6_ccocrv2_adapter_classifier_policy_v1"
+}
