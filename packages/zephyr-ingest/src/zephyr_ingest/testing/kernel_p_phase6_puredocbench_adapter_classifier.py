@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import secrets
 import stat
 import tempfile
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_PATH: Final[Path] = (
     / "kernel_p_phase6_puredocbench_adapter_classifier_policy.json"
 )
 P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_SHA256: Final[str] = (
-    "e1a24f14d3d97e538e31ced8ab5de71f0adfb765be1947e3b07703570e4cbdb5"
+    "b9b45ea1273818604ec01ec38bd2bd33bebd98a0367c5742120c9599c6b7c5b9"
 )
 
 _DATASET_ID: Final[str] = "puredocbench-v1.0"
@@ -98,7 +99,7 @@ _ELIGIBLE_REAL_CHAIN_LABELS: Final[frozenset[str]] = frozenset(
     }
 )
 _EXPECTED_AUTHORITATIVE_CASE_SET_SHA256: Final[str] = (
-    "373210d9890de56a29e32d45427d41d5eaa6a650a7d6261eaaaae45709ac76d9"
+    "5442cad29b20afe220dd8dbc17d20928d07682d8a6298e08db0cf1d986f40840"
 )
 _MANIFEST_COLUMNS: Final[tuple[str, ...]] = (
     "page_id",
@@ -156,6 +157,9 @@ class PureDocBenchAdapterClassifierValidationError(ValueError):
 @dataclass(frozen=True)
 class PureDocBenchAdapterClassifierPolicy:
     policy_sha256: str
+    role_group_policy: str
+    source_case_ref_policy: str
+    source_group_policy: str
     expected_page_count: int
     expected_clean_count: int
     expected_real_degraded_count: int
@@ -181,6 +185,22 @@ class _SourceDescriptor:
 class _SourceGroup:
     page_id: str
     files: Mapping[str, _SourceDescriptor]
+
+
+@dataclass(frozen=True)
+class _DirectoryIdentity:
+    device: int
+    inode: int
+    mode: int
+
+
+@dataclass(frozen=True)
+class _PublicationAnchor:
+    parent: Path
+    identity: _DirectoryIdentity
+    directory_descriptor: int | None
+    guard_descriptor: int | None
+    guard_path: Path | None
 
 
 def _canonical_json_bytes(value: object) -> bytes:
@@ -227,6 +247,237 @@ def _path_is_within(path: Path, root: Path) -> bool:
         return os.path.commonpath((candidate, boundary)) == boundary
     except ValueError:
         return False
+
+
+def _output_protected_roots() -> tuple[Path, ...]:
+    return (
+        Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
+        Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
+        DATA01_REPOSITORY_ROOT,
+    )
+
+
+def _validate_output_candidate(output: Path) -> None:
+    if (
+        output.exists()
+        or output.is_symlink()
+        or output.is_junction()
+        or _path_has_link_component(output.parent)
+        or any(_path_is_within(output, root) for root in _output_protected_roots())
+    ):
+        raise PureDocBenchAdapterClassifierValidationError("output path is not safely creatable")
+
+
+def _snapshot_output_parent(parent: Path) -> _DirectoryIdentity:
+    if _path_has_link_component(parent):
+        raise PureDocBenchAdapterClassifierValidationError("output parent identity is unsafe")
+    try:
+        details = parent.stat(follow_symlinks=False)
+    except OSError as exc:
+        raise PureDocBenchAdapterClassifierValidationError(
+            "output parent identity cannot be inspected"
+        ) from exc
+    if not stat.S_ISDIR(details.st_mode):
+        raise PureDocBenchAdapterClassifierValidationError("output parent is not a directory")
+    return _DirectoryIdentity(
+        device=details.st_dev,
+        inode=details.st_ino,
+        mode=details.st_mode,
+    )
+
+
+def _revalidate_output_parent(parent: Path, expected: _DirectoryIdentity) -> None:
+    if _snapshot_output_parent(parent) != expected:
+        raise PureDocBenchAdapterClassifierValidationError(
+            "output parent identity changed during publication"
+        )
+
+
+def _open_publication_anchor(parent: Path) -> _PublicationAnchor:
+    identity = _snapshot_output_parent(parent)
+    if os.name == "nt":
+        guard_descriptor, guard_name = tempfile.mkstemp(
+            prefix=".puredocbench-publication.", suffix=".guard", dir=parent
+        )
+        guard_path = Path(guard_name)
+        opened = os.fstat(guard_descriptor)
+        path_details = guard_path.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_nlink != 1
+            or (opened.st_dev, opened.st_ino) != (path_details.st_dev, path_details.st_ino)
+        ):
+            os.close(guard_descriptor)
+            guard_path.unlink(missing_ok=True)
+            raise PureDocBenchAdapterClassifierValidationError(
+                "output publication guard identity is unsafe"
+            )
+        try:
+            _revalidate_output_parent(parent, identity)
+        except BaseException:
+            os.close(guard_descriptor)
+            guard_path.unlink(missing_ok=True)
+            raise
+        return _PublicationAnchor(
+            parent=parent,
+            identity=identity,
+            directory_descriptor=None,
+            guard_descriptor=guard_descriptor,
+            guard_path=guard_path,
+        )
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        directory_descriptor = os.open(parent, flags)
+    except OSError as exc:
+        raise PureDocBenchAdapterClassifierValidationError(
+            "output parent cannot be anchored"
+        ) from exc
+    opened = os.fstat(directory_descriptor)
+    if not stat.S_ISDIR(opened.st_mode) or (opened.st_dev, opened.st_ino, opened.st_mode) != (
+        identity.device,
+        identity.inode,
+        identity.mode,
+    ):
+        os.close(directory_descriptor)
+        raise PureDocBenchAdapterClassifierValidationError("output parent anchor identity drifted")
+    return _PublicationAnchor(
+        parent=parent,
+        identity=identity,
+        directory_descriptor=directory_descriptor,
+        guard_descriptor=None,
+        guard_path=None,
+    )
+
+
+def _close_publication_anchor(anchor: _PublicationAnchor) -> None:
+    if anchor.guard_descriptor is not None:
+        os.close(anchor.guard_descriptor)
+    if anchor.guard_path is not None:
+        anchor.guard_path.unlink(missing_ok=True)
+    if anchor.directory_descriptor is not None:
+        os.close(anchor.directory_descriptor)
+
+
+def _anchored_stat(anchor: _PublicationAnchor, name: str, path: Path) -> os.stat_result:
+    if anchor.directory_descriptor is not None:
+        return os.stat(name, dir_fd=anchor.directory_descriptor, follow_symlinks=False)
+    return path.stat(follow_symlinks=False)
+
+
+def _opened_file_identity(
+    anchor: _PublicationAnchor, descriptor: int, *, name: str, path: Path, label: str
+) -> tuple[int, int]:
+    opened = os.fstat(descriptor)
+    try:
+        details = _anchored_stat(anchor, name, path)
+    except OSError as exc:
+        raise PureDocBenchAdapterClassifierValidationError(
+            f"{label} identity cannot be inspected"
+        ) from exc
+    if (
+        not stat.S_ISREG(opened.st_mode)
+        or opened.st_nlink != 1
+        or (opened.st_dev, opened.st_ino) != (details.st_dev, details.st_ino)
+    ):
+        raise PureDocBenchAdapterClassifierValidationError(
+            f"{label} path and opened identity differ"
+        )
+    return (opened.st_dev, opened.st_ino)
+
+
+def _anchored_file_identity(
+    anchor: _PublicationAnchor, *, name: str, path: Path, label: str
+) -> tuple[int, int]:
+    try:
+        details = _anchored_stat(anchor, name, path)
+    except OSError as exc:
+        raise PureDocBenchAdapterClassifierValidationError(
+            f"{label} identity cannot be inspected"
+        ) from exc
+    if not stat.S_ISREG(details.st_mode) or details.st_nlink < 1:
+        raise PureDocBenchAdapterClassifierValidationError(f"{label} must be a linked regular file")
+    return (details.st_dev, details.st_ino)
+
+
+def _create_anchored_temporary(
+    anchor: _PublicationAnchor, *, output_name: str
+) -> tuple[int, str, Path]:
+    if anchor.directory_descriptor is None:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{output_name}.", suffix=".tmp", dir=anchor.parent
+        )
+        path = Path(temporary_name)
+        return descriptor, path.name, path
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    for _ in range(10):
+        name = f".{output_name}.{secrets.token_hex(12)}.tmp"
+        try:
+            descriptor = os.open(name, flags, 0o600, dir_fd=anchor.directory_descriptor)
+        except FileExistsError:
+            continue
+        return descriptor, name, anchor.parent / name
+    raise PureDocBenchAdapterClassifierValidationError("temporary output name space exhausted")
+
+
+def _anchored_link(
+    anchor: _PublicationAnchor, *, source_name: str, source_path: Path, output: Path
+) -> None:
+    if anchor.directory_descriptor is None:
+        os.link(source_path, output)
+        return
+    os.link(
+        source_name,
+        output.name,
+        src_dir_fd=anchor.directory_descriptor,
+        dst_dir_fd=anchor.directory_descriptor,
+        follow_symlinks=False,
+    )
+
+
+def _anchored_unlink(anchor: _PublicationAnchor, *, name: str, path: Path) -> None:
+    try:
+        if anchor.directory_descriptor is None:
+            path.unlink(missing_ok=True)
+        else:
+            os.unlink(name, dir_fd=anchor.directory_descriptor)
+    except FileNotFoundError:
+        pass
+
+
+def _read_anchored_regular_file(
+    anchor: _PublicationAnchor, *, name: str, path: Path, max_bytes: int, label: str
+) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if anchor.directory_descriptor is None:
+        descriptor = os.open(path, flags)
+    else:
+        descriptor = os.open(name, flags, dir_fd=anchor.directory_descriptor)
+    try:
+        identity = _opened_file_identity(anchor, descriptor, name=name, path=path, label=label)
+        before = os.fstat(descriptor)
+        if before.st_size < 1 or before.st_size > max_bytes:
+            raise PureDocBenchAdapterClassifierValidationError(f"{label} size is out of bounds")
+        chunks: list[bytes] = []
+        remaining = before.st_size
+        while remaining:
+            chunk = os.read(descriptor, min(1024 * 1024, remaining))
+            if not chunk:
+                raise PureDocBenchAdapterClassifierValidationError(f"{label} was truncated")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if os.read(descriptor, 1):
+            raise PureDocBenchAdapterClassifierValidationError(f"{label} grew while reading")
+        after = os.fstat(descriptor)
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+        ) or _anchored_file_identity(anchor, name=name, path=path, label=label) != identity:
+            raise PureDocBenchAdapterClassifierValidationError(f"{label} changed while reading")
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
 
 
 def _read_regular_file(path: Path, *, max_bytes: int, label: str) -> _FileSnapshot:
@@ -415,6 +666,29 @@ def load_puredocbench_adapter_classifier_policy_v1() -> PureDocBenchAdapterClass
     }
     if dataset != expected_dataset:
         raise PureDocBenchAdapterClassifierValidationError("policy dataset binding drifted")
+    adapter = _object(payload["adapter"], label="policy adapter")
+    expected_adapter: Mapping[str, object] = {
+        "ground_truth_content_persisted": False,
+        "ground_truth_format": "puredocbench_layout_dets_json_v1",
+        "input_bytes_persisted": False,
+        "public_artifact_allowed": False,
+        "role_group_policy": ("domain_separated_dataset_revision_category_subcategory_sha256_v1"),
+        "source_case_ref_policy": ("domain_separated_dataset_revision_and_page_id_sha256_v1"),
+        "source_group_policy": ("domain_separated_dataset_revision_and_page_id_sha256_v1"),
+        "track_siblings_share_source_and_role_groups": True,
+    }
+    if adapter != expected_adapter:
+        raise PureDocBenchAdapterClassifierValidationError("adapter policy drifted")
+    role_isolation = _object(payload["role_isolation"], label="policy role isolation")
+    expected_role_isolation: Mapping[str, object] = {
+        "assignment_status": "not_assigned_pending_role_authority_gate",
+        "page_level_random_split_allowed": False,
+        "required_roles": ["calibration", "candidate", "holdout"],
+        "role_group_key": "category/subcategory",
+        "track_siblings_must_share_role": True,
+    }
+    if role_isolation != expected_role_isolation:
+        raise PureDocBenchAdapterClassifierValidationError("role-isolation policy drifted")
     counts = _object(payload["expected_classification_counts"], label="policy counts")
     expected_counts: Mapping[str, object] = {
         "clean_candidate": _EXPECTED_CLEAN_COUNT,
@@ -471,6 +745,9 @@ def load_puredocbench_adapter_classifier_policy_v1() -> PureDocBenchAdapterClass
         raise PureDocBenchAdapterClassifierValidationError("policy nonclaims drifted")
     return PureDocBenchAdapterClassifierPolicy(
         policy_sha256=snapshot.sha256,
+        role_group_policy=cast("str", adapter["role_group_policy"]),
+        source_case_ref_policy=cast("str", adapter["source_case_ref_policy"]),
+        source_group_policy=cast("str", adapter["source_group_policy"]),
         expected_page_count=_EXPECTED_PAGE_COUNT,
         expected_clean_count=_EXPECTED_CLEAN_COUNT,
         expected_real_degraded_count=_EXPECTED_REAL_DEGRADED_COUNT,
@@ -589,6 +866,7 @@ def _case(
     policy_sha256: str,
 ) -> dict[str, object]:
     source_case_ref = _opaque_ref("source_case", _DATASET_ID, _HF_REVISION, group.page_id)
+    source_group_ref = _opaque_ref("source_group", _DATASET_ID, _HF_REVISION, group.page_id)
     role_group = "/".join(group.page_id.split("/")[:2])
     role_group_ref = _opaque_ref("role_group", _DATASET_ID, _HF_REVISION, role_group)
     input_descriptor = group.files[track]
@@ -622,7 +900,7 @@ def _case(
         "role_group_ref": role_group_ref,
         "slice_candidates": [slice_id],
         "source_case_ref": source_case_ref,
-        "source_group_ref": source_case_ref,
+        "source_group_ref": source_group_ref,
     }
 
 
@@ -864,6 +1142,7 @@ def _validate_puredocbench_adapter_classifier_manifest_v1(
     seen_ids: set[str] = set()
     ordered_ids: list[str] = []
     source_tracks: dict[str, set[str]] = {}
+    source_case_refs: dict[str, set[str]] = {}
     source_role_refs: dict[str, set[str]] = {}
     source_truth_refs: dict[str, set[str]] = {}
     for index, raw_case in enumerate(cases):
@@ -896,9 +1175,10 @@ def _validate_puredocbench_adapter_classifier_manifest_v1(
             raise PureDocBenchAdapterClassifierValidationError("case role or identity drifted")
         seen_ids.add(case_id)
         ordered_ids.append(case_id)
-        source_ref = _sha256(case["source_group_ref"], label="source_group_ref")
-        if case["source_case_ref"] != source_ref:
-            raise PureDocBenchAdapterClassifierValidationError("case source refs drifted")
+        source_group_ref = _sha256(case["source_group_ref"], label="source_group_ref")
+        source_case_ref = _sha256(case["source_case_ref"], label="source_case_ref")
+        if source_case_ref == source_group_ref:
+            raise PureDocBenchAdapterClassifierValidationError("case source domains collapsed")
         role_group_ref = _sha256(case["role_group_ref"], label="role_group_ref")
         _sha256(case["classifier_evidence_sha256"], label="classifier_evidence_sha256")
         input_descriptor = _object(case["input"], label="case input")
@@ -910,7 +1190,7 @@ def _validate_puredocbench_adapter_classifier_manifest_v1(
             raise PureDocBenchAdapterClassifierValidationError("case input track drifted")
         if case_id != _opaque_ref(
             "case",
-            source_ref,
+            source_case_ref,
             track,
             P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_SHA256,
         ):
@@ -935,9 +1215,10 @@ def _validate_puredocbench_adapter_classifier_manifest_v1(
         )
         if case["classifier_evidence_kind"] != expected_evidence_kind:
             raise PureDocBenchAdapterClassifierValidationError("classifier evidence kind drifted")
-        source_tracks.setdefault(source_ref, set()).add(track)
-        source_role_refs.setdefault(source_ref, set()).add(role_group_ref)
-        source_truth_refs.setdefault(source_ref, set()).add(truth_sha256)
+        source_tracks.setdefault(source_group_ref, set()).add(track)
+        source_case_refs.setdefault(source_group_ref, set()).add(source_case_ref)
+        source_role_refs.setdefault(source_group_ref, set()).add(role_group_ref)
+        source_truth_refs.setdefault(source_group_ref, set()).add(truth_sha256)
         normalized_cases.append(case)
     if ordered_ids != sorted(ordered_ids):
         raise PureDocBenchAdapterClassifierValidationError("case order drifted")
@@ -950,8 +1231,10 @@ def _validate_puredocbench_adapter_classifier_manifest_v1(
         != _EXPECTED_REAL_DEGRADED_COUNT
     ):
         raise PureDocBenchAdapterClassifierValidationError("degraded source-group coverage drifted")
-    if any(len(refs) != 1 for refs in source_role_refs.values()) or any(
-        len(refs) != 1 for refs in source_truth_refs.values()
+    if (
+        any(len(refs) != 1 for refs in source_case_refs.values())
+        or any(len(refs) != 1 for refs in source_role_refs.values())
+        or any(len(refs) != 1 for refs in source_truth_refs.values())
     ):
         raise PureDocBenchAdapterClassifierValidationError("track sibling binding drifted")
     if len({next(iter(refs)) for refs in source_role_refs.values()}) != _EXPECTED_ROLE_GROUP_COUNT:
@@ -1072,63 +1355,111 @@ def verify_puredocbench_adapter_classifier_manifest_v1(*, manifest_path: Path) -
 
 def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> dict[str, object]:
     output = Path(os.path.abspath(output_path))
-    protected_roots = (
-        Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
-        Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
-        DATA01_REPOSITORY_ROOT,
-    )
-    if (
-        output.exists()
-        or output.is_symlink()
-        or output.is_junction()
-        or _path_has_link_component(output.parent)
-        or any(_path_is_within(output, root) for root in protected_roots)
-    ):
-        raise PureDocBenchAdapterClassifierValidationError("output path is not safely creatable")
+    _validate_output_candidate(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    manifest = run_puredocbench_adapter_classifier_v1()
-    payload = _canonical_json_bytes(manifest)
-    if len(payload) > _MAX_OUTPUT_BYTES:
-        raise PureDocBenchAdapterClassifierValidationError(
-            "adapter/classifier manifest is too large"
-        )
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{output.name}.", suffix=".tmp", dir=output.parent
-    )
-    temporary = Path(temporary_name)
+    _validate_output_candidate(output)
+    anchor = _open_publication_anchor(output.parent)
+    temporary_name: str | None = None
+    temporary_path: Path | None = None
     published = False
+    completed = False
     try:
+        manifest = run_puredocbench_adapter_classifier_v1()
+        _validate_output_candidate(output)
+        _revalidate_output_parent(output.parent, anchor.identity)
+        payload = _canonical_json_bytes(manifest)
+        if len(payload) > _MAX_OUTPUT_BYTES:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "adapter/classifier manifest is too large"
+            )
+        descriptor, temporary_name, temporary_path = _create_anchored_temporary(
+            anchor, output_name=output.name
+        )
         with os.fdopen(descriptor, "wb") as stream:
+            temporary_identity = _opened_file_identity(
+                anchor,
+                stream.fileno(),
+                name=temporary_name,
+                path=temporary_path,
+                label="temporary output",
+            )
+            _revalidate_output_parent(output.parent, anchor.identity)
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
+        if (
+            _anchored_file_identity(
+                anchor,
+                name=temporary_name,
+                path=temporary_path,
+                label="temporary output",
+            )
+            != temporary_identity
+        ):
+            raise PureDocBenchAdapterClassifierValidationError(
+                "temporary output identity changed during publication"
+            )
+        _validate_output_candidate(output)
+        _revalidate_output_parent(output.parent, anchor.identity)
         try:
-            os.link(temporary, output)
+            _anchored_link(
+                anchor,
+                source_name=temporary_name,
+                source_path=temporary_path,
+                output=output,
+            )
         except OSError as exc:
             raise PureDocBenchAdapterClassifierValidationError(
                 "output could not be published without replacement"
             ) from exc
         published = True
-        temporary.unlink()
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        if published:
-            output.unlink(missing_ok=True)
-        raise
-    persisted = _decode_json(
-        _read_regular_file(
-            output,
-            max_bytes=_MAX_OUTPUT_BYTES,
+        if (
+            _anchored_file_identity(
+                anchor,
+                name=output.name,
+                path=output,
+                label="published output",
+            )
+            != temporary_identity
+            or _anchored_file_identity(
+                anchor,
+                name=temporary_name,
+                path=temporary_path,
+                label="temporary output",
+            )
+            != temporary_identity
+        ):
+            raise PureDocBenchAdapterClassifierValidationError(
+                "published output identity differs from temporary output"
+            )
+        _revalidate_output_parent(output.parent, anchor.identity)
+        _anchored_unlink(anchor, name=temporary_name, path=temporary_path)
+        temporary_name = None
+        temporary_path = None
+        persisted = _decode_json(
+            _read_anchored_regular_file(
+                anchor,
+                name=output.name,
+                path=output,
+                max_bytes=_MAX_OUTPUT_BYTES,
+                label="persisted adapter/classifier manifest",
+            ),
             label="persisted adapter/classifier manifest",
-        ).data,
-        label="persisted adapter/classifier manifest",
-    )
-    validated = validate_puredocbench_adapter_classifier_manifest_v1(persisted)
-    if validated != manifest:
-        raise PureDocBenchAdapterClassifierValidationError(
-            "persisted adapter/classifier manifest changed during publication"
         )
-    return validated
+        _revalidate_output_parent(output.parent, anchor.identity)
+        validated = validate_puredocbench_adapter_classifier_manifest_v1(persisted)
+        if validated != manifest:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "persisted adapter/classifier manifest changed during publication"
+            )
+        completed = True
+        return validated
+    finally:
+        if temporary_name is not None and temporary_path is not None:
+            _anchored_unlink(anchor, name=temporary_name, path=temporary_path)
+        if published and not completed:
+            _anchored_unlink(anchor, name=output.name, path=output)
+        _close_publication_anchor(anchor)
 
 
 __all__ = [

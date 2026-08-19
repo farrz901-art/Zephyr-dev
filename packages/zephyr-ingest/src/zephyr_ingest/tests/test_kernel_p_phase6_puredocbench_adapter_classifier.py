@@ -6,6 +6,7 @@ import hashlib
 import inspect
 import io
 import json
+import os
 from pathlib import Path
 from typing import Mapping, cast
 
@@ -150,6 +151,14 @@ def test_policy_is_hash_pinned_and_preserves_authority_boundary() -> None:
     policy = load_puredocbench_adapter_classifier_policy_v1()
 
     assert policy.policy_sha256 == P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_SHA256
+    assert (
+        policy.source_case_ref_policy == "domain_separated_dataset_revision_and_page_id_sha256_v1"
+    )
+    assert policy.source_group_policy == "domain_separated_dataset_revision_and_page_id_sha256_v1"
+    assert (
+        policy.role_group_policy
+        == "domain_separated_dataset_revision_category_subcategory_sha256_v1"
+    )
     assert policy.expected_clean_count == 1_475
     assert policy.expected_real_degraded_count == 1_275
     assert policy.expected_screenshot_excluded_count == 200
@@ -213,13 +222,34 @@ def test_track_siblings_share_source_role_and_truth_refs() -> None:
     by_source: dict[str, list[Mapping[str, object]]] = {}
     for case in _objects(manifest["cases"]):
         by_source.setdefault(cast("str", case["source_group_ref"]), []).append(case)
-    paired = next(cases for cases in by_source.values() if len(cases) == 2)
+    page_id = "01_category/08_subcategory/page_0200"
+    expected_source_group_ref = _semantic_sha(
+        {
+            "kind": "source_group",
+            "values": [
+                "puredocbench-v1.0",
+                "dbc6d20b49c7feba5aa43ba7a191dd56374943b6",
+                page_id,
+            ],
+        }
+    )
+    paired = by_source[expected_source_group_ref]
 
     assert {cast("Mapping[str, object]", case["input"])["track"] for case in paired} == {
         "clean",
         "real_degraded",
     }
     assert len({case["role_group_ref"] for case in paired}) == 1
+    assert len({case["source_case_ref"] for case in paired}) == 1
+    assert len({case["source_group_ref"] for case in paired}) == 1
+    assert paired[0]["source_case_ref"] != paired[0]["source_group_ref"]
+    assert paired[0]["source_case_ref"] == _semantic_sha(
+        {
+            "kind": "source_case",
+            "values": ["puredocbench-v1.0", "dbc6d20b49c7feba5aa43ba7a191dd56374943b6", page_id],
+        }
+    )
+    assert paired[0]["source_group_ref"] == expected_source_group_ref
     assert (
         len({cast("Mapping[str, object]", case["ground_truth"])["sha256"] for case in paired}) == 1
     )
@@ -358,6 +388,50 @@ def test_writer_publishes_without_rebuilding_or_overwriting(
     assert list(output.parent.glob(".manifest.json.*.tmp")) == []
     with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="not safely creatable"):
         write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+
+
+def test_writer_prevents_or_rejects_parent_replacement_during_source_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    output = tmp_path / "publish" / "manifest.json"
+    output.parent.mkdir()
+    displaced_parent = tmp_path / "displaced-publish"
+    replacement_blocked = False
+    monkeypatch.setattr(subject, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(
+        subject,
+        "_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256",
+        manifest["case_set_sha256"],
+    )
+
+    def replace_parent_during_scan() -> dict[str, object]:
+        nonlocal replacement_blocked
+        try:
+            output.parent.rename(displaced_parent)
+        except PermissionError:
+            replacement_blocked = True
+        else:
+            output.parent.mkdir()
+        return manifest
+
+    monkeypatch.setattr(
+        subject,
+        "run_puredocbench_adapter_classifier_v1",
+        replace_parent_during_scan,
+    )
+
+    if os.name == "nt":
+        assert write_puredocbench_adapter_classifier_manifest_v1(output_path=output) == manifest
+        assert replacement_blocked is True
+        assert output.exists()
+        assert not displaced_parent.exists()
+    else:
+        with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="identity changed"):
+            write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+        assert replacement_blocked is False
+        assert not output.exists()
+        assert not (displaced_parent / output.name).exists()
 
 
 @pytest.mark.auth_local_real

@@ -4,9 +4,9 @@
     "ground_truth_format": "puredocbench_layout_dets_json_v1",
     "input_bytes_persisted": false,
     "public_artifact_allowed": false,
-    "role_group_policy": "category_and_subcategory_sha256_v1",
-    "source_case_ref_policy": "dataset_revision_and_page_id_sha256_v1",
-    "source_group_policy": "page_id_sha256_v1",
+    "role_group_policy": "domain_separated_dataset_revision_category_subcategory_sha256_v1",
+    "source_case_ref_policy": "domain_separated_dataset_revision_and_page_id_sha256_v1",
+    "source_group_policy": "domain_separated_dataset_revision_and_page_id_sha256_v1",
     "track_siblings_share_source_and_role_groups": true
   },
   "adapter_id": "p6-q01-puredocbench-track-pair-v1",
