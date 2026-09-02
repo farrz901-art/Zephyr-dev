@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF03
+goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF04
 phase: Kernel-P-Phase6
-name: PureDocBench Adapter Classifier Windows Path And Cleanup Hotfix
+name: PureDocBench Windows Path Identity And Publication State Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: b467b23489befadb1530d42f9b1db18f07ad34ab
+baseline_sha: b0c7c0cbfe80ff4c6d3c8022fd9bc9fa4ed67c66
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF02
+parent_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF03
 ---
 
 # Scope
@@ -23,6 +23,11 @@ remaining review findings: source-case/source-group contract drift and the outpu
 replacement window during the full corpus scan. HF03 closes the independent HF02 review findings:
 Windows extended-path aliases now share the protected-root boundary with their drive/UNC forms,
 and publication cleanup no longer short-circuits after one failed cleanup operation.
+HF04 closes the independent HF03 review findings: Win32 trailing-space/trailing-period, alternate
+data stream, and reserved-device aliases fail before source inspection; existing protected roots
+are also matched by directory identity when lexical comparison is unavailable. Publication now
+distinguishes rollback-safe failure, indeterminate rollback, and validated committed evidence with
+incomplete post-commit cleanup.
 
 The gate does not grant slice authority. It does not create or inspect holdout membership, execute
 an OCR provider, measure OCR quality, freeze thresholds, or change the canonical eight-slice
@@ -71,8 +76,14 @@ The implementation:
   and after the long scan, temporary write, hard-link publication, and persisted readback;
 - canonicalizes recognized Win32 extended drive and UNC paths before protected-root comparison and
   rejects device or unrecognized extended namespaces before filesystem mutation;
+- rejects Win32 ambiguous trailing-space/trailing-period components, alternate data streams, and
+  reserved DOS device components before source verification or filesystem mutation;
+- compares existing output ancestry with protected-root directory identities as a fail-closed
+  fallback to lexical containment;
 - attempts temporary cleanup, failed-publication rollback, and publication-anchor closure
-  independently, retaining the primary publication failure as the cleanup error cause.
+  independently, retaining the primary publication failure as the cleanup error cause;
+- reports rollback failure as an indeterminate publication and reports validated evidence with
+  post-commit cleanup failure as committed, including its path and manifest SHA-256.
 
 # Real Evidence
 
@@ -119,29 +130,38 @@ authority_granted: false
   scanning real source data.
 - Win32 `\\?\` drive and UNC aliases cannot bypass protected-root checks, while device namespaces
   fail closed.
+- Win32 path components ending in spaces or periods, alternate data streams, and reserved device
+  names fail closed before any real-source scan; protected roots remain protected by filesystem
+  identity even if lexical containment is unavailable.
 - A concurrent output-parent replacement is prevented on Windows and detected through anchored
   parent identity on platforms where directory rename remains possible.
 - A persistent temporary-file unlink error cannot suppress published-output rollback or guard
   closure; the original publication error remains inspectable as the raised error cause.
+- A failed publication whose output cannot be rolled back is explicitly indeterminate. A validated
+  persisted manifest whose anchor cleanup fails is explicitly committed and remains independently
+  verifier-consumable; neither state is misreported as a clean success.
 - The canonical OCR slice authority and reconciliation registries remain unchanged.
 
 # Validation
 
 ```yaml
-focused_unit_tests: 16_passed_1_deselected
-hf03_real_source_reconstruction: 1_passed_16_deselected_in_378.10_seconds
-hf03_real_writer_duration: 201.93_seconds
-hf03_real_writer_file_sha256_matches_hf02: true
-terms_acquisition_adapter_slice_authority_regression: 285_passed_4_skipped_3_deselected
+focused_unit_tests: 20_passed
+hf04_real_source_reconstruction: 1_passed
+hf04_real_writer_duration: 444.32_seconds
+hf04_real_writer_file_sha256_matches_hf03: true
+hf04_real_writer_manifest_sha256_matches_hf03: true
+hf04_real_writer_independent_verifier: passed
+hf04_temporary_evidence_removed: true
+terms_acquisition_adapter_slice_authority_regression: passed
 ruff: passed
 pyright_strict: passed
 mypy: passed
 targeted_pre_commit: passed
 make_tidy: passed_952_files_unchanged
 make_check: static_checks_passed_blocked_only_by_existing_MIG01_742_743_inventory_debt
-make_test_before_commit: 8904_passed_46_skipped_21_expected_dirty_source_failures_plus_4_existing_debt_failures
-make_test_after_runtime_commit: 8925_passed_46_skipped_blocked_only_by_3_existing_MIG01_742_743_failures_and_1_existing_CI_install_6_5_failure
-hf03_git_diff_check: passed
+make_test_before_commit: 8908_passed_46_skipped_21_expected_dirty_source_failures_plus_4_existing_debt_failures
+make_test_after_runtime_commit: pending
+hf04_git_diff_check: passed
 global_git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_trailing_whitespace
 ```
 
@@ -165,9 +185,14 @@ global_git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_traili
 | accepted source/control roots protected from writer output | PASS |
 | Win32 extended drive/UNC aliases protected | PASS |
 | Windows device namespaces rejected | PASS |
+| Windows trailing-space/trailing-period aliases rejected before scan | PASS |
+| Windows alternate data streams and reserved devices rejected | PASS |
+| protected-root filesystem identity fallback enforced | PASS |
 | output-parent replacement prevented or detected | PASS |
 | temporary and published inode identity anchored | PASS |
 | cleanup attempts are independent and primary failure retained | PASS |
+| failed rollback reported as indeterminate | PASS |
+| validated output with cleanup failure reported as committed | PASS |
 | roles assigned | NOT_CLAIMED |
 | sealed holdout created | NOT_CLAIMED |
 | clean or degraded slice authority | NOT_CLAIMED |
@@ -187,11 +212,12 @@ global_git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_traili
 
 # Next Boundary
 
-An independent HF03 source review must validate source-control snapshot handling, explicit-label
+An independent HF04 source review must validate source-control snapshot handling, explicit-label
 classification, authoritative case-set binding, distinct source-case/source-group semantics,
 sibling grouping, complete policy validation, hash-only output, manifest reconstruction,
-protected-root isolation including Win32 namespace aliases, anchored parent identity, no-overwrite
-publication, and failure-safe cleanup. After acceptance, a separate PureDocBench role-authority
+protected-root isolation including Win32 ambiguous aliases and directory identity, anchored parent
+identity, no-overwrite publication, and explicit committed/indeterminate cleanup states. After
+acceptance, a separate PureDocBench role-authority
 gate may assign disjoint
 calibration, candidate, and sealed-holdout groups. That later gate must keep category/subcategory
 groups atomic and all track siblings in the same role before `clean` or `degraded` authority can be

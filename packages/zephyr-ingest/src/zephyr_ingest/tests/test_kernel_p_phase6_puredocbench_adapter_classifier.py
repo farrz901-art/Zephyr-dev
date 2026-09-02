@@ -21,6 +21,8 @@ from zephyr_ingest.testing.kernel_p_phase6_puredocbench_acquisition import (
 from zephyr_ingest.testing.kernel_p_phase6_puredocbench_adapter_classifier import (
     P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_SHA256,
     PureDocBenchAdapterClassifierValidationError,
+    PureDocBenchPublicationCommittedCleanupError,
+    PureDocBenchPublicationIndeterminateError,
     classify_puredocbench_track_test_seam_v1,
     load_puredocbench_adapter_classifier_policy_v1,
     run_puredocbench_adapter_classifier_test_seam_v1,
@@ -401,6 +403,47 @@ def test_writer_normalizes_unc_aliases_and_rejects_device_namespaces(
         )
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases are platform-specific")
+def test_writer_rejects_ambiguous_windows_components_before_real_source_scan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("ambiguous Windows output must be rejected before source verification")
+
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", unexpected_source_scan)
+    repository = subject.DATA01_REPOSITORY_ROOT.resolve()
+    outputs = (
+        Path(f"{repository} ") / ".hf04-forbidden-output.json",
+        Path(f"{repository}...") / ".hf04-forbidden-output.json",
+        tmp_path / "evidence" / "manifest.json:stream",
+        tmp_path / "CON" / "manifest.json",
+    )
+
+    for output in outputs:
+        with pytest.raises(PureDocBenchAdapterClassifierValidationError):
+            write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+    assert not (repository / ".hf04-forbidden-output.json").exists()
+
+
+def test_writer_uses_directory_identity_when_lexical_boundary_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("protected directory identity must reject before source verification")
+
+    def lexical_boundary_unavailable(_path: Path, _root: Path) -> bool:
+        return False
+
+    monkeypatch.setattr(subject, "_path_is_within", lexical_boundary_unavailable)
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", unexpected_source_scan)
+    output = subject.DATA01_REPOSITORY_ROOT / ".hf04-identity-forbidden-output.json"
+
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="not safely creatable"):
+        write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+    assert not output.exists()
+
+
 def test_writer_publishes_without_rebuilding_or_overwriting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -472,6 +515,77 @@ def test_writer_cleanup_attempts_output_and_anchor_after_persistent_temp_unlink_
     temporary_outputs = list(output.parent.glob(".manifest.json.*.tmp"))
     assert len(temporary_outputs) == 1
     temporary_outputs[0].unlink()
+
+
+def test_writer_reports_validated_output_as_committed_when_anchor_cleanup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    output = tmp_path / "evidence" / "manifest.json"
+    original_close = cast("Callable[[object], None]", getattr(subject, "_close_publication_anchor"))
+    monkeypatch.setattr(subject, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", lambda: manifest)
+    monkeypatch.setattr(
+        subject,
+        "_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256",
+        manifest["case_set_sha256"],
+    )
+
+    def fail_after_anchor_close(anchor: object) -> None:
+        original_close(anchor)
+        raise PermissionError("injected post-commit anchor cleanup failure")
+
+    monkeypatch.setattr(subject, "_close_publication_anchor", fail_after_anchor_close)
+
+    with pytest.raises(PureDocBenchPublicationCommittedCleanupError) as raised:
+        write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+
+    assert raised.value.output_path == output
+    assert raised.value.manifest_sha256 == manifest["manifest_sha256"]
+    assert raised.value.cleanup_failures == ("publication anchor",)
+    assert json.loads(output.read_text(encoding="utf-8")) == manifest
+    assert (
+        subject.verify_puredocbench_adapter_classifier_manifest_v1(manifest_path=output) == manifest
+    )
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="not safely creatable"):
+        write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+    output.unlink()
+
+
+def test_writer_reports_indeterminate_state_when_failed_output_rollback_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    output = tmp_path / "evidence" / "manifest.json"
+    original_unlink = cast("Callable[..., None]", getattr(subject, "_anchored_unlink"))
+    monkeypatch.setattr(subject, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", lambda: manifest)
+    monkeypatch.setattr(
+        subject,
+        "_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256",
+        manifest["case_set_sha256"],
+    )
+
+    def fail_persisted_readback(*_args: object, **_kwargs: object) -> bytes:
+        raise PureDocBenchAdapterClassifierValidationError("injected persisted readback failure")
+
+    def fail_output_rollback(anchor: object, *, name: str, path: Path) -> None:
+        if path == output:
+            raise PermissionError("injected published output rollback failure")
+        original_unlink(anchor, name=name, path=path)
+
+    monkeypatch.setattr(subject, "_read_anchored_regular_file", fail_persisted_readback)
+    monkeypatch.setattr(subject, "_anchored_unlink", fail_output_rollback)
+
+    with pytest.raises(PureDocBenchPublicationIndeterminateError) as raised:
+        write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+
+    assert raised.value.output_path == output
+    assert raised.value.cleanup_failures == ("published output",)
+    assert isinstance(raised.value.__cause__, PureDocBenchAdapterClassifierValidationError)
+    assert output.exists()
+    assert list(output.parent.glob(".puredocbench-publication.*.guard")) == []
+    output.unlink()
 
 
 def test_writer_prevents_or_rejects_parent_replacement_during_source_scan(

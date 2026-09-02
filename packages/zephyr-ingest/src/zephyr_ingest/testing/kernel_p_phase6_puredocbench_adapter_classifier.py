@@ -10,6 +10,7 @@ import secrets
 import stat
 import tempfile
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Final, Mapping, Sequence, cast
 
@@ -129,6 +130,13 @@ _MAX_RELEASE_MANIFEST_BYTES: Final[int] = 4 * 1024 * 1024
 _MAX_OUTPUT_BYTES: Final[int] = 16 * 1024 * 1024
 _SHA256_LENGTH: Final[int] = 64
 _WINDOWS_REPARSE_POINT: Final[int] = 0x400
+_WINDOWS_RESERVED_COMPONENT_BASES: Final[frozenset[str]] = frozenset(
+    {"aux", "clock$", "con", "conin$", "conout$", "nul", "prn"}
+    | {f"com{index}" for index in range(1, 10)}
+    | {f"lpt{index}" for index in range(1, 10)}
+    | {"com\N{SUPERSCRIPT ONE}", "com\N{SUPERSCRIPT TWO}", "com\N{SUPERSCRIPT THREE}"}
+    | {"lpt\N{SUPERSCRIPT ONE}", "lpt\N{SUPERSCRIPT TWO}", "lpt\N{SUPERSCRIPT THREE}"}
+)
 _FORBIDDEN_CLASSIFIER_INPUTS: Final[tuple[str, ...]] = (
     "provider_output",
     "provider_error",
@@ -153,6 +161,38 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
 
 class PureDocBenchAdapterClassifierValidationError(ValueError):
     """Raised when PureDocBench adapter/classifier evidence is not trustworthy."""
+
+
+class PureDocBenchPublicationCommittedCleanupError(PureDocBenchAdapterClassifierValidationError):
+    """Raised when valid evidence was committed but post-commit cleanup failed."""
+
+    output_path: Path
+    manifest_sha256: str
+    cleanup_failures: tuple[str, ...]
+
+    def __init__(
+        self,
+        *,
+        output_path: Path,
+        manifest_sha256: str,
+        cleanup_failures: tuple[str, ...],
+    ) -> None:
+        super().__init__("publication committed but cleanup was incomplete")
+        self.output_path = output_path
+        self.manifest_sha256 = manifest_sha256
+        self.cleanup_failures = cleanup_failures
+
+
+class PureDocBenchPublicationIndeterminateError(PureDocBenchAdapterClassifierValidationError):
+    """Raised when failed publication rollback cannot prove the output absent."""
+
+    output_path: Path
+    cleanup_failures: tuple[str, ...]
+
+    def __init__(self, *, output_path: Path, cleanup_failures: tuple[str, ...]) -> None:
+        super().__init__("publication failed and output rollback was indeterminate")
+        self.output_path = output_path
+        self.cleanup_failures = cleanup_failures
 
 
 @dataclass(frozen=True)
@@ -204,6 +244,13 @@ class _PublicationAnchor:
     guard_path: Path | None
 
 
+class _PublicationState(Enum):
+    PREPARED = "prepared"
+    PUBLISHED_UNVERIFIED = "published_unverified"
+    VALIDATED_COMMITTED = "validated_committed"
+    CLEAN = "clean"
+
+
 def _canonical_json_bytes(value: object) -> bytes:
     return (
         json.dumps(
@@ -241,26 +288,66 @@ def _path_has_link_component(path: Path) -> bool:
         current = current.parent
 
 
-def _boundary_path(path: Path) -> str:
-    value = os.fspath(path)
-    if os.name != "nt":
-        return os.path.normcase(os.path.abspath(value))
-
-    normalized = ntpath.normpath(ntpath.abspath(value))
-    folded = normalized.casefold()
+def _validate_windows_path_syntax(value: str) -> None:
+    candidate = value.replace("/", "\\")
+    folded = candidate.casefold()
     if folded.startswith("\\\\.\\"):
         raise PureDocBenchAdapterClassifierValidationError(
             "Windows device namespace output paths are not allowed"
         )
     if folded.startswith("\\\\?\\unc\\"):
-        normalized = "\\\\" + normalized[8:]
+        candidate = "\\\\" + candidate[8:]
     elif folded.startswith("\\\\?\\"):
-        normalized = normalized[4:]
-        drive, tail = ntpath.splitdrive(normalized)
+        candidate = candidate[4:]
+        drive, tail = ntpath.splitdrive(candidate)
         if len(drive) != 2 or drive[1] != ":" or not tail.startswith("\\"):
             raise PureDocBenchAdapterClassifierValidationError(
                 "Windows extended output path is not a drive or UNC path"
             )
+
+    drive, tail = ntpath.splitdrive(candidate)
+    components: list[str] = []
+    if drive.startswith("\\\\"):
+        authority = tuple(part for part in drive[2:].split("\\") if part)
+        if len(authority) != 2:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "Windows UNC output path must identify a server and share"
+            )
+        components.extend(authority)
+    elif drive and (len(drive) != 2 or drive[1] != ":"):
+        raise PureDocBenchAdapterClassifierValidationError("Windows output drive is invalid")
+    components.extend(part for part in tail.split("\\") if part)
+
+    for component in components:
+        if component in {".", ".."}:
+            continue
+        if component.endswith((" ", ".")):
+            raise PureDocBenchAdapterClassifierValidationError(
+                "Windows output path components cannot end in spaces or periods"
+            )
+        if ":" in component:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "Windows alternate data stream output paths are not allowed"
+            )
+        base = component.split(".", maxsplit=1)[0].rstrip(" .").casefold()
+        if base in _WINDOWS_RESERVED_COMPONENT_BASES:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "Windows reserved device output path component is not allowed"
+            )
+
+
+def _boundary_path(path: Path) -> str:
+    value = os.fspath(path)
+    if os.name != "nt":
+        return os.path.normcase(os.path.abspath(value))
+
+    _validate_windows_path_syntax(value)
+    normalized = ntpath.normpath(ntpath.abspath(value))
+    folded = normalized.casefold()
+    if folded.startswith("\\\\?\\unc\\"):
+        normalized = "\\\\" + normalized[8:]
+    elif folded.startswith("\\\\?\\"):
+        normalized = normalized[4:]
     return ntpath.normcase(ntpath.normpath(normalized))
 
 
@@ -282,9 +369,53 @@ def _output_protected_roots() -> tuple[Path, ...]:
     )
 
 
+def _protected_root_identity_keys() -> frozenset[tuple[int, int]]:
+    identities: set[tuple[int, int]] = set()
+    for root in _output_protected_roots():
+        try:
+            details = root.stat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "protected output root identity cannot be inspected"
+            ) from exc
+        if not stat.S_ISDIR(details.st_mode):
+            raise PureDocBenchAdapterClassifierValidationError(
+                "protected output root is not a directory"
+            )
+        identities.add((details.st_dev, details.st_ino))
+    return frozenset(identities)
+
+
+def _path_has_protected_directory_identity(output: Path) -> bool:
+    protected = _protected_root_identity_keys()
+    current = Path(os.path.abspath(output.parent))
+    while True:
+        try:
+            details = current.stat()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise PureDocBenchAdapterClassifierValidationError(
+                "output parent ancestry cannot be inspected"
+            ) from exc
+        else:
+            if not stat.S_ISDIR(details.st_mode):
+                raise PureDocBenchAdapterClassifierValidationError(
+                    "output parent ancestry contains a non-directory"
+                )
+            if (details.st_dev, details.st_ino) in protected:
+                return True
+        if current.parent == current:
+            return False
+        current = current.parent
+
+
 def _validate_output_candidate(output: Path) -> None:
     if (
         any(_path_is_within(output, root) for root in _output_protected_roots())
+        or _path_has_protected_directory_identity(output)
         or output.exists()
         or output.is_symlink()
         or output.is_junction()
@@ -1419,15 +1550,16 @@ def verify_puredocbench_adapter_classifier_manifest_v1(*, manifest_path: Path) -
 
 
 def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> dict[str, object]:
-    output = Path(os.path.abspath(output_path))
+    requested_output = Path(output_path)
+    _boundary_path(requested_output)
+    output = Path(os.path.abspath(requested_output))
     _validate_output_candidate(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     _validate_output_candidate(output)
     anchor = _open_publication_anchor(output.parent)
     temporary_name: str | None = None
     temporary_path: Path | None = None
-    published = False
-    completed = False
+    state = _PublicationState.PREPARED
     validated_result: dict[str, object] | None = None
     primary_error: BaseException | None = None
     try:
@@ -1479,7 +1611,7 @@ def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> d
             raise PureDocBenchAdapterClassifierValidationError(
                 "output could not be published without replacement"
             ) from exc
-        published = True
+        state = _PublicationState.PUBLISHED_UNVERIFIED
         if (
             _anchored_file_identity(
                 anchor,
@@ -1519,7 +1651,7 @@ def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> d
             raise PureDocBenchAdapterClassifierValidationError(
                 "persisted adapter/classifier manifest changed during publication"
             )
-        completed = True
+        state = _PublicationState.VALIDATED_COMMITTED
         validated_result = validated
     except BaseException as exc:
         primary_error = exc
@@ -1529,26 +1661,58 @@ def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> d
         temporary_name=temporary_name,
         temporary_path=temporary_path,
         output=output,
-        remove_output=published and not completed,
+        remove_output=state is _PublicationState.PUBLISHED_UNVERIFIED,
     )
+    cleanup_labels = tuple(label for label, _failure in cleanup_failures)
     if primary_error is not None:
         if cleanup_failures:
-            error = PureDocBenchAdapterClassifierValidationError(
+            if (
+                state is _PublicationState.PUBLISHED_UNVERIFIED
+                and "published output" in cleanup_labels
+            ):
+                indeterminate_error = PureDocBenchPublicationIndeterminateError(
+                    output_path=output,
+                    cleanup_failures=cleanup_labels,
+                )
+                for label, failure in cleanup_failures:
+                    indeterminate_error.add_note(
+                        f"{label} cleanup failed: {type(failure).__name__}: {failure}"
+                    )
+                raise indeterminate_error from primary_error
+            cleanup_error = PureDocBenchAdapterClassifierValidationError(
                 "publication failed and cleanup was incomplete"
             )
             for label, failure in cleanup_failures:
-                error.add_note(f"{label} cleanup failed: {type(failure).__name__}: {failure}")
-            raise error from primary_error
+                cleanup_error.add_note(
+                    f"{label} cleanup failed: {type(failure).__name__}: {failure}"
+                )
+            raise cleanup_error from primary_error
         raise primary_error.with_traceback(primary_error.__traceback__)
     if cleanup_failures:
-        error = PureDocBenchAdapterClassifierValidationError("publication cleanup was incomplete")
+        if state is _PublicationState.VALIDATED_COMMITTED and validated_result is not None:
+            committed_error = PureDocBenchPublicationCommittedCleanupError(
+                output_path=output,
+                manifest_sha256=cast("str", validated_result["manifest_sha256"]),
+                cleanup_failures=cleanup_labels,
+            )
+            for label, failure in cleanup_failures:
+                committed_error.add_note(
+                    f"{label} cleanup failed: {type(failure).__name__}: {failure}"
+                )
+            raise committed_error from cleanup_failures[0][1]
+        post_commit_error = PureDocBenchAdapterClassifierValidationError(
+            "publication cleanup was incomplete"
+        )
         for label, failure in cleanup_failures:
-            error.add_note(f"{label} cleanup failed: {type(failure).__name__}: {failure}")
-        raise error from cleanup_failures[0][1]
-    if validated_result is None:
+            post_commit_error.add_note(
+                f"{label} cleanup failed: {type(failure).__name__}: {failure}"
+            )
+        raise post_commit_error from cleanup_failures[0][1]
+    if validated_result is None or state is not _PublicationState.VALIDATED_COMMITTED:
         raise PureDocBenchAdapterClassifierValidationError(
             "publication completed without a validated manifest"
         )
+    state = _PublicationState.CLEAN
     return validated_result
 
 
@@ -1560,6 +1724,8 @@ __all__ = [
     "P6_Q01_PUREDOCBENCH_ADAPTER_CLASSIFIER_POLICY_SHA256",
     "PureDocBenchAdapterClassifierPolicy",
     "PureDocBenchAdapterClassifierValidationError",
+    "PureDocBenchPublicationCommittedCleanupError",
+    "PureDocBenchPublicationIndeterminateError",
     "classify_puredocbench_track_test_seam_v1",
     "load_puredocbench_adapter_classifier_policy_v1",
     "run_puredocbench_adapter_classifier_test_seam_v1",
