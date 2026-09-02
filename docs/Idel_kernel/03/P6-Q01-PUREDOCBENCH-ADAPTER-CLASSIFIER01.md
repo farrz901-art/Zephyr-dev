@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF04
 phase: Kernel-P-Phase6
 name: PureDocBench Windows Path Identity And Publication State Hotfix
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: b0c7c0cbfe80ff4c6d3c8022fd9bc9fa4ed67c66
-accepted_sha: pending_review
+accepted_sha: 294bd5ff84e521b60528ef940c7098d2e985d81e
 implementation_sha: 294bd5ff84e521b60528ef940c7098d2e985d81e
 record_only: false
 parent_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF03
