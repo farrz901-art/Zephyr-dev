@@ -8,7 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
-from typing import Mapping, cast
+from typing import Callable, Mapping, cast
 
 import pytest
 
@@ -366,6 +366,41 @@ def test_writer_refuses_source_and_control_plane_outputs_before_real_source_scan
         assert not output.exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows namespace aliases are platform-specific")
+def test_writer_refuses_extended_path_alias_of_control_plane_before_real_source_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("extended protected output must be rejected before source verification")
+
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", unexpected_source_scan)
+    protected = subject.DATA01_REPOSITORY_ROOT.resolve() / ".hf03-forbidden-output.json"
+    output = Path(f"\\\\?\\{protected}")
+
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="not safely creatable"):
+        write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+    assert not protected.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows namespace aliases are platform-specific")
+def test_writer_normalizes_unc_aliases_and_rejects_device_namespaces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("unsafe namespace output must be rejected before source verification")
+
+    monkeypatch.setattr(subject, "run_puredocbench_adapter_classifier_v1", unexpected_source_scan)
+    monkeypatch.setattr(subject, "DATA01_REPOSITORY_ROOT", Path(r"\\server\share\control"))
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="not safely creatable"):
+        write_puredocbench_adapter_classifier_manifest_v1(
+            output_path=Path(r"\\?\UNC\server\share\control\manifest.json")
+        )
+    with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="device namespace"):
+        write_puredocbench_adapter_classifier_manifest_v1(
+            output_path=Path(r"\\.\PIPE\zephyr-puredocbench")
+        )
+
+
 def test_writer_publishes_without_rebuilding_or_overwriting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -388,6 +423,55 @@ def test_writer_publishes_without_rebuilding_or_overwriting(
     assert list(output.parent.glob(".manifest.json.*.tmp")) == []
     with pytest.raises(PureDocBenchAdapterClassifierValidationError, match="not safely creatable"):
         write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+
+
+def test_writer_cleanup_attempts_output_and_anchor_after_persistent_temp_unlink_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    output = tmp_path / "evidence" / "manifest.json"
+    original_unlink = cast("Callable[..., None]", getattr(subject, "_anchored_unlink"))
+    original_close = cast("Callable[[object], None]", getattr(subject, "_close_publication_anchor"))
+    anchor_closed = False
+
+    monkeypatch.setattr(subject, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(
+        subject,
+        "run_puredocbench_adapter_classifier_v1",
+        lambda: manifest,
+    )
+    monkeypatch.setattr(
+        subject,
+        "_EXPECTED_AUTHORITATIVE_CASE_SET_SHA256",
+        manifest["case_set_sha256"],
+    )
+
+    def fail_temp_unlink(anchor: object, *, name: str, path: Path) -> None:
+        if path.suffix == ".tmp":
+            raise PermissionError("injected persistent temporary unlink failure")
+        original_unlink(anchor, name=name, path=path)
+
+    def record_anchor_close(anchor: object) -> None:
+        nonlocal anchor_closed
+        anchor_closed = True
+        original_close(anchor)
+
+    monkeypatch.setattr(subject, "_anchored_unlink", fail_temp_unlink)
+    monkeypatch.setattr(subject, "_close_publication_anchor", record_anchor_close)
+
+    with pytest.raises(
+        PureDocBenchAdapterClassifierValidationError,
+        match="publication failed and cleanup was incomplete",
+    ) as raised:
+        write_puredocbench_adapter_classifier_manifest_v1(output_path=output)
+
+    assert isinstance(raised.value.__cause__, PermissionError)
+    assert anchor_closed is True
+    assert not output.exists()
+    assert list(output.parent.glob(".puredocbench-publication.*.guard")) == []
+    temporary_outputs = list(output.parent.glob(".manifest.json.*.tmp"))
+    assert len(temporary_outputs) == 1
+    temporary_outputs[0].unlink()
 
 
 def test_writer_prevents_or_rejects_parent_replacement_during_source_scan(

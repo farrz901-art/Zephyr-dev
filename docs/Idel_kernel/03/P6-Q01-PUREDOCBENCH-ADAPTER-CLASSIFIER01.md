@@ -1,13 +1,13 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF02
+goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF03
 phase: Kernel-P-Phase6
-name: PureDocBench Adapter Classifier Contract And Publication Hotfix
+name: PureDocBench Adapter Classifier Windows Path And Cleanup Hotfix
 mode: Hotfix_Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 4972a4f77437d5fe2c6aa7e9fcdacf783cbd73b9
+baseline_sha: b467b23489befadb1530d42f9b1db18f07ad34ab
 accepted_sha: pending_review
 record_only: false
-parent_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF01
+parent_gate: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ADAPTER-CLASSIFIER01-HF02
 ---
 
 # Scope
@@ -20,7 +20,9 @@ and category/subcategory role-group boundary without assigning evaluation roles.
 HF01 closed independent-review findings around self-resealed manifests, degradation-label
 default-allow behavior, and output contamination of accepted source/control roots. HF02 closes the
 remaining review findings: source-case/source-group contract drift and the output-parent
-replacement window during the full corpus scan.
+replacement window during the full corpus scan. HF03 closes the independent HF02 review findings:
+Windows extended-path aliases now share the protected-root boundary with their drive/UNC forms,
+and publication cleanup no longer short-circuits after one failed cleanup operation.
 
 The gate does not grant slice authority. It does not create or inspect holdout membership, execute
 an OCR provider, measure OCR quality, freeze thresholds, or change the canonical eight-slice
@@ -66,7 +68,11 @@ The implementation:
 - holds a Windows publication guard that prevents output-parent rename and uses a directory FD on
   platforms that support anchored relative operations;
 - binds temporary and published paths to the opened inode and revalidates parent identity before
-  and after the long scan, temporary write, hard-link publication, and persisted readback.
+  and after the long scan, temporary write, hard-link publication, and persisted readback;
+- canonicalizes recognized Win32 extended drive and UNC paths before protected-root comparison and
+  rejects device or unrecognized extended namespaces before filesystem mutation;
+- attempts temporary cleanup, failed-publication rollback, and publication-anchor closure
+  independently, retaining the primary publication failure as the cleanup error cause.
 
 # Real Evidence
 
@@ -111,27 +117,31 @@ authority_granted: false
 - Digital degradation and screenshot-compressed evidence cannot satisfy real degradation.
 - The writer rejects corpus, acquisition-evidence, and repository-control-plane output paths before
   scanning real source data.
+- Win32 `\\?\` drive and UNC aliases cannot bypass protected-root checks, while device namespaces
+  fail closed.
 - A concurrent output-parent replacement is prevented on Windows and detected through anchored
   parent identity on platforms where directory rename remains possible.
+- A persistent temporary-file unlink error cannot suppress published-output rollback or guard
+  closure; the original publication error remains inspectable as the raised error cause.
 - The canonical OCR slice authority and reconciliation registries remain unchanged.
 
 # Validation
 
 ```yaml
-focused_unit_tests: 13_passed_1_deselected
-real_commitment_derivation_duration: 423_seconds
-final_real_evidence_write_duration: 421.1_seconds
-persisted_source_reconstruction_duration: 212.7_seconds
-terms_acquisition_adapter_slice_authority_regression: 152_passed_3_deselected
+focused_unit_tests: 16_passed_1_deselected
+hf03_real_source_reconstruction: 1_passed_16_deselected_in_378.10_seconds
+hf03_real_writer_duration: 201.93_seconds
+hf03_real_writer_file_sha256_matches_hf02: true
+terms_acquisition_adapter_slice_authority_regression: 285_passed_4_skipped_3_deselected
 ruff: passed
 pyright_strict: passed
 mypy: passed
 targeted_pre_commit: passed
 make_tidy: passed_952_files_unchanged
 make_check: static_checks_passed_blocked_only_by_existing_MIG01_742_743_inventory_debt
-full_make_test_before_commit: 8901_passed_46_skipped_21_expected_dirty_source_failures_plus_4_existing_debt_failures
-full_make_test_after_runtime_commit: 8922_passed_46_skipped_blocked_only_by_3_existing_MIG01_742_743_failures_and_1_existing_CI_install_6_5_failure
-hf02_git_diff_check: passed
+make_test_before_commit: 8904_passed_46_skipped_21_expected_dirty_source_failures_plus_4_existing_debt_failures
+make_test_after_runtime_commit: pending
+hf03_git_diff_check: passed
 global_git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_trailing_whitespace
 ```
 
@@ -153,8 +163,11 @@ global_git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_traili
 | authoritative case-set commitment enforced | PASS |
 | unknown degradation labels fail closed | PASS |
 | accepted source/control roots protected from writer output | PASS |
+| Win32 extended drive/UNC aliases protected | PASS |
+| Windows device namespaces rejected | PASS |
 | output-parent replacement prevented or detected | PASS |
 | temporary and published inode identity anchored | PASS |
+| cleanup attempts are independent and primary failure retained | PASS |
 | roles assigned | NOT_CLAIMED |
 | sealed holdout created | NOT_CLAIMED |
 | clean or degraded slice authority | NOT_CLAIMED |
@@ -174,11 +187,12 @@ global_git_diff_check: blocked_only_by_preexisting_user_owned_master_plan_traili
 
 # Next Boundary
 
-An independent HF02 source review must validate source-control snapshot handling, explicit-label
+An independent HF03 source review must validate source-control snapshot handling, explicit-label
 classification, authoritative case-set binding, distinct source-case/source-group semantics,
 sibling grouping, complete policy validation, hash-only output, manifest reconstruction,
-protected-root isolation, anchored parent identity, and no-overwrite publication. After acceptance, a
-separate PureDocBench role-authority gate may assign disjoint
+protected-root isolation including Win32 namespace aliases, anchored parent identity, no-overwrite
+publication, and failure-safe cleanup. After acceptance, a separate PureDocBench role-authority
+gate may assign disjoint
 calibration, candidate, and sealed-holdout groups. That later gate must keep category/subcategory
 groups atomic and all track siblings in the same role before `clean` or `degraded` authority can be
 considered.

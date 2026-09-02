@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import ntpath
 import os
 import secrets
 import stat
@@ -240,11 +241,35 @@ def _path_has_link_component(path: Path) -> bool:
         current = current.parent
 
 
+def _boundary_path(path: Path) -> str:
+    value = os.fspath(path)
+    if os.name != "nt":
+        return os.path.normcase(os.path.abspath(value))
+
+    normalized = ntpath.normpath(ntpath.abspath(value))
+    folded = normalized.casefold()
+    if folded.startswith("\\\\.\\"):
+        raise PureDocBenchAdapterClassifierValidationError(
+            "Windows device namespace output paths are not allowed"
+        )
+    if folded.startswith("\\\\?\\unc\\"):
+        normalized = "\\\\" + normalized[8:]
+    elif folded.startswith("\\\\?\\"):
+        normalized = normalized[4:]
+        drive, tail = ntpath.splitdrive(normalized)
+        if len(drive) != 2 or drive[1] != ":" or not tail.startswith("\\"):
+            raise PureDocBenchAdapterClassifierValidationError(
+                "Windows extended output path is not a drive or UNC path"
+            )
+    return ntpath.normcase(ntpath.normpath(normalized))
+
+
 def _path_is_within(path: Path, root: Path) -> bool:
-    candidate = os.path.normcase(os.path.abspath(path))
-    boundary = os.path.normcase(os.path.abspath(root))
+    candidate = _boundary_path(path)
+    boundary = _boundary_path(root)
     try:
-        return os.path.commonpath((candidate, boundary)) == boundary
+        path_module = ntpath if os.name == "nt" else os.path
+        return path_module.commonpath((candidate, boundary)) == boundary
     except ValueError:
         return False
 
@@ -259,11 +284,11 @@ def _output_protected_roots() -> tuple[Path, ...]:
 
 def _validate_output_candidate(output: Path) -> None:
     if (
-        output.exists()
+        any(_path_is_within(output, root) for root in _output_protected_roots())
+        or output.exists()
         or output.is_symlink()
         or output.is_junction()
         or _path_has_link_component(output.parent)
-        or any(_path_is_within(output, root) for root in _output_protected_roots())
     ):
         raise PureDocBenchAdapterClassifierValidationError("output path is not safely creatable")
 
@@ -350,12 +375,26 @@ def _open_publication_anchor(parent: Path) -> _PublicationAnchor:
 
 
 def _close_publication_anchor(anchor: _PublicationAnchor) -> None:
+    failures: list[OSError] = []
     if anchor.guard_descriptor is not None:
-        os.close(anchor.guard_descriptor)
+        try:
+            os.close(anchor.guard_descriptor)
+        except OSError as exc:
+            failures.append(exc)
     if anchor.guard_path is not None:
-        anchor.guard_path.unlink(missing_ok=True)
+        try:
+            anchor.guard_path.unlink(missing_ok=True)
+        except OSError as exc:
+            failures.append(exc)
     if anchor.directory_descriptor is not None:
-        os.close(anchor.directory_descriptor)
+        try:
+            os.close(anchor.directory_descriptor)
+        except OSError as exc:
+            failures.append(exc)
+    if failures:
+        raise PureDocBenchAdapterClassifierValidationError(
+            "output publication anchor cleanup failed"
+        ) from failures[0]
 
 
 def _anchored_stat(anchor: _PublicationAnchor, name: str, path: Path) -> os.stat_result:
@@ -442,6 +481,32 @@ def _anchored_unlink(anchor: _PublicationAnchor, *, name: str, path: Path) -> No
             os.unlink(name, dir_fd=anchor.directory_descriptor)
     except FileNotFoundError:
         pass
+
+
+def _cleanup_publication(
+    anchor: _PublicationAnchor,
+    *,
+    temporary_name: str | None,
+    temporary_path: Path | None,
+    output: Path,
+    remove_output: bool,
+) -> tuple[tuple[str, BaseException], ...]:
+    failures: list[tuple[str, BaseException]] = []
+    if temporary_name is not None and temporary_path is not None:
+        try:
+            _anchored_unlink(anchor, name=temporary_name, path=temporary_path)
+        except BaseException as exc:
+            failures.append(("temporary output", exc))
+    if remove_output:
+        try:
+            _anchored_unlink(anchor, name=output.name, path=output)
+        except BaseException as exc:
+            failures.append(("published output", exc))
+    try:
+        _close_publication_anchor(anchor)
+    except BaseException as exc:
+        failures.append(("publication anchor", exc))
+    return tuple(failures)
 
 
 def _read_anchored_regular_file(
@@ -1363,6 +1428,8 @@ def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> d
     temporary_path: Path | None = None
     published = False
     completed = False
+    validated_result: dict[str, object] | None = None
+    primary_error: BaseException | None = None
     try:
         manifest = run_puredocbench_adapter_classifier_v1()
         _validate_output_candidate(output)
@@ -1453,13 +1520,36 @@ def write_puredocbench_adapter_classifier_manifest_v1(*, output_path: Path) -> d
                 "persisted adapter/classifier manifest changed during publication"
             )
         completed = True
-        return validated
-    finally:
-        if temporary_name is not None and temporary_path is not None:
-            _anchored_unlink(anchor, name=temporary_name, path=temporary_path)
-        if published and not completed:
-            _anchored_unlink(anchor, name=output.name, path=output)
-        _close_publication_anchor(anchor)
+        validated_result = validated
+    except BaseException as exc:
+        primary_error = exc
+
+    cleanup_failures = _cleanup_publication(
+        anchor,
+        temporary_name=temporary_name,
+        temporary_path=temporary_path,
+        output=output,
+        remove_output=published and not completed,
+    )
+    if primary_error is not None:
+        if cleanup_failures:
+            error = PureDocBenchAdapterClassifierValidationError(
+                "publication failed and cleanup was incomplete"
+            )
+            for label, failure in cleanup_failures:
+                error.add_note(f"{label} cleanup failed: {type(failure).__name__}: {failure}")
+            raise error from primary_error
+        raise primary_error.with_traceback(primary_error.__traceback__)
+    if cleanup_failures:
+        error = PureDocBenchAdapterClassifierValidationError("publication cleanup was incomplete")
+        for label, failure in cleanup_failures:
+            error.add_note(f"{label} cleanup failed: {type(failure).__name__}: {failure}")
+        raise error from cleanup_failures[0][1]
+    if validated_result is None:
+        raise PureDocBenchAdapterClassifierValidationError(
+            "publication completed without a validated manifest"
+        )
+    return validated_result
 
 
 __all__ = [
