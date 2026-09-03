@@ -74,6 +74,7 @@
     "holdout_ground_truth_access_not_claimed",
     "holdout_provider_evaluation_not_claimed",
     "independent_holdout_custody_not_claimed",
+    "sealed_holdout_authority_not_claimed",
     "ocr_provider_execution_not_claimed",
     "ocr_provider_quality_not_claimed",
     "threshold_calibration_not_claimed",

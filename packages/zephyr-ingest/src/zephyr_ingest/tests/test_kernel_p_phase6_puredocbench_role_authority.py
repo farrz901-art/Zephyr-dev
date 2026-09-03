@@ -4,8 +4,9 @@ import copy
 import hashlib
 import inspect
 import json
+import os
 from pathlib import Path
-from typing import cast
+from typing import Callable, cast
 
 import pytest
 
@@ -21,7 +22,9 @@ from zephyr_ingest.testing.kernel_p_phase6_puredocbench_role_authority import (
     P6_Q01_PUREDOCBENCH_ROLE_ASSIGNMENT_POLICY_ID,
     P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH,
     P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_SHA256,
+    PureDocBenchRoleAuthorityCommittedCleanupError,
     PureDocBenchRoleAuthorityPolicyV1,
+    PureDocBenchRoleAuthorityPublicationIndeterminateError,
     PureDocBenchRoleAuthorityValidationError,
     load_puredocbench_role_authority_policy_v1,
     run_puredocbench_role_authority_v1,
@@ -38,6 +41,7 @@ _NONCLAIMS = (
     "holdout_ground_truth_access_not_claimed",
     "holdout_provider_evaluation_not_claimed",
     "independent_holdout_custody_not_claimed",
+    "sealed_holdout_authority_not_claimed",
     "ocr_provider_execution_not_claimed",
     "ocr_provider_quality_not_claimed",
     "threshold_calibration_not_claimed",
@@ -180,7 +184,7 @@ def _synthetic_policy_and_manifest() -> tuple[PureDocBenchRoleAuthorityPolicyV1,
         "policy_sha256": policy.policy_sha256,
         "provider_executed": False,
         "public_artifact_allowed": False,
-        "role_authority_status": "role_groups_assigned_holdout_committed",
+        "role_authority_status": "development_roles_assigned_holdout_commitment_candidate",
         "schema_version": "kernel_p_phase6_puredocbench_role_authority_manifest_v1",
         "slice_authority_status": "pending_clean_degraded_reconciliation",
         "source_verified": True,
@@ -273,6 +277,7 @@ def test_manifest_validator_recomputes_development_counts_and_sibling_roles() ->
         ("provider_executed", True),
         ("public_artifact_allowed", True),
         ("slice_authority_status", "authorized"),
+        ("role_authority_status", "role_groups_assigned_holdout_committed"),
     ],
 )
 def test_resealed_boundary_overclaims_are_rejected(field: str, value: object) -> None:
@@ -325,11 +330,12 @@ def test_writer_round_trip_refuses_overwrite(
     policy, manifest = _synthetic_policy_and_manifest()
     monkeypatch.setattr(authority, "run_puredocbench_role_authority_v1", lambda: manifest)
     monkeypatch.setattr(authority, "load_puredocbench_role_authority_policy_v1", lambda: policy)
+    monkeypatch.setattr(authority, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
     output = tmp_path / "role-authority.json"
 
     assert write_puredocbench_role_authority_manifest_v1(output_path=output) == manifest
     assert output.read_bytes() == _canonical_json_bytes(manifest)
-    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="new non-linked"):
+    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="safely creatable"):
         write_puredocbench_role_authority_manifest_v1(output_path=output)
 
 
@@ -346,9 +352,188 @@ def test_writer_rejects_corpus_contamination_before_source_rebuild(
     monkeypatch.setattr(authority, "run_puredocbench_role_authority_v1", run)
     output = Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT) / "role-authority.json"
 
-    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="contaminate"):
+    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="safely creatable"):
         write_puredocbench_role_authority_manifest_v1(output_path=output)
     assert called is False
+
+
+def test_writer_rejects_every_source_and_control_plane_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roots = {
+        "P6_Q01_PUREDOCBENCH_CORPUS_ROOT": tmp_path / "corpus",
+        "P6_Q01_PUREDOCBENCH_PARTS_ROOT": tmp_path / "parts",
+        "P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT": tmp_path / "evidence",
+        "DATA01_REPOSITORY_ROOT": tmp_path / "repository",
+    }
+    for name, root in roots.items():
+        root.mkdir()
+        monkeypatch.setattr(authority, name, root)
+    policy_path = tmp_path / "registry" / "policy.json"
+    policy_path.parent.mkdir()
+    monkeypatch.setattr(authority, "P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH", policy_path)
+
+    def unexpected_source_scan() -> dict[str, object]:
+        pytest.fail("protected roots must be rejected before source verification")
+
+    monkeypatch.setattr(authority, "run_puredocbench_role_authority_v1", unexpected_source_scan)
+    protected = (*roots.values(), policy_path.parent)
+    for root in protected:
+        with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="safely creatable"):
+            write_puredocbench_role_authority_manifest_v1(output_path=root / "manifest.json")
+
+
+def test_writer_uses_directory_identity_when_lexical_boundary_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    monkeypatch.setattr(authority, "DATA01_REPOSITORY_ROOT", repository)
+
+    def lexical_boundary_unavailable(_path: Path, _root: Path) -> bool:
+        return False
+
+    monkeypatch.setattr(authority, "_path_is_within", lexical_boundary_unavailable)
+    monkeypatch.setattr(
+        authority,
+        "run_puredocbench_role_authority_v1",
+        lambda: pytest.fail("identity protection must precede source verification"),
+    )
+    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="safely creatable"):
+        write_puredocbench_role_authority_manifest_v1(
+            output_path=repository / "role-authority.json"
+        )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases are platform-specific")
+def test_writer_rejects_windows_aliases_and_ambiguous_components(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = authority.DATA01_REPOSITORY_ROOT.resolve()
+    monkeypatch.setattr(
+        authority,
+        "run_puredocbench_role_authority_v1",
+        lambda: pytest.fail("unsafe path must precede source verification"),
+    )
+    outputs = (
+        Path(f"\\\\?\\{repository}\\role-authority.json"),
+        Path(f"{repository} ") / "role-authority.json",
+        tmp_path / "manifest.json:stream",
+        tmp_path / "CON" / "manifest.json",
+        Path(r"\\.\PIPE\zephyr-puredocbench-role"),
+    )
+    for output in outputs:
+        with pytest.raises(PureDocBenchRoleAuthorityValidationError):
+            write_puredocbench_role_authority_manifest_v1(output_path=output)
+
+
+def test_policy_and_manifest_reads_are_bounded_and_reject_hardlinks(tmp_path: Path) -> None:
+    oversized = tmp_path / "oversized-policy.json"
+    oversized.write_bytes(b"x" * ((64 * 1024) + 1))
+    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="size is out of bounds"):
+        load_puredocbench_role_authority_policy_v1(oversized)
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text("{}\n", encoding="utf-8")
+    alias = tmp_path / "manifest-alias.json"
+    try:
+        alias.hardlink_to(manifest)
+    except OSError as exc:
+        pytest.skip(f"hardlink creation is unavailable: {exc}")
+    with pytest.raises(PureDocBenchRoleAuthorityValidationError, match="single-link"):
+        authority.verify_puredocbench_role_authority_manifest_v1(manifest_path=manifest)
+
+
+def test_writer_rolls_back_unverified_output_when_temporary_cleanup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy, manifest = _synthetic_policy_and_manifest()
+    output = tmp_path / "evidence" / "manifest.json"
+    original_unlink = cast("Callable[..., None]", getattr(authority, "_anchored_unlink"))
+    anchor_closed = False
+    original_close = cast(
+        "Callable[[object], None]", getattr(authority, "_close_publication_anchor")
+    )
+    monkeypatch.setattr(authority, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(authority, "run_puredocbench_role_authority_v1", lambda: manifest)
+    monkeypatch.setattr(authority, "load_puredocbench_role_authority_policy_v1", lambda: policy)
+
+    def fail_temp_unlink(anchor: object, *, name: str, path: Path) -> None:
+        if path.suffix == ".tmp":
+            raise PermissionError("injected temporary cleanup failure")
+        original_unlink(anchor, name=name, path=path)
+
+    def record_close(anchor: object) -> None:
+        nonlocal anchor_closed
+        anchor_closed = True
+        original_close(anchor)
+
+    monkeypatch.setattr(authority, "_anchored_unlink", fail_temp_unlink)
+    monkeypatch.setattr(authority, "_close_publication_anchor", record_close)
+    with pytest.raises(
+        PureDocBenchRoleAuthorityValidationError,
+        match="publication failed and cleanup was incomplete",
+    ):
+        write_puredocbench_role_authority_manifest_v1(output_path=output)
+    assert not output.exists()
+    assert anchor_closed is True
+    temporary = list(output.parent.glob(".manifest.json.*.tmp"))
+    assert len(temporary) == 1
+    temporary[0].unlink()
+
+
+def test_writer_reports_indeterminate_state_when_unverified_output_cannot_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy, manifest = _synthetic_policy_and_manifest()
+    output = tmp_path / "evidence" / "manifest.json"
+    original_unlink = cast("Callable[..., None]", getattr(authority, "_anchored_unlink"))
+    monkeypatch.setattr(authority, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(authority, "run_puredocbench_role_authority_v1", lambda: manifest)
+    monkeypatch.setattr(authority, "load_puredocbench_role_authority_policy_v1", lambda: policy)
+
+    def fail_readback(*_args: object, **_kwargs: object) -> bytes:
+        raise PureDocBenchRoleAuthorityValidationError("injected persisted readback failure")
+
+    def fail_output_rollback(anchor: object, *, name: str, path: Path) -> None:
+        if path == output:
+            raise PermissionError("injected output rollback failure")
+        original_unlink(anchor, name=name, path=path)
+
+    monkeypatch.setattr(authority, "_read_anchored_regular_file", fail_readback)
+    monkeypatch.setattr(authority, "_anchored_unlink", fail_output_rollback)
+    with pytest.raises(PureDocBenchRoleAuthorityPublicationIndeterminateError) as raised:
+        write_puredocbench_role_authority_manifest_v1(output_path=output)
+    assert raised.value.output_path == output
+    assert raised.value.cleanup_failures == ("published output",)
+    assert output.exists()
+    output.unlink()
+
+
+def test_writer_reports_validated_output_as_committed_when_anchor_cleanup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy, manifest = _synthetic_policy_and_manifest()
+    output = tmp_path / "evidence" / "manifest.json"
+    original_close = cast(
+        "Callable[[object], None]", getattr(authority, "_close_publication_anchor")
+    )
+    monkeypatch.setattr(authority, "DATA01_REPOSITORY_ROOT", tmp_path / "control-plane")
+    monkeypatch.setattr(authority, "run_puredocbench_role_authority_v1", lambda: manifest)
+    monkeypatch.setattr(authority, "load_puredocbench_role_authority_policy_v1", lambda: policy)
+
+    def fail_after_close(anchor: object) -> None:
+        original_close(anchor)
+        raise PermissionError("injected post-commit cleanup failure")
+
+    monkeypatch.setattr(authority, "_close_publication_anchor", fail_after_close)
+    with pytest.raises(PureDocBenchRoleAuthorityCommittedCleanupError) as raised:
+        write_puredocbench_role_authority_manifest_v1(output_path=output)
+    assert raised.value.output_path == output
+    assert raised.value.manifest_sha256 == manifest["manifest_sha256"]
+    assert raised.value.cleanup_failures == ("publication anchor",)
+    assert output.read_bytes() == _canonical_json_bytes(manifest)
+    output.unlink()
 
 
 @pytest.mark.auth_local_real
@@ -366,6 +551,11 @@ def test_real_puredocbench_role_authority_matches_fixed_commitments() -> None:
     assert development["case_count"] == 2333
     assert holdout["case_count"] == 417
     assert holdout["membership_persisted"] is False
+    assert manifest["role_authority_status"] == (
+        "development_roles_assigned_holdout_commitment_candidate"
+    )
+    nonclaims = cast("list[str]", manifest["nonclaims"])
+    assert "sealed_holdout_authority_not_claimed" in nonclaims
     serialized = json.dumps(manifest, sort_keys=True)
     assert "ground_truth_text" not in serialized
     assert "provider_output" not in serialized

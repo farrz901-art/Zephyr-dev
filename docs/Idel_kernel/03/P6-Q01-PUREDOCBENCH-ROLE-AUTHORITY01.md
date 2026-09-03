@@ -1,22 +1,25 @@
 ---
-goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ROLE-AUTHORITY01
+goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ROLE-AUTHORITY01-HF01
 phase: Kernel-P-Phase6
 name: PureDocBench Clean/Degraded Role Authority
 mode: Implementation_Gate
 status: implemented_pending_review
-baseline_sha: 63717ba822822ca8ec1f485e92bcdab4da5925cd
+baseline_sha: 16d05eee8cb242c41ab1bfe8d9f04e5d760c0a64
 accepted_sha: pending_review
 record_only: false
 ---
 
 # Scope
 
-This gate assigns the accepted PureDocBench clean and real-degraded candidates to bounded
+This hotfix preserves the accepted PureDocBench clean and real-degraded role allocation while
+correcting its authority claim and hardening its evidence publication boundary. The allocation
+assigns candidates to bounded
 calibration, candidate, and holdout roles. Assignment is atomic at the accepted
 `category/subcategory` role-group boundary and keeps every clean/real-degraded source sibling in
 the same role.
 
-This gate does not authorize the `clean` or `degraded` mandatory OCR slices. It does not execute an
+This gate does not establish sealed holdout authority and does not authorize the `clean` or
+`degraded` mandatory OCR slices. It does not execute an
 OCR provider, evaluate a holdout, calibrate a threshold, or change the canonical slice authority
 registries.
 
@@ -47,8 +50,12 @@ The gate binds adapter manifest SHA
 - hash-only calibration/candidate development membership;
 - holdout case/group, selection, and label commitments without holdout membership rows;
 - separate domain binding for holdout selection and label evidence;
-- canonical manifest validation, no-overwrite publication, source/control-plane contamination
-  checks, link/junction checks, parent/file identity checks, and explicit committed-cleanup state.
+- an explicit commitment-candidate status that does not claim sealed holdout authority;
+- bounded descriptor reads that reject linked, replaced, oversized, truncated, or changing files;
+- canonical manifest validation and no-overwrite publication anchored to the output directory;
+- corpus, parts, acquisition evidence, repository, and registry contamination prevention;
+- explicit prepared, published-unverified, validated-committed, and indeterminate publication
+  states with best-effort cleanup of every publication resource.
 
 Provider output, ground-truth content, OCR metrics, and evaluation outcomes are forbidden assignment
 inputs.
@@ -70,18 +77,22 @@ does not include holdout case IDs, source refs, group refs, GT hashes, input has
 The selection commitment binds source/input membership facts; the separate label commitment binds
 classifier policy and label/GT-hash facts to that selection commitment.
 
-Independent holdout custody is not claimed. In this single-owner repository, sealing means that
-holdout rows are absent from ordinary development/provider artifacts and require a later explicit
-release-authority gate; it does not claim blindness from the repository owner.
+Independent holdout custody and sealed holdout authority are not claimed. Omitting holdout rows is
+not sufficient sealing because the current deterministic assignment, complete adapter case set,
+and development membership can reveal the complementary holdout membership. The artifact is
+therefore bounded to development role allocation plus a holdout commitment candidate. A separate
+external custody gate must establish provider-inaccessible holdout membership before canonical
+slice authority or release evaluation.
 
 # Real Evidence
 
 ```yaml
-external_manifest: E:/Zephyr_Runtime/benchmarks/authority/puredocbench/1.0/role-authority/manifest.json
-file_size_bytes: 1785803
-file_sha256: dd677adead1df08c3697fd42ee9bb5a3834c048b76b805db433eaed56b91b632
-manifest_sha256: 94f5ae5294d4c5ed7bb36be3d8b4c1c9b0ec008e651614808ac442ed708b5c5c
-policy_sha256: 3a1b3b946f332364c4f2bb563166bb6b43cd9fbfa1c0d1d246b60862311a9bd4
+external_manifest: E:/Zephyr_Runtime/benchmarks/authority/puredocbench/1.0/role-authority-hf01/manifest.json
+file_size_bytes: 1785859
+file_sha256: f27cc4ba7952b3d47279f3a2878a1268bdf7c65d862727568381d8851e2f6f8c
+manifest_sha256: 3b0ad6f0c0d2720743019c4b51c87d231992def9df57ba42e5ba4ef3a2d2ef8f
+policy_sha256: d204e89675c4a6de0e641377de09511cb6452bb69bb10076b9556ba501e59407
+role_authority_status: development_roles_assigned_holdout_commitment_candidate
 development_case_count: 2333
 holdout_case_count: 417
 holdout_membership_persisted: false
@@ -96,7 +107,9 @@ PureDocBench corpus. Its canonical bytes and semantic manifest were equal to the
 Focused tests cover policy hash/binding drift, duplicate JSON keys, deterministic input-order
 independent group selection, role and sibling integrity, recomputed development counts, holdout
 commitment separation, provider/slice/public overclaims, forbidden content, no runtime injection
-surface, no-overwrite publication, and corpus contamination prevention.
+surface, no-overwrite publication, every protected source/control root, bounded input reads,
+hard-link rejection, rollback after failed publication validation, explicit indeterminate rollback,
+and committed-cleanup reporting.
 
 The explicit `auth_local_real` test reconstructed all 2,750 cases from the existing external corpus
 and matched the frozen commitments.
@@ -116,6 +129,11 @@ and matched the frozen commitments.
 | provider/GT content excluded from assignment | PASS |
 | holdout membership omitted from persisted manifest | PASS |
 | holdout selection and label commitments distinct | PASS |
+| sealed holdout authority | NOT_CLAIMED |
+| corpus/parts/evidence/repository/registry roots protected | PASS |
+| policy and manifest reads bounded before allocation | PASS |
+| unverified publication rollback is explicit | PASS |
+| rollback failure reports indeterminate state | PASS |
 | external manifest source reconstruction | PASS |
 | clean/degraded slice authority | NOT_CLAIMED |
 | OCR provider quality | NOT_CLAIMED |
@@ -127,13 +145,16 @@ and matched the frozen commitments.
 - Mandatory slice coverage is not complete.
 - Holdout ground-truth access and provider evaluation are not authorized.
 - Independent holdout custody is not claimed.
+- Sealed holdout authority is not claimed.
 - OCR provider execution and quality are not claimed.
 - Threshold calibration and default-provider promotion are not claimed.
 - Production readiness and Kernel-P-Phase6 completion are not claimed.
 
 # Next Boundary
 
-After independent source review and record acceptance, a separate PureDocBench clean/degraded slice
-evidence gate must convert the accepted role evidence into selection, label, and canonical
-role-count manifests. Canonical slice authority may advance only through a later reconciliation
-that validates those manifests against the shared OCR slice contract.
+After independent source review, the next required boundary is
+`Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-HOLDOUT-CUSTODY01`. It must place private role membership in an
+authorized external runtime plane, keep provider/calibration execution restricted to a development
+view, and require explicit release authorization for holdout access. Only after that gate may a
+PureDocBench clean/degraded slice evidence gate produce selection, label, and canonical role-count
+manifests for reconciliation against the shared OCR slice contract.

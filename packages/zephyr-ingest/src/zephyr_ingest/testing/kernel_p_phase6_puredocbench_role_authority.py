@@ -2,16 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ntpath
 import os
+import secrets
+import stat
 import tempfile
-import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Final, Mapping, cast
 
+from zephyr_ingest.testing.kernel_p_phase6_data01 import DATA01_REPOSITORY_ROOT
 from zephyr_ingest.testing.kernel_p_phase6_puredocbench_acquisition import (
     P6_Q01_PUREDOCBENCH_CORPUS_ROOT,
+    P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT,
     P6_Q01_PUREDOCBENCH_PARTS_ROOT,
 )
 from zephyr_ingest.testing.kernel_p_phase6_puredocbench_adapter_classifier import (
@@ -40,7 +45,7 @@ P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH: Final[Path] = (
     / "kernel_p_phase6_puredocbench_role_authority_policy.json"
 )
 P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_SHA256: Final[str] = (
-    "3a1b3b946f332364c4f2bb563166bb6b43cd9fbfa1c0d1d246b60862311a9bd4"
+    "d204e89675c4a6de0e641377de09511cb6452bb69bb10076b9556ba501e59407"
 )
 
 _DATASET_ID: Final[str] = "puredocbench-v1.0"
@@ -63,6 +68,15 @@ _EXPECTED_ADAPTER_MANIFEST_SHA256: Final[str] = (
 )
 _MAX_POLICY_BYTES: Final[int] = 64 * 1024
 _MAX_MANIFEST_BYTES: Final[int] = 8 * 1024 * 1024
+_ROLE_AUTHORITY_STATUS: Final[str] = "development_roles_assigned_holdout_commitment_candidate"
+_WINDOWS_REPARSE_POINT: Final[int] = 0x400
+_WINDOWS_RESERVED_COMPONENT_BASES: Final[frozenset[str]] = frozenset(
+    {"aux", "clock$", "con", "conin$", "conout$", "nul", "prn"}
+    | {f"com{index}" for index in range(1, 10)}
+    | {f"lpt{index}" for index in range(1, 10)}
+    | {"com\N{SUPERSCRIPT ONE}", "com\N{SUPERSCRIPT TWO}", "com\N{SUPERSCRIPT THREE}"}
+    | {"lpt\N{SUPERSCRIPT ONE}", "lpt\N{SUPERSCRIPT TWO}", "lpt\N{SUPERSCRIPT THREE}"}
+)
 _NONCLAIMS: Final[tuple[str, ...]] = (
     "clean_slice_authority_not_claimed",
     "degraded_slice_authority_not_claimed",
@@ -70,6 +84,7 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
     "holdout_ground_truth_access_not_claimed",
     "holdout_provider_evaluation_not_claimed",
     "independent_holdout_custody_not_claimed",
+    "sealed_holdout_authority_not_claimed",
     "ocr_provider_execution_not_claimed",
     "ocr_provider_quality_not_claimed",
     "threshold_calibration_not_claimed",
@@ -100,12 +115,58 @@ class PureDocBenchRoleAuthorityValidationError(ValueError):
 
 
 class PureDocBenchRoleAuthorityCommittedCleanupError(PureDocBenchRoleAuthorityValidationError):
-    def __init__(self, *, output_path: Path, manifest_sha256: str) -> None:
+    def __init__(
+        self,
+        *,
+        output_path: Path,
+        manifest_sha256: str,
+        cleanup_failures: tuple[str, ...] = (),
+    ) -> None:
         self.output_path = output_path
         self.manifest_sha256 = manifest_sha256
+        self.cleanup_failures = cleanup_failures
         super().__init__(
-            "role authority output was committed and validated, but temporary cleanup failed"
+            "role authority output was committed and validated, but publication cleanup failed"
         )
+
+
+class PureDocBenchRoleAuthorityPublicationIndeterminateError(
+    PureDocBenchRoleAuthorityValidationError
+):
+    def __init__(self, *, output_path: Path, cleanup_failures: tuple[str, ...]) -> None:
+        self.output_path = output_path
+        self.cleanup_failures = cleanup_failures
+        super().__init__("role authority publication failed and output rollback was indeterminate")
+
+
+@dataclass(frozen=True)
+class _FileSnapshot:
+    data: bytes
+    sha256: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class _DirectoryIdentity:
+    device: int
+    inode: int
+    mode: int
+
+
+@dataclass(frozen=True)
+class _PublicationAnchor:
+    parent: Path
+    identity: _DirectoryIdentity
+    directory_descriptor: int | None
+    guard_descriptor: int | None
+    guard_path: Path | None
+
+
+class _PublicationState(Enum):
+    PREPARED = "prepared"
+    PUBLISHED_UNVERIFIED = "published_unverified"
+    VALIDATED_COMMITTED = "validated_committed"
+    CLEAN = "clean"
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,15 +311,13 @@ def _parse_role_case_counts(
 def load_puredocbench_role_authority_policy_v1(
     path: Path = P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH,
 ) -> PureDocBenchRoleAuthorityPolicyV1:
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        raise PureDocBenchRoleAuthorityValidationError(
-            "role authority policy is unavailable"
-        ) from exc
-    if len(data) > _MAX_POLICY_BYTES:
-        raise PureDocBenchRoleAuthorityValidationError("role authority policy is oversized")
-    policy_sha256 = _sha256_bytes(data)
+    snapshot = _read_regular_file(
+        path,
+        max_bytes=_MAX_POLICY_BYTES,
+        label="role authority policy",
+    )
+    data = snapshot.data
+    policy_sha256 = snapshot.sha256
     if path == P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH and (
         policy_sha256 != P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_SHA256
     ):
@@ -761,7 +820,7 @@ def _derive_role_authority_manifest(
         "policy_sha256": policy.policy_sha256,
         "provider_executed": False,
         "public_artifact_allowed": False,
-        "role_authority_status": "role_groups_assigned_holdout_committed",
+        "role_authority_status": _ROLE_AUTHORITY_STATUS,
         "schema_version": P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_MANIFEST_SCHEMA,
         "slice_authority_status": "pending_clean_degraded_reconciliation",
         "source_verified": True,
@@ -827,7 +886,7 @@ def _validate_manifest(
         or payload["public_artifact_allowed"] is not False
         or payload["ground_truth_content_persisted"] is not False
         or payload["source_verified"] is not True
-        or payload["role_authority_status"] != "role_groups_assigned_holdout_committed"
+        or payload["role_authority_status"] != _ROLE_AUTHORITY_STATUS
         or payload["slice_authority_status"] != "pending_clean_degraded_reconciliation"
         or tuple(_sequence(payload["nonclaims"], label="nonclaims")) != policy.nonclaims
     ):
@@ -1054,174 +1113,628 @@ def validate_puredocbench_role_authority_manifest_test_seam_v1(
 
 
 def verify_puredocbench_role_authority_manifest_v1(*, manifest_path: Path) -> dict[str, object]:
-    try:
-        data = manifest_path.read_bytes()
-    except OSError as exc:
-        raise PureDocBenchRoleAuthorityValidationError(
-            "persisted role authority manifest is unavailable"
-        ) from exc
-    if len(data) > _MAX_MANIFEST_BYTES:
-        raise PureDocBenchRoleAuthorityValidationError("role authority manifest is oversized")
-    persisted = _decode_json(data, label="persisted role authority manifest")
+    snapshot = _read_regular_file(
+        manifest_path,
+        max_bytes=_MAX_MANIFEST_BYTES,
+        label="persisted role authority manifest",
+    )
+    persisted = _decode_json(snapshot.data, label="persisted role authority manifest")
     validated = validate_puredocbench_role_authority_manifest_v1(persisted)
     rebuilt = run_puredocbench_role_authority_v1()
-    if validated != rebuilt or data != _canonical_json_bytes(rebuilt):
+    if validated != rebuilt or snapshot.data != _canonical_json_bytes(rebuilt):
         raise PureDocBenchRoleAuthorityValidationError(
             "persisted role authority manifest differs from source reconstruction"
         )
     return validated
 
 
-def _is_link_like(path: Path) -> bool:
-    try:
-        return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
-    except OSError:
-        return True
-
-
 def _path_has_link_component(path: Path) -> bool:
-    current = path
+    current = Path(os.path.abspath(path))
     while True:
-        if current.exists() and _is_link_like(current):
-            return True
+        try:
+            details = current.lstat()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "path ancestry cannot be inspected"
+            ) from exc
+        else:
+            if stat.S_ISLNK(details.st_mode) or bool(
+                getattr(details, "st_file_attributes", 0) & _WINDOWS_REPARSE_POINT
+            ):
+                return True
         if current.parent == current:
             return False
         current = current.parent
 
 
-def _directory_identity(path: Path) -> tuple[int, int]:
-    try:
-        stat = path.stat(follow_symlinks=False)
-    except OSError as exc:
+def _validate_windows_path_syntax(value: str) -> None:
+    candidate = value.replace("/", "\\")
+    folded = candidate.casefold()
+    if folded.startswith("\\\\.\\"):
         raise PureDocBenchRoleAuthorityValidationError(
-            "role authority output parent is unavailable"
-        ) from exc
-    if not path.is_dir() or _is_link_like(path):
-        raise PureDocBenchRoleAuthorityValidationError(
-            "role authority output parent must be a non-linked directory"
+            "Windows device namespace output paths are not allowed"
         )
-    return stat.st_dev, stat.st_ino
+    if folded.startswith("\\\\?\\unc\\"):
+        candidate = "\\\\" + candidate[8:]
+    elif folded.startswith("\\\\?\\"):
+        candidate = candidate[4:]
+        drive, tail = ntpath.splitdrive(candidate)
+        if len(drive) != 2 or drive[1] != ":" or not tail.startswith("\\"):
+            raise PureDocBenchRoleAuthorityValidationError(
+                "Windows extended output path is not a drive or UNC path"
+            )
+
+    drive, tail = ntpath.splitdrive(candidate)
+    components: list[str] = []
+    if drive.startswith("\\\\"):
+        authority = tuple(part for part in drive[2:].split("\\") if part)
+        if len(authority) != 2:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "Windows UNC output path must identify a server and share"
+            )
+        components.extend(authority)
+    elif drive and (len(drive) != 2 or drive[1] != ":"):
+        raise PureDocBenchRoleAuthorityValidationError("Windows output drive is invalid")
+    components.extend(part for part in tail.split("\\") if part)
+
+    for component in components:
+        if component in {".", ".."}:
+            continue
+        if component.endswith((" ", ".")):
+            raise PureDocBenchRoleAuthorityValidationError(
+                "Windows output path components cannot end in spaces or periods"
+            )
+        if ":" in component:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "Windows alternate data stream output paths are not allowed"
+            )
+        base = component.split(".", maxsplit=1)[0].rstrip(" .").casefold()
+        if base in _WINDOWS_RESERVED_COMPONENT_BASES:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "Windows reserved device output path component is not allowed"
+            )
 
 
-def _file_identity(path: Path, *, label: str) -> tuple[int, int]:
+def _boundary_path(path: Path) -> str:
+    value = os.fspath(path)
+    if os.name != "nt":
+        return os.path.normcase(os.path.abspath(value))
+    _validate_windows_path_syntax(value)
+    normalized = ntpath.normpath(ntpath.abspath(value))
+    folded = normalized.casefold()
+    if folded.startswith("\\\\?\\unc\\"):
+        normalized = "\\\\" + normalized[8:]
+    elif folded.startswith("\\\\?\\"):
+        normalized = normalized[4:]
+    return ntpath.normcase(ntpath.normpath(normalized))
+
+
+def _path_is_within(path: Path, root: Path) -> bool:
+    candidate = _boundary_path(path)
+    boundary = _boundary_path(root)
     try:
-        stat = path.stat(follow_symlinks=False)
-    except OSError as exc:
-        raise PureDocBenchRoleAuthorityValidationError(f"{label} is unavailable") from exc
-    if not path.is_file() or _is_link_like(path):
-        raise PureDocBenchRoleAuthorityValidationError(f"{label} must be a non-linked file")
-    return stat.st_dev, stat.st_ino
+        path_module = ntpath if os.name == "nt" else os.path
+        return path_module.commonpath((candidate, boundary)) == boundary
+    except ValueError:
+        return False
 
 
-def _is_within(path: Path, root: Path) -> bool:
-    return path == root or root in path.parents
-
-
-def _validate_output_boundary(output: Path) -> None:
-    if _path_has_link_component(output) or output.exists() or _is_link_like(output):
-        raise PureDocBenchRoleAuthorityValidationError(
-            "role authority output must be a new non-linked file"
-        )
-    resolved = output.resolve(strict=False)
-    protected = (
-        Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT).resolve(strict=False),
-        Path(P6_Q01_PUREDOCBENCH_PARTS_ROOT).resolve(strict=False),
-        P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH.parent.resolve(strict=True),
+def _output_protected_roots() -> tuple[Path, ...]:
+    return (
+        Path(P6_Q01_PUREDOCBENCH_CORPUS_ROOT),
+        Path(P6_Q01_PUREDOCBENCH_PARTS_ROOT),
+        Path(P6_Q01_PUREDOCBENCH_EVIDENCE_ROOT),
+        DATA01_REPOSITORY_ROOT,
+        P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_PATH.parent,
     )
-    if any(_is_within(resolved, root) for root in protected):
+
+
+def _protected_root_identity_keys() -> frozenset[tuple[int, int]]:
+    identities: set[tuple[int, int]] = set()
+    for root in _output_protected_roots():
+        try:
+            details = root.stat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "protected output root identity cannot be inspected"
+            ) from exc
+        if not stat.S_ISDIR(details.st_mode):
+            raise PureDocBenchRoleAuthorityValidationError(
+                "protected output root is not a directory"
+            )
+        identities.add((details.st_dev, details.st_ino))
+    return frozenset(identities)
+
+
+def _path_has_protected_directory_identity(output: Path) -> bool:
+    protected = _protected_root_identity_keys()
+    current = Path(os.path.abspath(output.parent))
+    while True:
+        try:
+            details = current.stat()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "output parent ancestry cannot be inspected"
+            ) from exc
+        else:
+            if not stat.S_ISDIR(details.st_mode):
+                raise PureDocBenchRoleAuthorityValidationError(
+                    "output parent ancestry contains a non-directory"
+                )
+            if (details.st_dev, details.st_ino) in protected:
+                return True
+        if current.parent == current:
+            return False
+        current = current.parent
+
+
+def _validate_output_candidate(output: Path) -> None:
+    if (
+        any(_path_is_within(output, root) for root in _output_protected_roots())
+        or _path_has_protected_directory_identity(output)
+        or output.exists()
+        or output.is_symlink()
+        or output.is_junction()
+        or _path_has_link_component(output.parent)
+    ):
+        raise PureDocBenchRoleAuthorityValidationError("output path is not safely creatable")
+
+
+def _snapshot_output_parent(parent: Path) -> _DirectoryIdentity:
+    if _path_has_link_component(parent):
+        raise PureDocBenchRoleAuthorityValidationError("output parent identity is unsafe")
+    try:
+        details = parent.stat(follow_symlinks=False)
+    except OSError as exc:
         raise PureDocBenchRoleAuthorityValidationError(
-            "role authority output must not contaminate source or control-plane assets"
+            "output parent identity cannot be inspected"
+        ) from exc
+    if not stat.S_ISDIR(details.st_mode):
+        raise PureDocBenchRoleAuthorityValidationError("output parent is not a directory")
+    return _DirectoryIdentity(details.st_dev, details.st_ino, details.st_mode)
+
+
+def _revalidate_output_parent(parent: Path, expected: _DirectoryIdentity) -> None:
+    if _snapshot_output_parent(parent) != expected:
+        raise PureDocBenchRoleAuthorityValidationError(
+            "output parent identity changed during publication"
         )
 
 
-def _unlink_with_retry(path: Path, *, missing_ok: bool) -> None:
-    last_error: OSError | None = None
-    for attempt in range(7):
+def _open_publication_anchor(parent: Path) -> _PublicationAnchor:
+    identity = _snapshot_output_parent(parent)
+    if os.name == "nt":
+        descriptor, guard_name = tempfile.mkstemp(
+            prefix=".puredocbench-role-publication.", suffix=".guard", dir=parent
+        )
+        guard_path = Path(guard_name)
+        opened = os.fstat(descriptor)
+        path_details = guard_path.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_nlink != 1
+            or (opened.st_dev, opened.st_ino) != (path_details.st_dev, path_details.st_ino)
+        ):
+            os.close(descriptor)
+            guard_path.unlink(missing_ok=True)
+            raise PureDocBenchRoleAuthorityValidationError(
+                "output publication guard identity is unsafe"
+            )
         try:
-            path.unlink(missing_ok=missing_ok)
-            return
+            _revalidate_output_parent(parent, identity)
+        except BaseException:
+            os.close(descriptor)
+            guard_path.unlink(missing_ok=True)
+            raise
+        return _PublicationAnchor(parent, identity, None, descriptor, guard_path)
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        directory_descriptor = os.open(parent, flags)
+    except OSError as exc:
+        raise PureDocBenchRoleAuthorityValidationError("output parent cannot be anchored") from exc
+    opened = os.fstat(directory_descriptor)
+    if not stat.S_ISDIR(opened.st_mode) or (opened.st_dev, opened.st_ino, opened.st_mode) != (
+        identity.device,
+        identity.inode,
+        identity.mode,
+    ):
+        os.close(directory_descriptor)
+        raise PureDocBenchRoleAuthorityValidationError("output parent anchor identity drifted")
+    return _PublicationAnchor(parent, identity, directory_descriptor, None, None)
+
+
+def _close_publication_anchor(anchor: _PublicationAnchor) -> None:
+    failures: list[OSError] = []
+    if anchor.guard_descriptor is not None:
+        try:
+            os.close(anchor.guard_descriptor)
         except OSError as exc:
-            last_error = exc
-            if attempt < 6:
-                time.sleep(0.01 * (2**attempt))
-    raise PureDocBenchRoleAuthorityValidationError(
-        "role authority temporary cleanup failed"
-    ) from last_error
+            failures.append(exc)
+    if anchor.guard_path is not None:
+        try:
+            anchor.guard_path.unlink(missing_ok=True)
+        except OSError as exc:
+            failures.append(exc)
+    if anchor.directory_descriptor is not None:
+        try:
+            os.close(anchor.directory_descriptor)
+        except OSError as exc:
+            failures.append(exc)
+    if failures:
+        raise PureDocBenchRoleAuthorityValidationError(
+            "output publication anchor cleanup failed"
+        ) from failures[0]
+
+
+def _anchored_stat(anchor: _PublicationAnchor, name: str, path: Path) -> os.stat_result:
+    if anchor.directory_descriptor is not None:
+        return os.stat(name, dir_fd=anchor.directory_descriptor, follow_symlinks=False)
+    return path.stat(follow_symlinks=False)
+
+
+def _opened_file_identity(
+    anchor: _PublicationAnchor, descriptor: int, *, name: str, path: Path, label: str
+) -> tuple[int, int]:
+    opened = os.fstat(descriptor)
+    try:
+        details = _anchored_stat(anchor, name, path)
+    except OSError as exc:
+        raise PureDocBenchRoleAuthorityValidationError(
+            f"{label} identity cannot be inspected"
+        ) from exc
+    if (
+        not stat.S_ISREG(opened.st_mode)
+        or opened.st_nlink != 1
+        or (opened.st_dev, opened.st_ino) != (details.st_dev, details.st_ino)
+    ):
+        raise PureDocBenchRoleAuthorityValidationError(f"{label} path and opened identity differ")
+    return opened.st_dev, opened.st_ino
+
+
+def _anchored_file_identity(
+    anchor: _PublicationAnchor, *, name: str, path: Path, label: str
+) -> tuple[int, int]:
+    try:
+        details = _anchored_stat(anchor, name, path)
+    except OSError as exc:
+        raise PureDocBenchRoleAuthorityValidationError(
+            f"{label} identity cannot be inspected"
+        ) from exc
+    if not stat.S_ISREG(details.st_mode) or details.st_nlink < 1:
+        raise PureDocBenchRoleAuthorityValidationError(f"{label} must be a linked regular file")
+    return details.st_dev, details.st_ino
+
+
+def _create_anchored_temporary(
+    anchor: _PublicationAnchor, *, output_name: str
+) -> tuple[int, str, Path]:
+    if anchor.directory_descriptor is None:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{output_name}.", suffix=".tmp", dir=anchor.parent
+        )
+        path = Path(temporary_name)
+        return descriptor, path.name, path
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    for _ in range(10):
+        name = f".{output_name}.{secrets.token_hex(12)}.tmp"
+        try:
+            descriptor = os.open(name, flags, 0o600, dir_fd=anchor.directory_descriptor)
+        except FileExistsError:
+            continue
+        return descriptor, name, anchor.parent / name
+    raise PureDocBenchRoleAuthorityValidationError("temporary output name space exhausted")
+
+
+def _anchored_link(
+    anchor: _PublicationAnchor, *, source_name: str, source_path: Path, output: Path
+) -> None:
+    if anchor.directory_descriptor is None:
+        os.link(source_path, output)
+        return
+    os.link(
+        source_name,
+        output.name,
+        src_dir_fd=anchor.directory_descriptor,
+        dst_dir_fd=anchor.directory_descriptor,
+        follow_symlinks=False,
+    )
+
+
+def _anchored_unlink(anchor: _PublicationAnchor, *, name: str, path: Path) -> None:
+    try:
+        if anchor.directory_descriptor is None:
+            path.unlink(missing_ok=True)
+        else:
+            os.unlink(name, dir_fd=anchor.directory_descriptor)
+    except FileNotFoundError:
+        pass
+
+
+def _cleanup_publication(
+    anchor: _PublicationAnchor,
+    *,
+    temporary_name: str | None,
+    temporary_path: Path | None,
+    output: Path,
+    remove_output: bool,
+) -> tuple[tuple[str, BaseException], ...]:
+    failures: list[tuple[str, BaseException]] = []
+    if temporary_name is not None and temporary_path is not None:
+        try:
+            _anchored_unlink(anchor, name=temporary_name, path=temporary_path)
+        except BaseException as exc:
+            failures.append(("temporary output", exc))
+    if remove_output:
+        try:
+            _anchored_unlink(anchor, name=output.name, path=output)
+        except BaseException as exc:
+            failures.append(("published output", exc))
+    try:
+        _close_publication_anchor(anchor)
+    except BaseException as exc:
+        failures.append(("publication anchor", exc))
+    return tuple(failures)
+
+
+def _read_anchored_regular_file(
+    anchor: _PublicationAnchor, *, name: str, path: Path, max_bytes: int, label: str
+) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        if anchor.directory_descriptor is None:
+            descriptor = os.open(path, flags)
+        else:
+            descriptor = os.open(name, flags, dir_fd=anchor.directory_descriptor)
+    except OSError as exc:
+        raise PureDocBenchRoleAuthorityValidationError(f"{label} cannot be opened") from exc
+    try:
+        identity = _opened_file_identity(anchor, descriptor, name=name, path=path, label=label)
+        before = os.fstat(descriptor)
+        if before.st_size < 1 or before.st_size > max_bytes:
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} size is out of bounds")
+        chunks: list[bytes] = []
+        remaining = before.st_size
+        while remaining:
+            chunk = os.read(descriptor, min(1024 * 1024, remaining))
+            if not chunk:
+                raise PureDocBenchRoleAuthorityValidationError(f"{label} was truncated")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if os.read(descriptor, 1):
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} grew while reading")
+        after = os.fstat(descriptor)
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+        ) or _anchored_file_identity(anchor, name=name, path=path, label=label) != identity:
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} changed while reading")
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
+
+
+def _read_regular_file(path: Path, *, max_bytes: int, label: str) -> _FileSnapshot:
+    if _path_has_link_component(path):
+        raise PureDocBenchRoleAuthorityValidationError(f"{label} path is link-backed")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise PureDocBenchRoleAuthorityValidationError(f"{label} cannot be opened") from exc
+    try:
+        before = os.fstat(descriptor)
+        try:
+            path_before = path.stat(follow_symlinks=False)
+        except OSError as exc:
+            raise PureDocBenchRoleAuthorityValidationError(
+                f"{label} path identity cannot be inspected"
+            ) from exc
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise PureDocBenchRoleAuthorityValidationError(
+                f"{label} must be a single-link regular file"
+            )
+        if (path_before.st_dev, path_before.st_ino) != (before.st_dev, before.st_ino):
+            raise PureDocBenchRoleAuthorityValidationError(
+                f"{label} path and opened identity differ"
+            )
+        if before.st_size < 1 or before.st_size > max_bytes:
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} size is out of bounds")
+        chunks: list[bytes] = []
+        remaining = before.st_size
+        while remaining:
+            chunk = os.read(descriptor, min(1024 * 1024, remaining))
+            if not chunk:
+                raise PureDocBenchRoleAuthorityValidationError(f"{label} was truncated")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if os.read(descriptor, 1):
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} grew while reading")
+        after = os.fstat(descriptor)
+        try:
+            path_after = path.stat(follow_symlinks=False)
+        except OSError as exc:
+            raise PureDocBenchRoleAuthorityValidationError(
+                f"{label} path identity changed while reading"
+            ) from exc
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+        ):
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} changed while reading")
+        if (path_after.st_dev, path_after.st_ino) != (after.st_dev, after.st_ino):
+            raise PureDocBenchRoleAuthorityValidationError(f"{label} was replaced while reading")
+    finally:
+        os.close(descriptor)
+    data = b"".join(chunks)
+    return _FileSnapshot(data=data, sha256=_sha256_bytes(data), size_bytes=len(data))
 
 
 def write_puredocbench_role_authority_manifest_v1(*, output_path: Path) -> dict[str, object]:
-    output = output_path.absolute()
-    _validate_output_boundary(output)
+    requested_output = Path(output_path)
+    _boundary_path(requested_output)
+    output = Path(os.path.abspath(requested_output))
+    _validate_output_candidate(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    _validate_output_boundary(output)
-    parent_identity = _directory_identity(output.parent)
-    manifest = run_puredocbench_role_authority_v1()
-    _validate_output_boundary(output)
-    if _directory_identity(output.parent) != parent_identity:
-        raise PureDocBenchRoleAuthorityValidationError(
-            "role authority output boundary changed during source verification"
-        )
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{output.name}.", suffix=".tmp", dir=output.parent
-    )
-    temporary = Path(temporary_name)
-    temporary_identity: tuple[int, int] | None = None
-    published = False
+    _validate_output_candidate(output)
+    anchor = _open_publication_anchor(output.parent)
+    temporary_name: str | None = None
+    temporary_path: Path | None = None
+    state = _PublicationState.PREPARED
+    validated_result: dict[str, object] | None = None
+    primary_error: BaseException | None = None
     try:
+        manifest = run_puredocbench_role_authority_v1()
+        _validate_output_candidate(output)
+        _revalidate_output_parent(output.parent, anchor.identity)
+        payload = _canonical_json_bytes(manifest)
+        if len(payload) > _MAX_MANIFEST_BYTES:
+            raise PureDocBenchRoleAuthorityValidationError("role authority manifest is too large")
+        descriptor, temporary_name, temporary_path = _create_anchored_temporary(
+            anchor, output_name=output.name
+        )
         with os.fdopen(descriptor, "wb") as stream:
-            stream.write(_canonical_json_bytes(manifest))
+            temporary_identity = _opened_file_identity(
+                anchor,
+                stream.fileno(),
+                name=temporary_name,
+                path=temporary_path,
+                label="temporary role authority manifest",
+            )
+            _revalidate_output_parent(output.parent, anchor.identity)
+            stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        temporary_identity = _file_identity(temporary, label="temporary role authority manifest")
-        persisted = _decode_json(temporary.read_bytes(), label="temporary role authority manifest")
         if (
-            _validate_manifest(persisted, policy=load_puredocbench_role_authority_policy_v1())
-            != manifest
-        ):
-            raise PureDocBenchRoleAuthorityValidationError(
-                "temporary role authority manifest changed before publication"
+            _anchored_file_identity(
+                anchor,
+                name=temporary_name,
+                path=temporary_path,
+                label="temporary role authority manifest",
             )
-        _validate_output_boundary(output)
-        if (
-            _directory_identity(output.parent) != parent_identity
-            or _file_identity(temporary, label="temporary role authority manifest")
             != temporary_identity
         ):
             raise PureDocBenchRoleAuthorityValidationError(
-                "role authority output boundary changed before publication"
+                "temporary role authority manifest identity changed during publication"
             )
-        os.link(temporary, output)
-        published = True
+        _validate_output_candidate(output)
+        _revalidate_output_parent(output.parent, anchor.identity)
+        try:
+            _anchored_link(
+                anchor,
+                source_name=temporary_name,
+                source_path=temporary_path,
+                output=output,
+            )
+        except OSError as exc:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "output could not be published without replacement"
+            ) from exc
+        state = _PublicationState.PUBLISHED_UNVERIFIED
         if (
-            _file_identity(output, label="published role authority manifest") != temporary_identity
-            or _directory_identity(output.parent) != parent_identity
+            _anchored_file_identity(
+                anchor,
+                name=output.name,
+                path=output,
+                label="published role authority manifest",
+            )
+            != temporary_identity
+            or _anchored_file_identity(
+                anchor,
+                name=temporary_name,
+                path=temporary_path,
+                label="temporary role authority manifest",
+            )
+            != temporary_identity
         ):
             raise PureDocBenchRoleAuthorityValidationError(
                 "published role authority output identity drifted"
             )
-    except Exception:
-        _unlink_with_retry(temporary, missing_ok=True)
-        if published:
-            _unlink_with_retry(output, missing_ok=True)
-        raise
-    try:
-        _unlink_with_retry(temporary, missing_ok=True)
-    except PureDocBenchRoleAuthorityValidationError as exc:
-        raise PureDocBenchRoleAuthorityCommittedCleanupError(
-            output_path=output,
-            manifest_sha256=cast("str", manifest["manifest_sha256"]),
-        ) from exc
-    try:
-        data = output.read_bytes()
-    except OSError as exc:
-        raise PureDocBenchRoleAuthorityValidationError(
-            "published role authority manifest is unavailable"
-        ) from exc
-    if data != _canonical_json_bytes(manifest):
-        raise PureDocBenchRoleAuthorityValidationError(
-            "published role authority manifest changed after publication"
+        _revalidate_output_parent(output.parent, anchor.identity)
+        _anchored_unlink(anchor, name=temporary_name, path=temporary_path)
+        temporary_name = None
+        temporary_path = None
+        persisted = _decode_json(
+            _read_anchored_regular_file(
+                anchor,
+                name=output.name,
+                path=output,
+                max_bytes=_MAX_MANIFEST_BYTES,
+                label="persisted role authority manifest",
+            ),
+            label="persisted role authority manifest",
         )
-    return manifest
+        _revalidate_output_parent(output.parent, anchor.identity)
+        validated = validate_puredocbench_role_authority_manifest_v1(persisted)
+        if validated != manifest:
+            raise PureDocBenchRoleAuthorityValidationError(
+                "persisted role authority manifest changed during publication"
+            )
+        state = _PublicationState.VALIDATED_COMMITTED
+        validated_result = validated
+    except BaseException as exc:
+        primary_error = exc
+
+    cleanup_failures = _cleanup_publication(
+        anchor,
+        temporary_name=temporary_name,
+        temporary_path=temporary_path,
+        output=output,
+        remove_output=state is _PublicationState.PUBLISHED_UNVERIFIED,
+    )
+    cleanup_labels = tuple(label for label, _failure in cleanup_failures)
+    if primary_error is not None:
+        if cleanup_failures:
+            if (
+                state is _PublicationState.PUBLISHED_UNVERIFIED
+                and "published output" in cleanup_labels
+            ):
+                indeterminate = PureDocBenchRoleAuthorityPublicationIndeterminateError(
+                    output_path=output,
+                    cleanup_failures=cleanup_labels,
+                )
+                for label, failure in cleanup_failures:
+                    indeterminate.add_note(
+                        f"{label} cleanup failed: {type(failure).__name__}: {failure}"
+                    )
+                raise indeterminate from primary_error
+            cleanup_error = PureDocBenchRoleAuthorityValidationError(
+                "role authority publication failed and cleanup was incomplete"
+            )
+            for label, failure in cleanup_failures:
+                cleanup_error.add_note(
+                    f"{label} cleanup failed: {type(failure).__name__}: {failure}"
+                )
+            raise cleanup_error from primary_error
+        raise primary_error.with_traceback(primary_error.__traceback__)
+    if cleanup_failures:
+        if state is _PublicationState.VALIDATED_COMMITTED and validated_result is not None:
+            committed = PureDocBenchRoleAuthorityCommittedCleanupError(
+                output_path=output,
+                manifest_sha256=cast("str", validated_result["manifest_sha256"]),
+                cleanup_failures=cleanup_labels,
+            )
+            for label, failure in cleanup_failures:
+                committed.add_note(f"{label} cleanup failed: {type(failure).__name__}: {failure}")
+            raise committed from cleanup_failures[0][1]
+        raise PureDocBenchRoleAuthorityValidationError(
+            "role authority publication cleanup was incomplete"
+        ) from cleanup_failures[0][1]
+    if validated_result is None or state is not _PublicationState.VALIDATED_COMMITTED:
+        raise PureDocBenchRoleAuthorityValidationError(
+            "role authority publication completed without a validated manifest"
+        )
+    state = _PublicationState.CLEAN
+    return validated_result
 
 
 __all__ = [
@@ -1233,6 +1746,7 @@ __all__ = [
     "P6_Q01_PUREDOCBENCH_ROLE_AUTHORITY_POLICY_SHA256",
     "PureDocBenchRoleAuthorityPolicyV1",
     "PureDocBenchRoleAuthorityCommittedCleanupError",
+    "PureDocBenchRoleAuthorityPublicationIndeterminateError",
     "PureDocBenchRoleAuthorityValidationError",
     "load_puredocbench_role_authority_policy_v1",
     "run_puredocbench_role_authority_test_seam_v1",
