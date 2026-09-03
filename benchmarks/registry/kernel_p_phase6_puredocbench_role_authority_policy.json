@@ -1,0 +1,85 @@
+{
+  "adapter_binding": {
+    "adapter_case_set_sha256": "5442cad29b20afe220dd8dbc17d20928d07682d8a6298e08db0cf1d986f40840",
+    "adapter_id": "p6-q01-puredocbench-track-pair-v1",
+    "adapter_manifest_sha256": "ee61043058df8a578ab4eeadbbdf33af51c5ef0e884e2fb1bddca138f976e7c2",
+    "adapter_policy_sha256": "b9b45ea1273818604ec01ec38bd2bd33bebd98a0367c5742120c9599c6b7c5b9",
+    "case_count": 2750,
+    "role_group_count": 66,
+    "source_group_count": 1475
+  },
+  "assignment_policy": {
+    "assignment_unit": "role_group_ref",
+    "balancing_inputs": [
+      "clean_case_count",
+      "degraded_case_count"
+    ],
+    "ground_truth_content_used": false,
+    "optimizer": "deterministic_one_swap_minimum_v1",
+    "page_level_random_split_allowed": false,
+    "policy_id": "p6-q01-puredocbench-balanced-role-group-v1",
+    "provider_facts_used": false,
+    "role_group_counts": {
+      "calibration": 10,
+      "candidate": 46,
+      "holdout": 10
+    },
+    "role_order": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ]
+  },
+  "dataset_id": "puredocbench-v1.0",
+  "expected_evidence": {
+    "all_projected_case_set_sha256": "77db2504c59c8f3d4a005b9a817e6d6548d61b687a9830da5b1c40db85d81cd7",
+    "assignment_set_sha256": "c7501eeb59078285326f22082186285d13b4ee19f825b02e2a23e31a5ddadb9a",
+    "development_case_set_sha256": "ebd948e6d8b6ded52e073cb3defc67feca2f3e4553e49bcdc3040baa074d1cd9",
+    "holdout_case_set_sha256": "21d5202e25fb0c7440b74fd8a73c98e379bedbb9b750c12389166137a2dc6b47",
+    "holdout_group_set_sha256": "d3f2f8b5fcd72e7a64814c444aa4b4fde18078c4e5b23f029d42dd735f68d40a",
+    "holdout_label_commitment_sha256": "6886149c937013a88830c6174adf1071977838dba11eb5ef6188901fa53d5138",
+    "holdout_selection_commitment_sha256": "99f9538744c78b0f38356e2c523b454ee9c8cba09e2b450ddbd351dae5e00f93",
+    "role_case_counts": {
+      "calibration": {
+        "clean": 225,
+        "degraded": 193,
+        "total": 418
+      },
+      "candidate": {
+        "clean": 1026,
+        "degraded": 889,
+        "total": 1915
+      },
+      "holdout": {
+        "clean": 224,
+        "degraded": 193,
+        "total": 417
+      }
+    }
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ROLE-AUTHORITY01",
+  "hf_revision": "dbc6d20b49c7feba5aa43ba7a191dd56374943b6",
+  "holdout_policy": {
+    "count_visibility": "count_and_hash_only_before_release_authorization",
+    "ground_truth_access_allowed": false,
+    "independent_custody_claimed": false,
+    "membership_persistence": "commitment_only_no_case_list",
+    "provider_evaluation_allowed": false,
+    "release_authorization_required": true
+  },
+  "nonclaims": [
+    "clean_slice_authority_not_claimed",
+    "degraded_slice_authority_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "holdout_ground_truth_access_not_claimed",
+    "holdout_provider_evaluation_not_claimed",
+    "independent_holdout_custody_not_claimed",
+    "ocr_provider_execution_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "threshold_calibration_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "public_artifact_allowed": false,
+  "schema_version": "kernel_p_phase6_puredocbench_role_authority_policy_v1"
+}
