@@ -7,7 +7,7 @@ import os
 import shutil
 import time
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Final, Mapping, Sequence, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_data01 import DATA01_REPOSITORY_ROOT
@@ -108,6 +108,53 @@ _FORBIDDEN_PUBLIC_KEYS: Final[frozenset[str]] = frozenset(
         "source_case_ref",
         "source_group_ref",
         "token",
+    }
+)
+_PRIVATE_MANIFEST_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "dataset_id",
+        "gate_id",
+        "holdout_case_count",
+        "holdout_cases",
+        "holdout_label_commitment_sha256",
+        "holdout_selection_commitment_sha256",
+        "manifest_sha256",
+        "policy_sha256",
+        "schema_version",
+    }
+)
+_DEVELOPMENT_MANIFEST_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "case_count",
+        "cases",
+        "dataset_id",
+        "manifest_sha256",
+        "provider_view_contains_ground_truth",
+        "provider_view_materialization",
+        "schema_version",
+    }
+)
+_PUBLIC_RECEIPT_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "custody_manifest_sha256",
+        "dataset_id",
+        "development_access_manifest_sha256",
+        "development_case_count",
+        "gate_id",
+        "holdout_case_count",
+        "holdout_label_commitment_sha256",
+        "holdout_membership_public",
+        "holdout_provider_access_authorized",
+        "holdout_selection_commitment_sha256",
+        "independent_organizational_custody_claimed",
+        "isolation_evidence_sha256",
+        "isolation_status",
+        "nonclaims",
+        "policy_sha256",
+        "provider_executed",
+        "receipt_sha256",
+        "release_grant_issued",
+        "schema_version",
     }
 )
 
@@ -419,6 +466,14 @@ def build_puredocbench_holdout_custody_artifacts_v1(
         if isolation_evidence is None
         else validate_puredocbench_provider_isolation_probe_v1(isolation_evidence)
     )
+    if (
+        validated_isolation is not None
+        and validated_isolation.get("evidence_sha256")
+        != P6_Q01_PUREDOCBENCH_PROVIDER_ISOLATION_EVIDENCE_SHA256
+    ):
+        raise PureDocBenchHoldoutCustodyValidationError(
+            "provider isolation evidence is not the accepted probe"
+        )
     isolation_status = (
         "contract_only_provider_os_isolation_pending"
         if validated_isolation is None
@@ -594,6 +649,12 @@ def _reject_public_secrets(value: object) -> None:
     elif isinstance(value, list):
         for nested in cast("list[object]", value):
             _reject_public_secrets(nested)
+    elif isinstance(value, str) and (
+        PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute()
+    ):
+        raise PureDocBenchHoldoutCustodyValidationError(
+            "public receipt contains an absolute path value"
+        )
 
 
 def validate_puredocbench_holdout_custody_artifacts_v1(
@@ -602,7 +663,15 @@ def validate_puredocbench_holdout_custody_artifacts_v1(
     development_access_manifest: Mapping[str, object],
     public_receipt: Mapping[str, object],
 ) -> None:
-    if private_manifest.get("schema_version") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_PRIVATE_SCHEMA:
+    if frozenset(private_manifest) != _PRIVATE_MANIFEST_KEYS:
+        raise PureDocBenchHoldoutCustodyValidationError("private custody shape drifted")
+    if (
+        private_manifest.get("schema_version") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_PRIVATE_SCHEMA
+        or private_manifest.get("dataset_id") != _DATASET_ID
+        or private_manifest.get("gate_id") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_GATE_ID
+        or private_manifest.get("policy_sha256")
+        != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_POLICY_SHA256
+    ):
         raise PureDocBenchHoldoutCustodyValidationError("private custody schema drifted")
     unsigned_private = dict(private_manifest)
     private_sha = _sha256(
@@ -624,9 +693,14 @@ def validate_puredocbench_holdout_custody_artifacts_v1(
     ]
     if len(set(holdout_ids)) != len(holdout_ids):
         raise PureDocBenchHoldoutCustodyValidationError("private holdout case is duplicated")
+    if frozenset(development_access_manifest) != _DEVELOPMENT_MANIFEST_KEYS:
+        raise PureDocBenchHoldoutCustodyValidationError("development access shape drifted")
     if (
         development_access_manifest.get("schema_version")
         != P6_Q01_PUREDOCBENCH_DEVELOPMENT_ACCESS_SCHEMA
+        or development_access_manifest.get("dataset_id") != _DATASET_ID
+        or development_access_manifest.get("provider_view_contains_ground_truth") is not False
+        or development_access_manifest.get("provider_view_materialization") != "input_only"
     ):
         raise PureDocBenchHoldoutCustodyValidationError("development access schema drifted")
     development = _sequence(development_access_manifest.get("cases"), label="development cases")
@@ -658,7 +732,15 @@ def validate_puredocbench_holdout_custody_artifacts_v1(
     )
     if development_sha != _semantic_sha256(unsigned_development):
         raise PureDocBenchHoldoutCustodyValidationError("development access manifest is unsealed")
-    if public_receipt.get("schema_version") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_RECEIPT_SCHEMA:
+    if frozenset(public_receipt) != _PUBLIC_RECEIPT_KEYS:
+        raise PureDocBenchHoldoutCustodyValidationError("public receipt shape drifted")
+    if (
+        public_receipt.get("schema_version") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_RECEIPT_SCHEMA
+        or public_receipt.get("dataset_id") != _DATASET_ID
+        or public_receipt.get("gate_id") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_GATE_ID
+        or public_receipt.get("policy_sha256") != P6_Q01_PUREDOCBENCH_HOLDOUT_CUSTODY_POLICY_SHA256
+        or public_receipt.get("independent_organizational_custody_claimed") is not False
+    ):
         raise PureDocBenchHoldoutCustodyValidationError("public receipt schema drifted")
     unsigned_receipt = dict(public_receipt)
     receipt_sha = _sha256(unsigned_receipt.pop("receipt_sha256", None), label="receipt sha")
@@ -716,7 +798,7 @@ def issue_puredocbench_holdout_release_grant_v1(
         raise PureDocBenchHoldoutCustodyValidationError("release key is too short")
     if expires_at_epoch_s <= now or expires_at_epoch_s - now > _MAX_GRANT_TTL_SECONDS:
         raise PureDocBenchHoldoutCustodyValidationError("release grant expiry is outside policy")
-    if max_case_count < 1 or max_case_count > _EXPECTED_HOLDOUT_COUNT:
+    if type(max_case_count) is not int or not 1 <= max_case_count <= _EXPECTED_HOLDOUT_COUNT:
         raise PureDocBenchHoldoutCustodyValidationError(
             "release grant case limit is outside policy"
         )
@@ -758,6 +840,8 @@ def verify_puredocbench_holdout_release_grant_v1(
     consumed_nonces: frozenset[str],
     now_epoch_s: int | None = None,
 ) -> None:
+    if len(key) < 32:
+        raise PureDocBenchHoldoutCustodyValidationError("release key is too short")
     expected_keys = {
         "code_sha256",
         "custody_manifest_sha256",
@@ -792,9 +876,11 @@ def verify_puredocbench_holdout_release_grant_v1(
         or grant.get("code_sha256") != expected_code_sha256
         or grant.get("metric_policy_sha256") != expected_metric_policy_sha256
         or grant.get("threshold_policy_sha256") != expected_threshold_policy_sha256
-        or not isinstance(grant.get("expires_at_epoch_s"), int)
+        or type(grant.get("expires_at_epoch_s")) is not int
         or cast("int", grant["expires_at_epoch_s"]) <= now
         or cast("int", grant["expires_at_epoch_s"]) - now > _MAX_GRANT_TTL_SECONDS
+        or type(grant.get("max_case_count")) is not int
+        or not 1 <= cast("int", grant["max_case_count"]) <= _EXPECTED_HOLDOUT_COUNT
         or nonce in consumed_nonces
     ):
         raise PureDocBenchHoldoutCustodyValidationError("release grant binding failed")

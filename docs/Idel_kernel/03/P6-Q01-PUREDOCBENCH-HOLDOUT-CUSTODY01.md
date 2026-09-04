@@ -7,6 +7,7 @@ status: implemented_pending_review
 baseline_sha: 45047cf6cdbc022c98fcda009a65eb732ed9e34a
 accepted_sha: pending_review
 record_only: false
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-HOLDOUT-CUSTODY01-HF01
 ---
 
 # Scope
@@ -89,6 +90,32 @@ release_grant_issued: false
 
 The earlier immutable `custody01` bundle records the pre-probe pending state and is not the final
 authority artifact. The `custody01-proven` bundle is the pinned output of this gate.
+
+# Independent Source Review And HF01
+
+The independent source review found three fail-closed gaps in the initial implementation:
+
+- the public receipt validator accepted resealed extension fields, including an absolute-path
+  value under an otherwise unknown key;
+- release-grant verification authenticated `max_case_count` but did not independently enforce its
+  bounded integer policy;
+- the direct artifact builder promoted any structurally valid self-sealed isolation probe to
+  `provider_os_isolation_proven`, while only the production `run` entrypoint pinned the accepted
+  probe.
+
+HF01 closes those gaps without changing the generated authority artifacts or their accepted hashes.
+Private, development, and public top-level shapes and identities are closed; public absolute-path
+values are rejected; grant issue and verification both enforce key and case-count policy; and only
+the pinned isolation evidence SHA may produce the proven status. Focused negative tests reproduce
+and then reject each initial bypass.
+
+# Validation
+
+- custody contract and negative tests: `7 passed, 1 deselected`;
+- external `local-real` custody reconstruction: `1 passed, 7 deselected`;
+- PureDocBench terms/acquisition/adapter/role/custody regression: `103 passed, 3 deselected`;
+- touched-file Ruff, Ruff format, Pyright, and mypy: pass;
+- focused pre-commit: pass for the initial implementation; HF01 is rechecked before commit.
 
 # Acceptance Matrix
 

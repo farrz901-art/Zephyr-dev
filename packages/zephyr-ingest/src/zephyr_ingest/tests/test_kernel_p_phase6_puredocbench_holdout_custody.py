@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import hmac
 import json
 from pathlib import Path
 from typing import cast
@@ -301,7 +302,18 @@ def test_custody_rejects_complement_commitment_and_public_receipt_tampering() ->
     receipt["case_id"] = _sha("leak")
     receipt.pop("receipt_sha256")
     receipt["receipt_sha256"] = _sha(receipt)
-    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="forbidden"):
+    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="shape"):
+        validate_puredocbench_holdout_custody_artifacts_v1(
+            private_manifest=artifacts.private_manifest,
+            development_access_manifest=artifacts.development_access_manifest,
+            public_receipt=receipt,
+        )
+
+    receipt = copy.deepcopy(artifacts.public_receipt)
+    receipt["operator_note"] = "D:/private/holdout.json"
+    receipt.pop("receipt_sha256")
+    receipt["receipt_sha256"] = _sha(receipt)
+    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="shape"):
         validate_puredocbench_holdout_custody_artifacts_v1(
             private_manifest=artifacts.private_manifest,
             development_access_manifest=artifacts.development_access_manifest,
@@ -320,6 +332,13 @@ def test_release_grant_is_fully_bound_authenticated_expiring_and_single_use(tmp_
         _verify(tampered, key=key)
     with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="binding"):
         _verify(grant, key=key, now=1_601)
+
+    oversized = dict(grant)
+    oversized["max_case_count"] = 418
+    oversized.pop("grant_mac_sha256")
+    oversized["grant_mac_sha256"] = hmac.new(key, _canonical(oversized), hashlib.sha256).hexdigest()
+    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="binding"):
+        _verify(oversized, key=key)
 
     def consume() -> Path:
         return consume_puredocbench_holdout_release_grant_v1(
@@ -417,8 +436,10 @@ def test_bundle_publication_is_no_overwrite(
 
 def test_proven_isolation_requires_sealed_evidence() -> None:
     evidence = build_puredocbench_provider_isolation_probe_v1(
-        image_sha256=f"sha256:{_sha('image')}",
-        session_manifest_sha256=_sha("session"),
+        image_sha256=("sha256:e1054bc5a9f2ddbdd6d0247997c45f2201a4e9b4c6f824b247064a558e877070"),
+        session_manifest_sha256=(
+            "77b73570b584c722702a230b7763740f7c002addcc3cda6b711a118debfa1d56"
+        ),
     )
     adapter, role, groups, policy = _synthetic_inputs()
     artifacts = build_puredocbench_holdout_custody_artifacts_v1(
@@ -430,6 +451,19 @@ def test_proven_isolation_requires_sealed_evidence() -> None:
     )
     assert artifacts.public_receipt["isolation_status"] == "provider_os_isolation_proven"
     assert artifacts.public_receipt["isolation_evidence_sha256"] == evidence["evidence_sha256"]
+
+    arbitrary = build_puredocbench_provider_isolation_probe_v1(
+        image_sha256=f"sha256:{_sha('arbitrary-image')}",
+        session_manifest_sha256=_sha("arbitrary-session"),
+    )
+    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="accepted probe"):
+        build_puredocbench_holdout_custody_artifacts_v1(
+            adapter_manifest=adapter,
+            role_manifest=role,
+            source_groups=groups,
+            policy=policy,
+            isolation_evidence=arbitrary,
+        )
 
     tampered = dict(evidence)
     tampered["network_mode"] = "bridge"
