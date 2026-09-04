@@ -310,6 +310,17 @@ def test_custody_rejects_complement_commitment_and_public_receipt_tampering() ->
         )
 
     receipt = copy.deepcopy(artifacts.public_receipt)
+    receipt["nonclaims"] = ["D:/private/holdout.json"]
+    receipt.pop("receipt_sha256")
+    receipt["receipt_sha256"] = _sha(receipt)
+    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="absolute path"):
+        validate_puredocbench_holdout_custody_artifacts_v1(
+            private_manifest=artifacts.private_manifest,
+            development_access_manifest=artifacts.development_access_manifest,
+            public_receipt=receipt,
+        )
+
+    receipt = copy.deepcopy(artifacts.public_receipt)
     receipt["operator_note"] = "D:/private/holdout.json"
     receipt.pop("receipt_sha256")
     receipt["receipt_sha256"] = _sha(receipt)
@@ -339,6 +350,15 @@ def test_release_grant_is_fully_bound_authenticated_expiring_and_single_use(tmp_
     oversized["grant_mac_sha256"] = hmac.new(key, _canonical(oversized), hashlib.sha256).hexdigest()
     with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="binding"):
         _verify(oversized, key=key)
+
+    boolean_limit = dict(grant)
+    boolean_limit["max_case_count"] = True
+    boolean_limit.pop("grant_mac_sha256")
+    boolean_limit["grant_mac_sha256"] = hmac.new(
+        key, _canonical(boolean_limit), hashlib.sha256
+    ).hexdigest()
+    with pytest.raises(PureDocBenchHoldoutCustodyValidationError, match="binding"):
+        _verify(boolean_limit, key=key)
 
     def consume() -> Path:
         return consume_puredocbench_holdout_release_grant_v1(
