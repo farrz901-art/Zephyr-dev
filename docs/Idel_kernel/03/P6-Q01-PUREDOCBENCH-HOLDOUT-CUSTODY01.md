@@ -3,11 +3,11 @@ goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-HOLDOUT-CUSTODY01
 phase: Kernel-P-Phase6
 name: PureDocBench Holdout Custody
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 45047cf6cdbc022c98fcda009a65eb732ed9e34a
-accepted_sha: pending_review
+accepted_sha: c074c71a7403382bffcf84b33113be438bd76004
 record_only: false
-latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-HOLDOUT-CUSTODY01-HF01
+latest_hotfix: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-HOLDOUT-CUSTODY01-HF02
 ---
 
 # Scope
@@ -91,7 +91,7 @@ release_grant_issued: false
 The earlier immutable `custody01` bundle records the pre-probe pending state and is not the final
 authority artifact. The `custody01-proven` bundle is the pinned output of this gate.
 
-# Independent Source Review And HF01
+# Independent Source Review And Hotfixes
 
 The independent source review found three fail-closed gaps in the initial implementation:
 
@@ -109,13 +109,22 @@ values are rejected; grant issue and verification both enforce key and case-coun
 the pinned isolation evidence SHA may produce the proven status. Focused negative tests reproduce
 and then reject each initial bypass.
 
+HF02 adds direct anti-drift coverage for absolute paths placed in an otherwise valid public field
+and for Python boolean values attempting to satisfy the integer case-limit contract. The independent
+post-HF02 source review found no remaining blocking findings in the accepted custody scope.
+
 # Validation
 
 - custody contract and negative tests: `7 passed, 1 deselected`;
 - external `local-real` custody reconstruction: `1 passed, 7 deselected`;
 - PureDocBench terms/acquisition/adapter/role/custody regression: `103 passed, 3 deselected`;
 - touched-file Ruff, Ruff format, Pyright, and mypy: pass;
-- focused pre-commit: pass for the initial implementation; HF01 is rechecked before commit.
+- focused and commit-time pre-commit: pass;
+- post-commit repository test run: `8956 passed, 46 skipped, 4 failed`;
+- all four repository failures are pre-existing reconciliation debt: three MIG01 assertions report
+  the same legacy-reference drift (`expected 742, got 743`), and one repository boundary assertion
+  reports CI `install-ci` count drift (`expected 5, got 6`); no custody or benchmark-authority test
+  failed.
 
 # Acceptance Matrix
 
@@ -143,6 +152,10 @@ and then reject each initial bypass.
 # Nonclaims
 
 - Independent organizational or multi-person holdout custody is not claimed.
+- Remote attestation or hardware-backed provider isolation is not claimed; the accepted probe is
+  local operator-attested Docker evidence pinned by hash.
+- Portable automatic ACL provisioning by the generic bundle writer is not claimed; the accepted
+  external bundle's private directory was separately ACL-hardened and access-tested.
 - Holdout provider execution, scoring, quality, or release promotion is not claimed.
 - Clean/degraded canonical slice authority and mandatory slice coverage are not claimed.
 - Threshold calibration or frozen provider thresholds are not claimed.
