@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-ROLE-AUTHORITY01-HF01
 phase: Kernel-P-Phase6
 name: PureDocBench Clean/Degraded Role Authority
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 16d05eee8cb242c41ab1bfe8d9f04e5d760c0a64
-accepted_sha: pending_review
+accepted_sha: 45047cf6cdbc022c98fcda009a65eb732ed9e34a
 record_only: false
 ---
 
