@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-MIG01-TRUST-INVENTORY-RECONCILIATION02
 phase: Kernel-P-Phase6
 name: MIG01 Trust Inventory Reconciliation 02
 mode: Record_And_Source_Truth_Reconciliation
-status: implemented_pending_review
+status: accepted
 baseline_sha: 5c59fbe70a9594fc1cbf5082acc20ca4e29168f6
-accepted_sha: pending_review
+accepted_sha: b22ebece666162d2241c072927741ece1aeee890
 record_only: false
 ---
 
