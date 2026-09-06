@@ -468,25 +468,27 @@ mypy, targeted `git diff --check`, and targeted pre-commit hooks pass.
 # Check Outcomes
 
 The full repository `make check` passes formatting, Ruff, Pyright, mypy over 909 source files, and
-tool compilation. Only the existing MIG01 inventory check fails because an unrelated user-owned
-Phase6 master-plan edit changes the expected legacy-reference count from 742 to 743.
+tool compilation. The MIG01 inventory check stops first on a 742-to-743 path-count drift caused by
+this record's then-present negated deprecated route-namespace sentence. The separate user-owned
+Phase6 master-plan edit would also change the full-context digest after the count check.
 
 `make test` completes with 8390 passed, 27 skipped, and 4 failed. Three failures are the same
 unrelated MIG01 inventory drift. One is the pre-existing repository boundary assertion that expects
 five `make install-ci` workflow entries while the current workflow contains six. No HF03 test
-fails, and PROVIDER01 adds no `p6k` or `P4.5` inventory entry.
+fails. PROVIDER01 introduces no runtime dependency on a deprecated route namespace; the negated
+literal that caused the inventory entry is removed by the dedicated MIG01 reconciliation.
 
 For HF04, `make check` again passes package formatting, Ruff, Pyright, mypy over 909 source files,
-and tool compilation before the same user-owned master-plan edit causes the MIG01 `742` to `743`
-inventory failure. `make test` completes with `8390 passed, 28 skipped, 5 failed`: three failures
+and tool compilation before the same record-local deprecated-namespace literal causes the MIG01
+`742`-to-`743` inventory failure. `make test` completes with `8390 passed, 28 skipped, 5 failed`: three failures
 are that MIG01 drift, one is the existing six-versus-five CI install-target assertion, and one is an
 unrelated MinerU worker-launch timing assertion under the full xdist load. The MinerU test passes
 when rerun in isolation with `1 passed`. No HF04 provider, loader, corpus, adapter, authority, P5
 provider, or UNS PaddleOCR test fails.
 
 For HF05, `make check` passes formatting over 908 files, Ruff, Pyright, mypy over 909 source files,
-and tool compilation before the same user-owned master-plan edit causes the MIG01 `742` to `743`
-inventory failure. `make test` completes with `8392 passed, 29 skipped, 4 failed`: three failures
+and tool compilation before the same record-local deprecated-namespace literal causes the MIG01
+`742`-to-`743` inventory failure. `make test` completes with `8392 passed, 29 skipped, 4 failed`: three failures
 are that MIG01 drift and one is the existing six-versus-five CI install-target assertion. No HF05
 provider, loader, corpus, adapter, authority, P5 provider, or UNS PaddleOCR test fails. GitHub's
 commit-status and pull-request workflow-run interfaces expose no status for the HF05 implementation
