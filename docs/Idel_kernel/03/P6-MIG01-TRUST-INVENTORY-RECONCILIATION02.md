@@ -60,9 +60,22 @@ status_counts:
 ## Verification
 
 Implementation-time source reconstruction proves that removing the single accidental entry restores
-the accepted 742-path inventory, accepted digest, and accepted status counts exactly. Post-commit
-focused MIG01 tests, inventory CLI validation, static checks, and independent source review remain
-required before record acceptance.
+the accepted 742-path inventory, accepted digest, and accepted status counts exactly.
+
+Post-commit validation ran in a clean detached worktree at implementation commit `c309cc9` so the
+unrelated user-owned master-plan edit could remain untouched:
+
+- the three previously failing MIG01 inventory assertions passed;
+- the full MIG01 suite passed with `317 passed, 2 skipped`;
+- the inventory CLI passed with 742 references, the accepted digest, accepted status counts, one
+  route declaration, two matching recorded digests, and zero blocking debt;
+- `make check` passed formatting and Ruff over 956 files, Pyright, mypy over 956 source files, tool
+  compilation, and the MIG01 inventory check;
+- targeted pre-commit hooks and `git diff --check` passed for the implementation files.
+
+Independent source review remains required before record acceptance. The repository-wide test run
+is intentionally deferred to the immediately following test-quality cadence work group, where the
+separate stale CI lean-install assertion must be reconciled before one authoritative full run.
 
 ## Acceptance Matrix
 
