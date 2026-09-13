@@ -1,130 +1,72 @@
-# AGENTS.md — zephyr-core
+# AGENTS.md - zephyr-core
 
-`zephyr-core` is the contract and vocabulary center of the monorepo.
+This file narrows the repository constitution for `zephyr-core`. Kernel-P route and gate status
+remain owned by `docs/Idel_kernel`; do not duplicate phase history here.
 
-It owns stable platform primitives such as:
-- versioning
-- run context
-- typed errors / error codes
-- contract models that are shared across packages
+## Package role
 
-## Kernel-P phase route namespace
-Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
-`Kernel-P-Phase1` through `Kernel-P-Phase6` naming. Kernel-P-Phase1 through Kernel-P-Phase5 have
-accepted final closeouts. Kernel-P-Phase6 is active; only its checked-in gate records establish
-acceptance. Short forms such as `P3-G01` or `P4-G04` are gate IDs inside the Kernel-P route, not a
-separate older plain-P route.
+`zephyr-core` is the stable contract and vocabulary center of the monorepo. It owns:
 
-There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not introduce
-core contracts just because stale wording suggests a `P4.5` phase.
+- versioning and schema constants;
+- run context and stable run metadata;
+- typed errors and error codes;
+- platform-neutral contracts proven across package boundaries.
 
-## What belongs here
-Put things here only if they are genuinely cross-package and stable:
-- typed contracts shared by multiple packages
-- schema/version constants
-- platform-neutral lifecycle or task vocabulary
-- stable run metadata and error semantics
+Established shared primitives include `RunContext`, `RunMetaV1`, `RunProvenanceV1`, shared
+execution-mode vocabulary, and lifecycle/health contracts already used by multiple runtime paths.
 
-## What does NOT belong here
-Do not put these in `zephyr-core` unless explicitly required:
-- uns-specific execution logic
-- ingest runtime orchestration logic
-- queue backend implementations
-- HTTP server/service framework code
-- destination implementation details
-- airbyte- or unstructured-native runtime objects
+It describes the platform; it does not run the platform.
 
-`zephyr-core` should describe the platform, not run the platform.
+## Ownership boundary
 
-## Design bar
-Anything added here must be:
-- small
-- typed
-- dependency-light
-- easy to version
-- robust under pyright strict
-- anti-drift testable
+Put a concept here only when it is genuinely cross-package, implementation-neutral, versionable,
+and proven by more than one real execution context. Suitable examples include shared task/flow
+vocabulary, lifecycle/health results, run/provenance shapes, and processor-facing request/outcome
+contracts.
 
-Prefer:
-- `Protocol`
-- `TypedDict`
-- `dataclass(frozen=True)` where appropriate
-- explicit field names and narrow unions
-- compatibility shims only when migration is real and justified
+Do not put these here without an explicitly authorized contract migration:
 
-Avoid:
-- runtime-heavy abstractions
-- convenience wrappers that hide semantics
-- importing package-specific implementation types
+- UNS partition, parser, model, or provider mechanics;
+- IT source protocol, checkpoint, progress, or resume mechanics;
+- ingest orchestration, queue, lock, worker, replay, or delivery implementations;
+- HTTP/service framework code;
+- destination-specific behavior;
+- upstream-native runtime objects.
 
-## Backward compatibility discipline
-Changes here have wide blast radius.
+Queue/lock protocols, replay orchestration, task recovery actions, and flow-local checkpoint/state
+contracts remain in their owning runtime package until they satisfy the promotion bar. Apparent
+reuse by two call sites is not sufficient by itself.
 
-Before changing a public contract:
-- identify all importing packages
-- identify shape-sensitive tests
-- preserve existing stable fields unless version work is explicitly part of the task
-- prefer additive change over breaking change
+## Contract design bar
 
-If a shape must change:
-- make the versioning story explicit
-- add or update anti-drift tests
-- document compatibility intent in the patch summary
+Anything added here must be small, typed, dependency-light, easy to version, compatible with strict
+type checking, and covered by structural anti-drift tests.
 
-## Kernel-P-Phase3 guidance
-For Kernel-P-Phase3, `zephyr-core` may own only the minimum flow-agnostic vocabulary needed by orchestration, such as:
-- task / flow kind vocabulary
-- lifecycle states
-- health result contracts
-- processor-facing stable request/outcome contracts
+Prefer `Protocol`, `TypedDict`, frozen dataclasses where appropriate, explicit fields, narrow unions,
+and explicit error semantics. Avoid runtime-heavy abstractions, convenience wrappers that hide
+meaning, package-specific imports, `Any`, and broad ignores.
 
-But keep this package platform-neutral.
-Do not let `zephyr-core` become a dumping ground for ingest runtime mechanics.
+## Compatibility and promotion
 
-## Kernel-P-Phase3 End-State Boundary Decisions
-After Kernel-P-Phase3, treat these as explicit repository decisions:
+Before changing a stable contract:
 
-Stable enough for `zephyr-core`:
-- `RunContext`
-- `RunMetaV1`
-- `RunProvenanceV1`
-- execution-mode vocabulary used across batch, worker, resume, and replay reporting
-- lifecycle / health contracts already shared by more than one runtime path
+- identify every importing package and shape-sensitive test;
+- preserve stable fields unless version work is explicitly authorized;
+- prefer additive or versioned migration over breaking replacement;
+- state compatibility intent and migration behavior;
+- add anti-drift coverage for shape, version, imports/exports, and compatibility.
 
-Stable enough for Kernel-P-Phase4 to depend on from `zephyr-core`:
-- shared run/provenance vocabulary
-- cross-package lifecycle and health contracts
-- versioning and error vocabulary already used by more than one real path
+A concept may move into core only when it is proven across more than one real execution context,
+is not shaped by one flow/backend/runtime, and can be versioned without importing runtime
+mechanics. Otherwise keep it local.
 
-Not ready for promotion yet:
-- queue backend protocols and backend implementations
-- lock provider protocols and backend implementations
-- delivery replay orchestration helpers
-- task-governance recovery actions
-- `it-stream` checkpoint / state / resume contracts
+## Reading and testing
 
-Promotion bar at Kernel-P-Phase3 end:
-- proven across more than one real execution context, and
-- not shaped by a single flow/backend/runtime implementation, and
-- versionable without importing ingest-local mechanics
+Start with the relevant contract module, `versioning.py`, error definitions, exported `__init__`,
+and direct importers. Do not broad-scan the monorepo without a demonstrated dependency.
 
-If a concept fails any of those tests, keep it local even if it looks reusable.
-
-## Reading guidance
-When working in this package, start from:
-- `versioning.py`
-- exported package `__init__`
-- relevant `contracts/`
-- error code definitions
-- direct importers in `zephyr-ingest` / `uns-stream`
-
-Do not broad-scan the entire monorepo from here unless necessary.
-
-## Testing guidance
-Prefer targeted anti-drift tests for:
-- field shape
-- enum / literal stability
-- import/export stability
-- compatibility behavior
-
-Keep tests narrow and structural.
+Prefer narrow structural tests for field shape, enum/literal stability, serialization, export
+stability, and compatibility behavior. Stable cross-package, public, versioned, or persisted-schema
+contract changes are at least `L3` under the root risk model and require negative/compatibility
+evidence plus independent review. Package-internal helpers or local non-public types use their
+actual `L1`/`L2` blast radius instead of being promoted to `L3` by name alone.

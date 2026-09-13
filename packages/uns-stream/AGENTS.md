@@ -1,165 +1,114 @@
-# AGENTS.md — uns-stream
+# AGENTS.md - uns-stream
 
-`uns-stream` owns the non-structured document processing path.
-
-Its job is to:
-- encapsulate document partition / normalization behavior
-- isolate backend-specific details
-- expose stable typed outputs to the rest of the platform
-
-It should be an implementation provider, not the orchestration owner.
-
-## Kernel-P phase route namespace
-Use `docs/Idel_kernel` as the authority for phase and gate status. The active roadmap uses
-`Kernel-P-Phase1` through `Kernel-P-Phase6` naming. Kernel-P-Phase1 through Kernel-P-Phase5 have
-accepted final closeouts. Kernel-P-Phase6 is active; only its checked-in gate records establish
-acceptance. Short forms such as `P2-G06` or `P4-G03` are gate IDs inside the Kernel-P route, not a
-separate older plain-P route.
-
-There is no accepted `Kernel-P-Phase4.5` stage in the checked-in Kernel-P route. Do not treat
-`P4.5` wording as current `uns-stream` guidance.
+This file narrows the repository constitution for `uns-stream`. Kernel-P route and gate status
+remain owned by `docs/Idel_kernel`; do not duplicate phase history here.
 
 ## Package role
-`uns-stream` is responsible for:
-- service-level processing of document inputs
-- backend selection / adaptation
-- normalization into Zephyr-owned output shapes
-- preserving clear retryable vs non-retryable error semantics
 
-## Boundaries
-`uns-stream` may depend on:
-- `zephyr-core` contracts and error vocabulary
+`uns-stream` owns document-native acquisition and non-structured document processing. It provides
+bounded document execution to shared orchestration and is not the orchestration owner.
 
-`uns-stream` must NOT:
-- own cross-flow orchestration
-- own queueing, scheduling, or worker lifecycle
-- directly define platform-wide delivery semantics
-- force runner design in `zephyr-ingest`
+It owns:
 
-For Kernel-P-Phase3, `uns-stream` should fit behind a flow-agnostic processor interface.
-It must not remain the hidden center of orchestration.
+- document source acquisition and selection semantics;
+- partition/backend selection and adaptation;
+- document normalization into Zephyr-owned typed outputs;
+- UNS-local provenance and evidence;
+- retryable versus non-retryable document-processing errors.
 
-## Change discipline
-When editing here:
-- preserve current artifact semantics unless explicitly asked to change them
-- preserve stable output shapes consumed by ingest
-- keep backend-specific concerns contained
-- keep upstream library quirks from leaking into shared contracts
+## Ownership boundary
 
-Do not:
-- push unstructured-native types into `zephyr-core`
-- make `zephyr-ingest` depend on uns-specific internal helpers
-- smuggle orchestration logic into service helpers
+`uns-stream` may depend on `zephyr-core` contracts and error vocabulary. It must not own cross-flow
+orchestration, queue/worker lifecycle, platform-wide delivery semantics, structured protocol
+checkpoint/resume semantics, or ingest runner policy.
 
-## Preferred direction for Kernel-P-Phase3-M0
-The desired direction is:
-- current behavior continues through an `UnsFlowProcessor`-style integration
-- `zephyr-ingest` orchestrates
-- `uns-stream` executes and normalizes
+Keep backend and provider quirks local. Do not export upstream-native types into `zephyr-core`, make
+ingest depend on UNS internals, or hide orchestration inside service helpers. Stable outputs consumed
+by ingest must remain backward compatible unless a task authorizes contract/version work.
 
-This package should provide a clean execution surface, not orchestrator policy.
+## Preserved local input surface
 
-## Post-Kernel-P-Phase3 boundary decisions
-At Kernel-P-Phase3 end, keep these decisions explicit:
-- `uns-stream` remains the non-structured document flow
-- it should not absorb structured-data checkpoint/protocol semantics
-- it should not reassert itself as the hidden default execution model for all flows
+The accepted bounded local representative path remains supported:
 
-For Kernel-P-Phase4:
-- preserve `uns` quality and contract discipline
-- expand `uns` only where the work is truly document-flow-specific
-- do not use `uns-stream` as a generic home for features that belong in shared orchestration or in
-  `it-stream`
+- one local `.txt`, `.md`, or `.markdown` file materialized as `LocalFileArtifactV1`;
+- bounded local-folder acquisition for those extensions with deterministic ordering, explicit
+  hidden-file and symlink policy, traversal containment, and configured limits;
+- handoff through the local partition/PublicElement/provenance/chunk evidence path already proven
+  by code and focused tests.
 
-## Current supported `uns-stream` source surface
-The current non-enterprise `uns-stream` source surface is explicitly supported as this bounded set:
+This local path is foundational input behavior, not an additional remote connector family. The
+selected HTML bridge remains a bounded document-input path and is not a local-folder acquisition
+claim.
+
+## Current supported source surface
+
+The supported non-enterprise source surface is this bounded set:
+
 - `http_document_v1`
 - `s3_document_v1`
 - `git_document_v1`
 - `google_drive_document_v1`
 - `confluence_document_v1`
 
-These sources are supported only in the narrow subsets already proven by code and anti-drift tests:
-- `http_document_v1`: explicit document URL fetch over HTTP(S), bounded request-header subset,
-  one fetched document per task, inferred filename/mime subset, and direct handoff into the current
-  document partition path
-- `s3_document_v1`: explicit bucket plus key selection, optional version id, bounded object fetch,
-  one fetched object per task, and direct handoff into the current document partition path
-- `git_document_v1`: explicit repo-root plus commit plus relative-path selection, bounded blob
-  fetch, stable resolved commit/blob provenance subset, one fetched file per task, and direct
-  handoff into the current document partition path
-- `google_drive_document_v1`: explicit file selection, bounded export-or-download acquisition
-  subset, optional drive locator, bounded export mime subset, one fetched file per task, and direct
-  handoff into the current document partition path
-- `confluence_document_v1`: explicit site plus page selection, optional requested page-version
-  subset, bounded page-body fetch, one fetched page per task, and direct handoff into the current
-  document partition path
+Support is limited to these proven subsets:
 
-Across that full current supported surface, these semantics are currently shared and should be
-treated as the stable `uns-stream` source boundary:
-- source identity is derived from stable document-selection facts; secrets, transient sessions, and
-  inspect-only toggles must not affect identity
-- acquisition/discovery stays bounded to explicit snapshot-style selection of one document/blob/page
-  unit per task; long-lived sync ownership is not part of the current contract
-- fetched content enters `uns-stream` through Zephyr-owned document artifacts and the existing
-  partition-entry path, not provider-native handles or live remote objects
-- provenance preserves the stable source facts needed to explain what document was fetched and why
-  that unit of work is replay-relevant
-- shared output ownership remains document metadata, partition results, and Zephyr-owned normalized
-  elements rather than source-native response envelopes
+- `http_document_v1`: one explicit HTTP(S) document URL per task, bounded request headers,
+  filename/MIME inference subset, and direct partition-path handoff.
+- `s3_document_v1`: one explicit bucket/key object per task, optional version ID, bounded fetch, and
+  direct partition-path handoff.
+- `git_document_v1`: one explicit repository root, commit, and relative path per task, bounded blob
+  fetch, resolved commit/blob provenance, and direct partition-path handoff.
+- `google_drive_document_v1`: one explicit file per task, bounded export/download and export-MIME
+  subsets, optional drive locator, and direct partition-path handoff.
+- `confluence_document_v1`: one explicit site/page per task, optional requested page version,
+  bounded page-body fetch, and direct partition-path handoff.
 
-## Kernel-P authenticity-hardening rule
-For any explicit Kernel-P authenticity or reality gate, the full retained `uns-stream` source
-surface is in scope unless that gate narrows scope:
-- `http_document_v1`
-- `s3_document_v1`
-- `git_document_v1`
-- `google_drive_document_v1`
-- `confluence_document_v1`
+Across this surface:
 
-`http_document_v1` as the baseline source and the later-added sources must not use dual
-authenticity standards. For `uns`, authenticity hardening includes real fetch plus real
-partition-path combination evidence where that path is part of the supported subset.
+- identity derives from stable document selection, never secrets, transient sessions, or
+  inspect-only toggles;
+- acquisition is snapshot-style and bounded to one selected document/blob/page unit per task;
+- fetched content enters through Zephyr-owned document artifacts, not provider-native handles;
+- provenance preserves stable locator/version/selection facts needed for inspection and replay;
+- shared outputs are Zephyr-owned document metadata, partition results, and normalized elements,
+  not source-native response envelopes.
 
-The following semantics remain intentionally source-local and should not be normalized further
-right now:
-- HTTP request shaping, accept/header details, redirect/auth behavior, and content-type inference
-- object-store client construction, region/endpoint/auth handling, listing/fetch tuning, and
-  metadata/header adaptation
-- git clone/fetch strategy, local repo access strategy, ignore/path filtering, and VCS-native blob
-  handling
-- Google Drive OAuth/session handling, export-format mapping, workspace/drive scoping, and provider
-  request shaping
-- Confluence auth/session handling, page-expansion strategy, body-format mapping, and knowledge
-  space traversal details
-- source-local provenance/detail fields such as URL, bucket/key/version, commit/blob/path, drive or
-  file identifiers, export mime, page id, page version, and body format
+## Authenticity and local semantics
 
-The following categories or deeper capabilities remain deferred beyond the current retained support
-boundary:
-- directory, folder, prefix, space-tree, or other multi-document discovery that would widen the
-  current one-document-per-task acquisition subset
-- long-lived sync, delta-token, webhook-driven, or app-owned mirror/workspace semantics
-- attachment families, child-page recursion, or broader knowledge-space traversal beyond the
-  current bounded page-body subset
-- broader document-suite workflow/state semantics beyond the current explicit file export/download
-  subset
-- conversation, email, chat, ticket, or other timeline-native source families
-- additional `uns` source families outside the currently listed five-source breadth
-- enterprise-managed source connectors
+An explicit authenticity/reality gate covers all five sources unless it explicitly narrows scope.
+Baseline and later-added sources must meet the same standard. Where a source claims partition-path
+support, authenticity evidence must combine real fetch evidence with the real partition entry path.
 
-## Reading guidance
-Start with:
-- `service.py`
-- backend base definitions
-- concrete backends
-- retry policy / normalization helpers
-- only then relevant tests if needed
+Keep these details source-local:
 
-Avoid reading unrelated files just to “understand everything”.
+- HTTP request/redirect/auth/content-type shaping;
+- object-store client/auth/listing/fetch/header adaptation;
+- Git clone/fetch/path filtering and VCS-native blob handling;
+- Google Drive OAuth/session, export mapping, drive scope, and request shaping;
+- Confluence auth/session, page expansion, body mapping, and traversal;
+- locator details such as URL, bucket/key/version, commit/blob/path, file/drive ID, export MIME,
+  page ID/version, and body format.
 
-## Testing guidance
-When changing behavior:
-- keep tests focused on output shape and error semantics
-- avoid broad golden updates unless necessary
-- prefer small anti-drift additions over wide test churn
+## Deferred boundary
+
+Current support does not include remote multi-document directory/folder/prefix/space discovery
+beyond the explicitly proven local bounded path, long-lived sync or delta/webhook mirrors,
+attachment/child-page
+recursion, broad document-suite workflow state, timeline-native email/chat/ticket families,
+additional source families, or enterprise-managed connectors.
+
+Module presence, a mock, or a single helper fixture must not be promoted to parser quality,
+provider-runtime, connector-family, or production support.
+
+## Reading, change, and testing
+
+Start with the exact service/source entrypoint, backend base, concrete adapter, normalization or
+evidence helper, and direct tests. Expand only through real dependencies.
+
+Preserve artifact semantics and public/operator/internal/evidence visibility. Keep source paths,
+secrets, and raw backend/parser/provider evidence out of public outputs. Do not combine unrelated
+backend, provider, source, and orchestration refactors.
+
+Tests should focus on output contracts, deterministic behavior, public safety, provenance,
+dependency/provider boundaries, and error semantics. Avoid broad golden churn and repetitive
+invalid-input matrices when a small anti-drift test proves the boundary.
