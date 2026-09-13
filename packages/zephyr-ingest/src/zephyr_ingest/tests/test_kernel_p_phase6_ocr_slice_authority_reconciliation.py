@@ -25,6 +25,9 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority_reconciliation im
     load_ocr_slice_authority_reconciliation_v1,
     validate_ocr_slice_authority_reconciliation_payload_v1,
 )
+from zephyr_ingest.testing.kernel_p_phase6_puredocbench_slice_authority import (
+    run_puredocbench_slice_authority_v1,
+)
 
 pytestmark = [pytest.mark.contract, pytest.mark.fixture]
 
@@ -61,25 +64,36 @@ def _write_payload(tmp_path: Path, name: str, payload: dict[str, object]) -> Pat
     return path
 
 
-def test_reconciliation_authorizes_only_receipt_and_scan() -> None:
+def test_reconciliation_authorizes_puredoc_quality_and_existing_domain_slices() -> None:
     reconciliation = load_ocr_slice_authority_reconciliation_v1()
     decision = cast("dict[str, object]", reconciliation["decision"])
     scan = cast("dict[str, object]", reconciliation["scan_authority"])
+    puredoc = cast("dict[str, object]", reconciliation["puredocbench_authority"])
     corpus = load_ocr_corpus_authority_registry_v1()
     slices = load_ocr_slice_authority_registry_v1()
 
-    assert decision["authorized_slices"] == ["receipt", "scan"]
+    assert decision["authorized_slices"] == ["clean", "degraded", "scan", "receipt"]
     assert decision["blocked_slices"] == [
-        "clean",
-        "degraded",
         "chinese",
         "english",
         "numeric_dense",
         "mixed_language",
     ]
     assert decision["mandatory_slice_coverage_complete"] is False
-    assert corpus.coverage.covered_release_candidate_slices == ("receipt", "scan")
-    assert slices.coverage_contract.authorized_slices == ("receipt", "scan")
+    assert corpus.coverage.covered_release_candidate_slices == (
+        "clean",
+        "degraded",
+        "scan",
+        "receipt",
+    )
+    assert slices.coverage_contract.authorized_slices == (
+        "clean",
+        "degraded",
+        "scan",
+        "receipt",
+    )
+    assert slices.slice("clean").authorized_dataset_ids == ("puredocbench-v1.0",)
+    assert slices.slice("degraded").authorized_dataset_ids == ("puredocbench-v1.0",)
     assert slices.slice("scan").authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
     assert scan["case_count"] == 348
     assert scan["work_group_count"] == 67
@@ -96,6 +110,40 @@ def test_reconciliation_authorizes_only_receipt_and_scan() -> None:
     assert scan["holdout_membership_status"] == "commitment_only_no_case_list"
     assert scan["holdout_ground_truth_access_allowed"] is False
     assert scan["provider_executed"] is False
+    assert puredoc["supported_dataset_slices"] == ["clean", "degraded"]
+    assert puredoc["slice_counts_by_role"] == {
+        "calibration": {"clean": 225, "degraded": 193},
+        "candidate": {"clean": 1026, "degraded": 889},
+        "holdout": {"clean": 224, "degraded": 193},
+    }
+    assert puredoc["holdout_membership_status"] == "commitment_only_no_case_list"
+    assert puredoc["holdout_ground_truth_access_allowed"] is False
+    assert puredoc["provider_executed"] is False
+
+
+def test_reconciliation_rejects_puredocbench_authority_drift() -> None:
+    payload = _payload()
+    puredoc = cast("dict[str, object]", payload["puredocbench_authority"])
+    puredoc["provider_executed"] = True
+    _reseal(payload)
+
+    with pytest.raises(
+        OcrSliceAuthorityReconciliationValidationError,
+        match="PureDocBench authority binding drifted",
+    ):
+        validate_ocr_slice_authority_reconciliation_payload_v1(payload)
+
+
+@pytest.mark.auth_local_real
+def test_checked_in_puredocbench_receipt_reconstructs_from_external_authority() -> None:
+    receipt_path = (
+        P6_Q01_SLICE_AUTHORITY_RECONCILIATION_PATH.parent
+        / "kernel_p_phase6_puredocbench_slice_authority_receipt.json"
+    )
+    checked_in = json.loads(receipt_path.read_text(encoding="utf-8"))
+    reconstructed = run_puredocbench_slice_authority_v1()["authority_receipt"]
+
+    assert reconstructed == checked_in
 
 
 @pytest.mark.parametrize(

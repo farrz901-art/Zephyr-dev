@@ -35,7 +35,7 @@ OcrGroundTruthAccess = Literal[
 OcrSelectionPurpose = Literal["development", "release_evaluation"]
 
 P6_Q01_DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-DATA01"
-P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v5"
+P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v6"
 P6_Q01_DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
     P6_Q01_DATA01_REPOSITORY_ROOT
@@ -94,10 +94,8 @@ _EXPECTED_CORD_SELECTION_SLICES: Final[frozenset[str]] = frozenset({"receipt"})
 P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256: Final[str] = (
     "2d42f4f9f78b7b2b26d9dd74dcf955b285dcba5fdf9ea2e01990a74ba234ae3f"
 )
-_EXPECTED_COVERED_SLICES: Final[tuple[str, ...]] = ("receipt", "scan")
+_EXPECTED_COVERED_SLICES: Final[tuple[str, ...]] = ("clean", "degraded", "scan", "receipt")
 _EXPECTED_UNCOVERED_SLICES: Final[tuple[str, ...]] = (
-    "clean",
-    "degraded",
     "chinese",
     "english",
     "numeric_dense",
@@ -910,7 +908,7 @@ def _parse_supplemental_authority(value: object) -> OcrSupplementalAuthorityBind
 def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     if registry.schema_version != P6_Q01_DATA01_SCHEMA_VERSION:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority schema drifted")
-    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "5":
+    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "6":
         raise OcrCorpusAuthorityValidationError("OCR corpus authority gate identity drifted")
     if registry.authority_status != P6_Q01_DATA01_AUTHORITY_STATUS:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority status is not fail-closed")
@@ -949,9 +947,15 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     reconciliation = load_ocr_slice_authority_reconciliation_v1()
     decision = _expect_object(reconciliation["decision"], label="reconciliation.decision")
     scan = _expect_object(reconciliation["scan_authority"], label="reconciliation.scan_authority")
+    puredoc = _expect_object(
+        reconciliation["puredocbench_authority"],
+        label="reconciliation.puredocbench_authority",
+    )
     if (
         scan.get("dataset_id") not in supplemental.authorized_dataset_ids
-        or decision.get("authorized_slices") != ["receipt", *supplemental.authorized_slices]
+        or puredoc.get("dataset_id") != "puredocbench-v1.0"
+        or puredoc.get("supported_dataset_slices") != ["clean", "degraded"]
+        or decision.get("authorized_slices") != list(_EXPECTED_COVERED_SLICES)
         or P6_Q01_SLICE_AUTHORITY_RECONCILIATION_PATH.name
         != PurePosixPath(supplemental.authority_path).name
     ):

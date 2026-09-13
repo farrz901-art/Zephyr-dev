@@ -24,6 +24,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION,
     P6_Q01_SLICE01_REGISTRY_PATH,
     P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION,
+    P6_Q01_SLICE_REGISTRY_GATE_ID,
     OcrSliceAuthorityRegistryV1,
     OcrSliceAuthorityValidationError,
     OcrSliceDefinitionV1,
@@ -116,7 +117,7 @@ def _json_clone(value: dict[str, object]) -> dict[str, object]:
 def test_registry_freezes_multidimensional_mandatory_slice_taxonomy() -> None:
     registry = load_ocr_slice_authority_registry_v1()
 
-    assert registry.gate_id == P6_Q01_SLICE01_GATE_ID
+    assert registry.gate_id == P6_Q01_SLICE_REGISTRY_GATE_ID
     assert registry.authority_status == P6_Q01_SLICE01_AUTHORITY_STATUS
     assert tuple(item.slice_id for item in registry.slice_definitions) == (
         "clean",
@@ -140,14 +141,12 @@ def test_registry_freezes_multidimensional_mandatory_slice_taxonomy() -> None:
     assert registry.slice("numeric_dense").axis == "content_risk"
 
 
-def test_registry_reconciles_scan_and_preserves_six_blocked_slices() -> None:
+def test_registry_reconciles_quality_scan_and_receipt_slices() -> None:
     registry = load_ocr_slice_authority_registry_v1()
     coverage = registry.coverage_contract
 
-    assert coverage.authorized_slices == ("receipt", "scan")
+    assert coverage.authorized_slices == ("clean", "degraded", "scan", "receipt")
     assert coverage.blocked_slices == (
-        "clean",
-        "degraded",
         "chinese",
         "english",
         "numeric_dense",
@@ -157,6 +156,10 @@ def test_registry_reconciles_scan_and_preserves_six_blocked_slices() -> None:
     assert registry.slice("receipt").authorized_dataset_ids == ("cord-v2",)
     assert registry.slice("scan").coverage_status == "authorized_bounded_candidate"
     assert registry.slice("scan").authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
+    assert registry.slice("clean").coverage_status == "authorized_bounded_candidate"
+    assert registry.slice("clean").authorized_dataset_ids == ("puredocbench-v1.0",)
+    assert registry.slice("degraded").coverage_status == "authorized_bounded_candidate"
+    assert registry.slice("degraded").authorized_dataset_ids == ("puredocbench-v1.0",)
     assert all(
         registry.slice(slice_id).coverage_status == "blocked_pending_authority_data"
         and not registry.slice(slice_id).authorized_dataset_ids
@@ -186,6 +189,7 @@ def test_registry_forbids_synthetic_only_degraded_authority() -> None:
     assert registry.slice("degraded").allowed_positive_evidence_kinds == (
         "independent_quality_annotation",
         "frozen_image_measurement_profile",
+        "publisher_real_capture_chain_metadata",
     )
 
 
@@ -430,10 +434,8 @@ def test_registry_rejects_slice_coverage_elevation(tmp_path: Path) -> None:
 
     payload = _registry_payload()
     coverage = cast("dict[str, object]", payload["coverage_contract"])
-    coverage["authorized_slices"] = ["receipt", "scan", "chinese"]
+    coverage["authorized_slices"] = ["clean", "degraded", "scan", "receipt", "chinese"]
     coverage["blocked_slices"] = [
-        "clean",
-        "degraded",
         "english",
         "numeric_dense",
         "mixed_language",

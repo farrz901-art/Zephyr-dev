@@ -126,8 +126,10 @@
   ],
   "coverage": {
     "covered_release_candidate_slices": [
-      "receipt",
-      "scan"
+      "clean",
+      "degraded",
+      "scan",
+      "receipt"
     ],
     "required_slices": [
       "clean",
@@ -140,8 +142,6 @@
       "mixed_language"
     ],
     "uncovered_release_slices": [
-      "clean",
-      "degraded",
       "chinese",
       "english",
       "numeric_dense",
@@ -185,8 +185,8 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "5",
-  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v5",
+  "revision": "6",
+  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v6",
   "selectors": [
     {
       "algorithm": "sha256_rank_v1",
@@ -206,7 +206,7 @@
   ],
   "supplemental_authority": {
     "authority_path": "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
-    "authority_sha256": "2de417e194ebba76e3641d5f1cf5dd1e71edad085e19f6d626a68446b17afc35",
+    "authority_sha256": "6bafb0ffd227ef6478d37085dc2d19bbfccb77d236a0f3474ecf1932954f8bc1",
     "authorized_dataset_ids": [
       "ocr-d-gt-vd-sbb"
     ],

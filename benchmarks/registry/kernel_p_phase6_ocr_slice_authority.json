@@ -13,16 +13,16 @@
     "registry_sha256": "106f36d0ff4d808499cfb7c18ec4d24ab2c96a6102cfc28788307e8b127e269b",
     "source_evidence_sha256": "6ad0db863642d613c891787377358505e3c117ad52f279ceb58e21512b0b783f"
   },
-  "corpus_authority_registry_sha256": "265212fbde2732305aa8e27184864c17f3f66dee053e1ef8064c4285943362fe",
+  "corpus_authority_registry_sha256": "ee513dfde0da4d6bcdac24fe07218628873d477dd2b6bca309b2955cd029354e",
   "coverage_contract": {
     "aggregate_may_mask_slice_failure": false,
     "authorized_slices": [
-      "receipt",
-      "scan"
-    ],
-    "blocked_slices": [
       "clean",
       "degraded",
+      "scan",
+      "receipt"
+    ],
+    "blocked_slices": [
       "chinese",
       "english",
       "numeric_dense",
@@ -51,7 +51,7 @@
     ],
     "selection_and_label_manifest_hashes_required": true
   },
-  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02",
   "label_policy": {
     "development_ground_truth_derived_labels_allowed": true,
     "ground_truth_text_persisted_in_public_manifest": false,
@@ -173,18 +173,21 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "5",
-  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v5",
+  "revision": "6",
+  "schema_version": "kernel_p_phase6_ocr_slice_authority_registry_v6",
   "slice_definitions": [
     {
       "allowed_positive_evidence_kinds": [
         "independent_quality_annotation",
-        "frozen_image_measurement_profile"
+        "frozen_image_measurement_profile",
+        "publisher_clean_track_and_pinned_release_manifest"
       ],
-      "authorized_dataset_ids": [],
+      "authorized_dataset_ids": [
+        "puredocbench-v1.0"
+      ],
       "axis": "acquisition_quality",
-      "classifier_policy_id": "clean_v1_pending_data_gate",
-      "coverage_status": "blocked_pending_authority_data",
+      "classifier_policy_id": "puredocbench-publisher-track-and-real-chain-v1",
+      "coverage_status": "authorized_bounded_candidate",
       "definition": "independently evidenced high-quality input under a frozen measurement or annotation profile; absence of degradation is insufficient",
       "forbidden_evidence_kinds": [
         "provider_output",
@@ -196,12 +199,15 @@
     {
       "allowed_positive_evidence_kinds": [
         "independent_quality_annotation",
-        "frozen_image_measurement_profile"
+        "frozen_image_measurement_profile",
+        "publisher_real_capture_chain_metadata"
       ],
-      "authorized_dataset_ids": [],
+      "authorized_dataset_ids": [
+        "puredocbench-v1.0"
+      ],
       "axis": "acquisition_quality",
-      "classifier_policy_id": "degraded_v1_pending_data_gate",
-      "coverage_status": "blocked_pending_authority_data",
+      "classifier_policy_id": "puredocbench-publisher-track-and-real-chain-v1",
+      "coverage_status": "authorized_bounded_candidate",
       "definition": "real degraded input established by independent annotation or a frozen pre-provider image measurement profile",
       "forbidden_evidence_kinds": [
         "provider_output",
@@ -319,7 +325,7 @@
   ],
   "supplemental_authority": {
     "authority_path": "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
-    "authority_sha256": "2de417e194ebba76e3641d5f1cf5dd1e71edad085e19f6d626a68446b17afc35",
+    "authority_sha256": "6bafb0ffd227ef6478d37085dc2d19bbfccb77d236a0f3474ecf1932954f8bc1",
     "authorized_dataset_ids": [
       "ocr-d-gt-vd-sbb"
     ],

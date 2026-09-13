@@ -27,10 +27,10 @@ from zephyr_ingest.testing.kernel_p_phase6_scan_authority_replacement_selector i
 )
 
 P6_Q01_SLICE_AUTHORITY_RECONCILIATION_GATE_ID: Final[str] = (
-    "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01"
+    "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02"
 )
 P6_Q01_SLICE_AUTHORITY_RECONCILIATION_SCHEMA: Final[str] = (
-    "kernel_p_phase6_ocr_slice_authority_reconciliation_v1"
+    "kernel_p_phase6_ocr_slice_authority_reconciliation_v2"
 )
 _REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_SLICE_AUTHORITY_RECONCILIATION_PATH: Final[Path] = (
@@ -57,6 +57,18 @@ _HISTORICAL_ROLE_DECISION_PATH: Final[Path] = (
     / "registry"
     / "kernel_p_phase6_historical_newspapers_gt_role_authority_decision.json"
 )
+_PUREDOCBENCH_AUTHORITY_RECEIPT_PATH: Final[Path] = (
+    _REPOSITORY_ROOT
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_puredocbench_slice_authority_receipt.json"
+)
+_CCOCRV2_QUARANTINE_RECEIPT_PATH: Final[Path] = (
+    _REPOSITORY_ROOT
+    / "benchmarks"
+    / "registry"
+    / "kernel_p_phase6_ccocrv2_quarantine_acquisition_receipt.json"
+)
 _CORD_NUMERIC_EVIDENCE_FILE_SHA256: Final[str] = (
     "2ef74f721bb2c14e6f9051c9dbc636096c5e652078780cbf152e71802982e0b7"
 )
@@ -66,16 +78,20 @@ _CHINESE_SYNTHETIC_RECEIPT_FILE_SHA256: Final[str] = (
 _HISTORICAL_ROLE_DECISION_FILE_SHA256: Final[str] = (
     "5aac3cceae60b64bdb6ecbc118ac34c2227e132eb3a74f27c249e10ad4ae9a8c"
 )
+_PUREDOCBENCH_AUTHORITY_RECEIPT_FILE_SHA256: Final[str] = (
+    "07564f3dbd1a36849fcedc5cbd58986ec59efc4c9626e7332b96b3180abab385"
+)
+_CCOCRV2_QUARANTINE_RECEIPT_FILE_SHA256: Final[str] = (
+    "d0483099e5c05069c762e7b05d9b7ca84b92967a649ddba063d2a625d131b0fb"
+)
 P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256: Final[str] = (
-    "2de417e194ebba76e3641d5f1cf5dd1e71edad085e19f6d626a68446b17afc35"
+    "6bafb0ffd227ef6478d37085dc2d19bbfccb77d236a0f3474ecf1932954f8bc1"
 )
 
 _MAX_BYTES: Final[int] = 128_000
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
-_AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("receipt", "scan")
+_AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("clean", "degraded", "scan", "receipt")
 _BLOCKED_SLICES: Final[tuple[str, ...]] = (
-    "clean",
-    "degraded",
     "chinese",
     "english",
     "numeric_dense",
@@ -85,7 +101,7 @@ _NONCLAIMS: Final[tuple[str, ...]] = (
     "mandatory_slice_coverage_complete_not_claimed",
     "numeric_dense_slice_authority_not_claimed",
     "real_world_chinese_release_authority_not_claimed",
-    "clean_degraded_language_slice_authority_not_claimed",
+    "language_slice_authority_not_claimed",
     "holdout_ground_truth_access_not_claimed",
     "holdout_evaluated_not_claimed",
     "ocr_provider_execution_not_claimed",
@@ -103,6 +119,7 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset(
         "nonclaims",
         "reconciliation_sha256",
         "revision",
+        "puredocbench_authority",
         "scan_authority",
         "schema_version",
     }
@@ -288,15 +305,65 @@ def _validate_upstream_authorities(payload: Mapping[str, object]) -> None:
     ):
         raise OcrSliceAuthorityReconciliationValidationError("scan source binding drifted")
 
+    puredoc = _object(payload["puredocbench_authority"], label="puredocbench_authority")
+    expected_puredoc = {
+        "authority_receipt_file_sha256": _PUREDOCBENCH_AUTHORITY_RECEIPT_FILE_SHA256,
+        "authority_receipt_sha256": (
+            "6ba64bbc4be2f47457907d2d36c04646f5870769f2c21e15a8b867bbc9cb6532"
+        ),
+        "custody_receipt_sha256": (
+            "77502b904652d2bbef6e6d0904f9b1219ef16d9811bc4a80368833625f4dc97c"
+        ),
+        "dataset_id": "puredocbench-v1.0",
+        "holdout_ground_truth_access_allowed": False,
+        "holdout_membership_status": "commitment_only_no_case_list",
+        "provider_executed": False,
+        "role_authority_manifest_sha256": (
+            "3b0ad6f0c0d2720743019c4b51c87d231992def9df57ba42e5ba4ef3a2d2ef8f"
+        ),
+        "slice_counts_by_role": {
+            "calibration": {"clean": 225, "degraded": 193},
+            "candidate": {"clean": 1026, "degraded": 889},
+            "holdout": {"clean": 224, "degraded": 193},
+        },
+        "supported_dataset_slices": ["clean", "degraded"],
+    }
+    if puredoc != expected_puredoc:
+        raise OcrSliceAuthorityReconciliationValidationError(
+            "PureDocBench authority binding drifted"
+        )
+    receipt, receipt_raw = _read_json(_PUREDOCBENCH_AUTHORITY_RECEIPT_PATH)
+    if (
+        _sha256_bytes(receipt_raw) != _PUREDOCBENCH_AUTHORITY_RECEIPT_FILE_SHA256
+        or receipt.get("receipt_sha256") != puredoc["authority_receipt_sha256"]
+        or receipt.get("dataset_id") != puredoc["dataset_id"]
+        or receipt.get("custody_receipt_sha256") != puredoc["custody_receipt_sha256"]
+        or receipt.get("role_authority_manifest_sha256")
+        != puredoc["role_authority_manifest_sha256"]
+        or receipt.get("slice_counts_by_role") != puredoc["slice_counts_by_role"]
+        or receipt.get("supported_dataset_slices") != puredoc["supported_dataset_slices"]
+        or receipt.get("holdout_membership_persisted") is not False
+        or receipt.get("ground_truth_content_persisted") is not False
+        or receipt.get("provider_executed") is not False
+    ):
+        raise OcrSliceAuthorityReconciliationValidationError(
+            "PureDocBench authority receipt drifted"
+        )
+
 
 def _validate_blockers(payload: Mapping[str, object]) -> None:
     blockers = _object(payload["blocked_evidence"], label="blocked_evidence")
     _exact_keys(
         blockers,
-        frozenset({"chinese_synthetic", "cord_numeric", "historical_newspapers"}),
+        frozenset({"ccocrv2", "chinese_synthetic", "cord_numeric", "historical_newspapers"}),
         label="blocked_evidence",
     )
     expected = {
+        "ccocrv2": {
+            "authority_status": "quarantine_internal_evaluation_only",
+            "file_sha256": _CCOCRV2_QUARANTINE_RECEIPT_FILE_SHA256,
+            "slice_ids": ["chinese", "english", "numeric_dense", "mixed_language"],
+        },
         "chinese_synthetic": {
             "authority_status": "controlled_regression_only",
             "file_sha256": _CHINESE_SYNTHETIC_RECEIPT_FILE_SHA256,
@@ -318,10 +385,12 @@ def _validate_blockers(payload: Mapping[str, object]) -> None:
     cord, cord_raw = _read_json(_CORD_NUMERIC_EVIDENCE_PATH)
     chinese, chinese_raw = _read_json(_CHINESE_SYNTHETIC_RECEIPT_PATH)
     historical, historical_raw = _read_json(_HISTORICAL_ROLE_DECISION_PATH)
+    ccocr, ccocr_raw = _read_json(_CCOCRV2_QUARANTINE_RECEIPT_PATH)
     if (
         _sha256_bytes(cord_raw) != _CORD_NUMERIC_EVIDENCE_FILE_SHA256
         or _sha256_bytes(chinese_raw) != _CHINESE_SYNTHETIC_RECEIPT_FILE_SHA256
         or _sha256_bytes(historical_raw) != _HISTORICAL_ROLE_DECISION_FILE_SHA256
+        or _sha256_bytes(ccocr_raw) != _CCOCRV2_QUARANTINE_RECEIPT_FILE_SHA256
     ):
         raise OcrSliceAuthorityReconciliationValidationError("blocked evidence bytes drifted")
     historical_role = _object(historical["role_authority"], label="historical.role_authority")
@@ -332,6 +401,9 @@ def _validate_blockers(payload: Mapping[str, object]) -> None:
         or chinese.get("release_holdout_present") is not False
         or historical_role.get("release_slice_authority") != "blocked"
         or historical_role.get("assigned_case_count") != 0
+        or ccocr.get("benchmark_authority_authorized") is not False
+        or ccocr.get("release_authority_authorized") is not False
+        or ccocr.get("source_grouping_status") != "unresolved"
     ):
         raise OcrSliceAuthorityReconciliationValidationError("blocked evidence status drifted")
 
@@ -353,8 +425,8 @@ def validate_ocr_slice_authority_reconciliation_payload_v1(
     if (
         payload["schema_version"] != P6_Q01_SLICE_AUTHORITY_RECONCILIATION_SCHEMA
         or payload["gate_id"] != P6_Q01_SLICE_AUTHORITY_RECONCILIATION_GATE_ID
-        or payload["revision"] != "1"
-        or payload["authority_status"] != "scan_authority_reconciled_coverage_incomplete"
+        or payload["revision"] != "2"
+        or payload["authority_status"] != "bounded_slice_authority_reconciled_coverage_incomplete"
         or decision != expected_decision
         or _string_tuple(payload["nonclaims"], label="nonclaims") != _NONCLAIMS
     ):

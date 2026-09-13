@@ -352,5 +352,5 @@ def test_real_puredocbench_authority_reconstructs_from_accepted_external_evidenc
     assert receipt["canonical_slice_registry_promoted"] is False
     assert receipt["provider_executed"] is False
     registry = load_ocr_slice_authority_registry_v1()
-    assert registry.slice("clean").coverage_status == "blocked_pending_authority_data"
-    assert registry.slice("degraded").coverage_status == "blocked_pending_authority_data"
+    assert registry.slice("clean").coverage_status == "authorized_bounded_candidate"
+    assert registry.slice("degraded").coverage_status == "authorized_bounded_candidate"

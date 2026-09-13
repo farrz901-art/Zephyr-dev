@@ -192,7 +192,12 @@ def test_source_grouping_and_main_authority_remain_unresolved() -> None:
     assert roles["assigned_role_group_count"] == 0
     assert roles["holdout_membership_disclosed"] is False
     assert all(value is False for value in effect.values())
-    assert authority.coverage_contract.authorized_slices == ("receipt", "scan")
+    assert authority.coverage_contract.authorized_slices == (
+        "clean",
+        "degraded",
+        "scan",
+        "receipt",
+    )
     for slice_id in ("chinese", "english", "numeric_dense", "mixed_language"):
         assert authority.slice(slice_id).authorized_dataset_ids == ()
 

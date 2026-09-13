@@ -117,13 +117,18 @@ def synthetic_role_manifest(
     return manifest, calls
 
 
-def test_corpus_registry_exposes_scan_only_through_supplemental_lookup() -> None:
+def test_corpus_registry_keeps_supplemental_lookup_dataset_specific() -> None:
     registry = load_ocr_corpus_authority_registry_v1()
 
     supplemental = registry.supplemental_dataset("ocr-d-gt-vd-sbb")
 
     assert supplemental.authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
     assert supplemental.authorized_slices == ("scan",)
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="unknown supplemental OCR authority dataset",
+    ):
+        registry.supplemental_dataset("puredocbench-v1.0")
     with pytest.raises(OcrCorpusAuthorityValidationError, match="unknown OCR authority corpus"):
         registry.corpus("ocr-d-gt-vd-sbb")
     with pytest.raises(

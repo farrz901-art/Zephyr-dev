@@ -13,7 +13,6 @@ from typing import Final, cast
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     P6_Q01_SLICE01_GATE_ID,
     P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION,
-    load_ocr_slice_authority_binding_v1,
     validate_ocr_slice_role_count_manifest_shape_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_puredocbench_adapter_classifier import (
@@ -62,6 +61,15 @@ _DEVELOPMENT_ROLES: Final[tuple[str, ...]] = ("calibration", "candidate")
 _ROLES: Final[tuple[str, ...]] = (*_DEVELOPMENT_ROLES, "holdout")
 _AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("clean", "degraded")
 _CLASSIFIER_POLICY_ID: Final[str] = "puredocbench-publisher-track-and-real-chain-v1"
+_PRE_RECONCILIATION_CORPUS_AUTHORITY_SHA256: Final[str] = (
+    "265212fbde2732305aa8e27184864c17f3f66dee053e1ef8064c4285943362fe"
+)
+_PRE_RECONCILIATION_SLICE_AUTHORITY_SHA256: Final[str] = (
+    "ff7bd848f4b584106dc4861532d74067474c852780c32e501bc8ce3c82751b56"
+)
+_PRE_RECONCILIATION_SLICE_POLICY_SHA256: Final[str] = (
+    "0d23b4f213377248613fac443f4eee83a8868bae5cde00d264e375cf4bb7f9fd"
+)
 _MAX_CASES: Final[int] = 10_000
 _MAX_RECEIPT_BYTES: Final[int] = 64 * 1024
 _MAX_AUTHORITY_ARTIFACT_BYTES: Final[int] = 16 * 1024 * 1024
@@ -163,21 +171,21 @@ def _reject_public_secrets(value: object) -> None:
 
 
 def _authority_bindings() -> dict[str, object]:
-    registry, registry_sha256, policy_sha256 = load_ocr_slice_authority_binding_v1()
-    for slice_id in _AUTHORIZED_SLICES:
-        definition = registry.slice(slice_id)
-        if (
-            definition.coverage_status != "blocked_pending_authority_data"
-            or definition.authorized_dataset_ids
-        ):
-            raise PureDocBenchSliceAuthorityValidationError(
-                "PureDocBench gate requires clean/degraded to remain globally blocked"
-            )
+    # Reconstruct accepted evidence without circularly trusting its current registry consumer.
     return {
-        "corpus_authority_registry_sha256": registry.corpus_authority_registry_sha256,
-        "required_slices": list(registry.coverage_contract.required_slices),
-        "slice_authority_registry_sha256": registry_sha256,
-        "slice_policy_sha256": policy_sha256,
+        "corpus_authority_registry_sha256": _PRE_RECONCILIATION_CORPUS_AUTHORITY_SHA256,
+        "required_slices": [
+            "clean",
+            "degraded",
+            "scan",
+            "receipt",
+            "chinese",
+            "english",
+            "numeric_dense",
+            "mixed_language",
+        ],
+        "slice_authority_registry_sha256": _PRE_RECONCILIATION_SLICE_AUTHORITY_SHA256,
+        "slice_policy_sha256": _PRE_RECONCILIATION_SLICE_POLICY_SHA256,
     }
 
 

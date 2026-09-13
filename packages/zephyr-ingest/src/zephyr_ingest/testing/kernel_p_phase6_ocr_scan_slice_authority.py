@@ -112,10 +112,10 @@ def _authority_bindings() -> dict[str, str]:
     scan = slices.slice(_SLICE_ID)
     decision = _mapping(reconciliation["decision"], label="reconciliation.decision")
     if (
-        supplemental.authorized_slices != (_SLICE_ID,)
+        _SLICE_ID not in supplemental.authorized_slices
         or scan.coverage_status != "authorized_bounded_candidate"
         or scan.authorized_dataset_ids != (_DATASET_ID,)
-        or decision.get("authorized_slices") != ["receipt", _SLICE_ID]
+        or decision.get("authorized_slices") != ["clean", "degraded", _SLICE_ID, "receipt"]
         or decision.get("mandatory_slice_coverage_complete") is not False
     ):
         raise OcrScanSliceAuthorityValidationError("supplemental scan authority is not active")

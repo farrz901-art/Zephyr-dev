@@ -38,7 +38,10 @@ OcrSliceCoverageStatus = Literal[
 ]
 
 P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01"
-P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v5"
+P6_Q01_SLICE_REGISTRY_GATE_ID: Final[str] = (
+    "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02"
+)
+P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v6"
 P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION: Final[str] = (
     "kernel_p_phase6_ocr_slice_label_manifest_v1"
 )
@@ -90,10 +93,8 @@ _REQUIRED_SLICES: Final[tuple[str, ...]] = (
     "numeric_dense",
     "mixed_language",
 )
-_AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("receipt", "scan")
+_AUTHORIZED_SLICES: Final[tuple[str, ...]] = ("clean", "degraded", "scan", "receipt")
 _BLOCKED_SLICES: Final[tuple[str, ...]] = (
-    "clean",
-    "degraded",
     "chinese",
     "english",
     "numeric_dense",
@@ -1069,18 +1070,26 @@ def _expected_slice_policies() -> Mapping[str, tuple[object, ...]]:
     return {
         "clean": (
             "acquisition_quality",
-            "clean_v1_pending_data_gate",
-            "blocked_pending_authority_data",
-            (),
-            ("independent_quality_annotation", "frozen_image_measurement_profile"),
+            "puredocbench-publisher-track-and-real-chain-v1",
+            "authorized_bounded_candidate",
+            ("puredocbench-v1.0",),
+            (
+                "independent_quality_annotation",
+                "frozen_image_measurement_profile",
+                "publisher_clean_track_and_pinned_release_manifest",
+            ),
             ("provider_output", "provider_error", "absence_of_degraded_label"),
         ),
         "degraded": (
             "acquisition_quality",
-            "degraded_v1_pending_data_gate",
-            "blocked_pending_authority_data",
-            (),
-            ("independent_quality_annotation", "frozen_image_measurement_profile"),
+            "puredocbench-publisher-track-and-real-chain-v1",
+            "authorized_bounded_candidate",
+            ("puredocbench-v1.0",),
+            (
+                "independent_quality_annotation",
+                "frozen_image_measurement_profile",
+                "publisher_real_capture_chain_metadata",
+            ),
             ("provider_output", "provider_error", "synthetic_only_evidence"),
         ),
         "scan": (
@@ -1577,8 +1586,8 @@ def _validate_historical_newspapers_role_blocker_v1(
 def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
-        or registry.gate_id != P6_Q01_SLICE01_GATE_ID
-        or registry.revision != "5"
+        or registry.gate_id != P6_Q01_SLICE_REGISTRY_GATE_ID
+        or registry.revision != "6"
     ):
         raise OcrSliceAuthorityValidationError("OCR slice authority identity drifted")
     if registry.authority_status != P6_Q01_SLICE01_AUTHORITY_STATUS:
@@ -2619,6 +2628,7 @@ __all__ = [
     "P6_Q01_SLICE01_REGISTRY_PATH",
     "P6_Q01_SLICE01_ROLE_COUNT_SCHEMA_VERSION",
     "P6_Q01_SLICE01_SCHEMA_VERSION",
+    "P6_Q01_SLICE_REGISTRY_GATE_ID",
     "OcrSliceAuthorityRegistryV1",
     "OcrSliceAuthorityValidationError",
     "OcrSliceCaseMembershipAuthorityV1",

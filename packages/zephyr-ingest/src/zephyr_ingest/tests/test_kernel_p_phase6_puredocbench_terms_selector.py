@@ -234,7 +234,7 @@ def test_role_readiness_groups_track_siblings_and_subcategories_atomically() -> 
     }
 
 
-def test_current_slice_authority_is_not_changed_by_selection() -> None:
+def test_selector_remains_non_authorizing_after_later_reconciliation() -> None:
     selector = load_puredocbench_terms_selector_v1()
     effect = cast("dict[str, object]", selector["authority_effect"])
     authority = load_ocr_slice_authority_registry_v1()
@@ -244,10 +244,14 @@ def test_current_slice_authority_is_not_changed_by_selection() -> None:
         "degraded_authority_granted": False,
         "main_slice_authority_changed": False,
     }
-    assert authority.coverage_contract.authorized_slices == ("receipt", "scan")
-    assert frozenset({"clean", "degraded"}).issubset(authority.coverage_contract.blocked_slices)
-    assert authority.slice("clean").authorized_dataset_ids == ()
-    assert authority.slice("degraded").authorized_dataset_ids == ()
+    assert authority.coverage_contract.authorized_slices == (
+        "clean",
+        "degraded",
+        "scan",
+        "receipt",
+    )
+    assert authority.slice("clean").authorized_dataset_ids == ("puredocbench-v1.0",)
+    assert authority.slice("degraded").authorized_dataset_ids == ("puredocbench-v1.0",)
 
 
 def test_selector_does_not_download_assign_holdout_or_execute_provider() -> None:
