@@ -12,6 +12,7 @@ import pytest
 
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     load_ocr_slice_authority_registry_v1,
+    resolve_ocr_dataset_slice_authority_v2,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocrd_terms_selector import (
     P6_Q01_OCRD_DOCUMENT_GROUPS_SHA256,
@@ -229,11 +230,19 @@ def test_selector_does_not_assign_roles_or_access_provider_or_corpus() -> None:
 def test_ocrd_terms_do_not_block_independent_scan_reconciliation() -> None:
     authority = load_ocr_slice_authority_registry_v1()
     coverage = authority.coverage_contract
+    ocrd = resolve_ocr_dataset_slice_authority_v2("ocr-d-gt-vd-sbb")
 
-    assert coverage.authorized_slices == ("receipt", "scan")
+    assert coverage.authorized_slices == ("clean", "degraded", "scan", "receipt")
+    assert coverage.blocked_slices == (
+        "chinese",
+        "english",
+        "numeric_dense",
+        "mixed_language",
+    )
     assert authority.slice("scan").authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
-    assert frozenset({"degraded", "clean", "english", "mixed_language"}).issubset(
-        coverage.blocked_slices
+    assert (ocrd.authorized_slices, ocrd.evidence_contract_id) == (
+        ("scan",),
+        "ocrd_scan_authority_v1",
     )
 
 
