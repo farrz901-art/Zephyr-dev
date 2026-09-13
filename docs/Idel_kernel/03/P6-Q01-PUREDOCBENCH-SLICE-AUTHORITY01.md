@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-PUREDOCBENCH-SLICE-AUTHORITY01
 phase: Kernel-P-Phase6
 name: PureDocBench Clean And Real-Degraded Slice Authority
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: a7ce60e9e4e70c2c174f7bab8990f8d24ac6b2fd
-accepted_sha: pending_review
+accepted_sha: 3c0da90fb7d59ba0d28d2ce84d9d138202429248
 record_only: false
 ---
 
