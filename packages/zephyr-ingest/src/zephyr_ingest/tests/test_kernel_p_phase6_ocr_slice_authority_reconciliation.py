@@ -7,6 +7,9 @@ from typing import cast
 
 import pytest
 
+from zephyr_ingest.testing import (
+    kernel_p_phase6_ocr_slice_authority_reconciliation as reconciliation_module,
+)
 from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
     P6_Q01_DATA01_REGISTRY_PATH,
     OcrCaseCandidateV1,
@@ -197,20 +200,73 @@ def test_reconciliation_rejects_mandatory_coverage_or_threshold_claim() -> None:
         validate_ocr_slice_authority_reconciliation_payload_v1(payload)
 
 
+def test_reconciliation_rejects_puredoc_receipt_with_stale_embedded_seal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    receipt_path = (
+        Path("benchmarks/registry") / "kernel_p_phase6_puredocbench_slice_authority_receipt.json"
+    )
+    receipt = cast(
+        "dict[str, object]",
+        json.loads(receipt_path.read_text(encoding="utf-8")),
+    )
+    receipt["artifact_visibility"] = "operator"
+    tampered_path = _write_payload(tmp_path, "puredoc-receipt.json", receipt)
+    tampered_file_sha256 = hashlib.sha256(tampered_path.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        reconciliation_module,
+        "_PUREDOCBENCH_AUTHORITY_RECEIPT_PATH",
+        tampered_path,
+    )
+    monkeypatch.setattr(
+        reconciliation_module,
+        "_PUREDOCBENCH_AUTHORITY_RECEIPT_FILE_SHA256",
+        tampered_file_sha256,
+    )
+    payload = _payload()
+    puredoc = cast("dict[str, object]", payload["puredocbench_authority"])
+    puredoc["authority_receipt_file_sha256"] = tampered_file_sha256
+    _reseal(payload)
+
+    with pytest.raises(
+        OcrSliceAuthorityReconciliationValidationError,
+        match="PureDocBench authority receipt seal drifted",
+    ):
+        validate_ocr_slice_authority_reconciliation_payload_v1(payload)
+
+
 def test_corpus_registry_rejects_supplemental_authority_drift(tmp_path: Path) -> None:
     payload = cast(
         "dict[str, object]",
         json.loads(P6_Q01_DATA01_REGISTRY_PATH.read_text(encoding="utf-8")),
     )
-    supplemental = cast("dict[str, object]", payload["supplemental_authority"])
-    supplemental["authority_sha256"] = "0" * 64
+    supplementals = cast("list[dict[str, object]]", payload["supplemental_authorities"])
+    supplementals[1]["authority_file_sha256"] = "0" * 64
 
     with pytest.raises(
         OcrCorpusAuthorityValidationError,
-        match="supplemental OCR authority binding drifted",
+        match="supplemental OCR authority bindings drifted",
     ):
         load_ocr_corpus_authority_registry_v1(
             _write_payload(tmp_path, "corpus-authority.json", payload)
+        )
+
+
+def test_corpus_registry_rejects_supplemental_cross_authorization(tmp_path: Path) -> None:
+    payload = cast(
+        "dict[str, object]",
+        json.loads(P6_Q01_DATA01_REGISTRY_PATH.read_text(encoding="utf-8")),
+    )
+    supplementals = cast("list[dict[str, object]]", payload["supplemental_authorities"])
+    supplementals[1]["authorized_slices"] = ["clean", "degraded", "scan"]
+
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="supplemental OCR authority bindings drifted",
+    ):
+        load_ocr_corpus_authority_registry_v1(
+            _write_payload(tmp_path, "cross-authority.json", payload)
         )
 
 

@@ -112,7 +112,9 @@ def _authority_bindings() -> dict[str, str]:
     scan = slices.slice(_SLICE_ID)
     decision = _mapping(reconciliation["decision"], label="reconciliation.decision")
     if (
-        _SLICE_ID not in supplemental.authorized_slices
+        supplemental.dataset_id != _DATASET_ID
+        or supplemental.evidence_contract_id != "ocrd_scan_authority_v1"
+        or _SLICE_ID not in supplemental.authorized_slices
         or scan.coverage_status != "authorized_bounded_candidate"
         or scan.authorized_dataset_ids != (_DATASET_ID,)
         or decision.get("authorized_slices") != ["clean", "degraded", _SLICE_ID, "receipt"]

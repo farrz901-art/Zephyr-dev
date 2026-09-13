@@ -37,6 +37,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     load_ocr_slice_authority_registry_v1,
     load_ocr_slice_case_membership_authority_v1,
     load_ocr_slice_case_membership_selection_v1,
+    resolve_ocr_dataset_slice_authority_v2,
     validate_ocr_slice_assignment_v1,
     validate_ocr_slice_case_membership_source_v1,
     validate_ocr_slice_label_manifest_payload_v1,
@@ -85,6 +86,72 @@ def _slice_payload(payload: dict[str, object], slice_id: str) -> dict[str, objec
 
 def _sha(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def test_current_dataset_authority_resolver_is_exact_and_source_specific() -> None:
+    cord = resolve_ocr_dataset_slice_authority_v2("cord-v2")
+    scan = resolve_ocr_dataset_slice_authority_v2("ocr-d-gt-vd-sbb")
+    puredoc = resolve_ocr_dataset_slice_authority_v2("puredocbench-v1.0")
+
+    assert (cord.authorized_slices, cord.evidence_contract_id) == (
+        ("receipt",),
+        "cord_case_membership_authority_v1",
+    )
+    assert (scan.authorized_slices, scan.evidence_contract_id) == (
+        ("scan",),
+        "ocrd_scan_authority_v1",
+    )
+    assert (puredoc.authorized_slices, puredoc.evidence_contract_id) == (
+        ("clean", "degraded"),
+        "puredocbench_slice_authority_receipt_v1",
+    )
+    assert puredoc.authority_path.endswith(
+        "kernel_p_phase6_puredocbench_slice_authority_receipt.json"
+    )
+    assert puredoc.authority_file_sha256 == (
+        "07564f3dbd1a36849fcedc5cbd58986ec59efc4c9626e7332b96b3180abab385"
+    )
+    assert puredoc.authority_semantic_sha256 == (
+        "6ba64bbc4be2f47457907d2d36c04646f5870769f2c21e15a8b867bbc9cb6532"
+    )
+    assert (
+        len(
+            {
+                cord.corpus_authority_registry_sha256,
+                scan.corpus_authority_registry_sha256,
+                puredoc.corpus_authority_registry_sha256,
+            }
+        )
+        == 1
+    )
+    assert (
+        len(
+            {
+                cord.slice_authority_registry_sha256,
+                scan.slice_authority_registry_sha256,
+                puredoc.slice_authority_registry_sha256,
+            }
+        )
+        == 1
+    )
+    assert (
+        len(
+            {
+                cord.slice_policy_sha256,
+                scan.slice_policy_sha256,
+                puredoc.slice_policy_sha256,
+            }
+        )
+        == 1
+    )
+
+
+def test_current_dataset_authority_resolver_rejects_non_authoritative_dataset() -> None:
+    with pytest.raises(
+        OcrSliceAuthorityValidationError,
+        match="not an OCR authority dataset",
+    ):
+        resolve_ocr_dataset_slice_authority_v2("doclaynet")
 
 
 def _selection_labeled_case_and_evidence() -> tuple[

@@ -18,6 +18,10 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
     P6_Q01_DATA01_LEGACY_REVISION4_AUTHORITY_REGISTRY_SHA256,
     P6_Q01_DATA01_REGISTRY_PATH,
     OcrCorpusAuthorityValidationError,
+    OcrCorpusPolicyV1,
+    OcrSupplementalAuthorityBindingV2,
+    load_ocr_corpus_authority_registry_v1,
+    load_ocr_dataset_authority_binding_v2,
     validate_ocr_selection_manifest_payload_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority_reconciliation import (
@@ -39,9 +43,9 @@ OcrSliceCoverageStatus = Literal[
 
 P6_Q01_SLICE01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION01"
 P6_Q01_SLICE_REGISTRY_GATE_ID: Final[str] = (
-    "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02"
+    "Kernel-P-Phase6-P6-Q01-SLICE-AUTHORITY-RECONCILIATION02-HF01"
 )
-P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v6"
+P6_Q01_SLICE01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_slice_authority_registry_v7"
 P6_Q01_SLICE01_LABEL_MANIFEST_SCHEMA_VERSION: Final[str] = (
     "kernel_p_phase6_ocr_slice_label_manifest_v1"
 )
@@ -629,6 +633,19 @@ class OcrSliceAuthorityRegistryV1:
             if definition.slice_id == slice_id:
                 return definition
         raise OcrSliceAuthorityValidationError(f"unknown OCR slice: {slice_id}")
+
+
+@dataclass(frozen=True, slots=True)
+class OcrDatasetSliceAuthorityResolutionV2:
+    dataset_id: str
+    authorized_slices: tuple[str, ...]
+    evidence_contract_id: str
+    authority_path: str
+    authority_file_sha256: str
+    authority_semantic_sha256: str
+    corpus_authority_registry_sha256: str
+    slice_authority_registry_sha256: str
+    slice_policy_sha256: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1587,7 +1604,7 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     if (
         registry.schema_version != P6_Q01_SLICE01_SCHEMA_VERSION
         or registry.gate_id != P6_Q01_SLICE_REGISTRY_GATE_ID
-        or registry.revision != "6"
+        or registry.revision != "7"
     ):
         raise OcrSliceAuthorityValidationError("OCR slice authority identity drifted")
     if registry.authority_status != P6_Q01_SLICE01_AUTHORITY_STATUS:
@@ -1598,6 +1615,7 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
     )
     if hashlib.sha256(corpus_registry_raw).hexdigest() != registry.corpus_authority_registry_sha256:
         raise OcrSliceAuthorityValidationError("bound OCR corpus authority bytes drifted")
+    corpus_registry = load_ocr_corpus_authority_registry_v1()
     membership_binding = registry.case_membership_authority
     expected_membership_binding = (
         _CASE_MEMBERSHIP_AUTHORITY_RELATIVE_PATH,
@@ -1681,6 +1699,20 @@ def _validate_closed_policy(registry: OcrSliceAuthorityRegistryV1) -> None:
         ):
             raise OcrSliceAuthorityValidationError(
                 f"OCR slice evidence policy overlaps for {definition.slice_id}"
+            )
+
+    authorized_by_dataset: dict[str, tuple[str, ...]] = {}
+    for definition in registry.slice_definitions:
+        for dataset_id in definition.authorized_dataset_ids:
+            authorized_by_dataset.setdefault(dataset_id, ())
+            authorized_by_dataset[dataset_id] = (
+                *authorized_by_dataset[dataset_id],
+                definition.slice_id,
+            )
+    for dataset_id, slice_ids in authorized_by_dataset.items():
+        if corpus_registry.authorized_slices_for_dataset(dataset_id) != slice_ids:
+            raise OcrSliceAuthorityValidationError(
+                f"OCR corpus/slice authority binding drifted for {dataset_id}"
             )
 
     label_policy = registry.label_policy
@@ -1939,6 +1971,58 @@ def _load_checked_in_slice_authority_v1() -> tuple[OcrSliceAuthorityRegistryV1, 
 def load_ocr_slice_authority_binding_v1() -> tuple[OcrSliceAuthorityRegistryV1, str, str]:
     """Return the validated registry with its exact registry and policy seals."""
     return _load_checked_in_slice_authority_v1()
+
+
+def resolve_ocr_dataset_slice_authority_v2(
+    dataset_id: str,
+) -> OcrDatasetSliceAuthorityResolutionV2:
+    """Resolve current dataset authority while preserving source-specific evidence contracts."""
+    try:
+        authority = load_ocr_dataset_authority_binding_v2(dataset_id)
+    except OcrCorpusAuthorityValidationError as exc:
+        raise OcrSliceAuthorityValidationError(
+            f"dataset is not an OCR authority dataset: {dataset_id}"
+        ) from exc
+    registry, registry_sha256, policy_sha256 = load_ocr_slice_authority_binding_v1()
+    authorized_slices = tuple(
+        definition.slice_id
+        for definition in registry.slice_definitions
+        if dataset_id in definition.authorized_dataset_ids
+    )
+    if type(authority) is OcrCorpusPolicyV1:
+        if authority.dataset_id != "cord-v2" or authorized_slices != ("receipt",):
+            raise OcrSliceAuthorityValidationError(
+                f"built-in OCR dataset authority is not resolvable: {dataset_id}"
+            )
+        membership = registry.case_membership_authority
+        evidence_contract_id = "cord_case_membership_authority_v1"
+        authority_path = membership.authority_path
+        authority_file_sha256 = membership.registry_sha256
+        authority_semantic_sha256 = membership.authority_sha256
+    elif type(authority) is OcrSupplementalAuthorityBindingV2:
+        if authority.authorized_slices != authorized_slices:
+            raise OcrSliceAuthorityValidationError(
+                f"supplemental OCR dataset authority is not resolvable: {dataset_id}"
+            )
+        evidence_contract_id = authority.evidence_contract_id
+        authority_path = authority.authority_path
+        authority_file_sha256 = authority.authority_file_sha256
+        authority_semantic_sha256 = authority.authority_semantic_sha256
+    else:
+        raise OcrSliceAuthorityValidationError(
+            f"unsupported OCR dataset authority resolution: {dataset_id}"
+        )
+    return OcrDatasetSliceAuthorityResolutionV2(
+        dataset_id=dataset_id,
+        authorized_slices=authorized_slices,
+        evidence_contract_id=evidence_contract_id,
+        authority_path=authority_path,
+        authority_file_sha256=authority_file_sha256,
+        authority_semantic_sha256=authority_semantic_sha256,
+        corpus_authority_registry_sha256=registry.corpus_authority_registry_sha256,
+        slice_authority_registry_sha256=registry_sha256,
+        slice_policy_sha256=policy_sha256,
+    )
 
 
 def _slice_label_payload_v1(label: OcrSliceLabelEvidenceV1) -> dict[str, object]:
@@ -2631,6 +2715,7 @@ __all__ = [
     "P6_Q01_SLICE_REGISTRY_GATE_ID",
     "OcrSliceAuthorityRegistryV1",
     "OcrSliceAuthorityValidationError",
+    "OcrDatasetSliceAuthorityResolutionV2",
     "OcrSliceCaseMembershipAuthorityV1",
     "OcrSliceCaseMembershipBindingV1",
     "OcrSliceCaseMembershipCaseV1",
@@ -2646,6 +2731,7 @@ __all__ = [
     "build_ocr_slice_role_count_manifest_v1",
     "load_ocr_slice_authority_binding_v1",
     "load_ocr_slice_authority_registry_v1",
+    "resolve_ocr_dataset_slice_authority_v2",
     "load_ocr_slice_case_membership_authority_v1",
     "load_ocr_slice_case_membership_selection_v1",
     "validate_ocr_slice_assignment_v1",

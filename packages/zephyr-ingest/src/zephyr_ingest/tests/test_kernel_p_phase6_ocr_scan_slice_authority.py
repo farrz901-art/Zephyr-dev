@@ -122,13 +122,10 @@ def test_corpus_registry_keeps_supplemental_lookup_dataset_specific() -> None:
 
     supplemental = registry.supplemental_dataset("ocr-d-gt-vd-sbb")
 
-    assert supplemental.authorized_dataset_ids == ("ocr-d-gt-vd-sbb",)
+    assert supplemental.dataset_id == "ocr-d-gt-vd-sbb"
     assert supplemental.authorized_slices == ("scan",)
-    with pytest.raises(
-        OcrCorpusAuthorityValidationError,
-        match="unknown supplemental OCR authority dataset",
-    ):
-        registry.supplemental_dataset("puredocbench-v1.0")
+    puredoc = registry.supplemental_dataset("puredocbench-v1.0")
+    assert puredoc.authorized_slices == ("clean", "degraded")
     with pytest.raises(OcrCorpusAuthorityValidationError, match="unknown OCR authority corpus"):
         registry.corpus("ocr-d-gt-vd-sbb")
     with pytest.raises(

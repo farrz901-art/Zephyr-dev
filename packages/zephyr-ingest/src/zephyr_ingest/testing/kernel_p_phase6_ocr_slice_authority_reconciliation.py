@@ -231,6 +231,19 @@ def _sha256(value: object, *, label: str) -> str:
     return value
 
 
+def _validate_embedded_sha256(
+    payload: Mapping[str, object],
+    *,
+    field: str,
+    label: str,
+) -> None:
+    seal = _sha256(payload.get(field), label=f"{label}.{field}")
+    unsigned = dict(payload)
+    del unsigned[field]
+    if seal != _sha256_bytes(_canonical_json_bytes(unsigned, newline=True)):
+        raise OcrSliceAuthorityReconciliationValidationError(f"{label} seal drifted")
+
+
 def _validate_upstream_authorities(payload: Mapping[str, object]) -> None:
     scan = _object(payload["scan_authority"], label="scan_authority")
     _exact_keys(
@@ -333,6 +346,11 @@ def _validate_upstream_authorities(payload: Mapping[str, object]) -> None:
             "PureDocBench authority binding drifted"
         )
     receipt, receipt_raw = _read_json(_PUREDOCBENCH_AUTHORITY_RECEIPT_PATH)
+    _validate_embedded_sha256(
+        receipt,
+        field="receipt_sha256",
+        label="PureDocBench authority receipt",
+    )
     if (
         _sha256_bytes(receipt_raw) != _PUREDOCBENCH_AUTHORITY_RECEIPT_FILE_SHA256
         or receipt.get("receipt_sha256") != puredoc["authority_receipt_sha256"]

@@ -185,8 +185,8 @@
     "production_readiness_not_claimed",
     "phase6_complete_not_claimed"
   ],
-  "revision": "6",
-  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v6",
+  "revision": "7",
+  "schema_version": "kernel_p_phase6_ocr_corpus_authority_registry_v7",
   "selectors": [
     {
       "algorithm": "sha256_rank_v1",
@@ -204,14 +204,27 @@
       "tie_breaker": "source_case_ref_utf8"
     }
   ],
-  "supplemental_authority": {
-    "authority_path": "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
-    "authority_sha256": "6bafb0ffd227ef6478d37085dc2d19bbfccb77d236a0f3474ecf1932954f8bc1",
-    "authorized_dataset_ids": [
-      "ocr-d-gt-vd-sbb"
-    ],
-    "authorized_slices": [
-      "scan"
-    ]
-  }
+  "supplemental_authorities": [
+    {
+      "authority_file_sha256": "6bafb0ffd227ef6478d37085dc2d19bbfccb77d236a0f3474ecf1932954f8bc1",
+      "authority_path": "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
+      "authority_semantic_sha256": "76c2783a2876f63bdc41a4f41c2192a894614511d7473c7fa8ea82020581addc",
+      "authorized_slices": [
+        "scan"
+      ],
+      "dataset_id": "ocr-d-gt-vd-sbb",
+      "evidence_contract_id": "ocrd_scan_authority_v1"
+    },
+    {
+      "authority_file_sha256": "07564f3dbd1a36849fcedc5cbd58986ec59efc4c9626e7332b96b3180abab385",
+      "authority_path": "benchmarks/registry/kernel_p_phase6_puredocbench_slice_authority_receipt.json",
+      "authority_semantic_sha256": "6ba64bbc4be2f47457907d2d36c04646f5870769f2c21e15a8b867bbc9cb6532",
+      "authorized_slices": [
+        "clean",
+        "degraded"
+      ],
+      "dataset_id": "puredocbench-v1.0",
+      "evidence_contract_id": "puredocbench_slice_authority_receipt_v1"
+    }
+  ]
 }

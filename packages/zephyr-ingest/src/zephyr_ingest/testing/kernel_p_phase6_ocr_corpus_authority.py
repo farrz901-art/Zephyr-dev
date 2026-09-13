@@ -35,7 +35,7 @@ OcrGroundTruthAccess = Literal[
 OcrSelectionPurpose = Literal["development", "release_evaluation"]
 
 P6_Q01_DATA01_GATE_ID: Final[str] = "Kernel-P-Phase6-P6-Q01-DATA01"
-P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v6"
+P6_Q01_DATA01_SCHEMA_VERSION: Final[str] = "kernel_p_phase6_ocr_corpus_authority_registry_v7"
 P6_Q01_DATA01_REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 P6_Q01_DATA01_REGISTRY_PATH: Final[Path] = (
     P6_Q01_DATA01_REPOSITORY_ROOT
@@ -424,10 +424,12 @@ class OcrCoverageV1:
 
 
 @dataclass(frozen=True, slots=True)
-class OcrSupplementalAuthorityBindingV1:
+class OcrSupplementalAuthorityBindingV2:
+    dataset_id: str
+    evidence_contract_id: str
     authority_path: str
-    authority_sha256: str
-    authorized_dataset_ids: tuple[str, ...]
+    authority_file_sha256: str
+    authority_semantic_sha256: str
     authorized_slices: tuple[str, ...]
 
 
@@ -441,7 +443,7 @@ class OcrCorpusAuthorityRegistryV1:
     corpora: tuple[OcrCorpusPolicyV1, ...]
     selectors: tuple[OcrSelectorPolicyV1, ...]
     external_adapter_decisions: tuple[OcrExternalAdapterDecisionV1, ...]
-    supplemental_authority: OcrSupplementalAuthorityBindingV1
+    supplemental_authorities: tuple[OcrSupplementalAuthorityBindingV2, ...]
     coverage: OcrCoverageV1
     nonclaims: tuple[str, ...]
 
@@ -451,11 +453,41 @@ class OcrCorpusAuthorityRegistryV1:
                 return corpus
         raise OcrCorpusAuthorityValidationError(f"unknown OCR authority corpus: {dataset_id}")
 
-    def supplemental_dataset(self, dataset_id: str) -> OcrSupplementalAuthorityBindingV1:
-        if dataset_id in self.supplemental_authority.authorized_dataset_ids:
-            return self.supplemental_authority
+    def supplemental_dataset(self, dataset_id: str) -> OcrSupplementalAuthorityBindingV2:
+        for binding in self.supplemental_authorities:
+            if binding.dataset_id == dataset_id:
+                return binding
         raise OcrCorpusAuthorityValidationError(
             f"unknown supplemental OCR authority dataset: {dataset_id}"
+        )
+
+    def authority_dataset(
+        self, dataset_id: str
+    ) -> OcrCorpusPolicyV1 | OcrSupplementalAuthorityBindingV2:
+        for corpus in self.corpora:
+            if (
+                corpus.dataset_id == dataset_id
+                and corpus.authority_class == "bounded_release_authority_candidate"
+            ):
+                return corpus
+        return self.supplemental_dataset(dataset_id)
+
+    def authorized_slices_for_dataset(self, dataset_id: str) -> tuple[str, ...]:
+        authority = self.authority_dataset(dataset_id)
+        if type(authority) is OcrCorpusPolicyV1:
+            if authority.dataset_id == "cord-v2":
+                return tuple(
+                    slice_id
+                    for slice_id in _EXPECTED_REQUIRED_SLICES
+                    if slice_id in _EXPECTED_CORD_SELECTION_SLICES
+                )
+            raise OcrCorpusAuthorityValidationError(
+                f"OCR authority corpus has no slice resolver: {dataset_id}"
+            )
+        if type(authority) is OcrSupplementalAuthorityBindingV2:
+            return authority.authorized_slices
+        raise OcrCorpusAuthorityValidationError(
+            f"unsupported OCR authority dataset shape: {dataset_id}"
         )
 
     def selector(self, selector_id: str) -> OcrSelectorPolicyV1:
@@ -871,35 +903,41 @@ def _parse_coverage(value: object) -> OcrCoverageV1:
     )
 
 
-def _parse_supplemental_authority(value: object) -> OcrSupplementalAuthorityBindingV1:
-    payload = _expect_object(value, label="supplemental_authority")
+def _parse_supplemental_authority(
+    value: object, *, index: int
+) -> OcrSupplementalAuthorityBindingV2:
+    label = f"supplemental_authorities[{index}]"
+    payload = _expect_object(value, label=label)
     _expect_exact_keys(
         payload,
         expected=frozenset(
             {
+                "dataset_id",
+                "evidence_contract_id",
                 "authority_path",
-                "authority_sha256",
-                "authorized_dataset_ids",
+                "authority_file_sha256",
+                "authority_semantic_sha256",
                 "authorized_slices",
             }
         ),
-        label="supplemental_authority",
+        label=label,
     )
-    return OcrSupplementalAuthorityBindingV1(
-        authority_path=_expect_string(
-            payload["authority_path"], label="supplemental_authority.authority_path"
+    return OcrSupplementalAuthorityBindingV2(
+        dataset_id=_expect_identifier(payload["dataset_id"], label=f"{label}.dataset_id"),
+        evidence_contract_id=_expect_identifier(
+            payload["evidence_contract_id"], label=f"{label}.evidence_contract_id"
         ),
-        authority_sha256=_expect_sha256(
-            payload["authority_sha256"], label="supplemental_authority.authority_sha256"
+        authority_path=_expect_string(payload["authority_path"], label=f"{label}.authority_path"),
+        authority_file_sha256=_expect_sha256(
+            payload["authority_file_sha256"], label=f"{label}.authority_file_sha256"
         ),
-        authorized_dataset_ids=_expect_string_tuple(
-            payload["authorized_dataset_ids"],
-            label="supplemental_authority.authorized_dataset_ids",
-            identifiers=True,
+        authority_semantic_sha256=_expect_sha256(
+            payload["authority_semantic_sha256"],
+            label=f"{label}.authority_semantic_sha256",
         ),
         authorized_slices=_expect_string_tuple(
             payload["authorized_slices"],
-            label="supplemental_authority.authorized_slices",
+            label=f"{label}.authorized_slices",
             identifiers=True,
         ),
     )
@@ -908,7 +946,7 @@ def _parse_supplemental_authority(value: object) -> OcrSupplementalAuthorityBind
 def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     if registry.schema_version != P6_Q01_DATA01_SCHEMA_VERSION:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority schema drifted")
-    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "6":
+    if registry.gate_id != P6_Q01_DATA01_GATE_ID or registry.revision != "7":
         raise OcrCorpusAuthorityValidationError("OCR corpus authority gate identity drifted")
     if registry.authority_status != P6_Q01_DATA01_AUTHORITY_STATUS:
         raise OcrCorpusAuthorityValidationError("OCR corpus authority status is not fail-closed")
@@ -930,20 +968,37 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
     for corpus in registry.corpora:
         corpus.data01_binding.validate_against(data01_registry.by_id(corpus.dataset_id))
 
-    supplemental = registry.supplemental_authority
     expected_supplemental = (
-        "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
-        P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
-        ("ocr-d-gt-vd-sbb",),
-        ("scan",),
+        (
+            "ocr-d-gt-vd-sbb",
+            "ocrd_scan_authority_v1",
+            "benchmarks/registry/kernel_p_phase6_ocr_slice_authority_reconciliation.json",
+            P6_Q01_SLICE_AUTHORITY_RECONCILIATION_FILE_SHA256,
+            "76c2783a2876f63bdc41a4f41c2192a894614511d7473c7fa8ea82020581addc",
+            ("scan",),
+        ),
+        (
+            "puredocbench-v1.0",
+            "puredocbench_slice_authority_receipt_v1",
+            "benchmarks/registry/kernel_p_phase6_puredocbench_slice_authority_receipt.json",
+            "07564f3dbd1a36849fcedc5cbd58986ec59efc4c9626e7332b96b3180abab385",
+            "6ba64bbc4be2f47457907d2d36c04646f5870769f2c21e15a8b867bbc9cb6532",
+            ("clean", "degraded"),
+        ),
     )
-    if (
-        supplemental.authority_path,
-        supplemental.authority_sha256,
-        supplemental.authorized_dataset_ids,
-        supplemental.authorized_slices,
-    ) != expected_supplemental:
-        raise OcrCorpusAuthorityValidationError("supplemental OCR authority binding drifted")
+    actual_supplemental = tuple(
+        (
+            binding.dataset_id,
+            binding.evidence_contract_id,
+            binding.authority_path,
+            binding.authority_file_sha256,
+            binding.authority_semantic_sha256,
+            binding.authorized_slices,
+        )
+        for binding in registry.supplemental_authorities
+    )
+    if actual_supplemental != expected_supplemental:
+        raise OcrCorpusAuthorityValidationError("supplemental OCR authority bindings drifted")
     reconciliation = load_ocr_slice_authority_reconciliation_v1()
     decision = _expect_object(reconciliation["decision"], label="reconciliation.decision")
     scan = _expect_object(reconciliation["scan_authority"], label="reconciliation.scan_authority")
@@ -952,14 +1007,27 @@ def _validate_closed_policy(registry: OcrCorpusAuthorityRegistryV1) -> None:
         label="reconciliation.puredocbench_authority",
     )
     if (
-        scan.get("dataset_id") not in supplemental.authorized_dataset_ids
+        scan.get("dataset_id") != registry.supplemental_authorities[0].dataset_id
         or puredoc.get("dataset_id") != "puredocbench-v1.0"
         or puredoc.get("supported_dataset_slices") != ["clean", "degraded"]
+        or puredoc.get("authority_receipt_sha256")
+        != registry.supplemental_authorities[1].authority_semantic_sha256
         or decision.get("authorized_slices") != list(_EXPECTED_COVERED_SLICES)
         or P6_Q01_SLICE_AUTHORITY_RECONCILIATION_PATH.name
-        != PurePosixPath(supplemental.authority_path).name
+        != PurePosixPath(registry.supplemental_authorities[0].authority_path).name
     ):
         raise OcrCorpusAuthorityValidationError("supplemental OCR authority content drifted")
+
+    resolved_coverage = frozenset(
+        slice_id
+        for dataset_id in (
+            "cord-v2",
+            *(item.dataset_id for item in registry.supplemental_authorities),
+        )
+        for slice_id in registry.authorized_slices_for_dataset(dataset_id)
+    )
+    if resolved_coverage != frozenset(_EXPECTED_COVERED_SLICES):
+        raise OcrCorpusAuthorityValidationError("OCR authority resolver coverage drifted")
 
     expected_classes: Mapping[str, OcrAuthorityClass] = {
         "cord-v2": "bounded_release_authority_candidate",
@@ -1093,7 +1161,7 @@ def load_ocr_corpus_authority_registry_v1(
                 "revision",
                 "schema_version",
                 "selectors",
-                "supplemental_authority",
+                "supplemental_authorities",
             }
         ),
         label="P6-Q01 DATA01 registry",
@@ -1129,7 +1197,12 @@ def load_ocr_corpus_authority_registry_v1(
                 )
             )
         ),
-        supplemental_authority=_parse_supplemental_authority(payload["supplemental_authority"]),
+        supplemental_authorities=tuple(
+            _parse_supplemental_authority(item, index=index)
+            for index, item in enumerate(
+                _expect_list(payload["supplemental_authorities"], label="supplemental_authorities")
+            )
+        ),
         coverage=_parse_coverage(payload["coverage"]),
         nonclaims=_expect_string_tuple(
             payload["nonclaims"], label="registry.nonclaims", identifiers=True
@@ -1137,6 +1210,13 @@ def load_ocr_corpus_authority_registry_v1(
     )
     _validate_closed_policy(registry)
     return registry
+
+
+def load_ocr_dataset_authority_binding_v2(
+    dataset_id: str,
+) -> OcrCorpusPolicyV1 | OcrSupplementalAuthorityBindingV2:
+    """Resolve one release-candidate dataset through the canonical authority registry."""
+    return load_ocr_corpus_authority_registry_v1().authority_dataset(dataset_id)
 
 
 def _load_checked_in_authority_v1(
@@ -1557,11 +1637,14 @@ __all__ = [
     "P6_Q01_DATA01_REGISTRY_PATH",
     "P6_Q01_DATA01_SELECTION_SCHEMA_VERSION",
     "OcrCaseCandidateV1",
+    "OcrCorpusPolicyV1",
     "OcrCorpusAuthorityRegistryV1",
     "OcrCorpusAuthorityValidationError",
+    "OcrSupplementalAuthorityBindingV2",
     "OcrSelectedCaseV1",
     "build_ocr_selection_manifest_v1",
     "load_ocr_corpus_authority_registry_v1",
+    "load_ocr_dataset_authority_binding_v2",
     "select_ocr_cases_v1",
     "validate_ocr_selection_manifest_payload_v1",
 ]

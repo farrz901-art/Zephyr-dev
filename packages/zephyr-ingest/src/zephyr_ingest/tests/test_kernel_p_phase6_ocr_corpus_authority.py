@@ -18,8 +18,10 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
     OcrCaseCandidateV1,
     OcrCorpusAuthorityValidationError,
     OcrSelectedCaseV1,
+    OcrSupplementalAuthorityBindingV2,
     build_ocr_selection_manifest_v1,
     load_ocr_corpus_authority_registry_v1,
+    load_ocr_dataset_authority_binding_v2,
     select_ocr_cases_v1,
     validate_ocr_selection_manifest_payload_v1,
 )
@@ -87,6 +89,39 @@ def test_registry_closes_legal_metric_and_slice_boundaries() -> None:
     assert "numeric_exact_match" in registry.corpus("cord-v2").intended_metric_families
     assert "ocr_release_authority_ready_not_claimed" in registry.nonclaims
     assert "holdout_evaluated_not_claimed" in registry.nonclaims
+
+
+def test_registry_resolves_exact_supplemental_dataset_slice_authorities() -> None:
+    registry = load_ocr_corpus_authority_registry_v1()
+
+    scan = registry.supplemental_dataset("ocr-d-gt-vd-sbb")
+    puredoc = registry.supplemental_dataset("puredocbench-v1.0")
+
+    assert scan.authorized_slices == ("scan",)
+    assert scan.evidence_contract_id == "ocrd_scan_authority_v1"
+    assert puredoc.authorized_slices == ("clean", "degraded")
+    assert puredoc.evidence_contract_id == "puredocbench_slice_authority_receipt_v1"
+    assert registry.authorized_slices_for_dataset("cord-v2") == ("receipt",)
+    assert registry.authorized_slices_for_dataset("ocr-d-gt-vd-sbb") == ("scan",)
+    assert registry.authorized_slices_for_dataset("puredocbench-v1.0") == (
+        "clean",
+        "degraded",
+    )
+    resolved = load_ocr_dataset_authority_binding_v2("puredocbench-v1.0")
+    assert type(resolved) is OcrSupplementalAuthorityBindingV2
+    assert resolved == puredoc
+
+
+def test_registry_does_not_cross_authorize_supplemental_datasets() -> None:
+    registry = load_ocr_corpus_authority_registry_v1()
+
+    assert "scan" not in registry.authorized_slices_for_dataset("puredocbench-v1.0")
+    assert "clean" not in registry.authorized_slices_for_dataset("ocr-d-gt-vd-sbb")
+    with pytest.raises(
+        OcrCorpusAuthorityValidationError,
+        match="unknown supplemental OCR authority dataset",
+    ):
+        registry.authority_dataset("doclaynet")
 
 
 def test_registry_binds_cord_roles_and_external_parquet_decision() -> None:
