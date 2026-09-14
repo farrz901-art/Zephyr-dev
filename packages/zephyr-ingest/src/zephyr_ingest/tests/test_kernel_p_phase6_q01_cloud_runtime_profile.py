@@ -16,6 +16,7 @@ from zephyr_ingest.testing.kernel_p_phase6_q01_cloud_runtime_profile import (
     P6Q01CloudRuntimeProfileValidationError,
     build_p6_q01_cloud_runtime_readiness_v1,
     load_p6_q01_cloud_runtime_profile_v1,
+    load_p6_q01_cloud_runtime_readiness_v1,
     validate_p6_q01_cloud_runtime_readiness_v1,
     write_p6_q01_cloud_runtime_readiness_v1,
 )
@@ -91,6 +92,15 @@ def test_closed_profile_binds_current_execution_sources() -> None:
         "status": "blocked_pending_linux_adapter_runtime_identity",
         "target_platform": "linux_amd64",
     }
+    assert profile.payload["asset_policy"] == {
+        "asset_identity_status": "not_verified_pending_linux_runtime_gate",
+        "automatic_download": False,
+        "corpus_dataset_id": "cord-v2",
+        "corpus_repository_id": "naver-clova-ix/cord-v2",
+        "corpus_revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+        "mount_policy": "directory_preflight_only_assets_unverified_v1",
+        "provider_model_policy": "prevalidated_ppocrv5_model_tree_v1",
+    }
     assert len(profile.profile_sha256) == 64
 
 
@@ -99,6 +109,8 @@ def test_cloud_readiness_is_path_free_and_truthfully_blocked(external_root: Path
     serialized = json.dumps(report, sort_keys=True)
 
     assert report["execution_status"] == "blocked_pending_linux_adapter_runtime_identity"
+    assert report["execution_ready"] is False
+    assert report["asset_identity_status"] == "not_verified_pending_linux_runtime_gate"
     assert report["portability_boundary"] == {
         "current_adapter_platform": "windows_amd64",
         "required_next_evidence": "linux_adapter_and_provider_runtime_identity",
@@ -107,6 +119,14 @@ def test_cloud_readiness_is_path_free_and_truthfully_blocked(external_root: Path
     nonclaims = report["nonclaims"]
     assert type(nonclaims) is list
     assert "cloud_provider_execution_complete_not_claimed" in nonclaims
+    assert "external_asset_identity_verified_not_claimed" in nonclaims
+    mounts = report["mounts"]
+    assert type(mounts) is list
+    assert {
+        "directory_present": True,
+        "environment_variable": "ZEPHYR_CLOUD_CORPUS_ROOT",
+        "identity_status": "not_verified",
+    } in mounts
     assert str(external_root) not in serialized
     assert "provider_observed_baseline.json" in serialized
 
@@ -252,7 +272,18 @@ def test_profile_source_binding_drift_is_rejected(tmp_path: Path) -> None:
 
 def test_readiness_writer_is_immutable_and_round_trips(external_root: Path) -> None:
     environment = _environment(external_root / "environment")
-    output = external_root / "cloud_runtime_readiness.json"
+    wrong_output = external_root / "cloud_runtime_readiness.json"
+    with pytest.raises(P6Q01CloudRuntimeProfileValidationError, match="configured output root"):
+        write_p6_q01_cloud_runtime_readiness_v1(
+            wrong_output,
+            repository_revision=_REVISION,
+            branch="master",
+            repository_clean=True,
+            platform_id="kaggle_notebook_linux_amd64",
+            runtime_image_sha256=_IMAGE_SHA,
+            environment=environment,
+        )
+    output = Path(environment["ZEPHYR_CLOUD_OUTPUT_ROOT"]) / "cloud_runtime_readiness.json"
 
     assert (
         write_p6_q01_cloud_runtime_readiness_v1(
@@ -266,7 +297,7 @@ def test_readiness_writer_is_immutable_and_round_trips(external_root: Path) -> N
         )
         == output
     )
-    persisted = json.loads(output.read_text(encoding="utf-8"))
+    persisted = load_p6_q01_cloud_runtime_readiness_v1(output)
     assert validate_p6_q01_cloud_runtime_readiness_v1(persisted) == persisted
     with pytest.raises(P6Q01CloudRuntimeProfileValidationError, match="already exists"):
         write_p6_q01_cloud_runtime_readiness_v1(
@@ -278,6 +309,14 @@ def test_readiness_writer_is_immutable_and_round_trips(external_root: Path) -> N
             runtime_image_sha256=_IMAGE_SHA,
             environment=environment,
         )
+
+
+def test_readiness_loader_rejects_duplicate_json_keys(external_root: Path) -> None:
+    readiness = external_root / "duplicate-readiness.json"
+    readiness.write_text('{"schema_version":"one","schema_version":"two"}', encoding="utf-8")
+
+    with pytest.raises(P6Q01CloudRuntimeProfileValidationError, match="duplicate JSON key"):
+        load_p6_q01_cloud_runtime_readiness_v1(readiness)
 
 
 def test_cloud_control_plane_has_no_downloader_or_network_client_imports() -> None:

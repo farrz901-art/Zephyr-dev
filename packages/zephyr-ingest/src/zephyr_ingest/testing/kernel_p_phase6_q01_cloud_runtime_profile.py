@@ -39,6 +39,7 @@ _REQUIRED_ENVIRONMENT: Final[tuple[str, ...]] = (
 _EXPECTED_NONCLAIMS: Final[tuple[str, ...]] = (
     "cloud_provider_execution_complete_not_claimed",
     "cross_platform_reproduction_not_claimed",
+    "external_asset_identity_verified_not_claimed",
     "ocr_provider_quality_not_claimed",
     "provider_thresholds_frozen_not_claimed",
     "release_holdout_evaluated_not_claimed",
@@ -224,6 +225,7 @@ def load_p6_q01_cloud_runtime_profile_v1(
         frozenset(
             {
                 "automatic_download",
+                "asset_identity_status",
                 "corpus_dataset_id",
                 "corpus_repository_id",
                 "corpus_revision",
@@ -300,11 +302,12 @@ def load_p6_q01_cloud_runtime_profile_v1(
         or payload["revision"] != "1"
         or asset
         != {
+            "asset_identity_status": "not_verified_pending_linux_runtime_gate",
             "automatic_download": False,
             "corpus_dataset_id": "cord-v2",
             "corpus_repository_id": "naver-clova-ix/cord-v2",
             "corpus_revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
-            "mount_policy": "read_only_prestaged_assets_v1",
+            "mount_policy": "directory_preflight_only_assets_unverified_v1",
             "provider_model_policy": "prevalidated_ppocrv5_model_tree_v1",
         }
         or compute
@@ -382,7 +385,23 @@ def _validated_environment_roots(
             raise P6Q01CloudRuntimeProfileValidationError(f"missing required environment: {name}")
         root = _regular_directory(Path(raw), label=name)
         roots.append(root)
-        mounts.append({"environment_variable": name, "present": True})
+        if name == "ZEPHYR_CLOUD_REPOSITORY_ROOT":
+            identity_status = "source_bindings_verified"
+        elif name in {
+            "ZEPHYR_CLOUD_CORPUS_ROOT",
+            "ZEPHYR_CLOUD_ADAPTER_RUNTIME_ROOT",
+            "ZEPHYR_CLOUD_MODEL_ROOT",
+        }:
+            identity_status = "not_verified"
+        else:
+            identity_status = "not_applicable_mutable_root"
+        mounts.append(
+            {
+                "directory_present": True,
+                "environment_variable": name,
+                "identity_status": identity_status,
+            }
+        )
     normalized = [os.path.normcase(str(path)) for path in roots]
     if len(set(normalized)) != len(normalized):
         raise P6Q01CloudRuntimeProfileValidationError("cloud runtime roots must be distinct")
@@ -422,8 +441,10 @@ def build_p6_q01_cloud_runtime_readiness_v1(
         repository_root=repository_root,
     )
     report: dict[str, object] = {
+        "asset_identity_status": "not_verified_pending_linux_runtime_gate",
         "branch": branch,
         "execution_entrypoint": "tools/kernel_p_phase6_q01_provider_baseline.py",
+        "execution_ready": False,
         "execution_status": _BLOCKED_STATUS,
         "gate_id": P6_Q01_CLOUD_PROFILE_GATE_ID,
         "mounts": mounts,
@@ -464,7 +485,9 @@ def validate_p6_q01_cloud_runtime_readiness_v1(
         frozenset(
             {
                 "branch",
+                "asset_identity_status",
                 "execution_entrypoint",
+                "execution_ready",
                 "execution_status",
                 "gate_id",
                 "mounts",
@@ -492,6 +515,8 @@ def validate_p6_q01_cloud_runtime_readiness_v1(
         or report["profile_id"] != P6_Q01_CLOUD_PROFILE_ID
         or report["profile_sha256"] != profile.profile_sha256
         or report["branch"] != "master"
+        or report["asset_identity_status"] != "not_verified_pending_linux_runtime_gate"
+        or report["execution_ready"] is not False
         or report["repository_clean"] is not True
         or report["platform_id"] not in _ALLOWED_PLATFORMS
         or report["execution_entrypoint"] != "tools/kernel_p_phase6_q01_provider_baseline.py"
@@ -517,9 +542,25 @@ def validate_p6_q01_cloud_runtime_readiness_v1(
         raise P6Q01CloudRuntimeProfileValidationError("repository revision drifted")
     _sha256(report["runtime_image_sha256"], label="runtime_image_sha256")
     mounts = _plain_list(report["mounts"], label="mounts")
-    expected_mounts = [
-        {"environment_variable": name, "present": True} for name in _REQUIRED_ENVIRONMENT
-    ]
+    expected_mounts: list[dict[str, object]] = []
+    for name in _REQUIRED_ENVIRONMENT:
+        if name == "ZEPHYR_CLOUD_REPOSITORY_ROOT":
+            identity_status = "source_bindings_verified"
+        elif name in {
+            "ZEPHYR_CLOUD_CORPUS_ROOT",
+            "ZEPHYR_CLOUD_ADAPTER_RUNTIME_ROOT",
+            "ZEPHYR_CLOUD_MODEL_ROOT",
+        }:
+            identity_status = "not_verified"
+        else:
+            identity_status = "not_applicable_mutable_root"
+        expected_mounts.append(
+            {
+                "directory_present": True,
+                "environment_variable": name,
+                "identity_status": identity_status,
+            }
+        )
     if mounts != expected_mounts:
         raise P6Q01CloudRuntimeProfileValidationError("cloud mount evidence drifted")
     serialized = _canonical_json_bytes(report)
@@ -533,6 +574,21 @@ def validate_p6_q01_cloud_runtime_readiness_v1(
     if seal != _sha256_bytes(_canonical_json_bytes(unsigned)):
         raise P6Q01CloudRuntimeProfileValidationError("cloud readiness seal drifted")
     return report
+
+
+def load_p6_q01_cloud_runtime_readiness_v1(
+    readiness_path: Path,
+    *,
+    profile_path: Path = P6_Q01_CLOUD_PROFILE_PATH,
+) -> dict[str, object]:
+    """Load one bounded regular cloud readiness file before complete validation."""
+
+    payload, _ = _read_bounded_json(
+        readiness_path,
+        maximum=_MAX_READINESS_BYTES,
+        label="Q01 cloud readiness",
+    )
+    return validate_p6_q01_cloud_runtime_readiness_v1(payload, profile_path=profile_path)
 
 
 def write_p6_q01_cloud_runtime_readiness_v1(
@@ -551,6 +607,14 @@ def write_p6_q01_cloud_runtime_readiness_v1(
     if output_path.exists() or output_path.is_symlink():
         raise P6Q01CloudRuntimeProfileValidationError("cloud readiness output already exists")
     parent = _regular_directory(output_path.parent, label="cloud readiness output parent")
+    output_root_raw = environment.get("ZEPHYR_CLOUD_OUTPUT_ROOT")
+    if not output_root_raw:
+        raise P6Q01CloudRuntimeProfileValidationError("cloud output root is required")
+    output_root = _regular_directory(Path(output_root_raw), label="ZEPHYR_CLOUD_OUTPUT_ROOT")
+    if parent != output_root or output_path.name != "cloud_runtime_readiness.json":
+        raise P6Q01CloudRuntimeProfileValidationError(
+            "cloud readiness output must use the configured output root and fixed filename"
+        )
     report = build_p6_q01_cloud_runtime_readiness_v1(
         repository_revision=repository_revision,
         branch=branch,
@@ -581,6 +645,7 @@ __all__ = [
     "P6Q01CloudRuntimeProfileV1",
     "P6Q01CloudRuntimeProfileValidationError",
     "build_p6_q01_cloud_runtime_readiness_v1",
+    "load_p6_q01_cloud_runtime_readiness_v1",
     "load_p6_q01_cloud_runtime_profile_v1",
     "validate_p6_q01_cloud_runtime_readiness_v1",
     "write_p6_q01_cloud_runtime_readiness_v1",

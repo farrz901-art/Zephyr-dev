@@ -1,10 +1,11 @@
 {
   "asset_policy": {
+    "asset_identity_status": "not_verified_pending_linux_runtime_gate",
     "automatic_download": false,
     "corpus_dataset_id": "cord-v2",
     "corpus_repository_id": "naver-clova-ix/cord-v2",
     "corpus_revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
-    "mount_policy": "read_only_prestaged_assets_v1",
+    "mount_policy": "directory_preflight_only_assets_unverified_v1",
     "provider_model_policy": "prevalidated_ppocrv5_model_tree_v1"
   },
   "compute_policy": {
@@ -27,6 +28,7 @@
   "nonclaims": [
     "cloud_provider_execution_complete_not_claimed",
     "cross_platform_reproduction_not_claimed",
+    "external_asset_identity_verified_not_claimed",
     "ocr_provider_quality_not_claimed",
     "provider_thresholds_frozen_not_claimed",
     "release_holdout_evaluated_not_claimed",

@@ -64,7 +64,8 @@ def main() -> int:
         json.dumps(
             {
                 "execution_status": "blocked_pending_linux_adapter_runtime_identity",
-                "ok": True,
+                "execution_ready": False,
+                "profile_valid": True,
                 "readiness_artifact": written.name,
             },
             sort_keys=True,
