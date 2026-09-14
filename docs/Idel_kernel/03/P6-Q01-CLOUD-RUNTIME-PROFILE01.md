@@ -3,11 +3,11 @@ goal_id: Kernel-P-Phase6-P6-Q01-CLOUD-RUNTIME-PROFILE01
 phase: Kernel-P-Phase6
 name: Q01 Cloud Runtime Profile
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: c43a25abdab5fbda160bdf6f1e257dd8ef7ecd89
-accepted_sha: pending_review
+accepted_sha: ea40a6de6443c40ccf209d4772422c4d329ca8ec
 latest_hotfix: Kernel-P-Phase6-P6-Q01-CLOUD-RUNTIME-PROFILE01-HF01
-latest_hotfix_sha: pending_review
+latest_hotfix_sha: ea40a6de6443c40ccf209d4772422c4d329ca8ec
 record_only: false
 ---
 
@@ -16,8 +16,9 @@ record_only: false
 This gate establishes a closed execution profile for moving bounded Q01 work to externally mounted
 Kaggle or Hugging Face Linux compute without moving the Zephyr source-of-truth repository or
 embedding a cloud SDK/downloader in the benchmark runtime. It binds the current CORD v2 provider
-baseline sources, requires a pinned clean `master` checkout, requires pre-staged corpus/model/runtime
-mounts, disables network activity during benchmark execution, and emits path-free readiness evidence.
+baseline sources, requires a pinned clean `master` checkout, requires externally provisioned
+corpus/model/runtime mount locations whose asset identities remain explicitly unverified, disables
+network activity during benchmark execution, and emits path-free readiness evidence.
 
 # Source Reality And Decision
 
@@ -95,6 +96,12 @@ configured output root, and CLI output distinguishes `profile_valid` from `execu
 adapter identity, bind a compatible PP-OCRv5 runtime image and model assets, execute the existing
 metrics protocol, and locally revalidate the returned provider report before cloud observations can
 participate in threshold calibration.
+
+Kaggle and Hugging Face account setup remains operator-owned in that gate. It must provide
+checked-in credential-name placeholders or an example configuration, while actual account tokens,
+API keys, and login state are configured by the operator through the platform secret store or an
+external runtime credential plane. Benchmark execution remains network-disabled and must consume
+only assets whose identities were verified during the authorized preparation step.
 
 # Nonclaims
 
