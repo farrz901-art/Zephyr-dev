@@ -29,7 +29,6 @@ from uns_stream.paddleocr_candidate import (
 from zephyr_ingest.testing.kernel_p_phase6_data01 import (
     Data01ValidationError,
     load_data01_registry,
-    verify_acquired_dataset_v1,
 )
 from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
     P6Q01ProviderBaselineExecutionError,
@@ -40,6 +39,10 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
 from zephyr_ingest.testing.kernel_p_phase6_ocr_slice_authority import (
     OcrSliceAuthorityValidationError,
     load_ocr_slice_case_membership_selection_v1,
+)
+from zephyr_ingest.testing.kernel_p_phase6_q01_cloud_cord_acquisition import (
+    P6Q01CloudCordAcquisitionError,
+    verify_p6_q01_cloud_cord_v2,
 )
 from zephyr_ingest.testing.kernel_p_phase6_q01_cloud_runtime_profile import (
     build_p6_q01_cloud_runtime_readiness_v1,
@@ -482,16 +485,16 @@ def _load_selected_files(
     }
     selected: list[dict[str, object]] = []
     for ref in sorted(selected_refs):
-        item = by_ref.get(ref)
-        if item is None:
+        selected_item = by_ref.get(ref)
+        if selected_item is None:
             raise P6Q01CloudLinuxRuntimeValidationError("selected case file is absent")
-        size = item["size"]
+        size = selected_item["size"]
         if type(size) is not int or size <= 0:
             raise P6Q01CloudLinuxRuntimeValidationError("selected file size is invalid")
         selected.append(
             {
                 "path": ref,
-                "sha256": _sha256(item["sha256"], label="selected file hash"),
+                "sha256": _sha256(selected_item["sha256"], label="selected file hash"),
                 "size_bytes": size,
             }
         )
@@ -504,12 +507,13 @@ def build_p6_q01_cloud_linux_asset_identity_v1(
     registry = load_data01_registry()
     dataset = registry.by_id(_DATASET_ID)
     try:
-        verification = verify_acquired_dataset_v1(dataset, runtime_root=corpus_runtime_root)
+        verification = verify_p6_q01_cloud_cord_v2(runtime_root=corpus_runtime_root)
         assets = validate_paddleocr_v5_model_assets_v1(model_root)
         cases, selection_hashes = _selected_cases()
     except (
         Data01ValidationError,
         OcrSliceAuthorityValidationError,
+        P6Q01CloudCordAcquisitionError,
         PaddleOcrV5ModelAssetsMissingError,
         PaddleOcrV5ModelAssetsValidationError,
     ) as exc:

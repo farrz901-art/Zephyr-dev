@@ -59,6 +59,14 @@
   "schema_version": "kernel_p_phase6_q01_cloud_linux_runtime_policy_v1",
   "source_bindings": [
     {
+      "path": "benchmarks/cloud/kaggle/P6_Q01_CORD_CLOUD_PROOF_VALUES.txt",
+      "sha256": "438d7a6e89d3c3d93319c8937b61c26678954c5bf7293364f2648af03932dfef"
+    },
+    {
+      "path": "benchmarks/cloud/kaggle/p6_q01_cord_cloud_proof.ipynb",
+      "sha256": "4cdd440a52ba0176ea35cc5a48231763e5b60db2f9430da4394b130289e2c54b"
+    },
+    {
       "path": "benchmarks/registry/kernel_p_phase6_data01.json",
       "sha256": "fb7a0f6fca0514d758e126e76bc8b141e336bb0609b9012a000a82bef07cf56c"
     },
@@ -75,16 +83,28 @@
       "sha256": "a7347c130169d4e517cb78bc5d46433915e24890ba16d8014f166ab5cf76c996"
     },
     {
+      "path": "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_data01.py",
+      "sha256": "9170ffa025ac95d2b4d0626d363545f6772b1e58a4da833389fce3b938011835"
+    },
+    {
       "path": "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_ocr_provider_baseline.py",
       "sha256": "c3bf02dcfbaf9263e9429ece6ff470e85e6e458b3b59d50b599e372ec10da8d9"
     },
     {
+      "path": "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_q01_cloud_cord_acquisition.py",
+      "sha256": "d0517beb53138a954e3eb6b5a036e91dff5bfa91ea9c9bcb25b76f4288edddb9"
+    },
+    {
       "path": "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_q01_cloud_linux_runtime.py",
-      "sha256": "65739804848c2742c583cdfbedbdc2b2aa5ba43879c2dcb3e319d261354459a9"
+      "sha256": "51d328de99f3dcf5ed522c2f969df3b4195cc127d4216f420513bece8fd56c76"
     },
     {
       "path": "tools/_kernel_p_phase6_q01_cloud_linux_cord_worker.py",
       "sha256": "b59e2c0503bda13d58cf5e2d38c99f2b508bf772c062a4d5b5c85dbd63160d20"
+    },
+    {
+      "path": "tools/kernel_p_phase6_q01_cloud_cord_acquisition.py",
+      "sha256": "fc6d35a63de489f26b77c92a0e6c9190797fd98916d25ee2cff66dff790b7388"
     },
     {
       "path": "tools/kernel_p_phase6_q01_cloud_linux_runtime.py",

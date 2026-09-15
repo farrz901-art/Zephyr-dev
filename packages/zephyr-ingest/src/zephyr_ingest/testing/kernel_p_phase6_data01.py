@@ -2265,13 +2265,13 @@ def _load_acquired_file_manifest(
     return parsed, raw
 
 
-def verify_acquired_dataset_v1(
+def verify_materialized_dataset_at_path_v1(
     dataset: DatasetEntry,
     *,
-    runtime_root: Path,
+    destination: Path,
     restricted_terms_decision_sha256: str | None = None,
 ) -> dict[str, object]:
-    """Revalidate a promoted DATA01 dataset without network access."""
+    """Revalidate DATA01-shaped bytes at an explicitly supplied read-only location."""
 
     assert_acquisition_authorized(
         dataset,
@@ -2279,7 +2279,6 @@ def verify_acquired_dataset_v1(
     )
     if dataset.dataset_id == "cord-v2":
         _validate_cord_acquisition_authority(dataset)
-    destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
     if _is_link_like(destination) or not destination.is_dir():
         raise Data01ValidationError(
             f"DATA01 acquired dataset is missing or not a regular directory: {destination}"
@@ -2395,6 +2394,28 @@ def verify_acquired_dataset_v1(
         "public_artifact_allowed": dataset.public_artifact_allowed,
         "quality_authority_claimed": False,
     }
+
+
+def verify_acquired_dataset_v1(
+    dataset: DatasetEntry,
+    *,
+    runtime_root: Path,
+    restricted_terms_decision_sha256: str | None = None,
+) -> dict[str, object]:
+    """Revalidate a promoted DATA01 dataset on the guarded Windows runtime plane."""
+
+    assert_acquisition_authorized(
+        dataset,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
+    if dataset.dataset_id == "cord-v2":
+        _validate_cord_acquisition_authority(dataset)
+    destination = _resolve_dataset_destination(runtime_root=runtime_root, dataset=dataset)
+    return verify_materialized_dataset_at_path_v1(
+        dataset,
+        destination=destination,
+        restricted_terms_decision_sha256=restricted_terms_decision_sha256,
+    )
 
 
 def default_runtime_root() -> Path:
@@ -3742,6 +3763,7 @@ __all__ = [
     "validate_doclaynet_source_binding_v1",
     "validate_omnidocbench_terms_acknowledgement_v1",
     "verify_acquired_dataset_v1",
+    "verify_materialized_dataset_at_path_v1",
     "verify_huggingface_upstream",
     "verify_omnidocbench_terms_upstream_v1",
     "write_runtime_registry_snapshot",
