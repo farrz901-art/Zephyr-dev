@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_ocr_provider_baseline.py",
-      "sha256": "c53254d12958de4bb722145a89cf2d55deb522646cd9091db6cea759a376ab99"
+      "sha256": "c3bf02dcfbaf9263e9429ece6ff470e85e6e458b3b59d50b599e372ec10da8d9"
     },
     {
       "path": "tools/kernel_p_phase6_q01_provider_baseline.py",

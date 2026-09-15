@@ -31,6 +31,7 @@ from zephyr_ingest.testing.kernel_p_phase6_ocr_corpus_authority import (
 from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
     P6_Q01_PROVIDER01_MATERIALIZER_PATH,
     P6Q01ProviderBaselineValidationError,
+    build_p6_q01_provider_baseline_from_materialized_cases_v1,
     compare_persisted_p6_q01_provider_baseline_report_v1,
     load_p6_q01_provider_baseline_report_v1,
     load_p6_q01_provider_reproduction_comparison_v1,
@@ -320,6 +321,79 @@ def test_provider_baseline_is_metrics_only_text_free_and_repeat_deterministic(
     assert str(tmp_path) not in serialized
     assert "ocr_provider_quality_not_claimed" in serialized
     assert "cord_test_holdout_evaluated_not_claimed" in serialized
+
+
+def test_materialized_case_entrypoint_reuses_the_accepted_metrics_protocol(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest, case_data = _adapter_manifest()
+    _patch_runtime(monkeypatch, case_data)
+    roots = [tmp_path / name for name in ("corpus", "runtime", "work", "models", "temp")]
+    for root in roots:
+        root.mkdir()
+    private_root = roots[2] / "private"
+    private_root.mkdir()
+    cases = provider_module._selected_cases(manifest)
+    materialized = provider_module._materialize_selected_cases(
+        adapter_manifest=manifest,
+        cases=cases,
+        corpus_root=roots[0],
+        external_runtime_root=roots[1],
+        work_root=roots[2],
+        output_root=private_root,
+    )
+
+    report = build_p6_q01_provider_baseline_from_materialized_cases_v1(
+        adapter_binding={
+            field: manifest[field]
+            for field in (
+                "adapter_manifest_sha256",
+                "authority_registry_sha256",
+                "candidate_set_sha256",
+                "data01_registry_sha256",
+            )
+        }
+        | {
+            "selection_manifest_sha256": [
+                item["selection_manifest_sha256"]
+                for item in cast("list[dict[str, object]]", manifest["selection_manifests"])
+            ]
+        },
+        cases=cases,
+        materialized=materialized,
+        private_root=private_root,
+        model_root=roots[3],
+        temp_root=roots[4],
+    )
+
+    assert report["execution_status"] == "observed_runtime_pass"
+    assert cast("dict[str, object]", report["aggregate"])["repeat_count"] == 6
+    assert not private_root.exists()
+
+
+def test_materialized_case_entrypoint_cleans_private_root_on_validation_failure(
+    tmp_path: Path,
+) -> None:
+    private_root = tmp_path / "private"
+    private_root.mkdir()
+    (private_root / "sensitive.bin").write_bytes(b"private")
+    model_root = tmp_path / "model"
+    temp_root = tmp_path / "temp"
+    model_root.mkdir()
+    temp_root.mkdir()
+
+    with pytest.raises(P6Q01ProviderBaselineValidationError, match="adapter binding"):
+        build_p6_q01_provider_baseline_from_materialized_cases_v1(
+            adapter_binding={},
+            cases=(),
+            materialized=(),
+            private_root=private_root,
+            model_root=model_root,
+            temp_root=temp_root,
+        )
+
+    assert not private_root.exists()
 
 
 def test_provider_baseline_empty_output_is_not_false_success(

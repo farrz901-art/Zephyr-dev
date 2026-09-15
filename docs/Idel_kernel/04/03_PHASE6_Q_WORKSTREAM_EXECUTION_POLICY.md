@@ -172,6 +172,21 @@ The review may occur inside the parent task, but the evidence cannot be omitted.
 model bytes remain outside the repository according to
 `docs/Idel_kernel/04/02_EXTERNAL_RUNTIME_LAYOUT.md`.
 
+### Hugging Face dataset sourcing
+
+When a required Q-workstream corpus already exists as an upstream Hugging Face community Dataset,
+prefer a direct reference to that original Dataset repository at an immutable revision. Do not
+introduce an intermediate mirror, repack, archive download, or custom acquisition chain by default.
+Bind the repository id, revision, selected files, and available upstream file hashes in the owning
+registry or execution evidence.
+
+An intermediate materialization is justified only by a concrete execution need such as offline
+benchmarking, bounded-file extraction, custody separation, format adaptation, immutable local
+verification, or platform storage limits. It must preserve the original Dataset identity,
+revision, provenance, license/terms facts, and content hashes. Direct Dataset reuse is an
+acquisition-efficiency rule; it does not promote dataset rights, benchmark authority, or release
+use beyond the separately accepted gate.
+
 ## 8. Q Task Minimum Contract
 
 Each Q parent task must state, directly or through a referenced accepted contract:

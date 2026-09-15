@@ -1287,6 +1287,93 @@ def run_p6_q01_provider_baseline_v1(
     return validate_p6_q01_provider_baseline_report_v1(report)
 
 
+def build_p6_q01_provider_baseline_from_materialized_cases_v1(
+    *,
+    adapter_binding: Mapping[str, object],
+    cases: Sequence[Mapping[str, object]],
+    materialized: Sequence[Mapping[str, object]],
+    private_root: Path,
+    model_root: Path,
+    temp_root: Path,
+    repetitions: int = P6_Q01_PROVIDER01_DEFAULT_REPETITIONS,
+    timeout_ms: int = 120_000,
+) -> dict[str, object]:
+    """Run metrics over hash-bound CORD cases and consume their private directory."""
+
+    private_root = _regular_directory(private_root, label="materialized case root")
+    try:
+        repetitions = _integer(repetitions, label="repetitions", minimum=3, maximum=5)
+        timeout_ms = _integer(timeout_ms, label="timeout_ms", minimum=1_000, maximum=300_000)
+        model_root = _regular_directory(model_root, label="PP-OCRv5 model root")
+        temp_root = _regular_directory(temp_root, label="PP-OCRv5 temp root")
+        normalized_binding = dict(adapter_binding)
+        _validate_adapter_binding(normalized_binding)
+        case_reports, provider_identity = _run_observations(
+            cases=cases,
+            materialized=materialized,
+            private_root=private_root,
+            model_root=model_root,
+            temp_root=temp_root,
+            repetitions=repetitions,
+            timeout_ms=timeout_ms,
+        )
+    finally:
+        shutil.rmtree(private_root, ignore_errors=False)
+    aggregate = _aggregate(case_reports)
+    execution_passed = (
+        aggregate["processed_case_count"] == aggregate["case_count"]
+        and aggregate["processed_output_deterministic_case_count"] == aggregate["case_count"]
+        and aggregate["empty_repeat_count"] == 0
+        and aggregate["failed_repeat_count"] == 0
+        and aggregate["timeout_repeat_count"] == 0
+    )
+    report: dict[str, object] = {
+        "adapter_binding": normalized_binding,
+        "aggregate": aggregate,
+        "cases": case_reports,
+        "dataset": {
+            "dataset_id": P6_Q01_PROVIDER01_DATASET_ID,
+            "evaluation_roles": ["calibration", "candidate"],
+            "revision_or_release": P6_Q01_PROVIDER01_DATASET_REVISION,
+            "slice_ids": ["receipt"],
+            "test_holdout_accessed": False,
+        },
+        "execution_status": (
+            "observed_runtime_pass" if execution_passed else "observed_runtime_failed"
+        ),
+        "gate_id": P6_Q01_PROVIDER01_GATE_ID,
+        "metric_contract": {
+            "cer": "levenshtein_char_errors_divided_by_reference_characters",
+            "normalization": "unicode_nfkc_whitespace_collapse_v1",
+            "numeric_exact_token_rate": (
+                "multiset_exact_matches_divided_by_max_reference_or_prediction_numeric_tokens"
+            ),
+            "numeric_sequence_exact_case_rate": (
+                "exact_ordered_numeric_sequence_cases_divided_by_numeric_applicable_cases"
+            ),
+            "wer": "levenshtein_word_errors_divided_by_reference_words",
+        },
+        "nonclaims": list(_EXPECTED_NONCLAIMS),
+        "private_material": {
+            "ground_truth_text_persisted_in_report": False,
+            "input_bytes_persisted_in_report": False,
+            "ocr_text_persisted_in_report": False,
+            "private_materializer_output_removed": True,
+            "runtime_absolute_paths_persisted": False,
+        },
+        "provider": provider_identity,
+        "quality_gate_status": "metrics_only_no_acceptance_threshold",
+        "release_readiness": "blocked",
+        "repetitions": repetitions,
+        "schema_version": P6_Q01_PROVIDER01_REPORT_SCHEMA,
+        "source_bindings": _source_binding_payload(),
+        "thresholds_defined": False,
+        "timeout_ms": timeout_ms,
+    }
+    report["report_sha256"] = _sha256_bytes(_canonical_json_bytes(report))
+    return validate_p6_q01_provider_baseline_report_v1(report)
+
+
 def _validate_metric_payload(value: object) -> dict[str, object]:
     metrics = _plain_object(value, label="provider repeat metrics")
     _exact_keys(
@@ -2112,6 +2199,7 @@ __all__ = [
     "P6_Q01_PROVIDER01_REPORT_SCHEMA",
     "P6Q01ProviderBaselineExecutionError",
     "P6Q01ProviderBaselineValidationError",
+    "build_p6_q01_provider_baseline_from_materialized_cases_v1",
     "compare_persisted_p6_q01_provider_baseline_report_v1",
     "load_p6_q01_provider_baseline_report_v1",
     "load_p6_q01_provider_reproduction_comparison_v1",
