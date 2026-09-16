@@ -7,6 +7,8 @@ status: implemented_pending_review
 baseline_sha: 158248b0b28024627bf6c34c4c845c9a7b3b1fd7
 accepted_sha: pending_review
 record_only: false
+latest_hotfix: Kernel-P-Phase6-P6-Q01-HF-CHINESE-SOURCE-SELECTION01-HF01
+latest_hotfix_status: implemented_pending_review
 ---
 
 # Scope
@@ -44,15 +46,19 @@ primary source because its QA answer labels are not complete page-transcription 
 
 # Authority Boundary
 
-The source selection is provider-independent. The observed OCRFlux `zh` label is not yet a Zephyr
-`chinese` authority label: 553 Chinese-labelled rows also satisfy the existing broad mixed-script
-feasibility probe. A dataset-specific classifier must freeze mutually exclusive Chinese and
-mixed-language semantics from reference facts before provider execution.
+The source selection is provider-independent. The observed OCRFlux `zh` label is not a Zephyr
+`chinese` authority label. HF01 removes the earlier raw-Markdown mixed-script diagnostic because
+HTML tags materially changed its result and no language normalization policy is frozen. A later
+dataset-specific classifier must freeze mutually exclusive Chinese and mixed-language semantics
+from normalized reference facts before provider execution.
 
 The accepted private-source policy remains a valid alternative lane, but its earlier conclusion
 that only a private corpus could proceed is no longer exclusive. This gate establishes a public HF
 candidate lane without weakening source grouping, holdout isolation, evidence binding, or
-authority reconciliation requirements.
+authority reconciliation requirements. HF01 also makes this relationship executable: the next
+gate is a terms/source-policy reconciliation, not acquisition. That gate must define how a public
+Apache-2.0 HF release coexists with or amends the accepted private-source policy before any corpus
+bytes are materialized.
 
 # Implementation
 
@@ -60,7 +66,9 @@ authority reconciliation requirements.
 repositories, immutable revisions, dataset-card hashes, primary file inventory, metadata audit,
 grouping feasibility, explicit blockers, and nonclaims. The matching strict loader rejects file or
 semantic seal drift, duplicate or unknown keys, linked control files, revision changes, role or
-authority promotion, blocker removal, and provider execution claims.
+authority promotion, blocker removal, provider execution claims, asset-hash drift, rights drift,
+and secondary/rejected candidate identity drift. HF01 validates every nested field recursively
+rather than relying on the accepted whole-file hash as a substitute for schema semantics.
 
 # Validation
 
@@ -83,6 +91,7 @@ and exact evidence/file seals.
 | QA benchmark rejected as primary transcription truth | PASS |
 | PDF archive acquired and verified | NOT_CLAIMED |
 | Chinese classifier frozen | NOT_CLAIMED |
+| public HF terms/source policy reconciled | NOT_CLAIMED |
 | evaluation roles assigned | NOT_CLAIMED |
 | sealed holdout created | NOT_CLAIMED |
 | Chinese slice authority granted | NOT_CLAIMED |
@@ -100,8 +109,10 @@ and exact evidence/file seals.
 
 # Next Boundary
 
-Proceed to `Kernel-P-Phase6-P6-Q01-HF-CHINESE-ACQUISITION01`. It must selectively materialize the
-pinned OCRFlux release outside the repository, verify the archive SHA-256 and all selected PDF
-members against `data.jsonl`, reconstruct source groups, and produce a bounded acquisition receipt.
-The later adapter/classifier gate must then freeze Chinese-versus-mixed semantics before role
-authority, holdout custody, or slice reconciliation.
+Proceed to
+`Kernel-P-Phase6-P6-Q01-HF-CHINESE-TERMS-SOURCE-POLICY-RECONCILIATION01`. It must reconcile the
+public Apache-2.0 dataset declaration, the private-document source statement, permitted internal
+benchmark use, original-document redistribution nonclaim, and the accepted private-source policy.
+Only an accepted reconciliation may authorize the later controlled acquisition gate. Acquisition
+must then verify the archive and selected PDF members before classifier, role, custody, or slice
+authority work.

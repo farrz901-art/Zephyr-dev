@@ -10,6 +10,9 @@ from typing import Callable, cast
 import pytest
 
 import zephyr_ingest.testing.kernel_p_phase6_hf_chinese_source_selection as selection_module
+from zephyr_ingest.testing.kernel_p_phase6_chinese_authority_source import (
+    load_chinese_authority_source_policy_v1,
+)
 from zephyr_ingest.testing.kernel_p_phase6_hf_chinese_source_selection import (
     P6_Q01_HF_CHINESE_PRIMARY_REPOSITORY_ID,
     P6_Q01_HF_CHINESE_PRIMARY_REVISION,
@@ -66,6 +69,12 @@ def test_primary_source_is_pinned_and_metadata_audited() -> None:
     assert audit["zh_language_label_row_count"] == 1000
     assert audit["unique_pdf_name_count"] == 2000
     assert audit["duplicate_pdf_name_count"] == 0
+    assert audit["language_classifier_diagnostic_status"] == (
+        "not_executed_pending_frozen_normalization"
+    )
+    assert audit["language_labels_are_authority_labels"] is False
+    assert "zh_han_dominant_feasibility_count" not in audit
+    assert "zh_mixed_script_feasibility_count" not in audit
     assert inventory["total_bytes"] == 661_074_673
     assert access["dataset_card_source_statement"] == "sampled_from_private_document_datasets"
     assert access["redistribution_authority_claimed"] is False
@@ -113,6 +122,22 @@ def test_source_selection_does_not_promote_chinese_authority() -> None:
     nonclaims = cast("list[str]", selection["nonclaims"])
     assert "chinese_slice_authority_not_claimed" in nonclaims
     assert "ocrflux_upstream_document_redistribution_not_claimed" in nonclaims
+    assert selection["next_gate"] == (
+        "Kernel-P-Phase6-P6-Q01-HF-CHINESE-TERMS-SOURCE-POLICY-RECONCILIATION01"
+    )
+
+
+def test_public_hf_lane_does_not_silently_supersede_private_source_policy() -> None:
+    selection = load_hf_chinese_source_selection_v1()
+    policy = load_chinese_authority_source_policy_v1()
+    receipt = cast("dict[str, object]", policy["receipt_contract"])
+    source = cast("dict[str, object]", policy["source_policy"])
+
+    assert "Apache-2.0" not in cast("list[str]", receipt["allowed_license_ids"])
+    assert source["source_scope"] == "rights_cleared_private_chinese_document_corpus"
+    assert "public_hf_terms_source_policy_reconciliation_not_completed" in cast(
+        "list[str]", selection["blockers"]
+    )
 
 
 def _authorize(payload: dict[str, object]) -> None:
@@ -135,7 +160,65 @@ def _remove_blocker(payload: dict[str, object]) -> None:
     blockers.remove("chinese_vs_mixed_language_classifier_not_frozen")
 
 
-@pytest.mark.parametrize("mutator", [_authorize, _assign_roles, _drift_revision, _remove_blocker])
+def _claim_redistribution(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    access = cast("dict[str, object]", candidates["primary"]["access"])
+    access["redistribution_authority_claimed"] = True
+
+
+def _drift_archive_hash(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    inventory = cast("dict[str, object]", candidates["primary"]["file_inventory"])
+    archive = cast("dict[str, object]", inventory["pdf_archive"])
+    archive["lfs_sha256"] = "a" * 64
+
+
+def _drift_data_hash(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    inventory = cast("dict[str, object]", candidates["primary"]["file_inventory"])
+    data = cast("dict[str, object]", inventory["data_jsonl"])
+    data["sha256"] = "b" * 64
+
+
+def _add_nested_unknown(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    access = cast("dict[str, object]", candidates["primary"]["access"])
+    access["provider_output"] = "allowed"
+
+
+def _drift_secondary_revision(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    candidates["secondary"]["revision_sha"] = "c" * 40
+
+
+def _drift_license(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    access = cast("dict[str, object]", candidates["primary"]["access"])
+    access["license_declaration"] = "unknown"
+
+
+def _drift_source_statement(payload: dict[str, object]) -> None:
+    candidates = cast("dict[str, dict[str, object]]", payload["candidates"])
+    access = cast("dict[str, object]", candidates["primary"]["access"])
+    access["dataset_card_source_statement"] = "rights_cleared_public_documents"
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        _authorize,
+        _assign_roles,
+        _drift_revision,
+        _remove_blocker,
+        _claim_redistribution,
+        _drift_archive_hash,
+        _drift_data_hash,
+        _add_nested_unknown,
+        _drift_secondary_revision,
+        _drift_license,
+        _drift_source_statement,
+    ],
+)
 def test_resealed_overclaim_and_boundary_drift_are_rejected(
     monkeypatch: pytest.MonkeyPatch,
     mutator: Callable[[dict[str, object]], None],

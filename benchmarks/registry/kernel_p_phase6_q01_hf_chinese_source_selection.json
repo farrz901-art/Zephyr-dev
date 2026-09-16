@@ -11,6 +11,7 @@
     "primary_pdf_archive_not_acquired_or_locally_verified",
     "primary_pdf_name_to_archive_member_mapping_not_verified",
     "primary_per_asset_source_provenance_not_independently_enumerated",
+    "public_hf_terms_source_policy_reconciliation_not_completed",
     "primary_source_document_grouping_is_candidate_only",
     "chinese_vs_mixed_language_classifier_not_frozen",
     "dataset_specific_roles_not_assigned",
@@ -74,9 +75,9 @@
         ],
         "row_count": 2000,
         "unique_pdf_name_count": 2000,
-        "zh_han_dominant_feasibility_count": 640,
-        "zh_language_label_row_count": 1000,
-        "zh_mixed_script_feasibility_count": 553
+        "language_classifier_diagnostic_status": "not_executed_pending_frozen_normalization",
+        "language_labels_are_authority_labels": false,
+        "zh_language_label_row_count": 1000
       }
     },
     "rejected_primary": {
@@ -115,9 +116,9 @@
     }
   },
   "decision": "primary_and_secondary_sources_selected_pending_dataset_specific_acquisition_and_authority_chain",
-  "evidence_sha256": "d4d347a95bcf6a14a6ed2dc522a02df610446dc61d2c01f8ee1e14c4175a8ee4",
+  "evidence_sha256": "c65a6b5b04c9d6cbedf48c1b5115552435b0f2896861b6a9082b9a464a850bd7",
   "gate_id": "Kernel-P-Phase6-P6-Q01-HF-CHINESE-SOURCE-SELECTION01",
-  "next_gate": "Kernel-P-Phase6-P6-Q01-HF-CHINESE-ACQUISITION01",
+  "next_gate": "Kernel-P-Phase6-P6-Q01-HF-CHINESE-TERMS-SOURCE-POLICY-RECONCILIATION01",
   "nonclaims": [
     "ocrflux_asset_bytes_locally_verified_not_claimed",
     "ocrflux_upstream_document_redistribution_not_claimed",
