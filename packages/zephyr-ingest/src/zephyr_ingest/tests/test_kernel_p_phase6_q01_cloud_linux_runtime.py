@@ -103,6 +103,21 @@ def _asset_identity() -> dict[str, object]:
     )
 
 
+def _rich_authority_case() -> dict[str, object]:
+    return {
+        "case_id": "cord-v2-00ce0d482d493ab8c89afed5",
+        "dataset_id": "cord-v2",
+        "evaluation_role": "calibration",
+        "ground_truth_sha256": _SHA,
+        "input_sha256": _SHA,
+        "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+        "selector_rank_sha256": _SHA,
+        "slice_ids": ["receipt"],
+        "source_case_ref": "data/train-00000-of-00004-b4aaeceff1d90ecb.parquet#row=136",
+        "source_split": "train",
+    }
+
+
 def test_linux_runtime_policy_and_parent_cloud_profile_validate() -> None:
     policy = load_p6_q01_cloud_linux_runtime_policy_v1()
 
@@ -241,6 +256,87 @@ def test_linux_worker_is_network_guarded_and_has_no_cloud_downloader_imports() -
     assert imported.isdisjoint({"datasets", "huggingface_hub", "kaggle", "requests", "urllib"})
     assert "sys.addaudithook(_deny_network)" in source
     assert '"test_holdout_accessed": False' in source
+
+
+def test_materializer_case_projection_keeps_only_worker_contract_fields() -> None:
+    authority_case = _rich_authority_case()
+
+    projected = cloud_runtime._project_materializer_cases([authority_case])
+
+    assert projected == [
+        {
+            "case_id": authority_case["case_id"],
+            "evaluation_role": authority_case["evaluation_role"],
+            "ground_truth_sha256": authority_case["ground_truth_sha256"],
+            "input_sha256": authority_case["input_sha256"],
+            "slice_ids": authority_case["slice_ids"],
+            "source_case_ref": authority_case["source_case_ref"],
+            "source_split": authority_case["source_split"],
+        }
+    ]
+    assert set(authority_case) - set(projected[0]) == {
+        "dataset_id",
+        "revision_or_release",
+        "selector_rank_sha256",
+    }
+
+
+def test_materializer_transport_does_not_leak_extra_authority_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_root = tmp_path / "work"
+    dataset_root = tmp_path / "corpus"
+    work_root.mkdir()
+    dataset_root.mkdir()
+    authority_case = _rich_authority_case()
+    captured_request: dict[str, object] = {}
+
+    def _run(_args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        request = json.loads(cast("bytes", kwargs["input"]))
+        captured_request.update(cast("dict[str, object]", request))
+        return subprocess.CompletedProcess(
+            args=["materializer"],
+            returncode=0,
+            stdout=_canonical(
+                {
+                    "case_count": 1,
+                    "cases": [{"case_id": authority_case["case_id"]}],
+                    "gate_id": P6_Q01_CLOUD_LINUX_GATE_ID,
+                    "network_accessed": False,
+                    "profile_id": cloud_runtime.P6_Q01_CLOUD_LINUX_PROFILE_ID,
+                    "schema_version": ("kernel_p_phase6_q01_cloud_linux_materialize_result_v1"),
+                    "test_holdout_accessed": False,
+                }
+            ),
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(cloud_runtime.subprocess, "run", _run)
+
+    materialized, private_root, _digest = cloud_runtime._invoke_materializer(
+        dataset_root=dataset_root,
+        work_root=work_root,
+        cases=[authority_case],
+        files=[],
+    )
+
+    transported_cases = cast("list[dict[str, object]]", captured_request["cases"])
+    assert materialized == [{"case_id": authority_case["case_id"]}]
+    assert private_root.is_dir()
+    assert set(transported_cases[0]) == {
+        "case_id",
+        "evaluation_role",
+        "ground_truth_sha256",
+        "input_sha256",
+        "slice_ids",
+        "source_case_ref",
+        "source_split",
+    }
+    assert {
+        "dataset_id",
+        "revision_or_release",
+        "selector_rank_sha256",
+    }.isdisjoint(transported_cases[0])
 
 
 def test_cloud_cli_rejects_invalid_return_without_traceback(tmp_path: Path) -> None:

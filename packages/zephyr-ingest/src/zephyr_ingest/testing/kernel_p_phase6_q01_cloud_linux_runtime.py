@@ -80,6 +80,15 @@ _EXPECTED_DISTRIBUTIONS: Final[dict[str, str]] = {
     "paddlepaddle": PADDLEOCR_V5_ENGINE_REQUIRED_VERSION,
     "pyarrow": "25.0.0",
 }
+_MATERIALIZER_CASE_FIELDS: Final[tuple[str, ...]] = (
+    "case_id",
+    "evaluation_role",
+    "ground_truth_sha256",
+    "input_sha256",
+    "slice_ids",
+    "source_case_ref",
+    "source_split",
+)
 _OUTPUT_FILES: Final[tuple[str, ...]] = (
     "cloud_asset_identity.json",
     "cloud_execution_receipt.json",
@@ -644,6 +653,20 @@ def validate_p6_q01_cloud_linux_asset_identity_v1(
     return identity
 
 
+def _project_materializer_cases(
+    cases: Sequence[Mapping[str, object]],
+) -> list[dict[str, object]]:
+    projected: list[dict[str, object]] = []
+    for index, case in enumerate(cases):
+        try:
+            projected.append({field: case[field] for field in _MATERIALIZER_CASE_FIELDS})
+        except KeyError as exc:
+            raise P6Q01CloudLinuxRuntimeValidationError(
+                f"materializer case projection is missing a required field: cases[{index}]"
+            ) from exc
+    return projected
+
+
 def _invoke_materializer(
     *,
     dataset_root: Path,
@@ -651,11 +674,12 @@ def _invoke_materializer(
     cases: list[dict[str, object]],
     files: list[dict[str, object]],
 ) -> tuple[list[dict[str, object]], Path, str]:
+    materializer_cases = _project_materializer_cases(cases)
     private_root = Path(tempfile.mkdtemp(prefix="p6-q01-cloud-linux-", dir=work_root)).resolve(
         strict=True
     )
     request = {
-        "cases": cases,
+        "cases": materializer_cases,
         "corpus_root": str(dataset_root),
         "dataset_id": _DATASET_ID,
         "files": files,
@@ -697,7 +721,7 @@ def _invoke_materializer(
             payload.get("schema_version") != "kernel_p_phase6_q01_cloud_linux_materialize_result_v1"
             or payload.get("gate_id") != P6_Q01_CLOUD_LINUX_GATE_ID
             or payload.get("profile_id") != P6_Q01_CLOUD_LINUX_PROFILE_ID
-            or payload.get("case_count") != len(cases)
+            or payload.get("case_count") != len(materializer_cases)
             or payload.get("test_holdout_accessed") is not False
             or payload.get("network_accessed") is not False
         ):
