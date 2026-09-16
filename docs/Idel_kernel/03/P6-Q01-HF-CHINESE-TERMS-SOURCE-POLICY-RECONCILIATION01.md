@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-HF-CHINESE-TERMS-SOURCE-POLICY-RECONCILIATION01
 phase: Kernel-P-Phase6
 name: Hugging Face Chinese Terms And Source Policy Reconciliation
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 4efd20a5e2cfc805572872221139fbe6cac4efef
-accepted_sha: pending_review
+accepted_sha: 29c4eb6323bbacba85dddeda8f85d50ea589e6ff
 record_only: false
 ---
 
