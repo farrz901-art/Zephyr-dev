@@ -5,7 +5,7 @@ Repository
 ----------
 repository_url=https://github.com/farrz901-art/Zephyr-dev.git
 repository_branch=master
-repository_revision=32413e16bbd15d20e4f9dcfb247c8e8154d823c6
+repository_revision=c5b0d02da0487e2395289c2d73815ffa1fb77081
 uv_version=0.10.8
 
 Closed Linux runtime
@@ -54,7 +54,7 @@ adapter_venv=/kaggle/working/zephyr-runtime/adapter/venv
 work_root=/kaggle/working/zephyr-runtime/work
 temp_root=/kaggle/working/zephyr-runtime/temp
 output_root=/kaggle/working/zephyr-runtime/output
-export_zip=/kaggle/working/p6_q01_cord_cloud_proof_32413e16.zip
+export_zip=/kaggle/working/p6_q01_cord_cloud_proof_c5b0d02d.zip
 model_root=auto-discovered under /kaggle/input by approved manifest and tree hashes
 
 Required Kaggle input
