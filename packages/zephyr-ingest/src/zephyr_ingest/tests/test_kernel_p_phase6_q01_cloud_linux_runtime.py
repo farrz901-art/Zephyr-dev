@@ -15,6 +15,9 @@ from uns_stream.paddleocr_candidate import (
     PADDLEOCR_V5_APPROVED_DETECTION_TREE_SHA256,
     PADDLEOCR_V5_APPROVED_RECOGNITION_TREE_SHA256,
 )
+from zephyr_ingest.testing.kernel_p_phase6_ocr_provider_baseline import (
+    load_p6_q01_provider_reproduction_comparison_v1,
+)
 from zephyr_ingest.testing.kernel_p_phase6_q01_cloud_linux_runtime import (
     P6_Q01_CLOUD_LINUX_GATE_ID,
     P6_Q01_CLOUD_LINUX_POLICY_PATH,
@@ -134,6 +137,50 @@ def test_linux_runtime_policy_and_parent_cloud_profile_validate() -> None:
         "status": "blocked_pending_linux_adapter_runtime_identity",
         "target_platform": "linux_amd64",
     }
+
+
+def test_returned_cloud_runs_have_closed_reproduction_comparison_evidence() -> None:
+    comparison = load_p6_q01_provider_reproduction_comparison_v1(
+        _REPOSITORY_ROOT
+        / "benchmarks"
+        / "registry"
+        / "kernel_p_phase6_q01_cloud_linux_reproduction_comparison.json"
+    )
+
+    assert comparison["comparison_status"] == "controls_match_observations_drifted"
+    assert comparison["control_plane_match"] is True
+    assert comparison["observation_match"] is False
+    assert comparison["changed_top_level_fields"] == ["cases"]
+    reports: list[dict[str, object]] = []
+    for report_name in ("baseline_report", "current_report"):
+        report = cast("dict[str, object]", comparison[report_name])
+        reports.append(report)
+        assert report["execution_status"] == "observed_runtime_pass"
+        assert report["repetitions"] == 3
+        assert len(cast("list[object]", report["cases"])) == 2
+
+    assert reports[0]["aggregate"] == reports[1]["aggregate"]
+    baseline_cases = cast("list[dict[str, object]]", reports[0]["cases"])
+    current_cases = cast("list[dict[str, object]]", reports[1]["cases"])
+    for baseline_case, current_case in zip(baseline_cases, current_cases, strict=True):
+        assert baseline_case["case_id"] == current_case["case_id"]
+        expected_repeat_drift = (
+            {"raw_output_sha256"} if baseline_case["evaluation_role"] == "calibration" else set()
+        )
+        baseline_repeats = cast("list[dict[str, object]]", baseline_case["repeats"])
+        current_repeats = cast("list[dict[str, object]]", current_case["repeats"])
+        for baseline_repeat, current_repeat in zip(baseline_repeats, current_repeats, strict=True):
+            assert {
+                field
+                for field in baseline_repeat
+                if baseline_repeat[field] != current_repeat[field]
+            } == expected_repeat_drift
+            assert (
+                baseline_repeat["prediction_text_sha256"]
+                == current_repeat["prediction_text_sha256"]
+            )
+            assert baseline_repeat["block_count"] == current_repeat["block_count"]
+            assert baseline_repeat["metrics"] == current_repeat["metrics"]
 
 
 def test_q_policy_prefers_original_huggingface_dataset_without_promoting_authority() -> None:

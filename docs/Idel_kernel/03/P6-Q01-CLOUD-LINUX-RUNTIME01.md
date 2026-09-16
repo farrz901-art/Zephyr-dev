@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-CLOUD-LINUX-RUNTIME01
 phase: Kernel-P-Phase6
 name: Q01 Cloud Linux Runtime
 mode: Implementation_Gate
-status: implemented_pending_external_execution
+status: accepted
 baseline_sha: 81f7690e763ab8d211fb79e32b50b3cc54ba3b7c
-accepted_sha: pending_external_execution_and_review
+accepted_sha: 2145406d5c442f1cb3b454c552d41065f57c6fbd
 record_only: false
 ---
 
@@ -51,12 +51,40 @@ Any required offline materialization must retain upstream identity, provenance, 
 
 # Current Execution Status
 
-The repository implementation and portable negative/contract tests can be validated on Windows,
-but this host has neither an available Linux container engine nor an authorized logged-in Kaggle or
-Hugging Face execution session. Therefore no Linux provider observation or returned cloud report is
-claimed by this implementation commit. The gate remains pending until an operator performs at
-least one clean cloud run and returns the fixed output directory for local revalidation; independent
-review must decide whether a second fresh cloud run is required for cross-run reproduction.
+The gate is accepted from two independent fresh Kaggle CPU sessions at repository revision
+`2145406d5c442f1cb3b454c552d41065f57c6fbd`. Both sessions used CORD revision
+`7f0115a4b758a71d6473b8d085751692da2fef98`, produced six successful observations from two frozen
+cases and three repetitions, did not access the test holdout, and kept benchmark network access
+disabled. Both returned five-file closures pass the repository cloud-output verifier.
+
+The repository reproduction-comparison contract classifies the returned provider reports as
+`controls_match_observations_drifted`: `control_plane_match` is `true` and `observation_match` is
+`false`. The drift is bounded to the calibration case's raw provider-output hash. Its normalized
+prediction hash, block count, CER/WER/numeric metrics, and all three in-session repetitions remain
+stable; the candidate case is observation-identical. The cloud asset identity differs only in the
+fresh-acquisition verification hash, while corpus revision, file manifest, selected-case identity,
+input/ground-truth hashes, approved model trees, and Linux runtime identity remain aligned.
+
+This supports bounded control-plane, normalized-semantic, and metric reproduction. It does not
+support cross-session raw-output byte determinism, cross-platform equality, OCR quality promotion,
+or production readiness. No third Kaggle run is required by the accepted contract.
+
+# Returned Evidence And Reproduction
+
+| Evidence | SHA-256 / result |
+| --- | --- |
+| Run 1 ZIP | `d1143bc9398495459ed5ee15d44930efe1efd99192a8df1c62960d887506a35e` |
+| Run 1 execution receipt | `703c2b4a7bd0cc7b4a8746dbab06db70fe34bfcaebad6dfeab8aa57e85c37543` |
+| Run 2 ZIP | `a3c0f8f50045dad27222c47e55031f78747bd1d8035edcd1e32fa87827315243` |
+| Run 2 execution receipt | `2e86e62d1b67fa6982cde077b85a19eeceeca83a70baa00e029760dff3b35770` |
+| Comparison artifact | `benchmarks/registry/kernel_p_phase6_q01_cloud_linux_reproduction_comparison.json` |
+| Comparison artifact file SHA-256 | `2063ef8df611056e9acbc56140616117562f6dd03fbc9addfb95b1735b5df497` |
+| Comparison closure SHA-256 | `caa1c05ee0164b931f5f8dbf574ad0136677787d176329cb1b43e1538493f995` |
+| Comparison status | `controls_match_observations_drifted` |
+
+The two returned ZIP files remain operator-returned runtime inputs and are not promoted to
+repository control-plane artifacts. The checked-in comparison artifact contains the validated,
+path-free provider reports required to reproduce the formal classification.
 
 # Cloud Commands
 
@@ -87,9 +115,12 @@ python tools/kernel_p_phase6_q01_cloud_linux_runtime.py verify \
 | Benchmark-time network disabled | IMPLEMENTED |
 | Existing CER/WER/numeric metrics protocol reused | IMPLEMENTED |
 | Returned evidence path-free, sealed, and locally revalidatable | IMPLEMENTED |
-| Real Kaggle/Hugging Face Linux execution | PENDING |
-| Returned cloud report locally revalidated | PENDING |
-| Cross-run or cross-platform reproduction | NOT_CLAIMED |
+| Two fresh Kaggle Linux CPU executions | PASS |
+| Both returned cloud reports locally revalidated | PASS |
+| Control-plane reproduction | PASS |
+| Normalized semantic and metric reproduction | PASS |
+| Cross-session raw-output byte determinism | NOT_CLAIMED |
+| Cross-platform reproduction | NOT_CLAIMED |
 | OCR provider quality or threshold promotion | NOT_CLAIMED |
 
 # Nonclaims
@@ -97,11 +128,12 @@ python tools/kernel_p_phase6_q01_cloud_linux_runtime.py verify \
 - GPU execution is not claimed; the accepted PP-OCRv5 profile remains CPU-only.
 - Test-holdout evaluation is not performed.
 - Cross-platform metric equality is not claimed.
+- Cross-session raw provider-output byte determinism is not claimed.
 - OCR provider quality and thresholds are not accepted by this gate.
 - Kernel-P-Phase6 completion and production readiness are not claimed.
 
 # Next Boundary
 
-Run this gate from a pushed clean commit in the authorized Kaggle or Hugging Face Linux environment,
-return all five fixed evidence files, execute local revalidation, and perform one independent source
-and evidence review before changing this record to `accepted`.
+Continue the four remaining OCR slice Hugging Face source-selection gates for Chinese, English,
+numeric-dense, and mixed-language authority. This accepted cloud runtime gate does not itself
+promote any slice, threshold, OCR-quality, Phase6-completion, or production-readiness claim.
