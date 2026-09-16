@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-HF-CHINESE-SOURCE-SELECTION01-HF01
 phase: Kernel-P-Phase6
 name: Hugging Face Chinese Source Selection Contract Closure
 mode: Hotfix_Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: ba7e0cb076c9af747a44b263b48972214bfe7ddc
-accepted_sha: pending_review
+accepted_sha: 835e7c64b7e159c7fcccecbec42215394e9d748e
 record_only: false
 ---
 

@@ -3,12 +3,12 @@ goal_id: Kernel-P-Phase6-P6-Q01-HF-CHINESE-SOURCE-SELECTION01
 phase: Kernel-P-Phase6
 name: Hugging Face Chinese OCR Source Selection
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 158248b0b28024627bf6c34c4c845c9a7b3b1fd7
-accepted_sha: pending_review
+accepted_sha: 835e7c64b7e159c7fcccecbec42215394e9d748e
 record_only: false
 latest_hotfix: Kernel-P-Phase6-P6-Q01-HF-CHINESE-SOURCE-SELECTION01-HF01
-latest_hotfix_status: implemented_pending_review
+latest_hotfix_status: accepted
 ---
 
 # Scope
