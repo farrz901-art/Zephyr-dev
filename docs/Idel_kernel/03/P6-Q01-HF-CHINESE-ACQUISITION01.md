@@ -128,6 +128,24 @@ during verification, and a real Windows directory junction. The repaired focused
 without symlink privilege, while the no-privilege junction path executed and passed. The real
 external 2,000-PDF corpus also passed complete receipt and dual-snapshot verification.
 
+# HF03 Source Review Repair
+
+HF02 re-review proved that complete receipt equality made the production acquisition entrypoint
+non-reproducible on a fresh runtime root: `observed_at_utc` is generated for each live terms check,
+so an otherwise identical reconstruction could never equal the historical checked-in receipt.
+
+HF03 defines the trusted acquisition identity explicitly. Dataset and corpus hashes, remote/source
+identity, terms-document hashes, terms semantic status, source-policy/input bindings, authority
+effect, nonclaims, schema, gate, and decision remain immutable and must match the checked-in
+receipt. The strictly formatted UTC `observed_at_utc` field is run provenance rather than authority
+identity; the receipt seal may consequently differ only as a result of that fresh observation.
+Malformed timestamps and any terms-content hash or policy change remain fail-closed.
+
+A deterministic fresh-root test materializes the same fixed corpus at two distinct observation
+times and proves the second production-shaped acquisition succeeds with identical authority
+identity and a new run receipt. Existing jointly resealed terms/hash and corpus tamper tests remain
+negative.
+
 # Acceptance Matrix
 
 | Requirement | Result |
@@ -139,7 +157,8 @@ external 2,000-PDF corpus also passed complete receipt and dual-snapshot verific
 | TAR traversal/link/special-file/expansion guards | PASS |
 | 2,000 JSONL names map one-to-one to 2,000 archive PDFs | PASS |
 | extracted PDF size/hash manifest generated | PASS |
-| complete local acquisition receipt bound to checked-in trusted receipt | PASS |
+| local acquisition authority identity bound to checked-in trusted receipt | PASS |
+| fresh-root reconstruction permits only validated observation-time drift | PASS |
 | archive identity stable across validation and extraction | PASS |
 | transaction recovery and atomic materialization | PASS |
 | final verification completes before publication | PASS |

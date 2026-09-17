@@ -427,6 +427,10 @@ def _fetch_bounded_url(url: str, *, timeout_seconds: float) -> bytes:
     return value
 
 
+def _utc_now_string() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def _observe_live_terms(
     fetcher: Callable[[str], bytes],
 ) -> HfChineseTermsObservation:
@@ -441,7 +445,7 @@ def _observe_live_terms(
     ):
         raise HfChineseAcquisitionError("live Hugging Face terms semantics drifted")
     return HfChineseTermsObservation(
-        observed_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        observed_at_utc=_utc_now_string(),
         terms_sha256=_sha256_bytes(terms),
         license_documentation_sha256=_sha256_bytes(licenses),
     )
@@ -985,6 +989,46 @@ def _validate_receipt(value: object) -> dict[str, object]:
         ),
     }:
         raise HfChineseAcquisitionError("acquisition receipt input binding drifted")
+    _validate_terms_observation(receipt["terms_observation"])
+    return receipt
+
+
+def _validate_terms_observation(value: object) -> dict[str, object]:
+    observation = _json_object(value, label="terms observation")
+    if frozenset(observation) != frozenset(
+        {
+            "hugging_face_license_documentation_sha256",
+            "hugging_face_terms_sha256",
+            "observed_at_utc",
+            "terms_semantics_rechecked",
+        }
+    ):
+        raise HfChineseAcquisitionError("terms observation keys drifted")
+    license_sha256 = observation["hugging_face_license_documentation_sha256"]
+    terms_sha256 = observation["hugging_face_terms_sha256"]
+    observed_at_utc = observation["observed_at_utc"]
+    if (
+        type(license_sha256) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", license_sha256) is None
+        or type(terms_sha256) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", terms_sha256) is None
+        or type(observed_at_utc) is not str
+        or observation["terms_semantics_rechecked"] is not True
+    ):
+        raise HfChineseAcquisitionError("terms observation value drifted")
+    try:
+        datetime.strptime(observed_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError as exc:
+        raise HfChineseAcquisitionError("terms observation timestamp drifted") from exc
+    return observation
+
+
+def _trusted_receipt_identity(value: object) -> dict[str, object]:
+    receipt = dict(_validate_receipt(value))
+    receipt.pop("evidence_sha256")
+    terms_observation = dict(_validate_terms_observation(receipt["terms_observation"]))
+    terms_observation.pop("observed_at_utc")
+    receipt["terms_observation"] = terms_observation
     return receipt
 
 
@@ -1126,10 +1170,10 @@ def _verify_materialized(
         or receipt_map["terms_observation"] != terms_observation
     ):
         raise HfChineseAcquisitionError("materialized acquisition binding drifted")
-    if trusted_receipt is not None:
-        trusted_map = _validate_receipt(dict(trusted_receipt))
-        if receipt_map != trusted_map:
-            raise HfChineseAcquisitionError("materialized corpus trusted receipt binding drifted")
+    if trusted_receipt is not None and _trusted_receipt_identity(
+        receipt_map
+    ) != _trusted_receipt_identity(dict(trusted_receipt)):
+        raise HfChineseAcquisitionError("materialized corpus trusted receipt identity drifted")
     verification = HfChineseAcquisitionVerification(
         row_count=len(rows),
         zh_row_count=sum(row["language"] == "zh" for row in rows),

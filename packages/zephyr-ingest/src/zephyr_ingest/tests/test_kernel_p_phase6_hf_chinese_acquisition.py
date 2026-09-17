@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 from collections.abc import Callable, Mapping, Sequence
@@ -214,6 +215,44 @@ def test_acquisition_is_offline_reverifiable_and_idempotent(
 
     assert second.verification == first.verification
     assert second.repository_receipt == first.repository_receipt
+
+
+def test_acquisition_rebuilds_fresh_root_with_new_observation_time(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    observed_times = iter(("2026-09-17T08:00:00Z", "2026-09-17T09:00:00Z"))
+    monkeypatch.setattr(acquisition, "_utc_now_string", lambda: next(observed_times))
+    first = run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    shutil.rmtree(layout.materialized_root)
+
+    rebuilt = run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+        trusted_receipt=first.repository_receipt,
+    )
+
+    assert rebuilt.verification == first.verification
+    assert rebuilt.repository_receipt["dataset"] == first.repository_receipt["dataset"]
+    first_terms = first.repository_receipt["terms_observation"]
+    assert type(first_terms) is dict
+    expected_terms = dict(cast("dict[str, object]", first_terms))
+    expected_terms["observed_at_utc"] = "2026-09-17T09:00:00Z"
+    assert rebuilt.repository_receipt["terms_observation"] == expected_terms
+    assert (
+        rebuilt.repository_receipt["evidence_sha256"] != first.repository_receipt["evidence_sha256"]
+    )
+    assert layout.materialized_root.is_dir()
 
 
 def test_acquisition_rechecks_terms_before_remote_inventory(
@@ -499,7 +538,7 @@ def test_offline_verification_rejects_resealed_asset_tampering(
     receipt["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
     receipt_path.write_bytes(_canonical_json_bytes(receipt))
 
-    with pytest.raises(HfChineseAcquisitionError, match="trusted receipt binding drifted"):
+    with pytest.raises(HfChineseAcquisitionError, match="trusted receipt identity drifted"):
         run_hf_chinese_acquisition_test_seam_v1(
             layout=layout,
             terms_fetcher=_terms_fetcher,
@@ -534,7 +573,7 @@ def test_offline_verification_rejects_resealed_terms_evidence(
     receipt["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
     receipt_path.write_bytes(_canonical_json_bytes(receipt))
 
-    with pytest.raises(HfChineseAcquisitionError, match="trusted receipt binding drifted"):
+    with pytest.raises(HfChineseAcquisitionError, match="trusted receipt identity drifted"):
         run_hf_chinese_acquisition_test_seam_v1(
             layout=layout,
             terms_fetcher=_terms_fetcher,
