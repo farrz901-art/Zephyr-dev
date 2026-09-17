@@ -58,6 +58,7 @@ roots below are independently implemented and must not be treated as aliases.
 | GLiNER2 | `ZEPHYR_GLINER2_NER_RUNTIME_PYTHON`, `ZEPHYR_GLINER2_NER_MODEL_ROOT`, `ZEPHYR_GLINER2_NER_TEMP_ROOT` plus revision/hash facts | explicit task-authorized external paths | provider-specific resolver |
 | Qwen3 Embedding | `ZEPHYR_QWEN3_EMBEDDING_EXTERNAL_RUNTIME_ROOT`, runtime Python, model root, temp root, revision/hash/version facts | one explicit external runtime root containing runtime/model/temp paths | provider-specific resolver |
 | Chinese Q01 corpus | `ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT` | operator-authorized external root | no global benchmark-root inheritance |
+| public HF Chinese Q01 quarantine | `ZEPHYR_P6_Q01_HF_CHINESE_QUARANTINE_ROOT` | explicit external root containing `cache` and atomic `materialized/corpus` plus `materialized/evidence` | no default; independent from the private Chinese corpus lane |
 
 An environment variable being accepted by a parser does not by itself prove that every downstream
 validator permits relocation. In particular, current DATA01 code reads `ZEPHYR_BENCHMARK_ROOT` but
