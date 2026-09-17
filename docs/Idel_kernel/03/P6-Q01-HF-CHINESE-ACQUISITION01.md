@@ -3,9 +3,9 @@ goal_id: Kernel-P-Phase6-P6-Q01-HF-CHINESE-ACQUISITION01
 phase: Kernel-P-Phase6
 name: Hugging Face Chinese OCRFlux Controlled Acquisition
 mode: Implementation_Gate
-status: implemented_pending_review
+status: accepted
 baseline_sha: 663497d7fb932c08b9d793cb9a8c4c01f12afb71
-accepted_sha: pending_review
+accepted_sha: e1aefd5cc1bbb30cec1f8883060a5a068cbd60fc
 record_only: false
 ---
 
@@ -53,7 +53,9 @@ The checked-in receipt is strict JSON with its own semantic seal and file seal. 
 inventory, source-selection and terms-policy evidence, live terms hashes, archive hash and counts,
 dataset-card and JSONL hashes, aggregate PDF manifest hash, source statement, and authority
 nonclaims. The offline verifier binds every materialized PDF to the external manifest and confirms
-the local receipt exactly matches the repository receipt.
+the local receipt has the same trusted authority identity as the repository receipt. For a fresh
+acquisition, only the canonical `observed_at_utc` run observation and its consequent receipt seal
+may differ.
 
 # Real Runtime Evidence
 
