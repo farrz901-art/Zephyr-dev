@@ -6,6 +6,7 @@ import json
 import tarfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import BinaryIO, NoReturn
 
 import pytest
 
@@ -23,6 +24,12 @@ def _blob_id(value: bytes) -> str:
     digest.update(f"blob {len(value)}\0".encode())
     digest.update(value)
     return digest.hexdigest()
+
+
+def _canonical_json_bytes(value: object) -> bytes:
+    return (
+        json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode()
 
 
 def _fixture_rows() -> tuple[dict[str, str], ...]:
@@ -366,6 +373,72 @@ def test_acquisition_rejects_missing_or_unreferenced_archive_pdf(
         )
 
 
+def test_acquisition_rechecks_archive_hash_after_extraction(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets, inventory = fixture_contract
+    call_count = 0
+
+    def drift_after_extraction(stream: BinaryIO) -> tuple[int, str]:
+        nonlocal call_count
+        call_count += 1
+        stream.seek(0)
+        raw = stream.read()
+        stream.seek(0)
+        size = len(raw)
+        sha256 = hashlib.sha256(raw).hexdigest()
+        if call_count == 2:
+            return size, "0" * 64
+        return size, sha256
+
+    monkeypatch.setattr(acquisition, "_hash_open_file", drift_after_extraction)
+    layout = _layout(tmp_path)
+
+    with pytest.raises(HfChineseAcquisitionError, match="archive changed during extraction"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+        )
+
+    assert not layout.materialized_root.exists()
+    assert not layout.staging_root.exists()
+
+
+def test_acquisition_verifies_staging_before_atomic_publication(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+
+    def reject_candidate(
+        candidate_layout: HfChineseAcquisitionLayout,
+        *,
+        materialized_root: Path | None = None,
+        trusted_receipt: Mapping[str, object] | None = None,
+    ) -> NoReturn:
+        del candidate_layout, materialized_root, trusted_receipt
+        raise HfChineseAcquisitionError("forced prepublication verification failure")
+
+    monkeypatch.setattr(acquisition, "_verify_materialized", reject_candidate)
+
+    with pytest.raises(HfChineseAcquisitionError, match="prepublication verification failure"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+        )
+
+    assert not layout.materialized_root.exists()
+    assert not layout.staging_root.exists()
+
+
 def test_offline_verification_rejects_pdf_tampering(
     tmp_path: Path,
     fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
@@ -381,6 +454,104 @@ def test_offline_verification_rejects_pdf_tampering(
     (layout.corpus_root / "pdfs" / "doc-a_1.pdf").write_bytes(b"tampered")
 
     with pytest.raises(HfChineseAcquisitionError, match="size drifted"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+        )
+
+
+def test_offline_verification_rejects_resealed_asset_tampering(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    accepted = run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    pdf = layout.corpus_root / "pdfs" / "doc-a_1.pdf"
+    changed = b"RESEALED-TAMPERED-PDF"
+    pdf.write_bytes(changed)
+    manifest_path = layout.evidence_root / "pdf_asset_manifest.jsonl"
+    manifest_rows = [json.loads(line) for line in manifest_path.read_text("utf-8").splitlines()]
+    for row in manifest_rows:
+        if row["pdf_name"] == pdf.name:
+            row["size_bytes"] = len(changed)
+            row["sha256"] = hashlib.sha256(changed).hexdigest()
+    manifest_raw = b"".join(_canonical_json_bytes(row) for row in manifest_rows)
+    manifest_path.write_bytes(manifest_raw)
+    manifest_sha256 = hashlib.sha256(manifest_raw).hexdigest()
+    receipt_path = layout.evidence_root / "acquisition_receipt.json"
+    receipt = json.loads(receipt_path.read_text("utf-8"))
+    receipt["dataset"]["pdf_manifest_sha256"] = manifest_sha256
+    receipt["dataset"]["corpus_bytes"] = (layout.corpus_root / "data.jsonl").stat().st_size + sum(
+        row["size_bytes"] for row in manifest_rows
+    )
+    unsigned = dict(receipt)
+    unsigned.pop("evidence_sha256")
+    receipt["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
+    receipt_path.write_bytes(_canonical_json_bytes(receipt))
+
+    with pytest.raises(HfChineseAcquisitionError, match="trusted dataset binding drifted"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+            trusted_receipt=accepted.repository_receipt,
+        )
+
+
+def test_offline_verification_rejects_duplicate_manifest_identity(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    manifest_path = layout.evidence_root / "pdf_asset_manifest.jsonl"
+    rows = manifest_path.read_text("utf-8").splitlines()
+    manifest_path.write_text("\n".join((rows[0], rows[0], rows[2])) + "\n", encoding="utf-8")
+
+    with pytest.raises(HfChineseAcquisitionError, match="manifest value drifted"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+        )
+
+
+def test_offline_verification_rejects_materialized_root_link(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    real_root = layout.root / "materialized-real"
+    layout.materialized_root.replace(real_root)
+    try:
+        layout.materialized_root.symlink_to(real_root, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+    with pytest.raises(HfChineseAcquisitionError, match="root is unsafe"):
         run_hf_chinese_acquisition_test_seam_v1(
             layout=layout,
             terms_fetcher=_terms_fetcher,

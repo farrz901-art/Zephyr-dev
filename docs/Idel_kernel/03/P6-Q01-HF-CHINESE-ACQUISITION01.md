@@ -86,6 +86,28 @@ extraction exposed random seeking in compressed TAR; the final implementation va
 with two linear passes and preserves the verified archive in external cache. Neither failed attempt
 published a materialized corpus.
 
+# HF01 Source Review Repair
+
+Independent source review found that the first candidate trusted locally resealed corpus evidence,
+reopened the archive between validation and extraction, and renamed staging before final offline
+verification. HF01 closes those authority and transaction gaps without changing the selected
+repository, revision, external corpus, checked-in receipt, or nonclaims.
+
+Production verification now loads the file-sealed checked-in receipt and requires the complete local
+dataset identity, including the aggregate PDF manifest hash, to match it. The extractor uses one open
+archive identity across both passes, compares the validated and extracted member sequences, and
+rehashes the archive after extraction. The offline verifier scans for links before reading evidence,
+requires the JSONL and PDF-manifest identity sets to match exactly, and validates staging before the
+atomic rename publishes `materialized/`. A failed prepublication verification removes staging and
+cannot leave a formal materialized corpus.
+
+Focused negative tests cover locally resealed PDF/manifest/receipt tampering, post-extraction archive
+hash drift, duplicate manifest identities, unsafe materialized-root links where the host permits
+creating them, and forced prepublication verification failure. The repaired candidate produced
+`22 passed, 1 skipped`; the Chinese Q work-group produced `165 passed, 4 skipped`. The directory-link
+test is skipped on Windows hosts without symlink privilege. A no-network verification of the real
+external corpus again confirmed all 2,000 PDFs and the accepted archive/PDF-manifest hashes.
+
 # Acceptance Matrix
 
 | Requirement | Result |
@@ -97,7 +119,10 @@ published a materialized corpus.
 | TAR traversal/link/special-file/expansion guards | PASS |
 | 2,000 JSONL names map one-to-one to 2,000 archive PDFs | PASS |
 | extracted PDF size/hash manifest generated | PASS |
+| local corpus identity bound to checked-in trusted receipt | PASS |
+| archive identity stable across validation and extraction | PASS |
 | transaction recovery and atomic materialization | PASS |
+| final verification completes before publication | PASS |
 | offline corpus/evidence verification | PASS |
 | repository receipt contains only bounded hash/count evidence | PASS |
 | private Chinese source policy remains unchanged | PASS |

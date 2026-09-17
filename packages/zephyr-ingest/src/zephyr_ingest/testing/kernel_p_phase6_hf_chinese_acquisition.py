@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Final, Protocol, cast
+from typing import BinaryIO, Final, Protocol, cast
 
 from zephyr_ingest.testing.kernel_p_phase6_hf_chinese_source_selection import (
     P6_Q01_HF_CHINESE_PRIMARY_REPOSITORY_ID,
@@ -54,6 +54,7 @@ _EXPECTED_ZH_ROW_COUNT: Final[int] = 1_000
 _MAX_JSONL_BYTES: Final[int] = 8_000_000
 _MAX_DATASET_CARD_BYTES: Final[int] = 64_000
 _MAX_TERMS_BYTES: Final[int] = 2_000_000
+_MAX_EVIDENCE_BYTES: Final[int] = 2_000_000
 _MAX_ARCHIVE_MEMBERS: Final[int] = 4_100
 _MAX_ARCHIVE_MEMBER_BYTES: Final[int] = 64 * 1024 * 1024
 _MAX_ARCHIVE_TOTAL_BYTES: Final[int] = 2 * 1024**3
@@ -267,6 +268,45 @@ def _hash_file(path: Path, *, expected_size: int | None = None) -> tuple[int, st
         raise HfChineseAcquisitionError("acquisition file changed while hashing")
     if expected_size is not None and size != expected_size:
         raise HfChineseAcquisitionError("acquisition file size drifted")
+    return size, digest.hexdigest()
+
+
+def _read_bounded_regular_file(path: Path, *, max_bytes: int) -> bytes:
+    if _is_link_like(path) or not path.is_file():
+        raise HfChineseAcquisitionError(f"expected a regular acquisition file: {path.name}")
+    try:
+        with path.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_nlink != 1
+                or before.st_size > max_bytes
+            ):
+                raise HfChineseAcquisitionError("acquisition file identity or size is unsafe")
+            raw = stream.read(max_bytes + 1)
+            after = os.fstat(stream.fileno())
+    except HfChineseAcquisitionError:
+        raise
+    except OSError as exc:
+        raise HfChineseAcquisitionError("acquisition file cannot be read") from exc
+    if (
+        len(raw) > max_bytes
+        or not os.path.samestat(before, after)
+        or before.st_size != after.st_size
+        or len(raw) != before.st_size
+    ):
+        raise HfChineseAcquisitionError("acquisition file changed while reading")
+    return raw
+
+
+def _hash_open_file(stream: BinaryIO) -> tuple[int, str]:
+    stream.seek(0)
+    digest = hashlib.sha256()
+    size = 0
+    while chunk := stream.read(_COPY_CHUNK_BYTES):
+        size += len(chunk)
+        digest.update(chunk)
+    stream.seek(0)
     return size, digest.hexdigest()
 
 
@@ -607,49 +647,49 @@ def _validate_downloads(
 
 
 def _parse_data_jsonl(path: Path) -> tuple[dict[str, str], ...]:
-    size, _ = _hash_file(path)
-    if not 0 < size <= _MAX_JSONL_BYTES:
+    raw = _read_bounded_regular_file(path, max_bytes=_MAX_JSONL_BYTES)
+    if not raw:
         raise HfChineseAcquisitionError("data.jsonl is outside bounds")
     rows: list[dict[str, str]] = []
     seen_names: set[str] = set()
     try:
-        with path.open("r", encoding="utf-8", newline="") as stream:
-            for line_number, line in enumerate(stream, start=1):
-                value: object = json.loads(line, object_pairs_hook=_reject_duplicate_keys)
-                row = _json_object(value, label=f"data.jsonl row {line_number}")
-                if frozenset(row) != frozenset({"language", "markdown", "pdf_name"}):
-                    raise HfChineseAcquisitionError(f"data.jsonl row {line_number} schema drifted")
-                language = row["language"]
-                markdown = row["markdown"]
-                pdf_name = row["pdf_name"]
-                if (
-                    type(language) is not str
-                    or language not in {"zh", "en"}
-                    or type(markdown) is not str
-                    or not markdown.strip()
-                    or type(pdf_name) is not str
-                ):
-                    raise HfChineseAcquisitionError(f"data.jsonl row {line_number} value drifted")
-                safe = PurePosixPath(pdf_name)
-                if (
-                    safe.is_absolute()
-                    or len(safe.parts) != 1
-                    or safe.name != pdf_name
-                    or safe.suffix.lower() != ".pdf"
-                    or pdf_name in seen_names
-                    or _DOCUMENT_GROUP_RE.fullmatch(pdf_name) is None
-                ):
-                    raise HfChineseAcquisitionError(
-                        f"data.jsonl row {line_number} PDF identity drifted"
-                    )
-                seen_names.add(pdf_name)
-                rows.append(
-                    {
-                        "language": language,
-                        "markdown": markdown,
-                        "pdf_name": pdf_name,
-                    }
+        text = raw.decode("utf-8")
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            value: object = json.loads(line, object_pairs_hook=_reject_duplicate_keys)
+            row = _json_object(value, label=f"data.jsonl row {line_number}")
+            if frozenset(row) != frozenset({"language", "markdown", "pdf_name"}):
+                raise HfChineseAcquisitionError(f"data.jsonl row {line_number} schema drifted")
+            language = row["language"]
+            markdown = row["markdown"]
+            pdf_name = row["pdf_name"]
+            if (
+                type(language) is not str
+                or language not in {"zh", "en"}
+                or type(markdown) is not str
+                or not markdown.strip()
+                or type(pdf_name) is not str
+            ):
+                raise HfChineseAcquisitionError(f"data.jsonl row {line_number} value drifted")
+            safe = PurePosixPath(pdf_name)
+            if (
+                safe.is_absolute()
+                or len(safe.parts) != 1
+                or safe.name != pdf_name
+                or safe.suffix.lower() != ".pdf"
+                or pdf_name in seen_names
+                or _DOCUMENT_GROUP_RE.fullmatch(pdf_name) is None
+            ):
+                raise HfChineseAcquisitionError(
+                    f"data.jsonl row {line_number} PDF identity drifted"
                 )
+            seen_names.add(pdf_name)
+            rows.append(
+                {
+                    "language": language,
+                    "markdown": markdown,
+                    "pdf_name": pdf_name,
+                }
+            )
     except HfChineseAcquisitionError:
         raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -688,67 +728,101 @@ def _extract_pdfs(
     *,
     rows: Sequence[Mapping[str, str]],
     destination: Path,
+    expected_archive_size: int,
+    expected_archive_sha256: str,
 ) -> tuple[list[dict[str, object]], int, int]:
     expected_names = {row["pdf_name"] for row in rows}
     found: set[str] = set()
-    archive_size = archive_path.stat().st_size
     total_size = 0
     member_count = 0
+    validated_members: list[tuple[str, str, int]] = []
     try:
-        with tarfile.open(archive_path, mode="r:gz") as archive:
-            for member in archive:
-                member_count += 1
-                if member_count > _MAX_ARCHIVE_MEMBERS:
-                    raise HfChineseAcquisitionError("archive member count exceeds bounds")
-                relative = _safe_tar_member_path(member.name.rstrip("/"))
-                if member.issym() or member.islnk() or (not member.isdir() and not member.isfile()):
-                    raise HfChineseAcquisitionError("archive contains a forbidden member type")
-                if member.isdir():
-                    continue
-                if member.size > _MAX_ARCHIVE_MEMBER_BYTES:
-                    raise HfChineseAcquisitionError("archive member exceeds size bounds")
-                total_size += member.size
-                if (
-                    total_size > _MAX_ARCHIVE_TOTAL_BYTES
-                    or total_size / max(archive_size, 1) > _MAX_ARCHIVE_COMPRESSION_RATIO
-                ):
-                    raise HfChineseAcquisitionError("archive expansion exceeds bounds")
-                if relative.name not in expected_names or relative.suffix.lower() != ".pdf":
-                    raise HfChineseAcquisitionError("archive contains an unreferenced file")
-                if relative.name in found:
-                    raise HfChineseAcquisitionError("archive PDF basename is duplicated")
-                found.add(relative.name)
-            if frozenset(found) != frozenset(expected_names):
-                raise HfChineseAcquisitionError("JSONL-to-archive PDF mapping is incomplete")
+        if _is_link_like(archive_path):
+            raise HfChineseAcquisitionError("archive file identity is unsafe")
+        with archive_path.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise HfChineseAcquisitionError("archive file identity is unsafe")
+            archive_size, archive_sha256 = _hash_open_file(stream)
+            if archive_size != expected_archive_size or archive_sha256 != expected_archive_sha256:
+                raise HfChineseAcquisitionError("archive identity drifted before extraction")
+            with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+                for member in archive:
+                    member_count += 1
+                    if member_count > _MAX_ARCHIVE_MEMBERS:
+                        raise HfChineseAcquisitionError("archive member count exceeds bounds")
+                    relative = _safe_tar_member_path(member.name.rstrip("/"))
+                    if (
+                        member.issym()
+                        or member.islnk()
+                        or (not member.isdir() and not member.isfile())
+                    ):
+                        raise HfChineseAcquisitionError("archive contains a forbidden member type")
+                    member_kind = "directory" if member.isdir() else "file"
+                    validated_members.append((member.name, member_kind, member.size))
+                    if member.isdir():
+                        continue
+                    if member.size > _MAX_ARCHIVE_MEMBER_BYTES:
+                        raise HfChineseAcquisitionError("archive member exceeds size bounds")
+                    total_size += member.size
+                    if (
+                        total_size > _MAX_ARCHIVE_TOTAL_BYTES
+                        or total_size / max(archive_size, 1) > _MAX_ARCHIVE_COMPRESSION_RATIO
+                    ):
+                        raise HfChineseAcquisitionError("archive expansion exceeds bounds")
+                    if relative.name not in expected_names or relative.suffix.lower() != ".pdf":
+                        raise HfChineseAcquisitionError("archive contains an unreferenced file")
+                    if relative.name in found:
+                        raise HfChineseAcquisitionError("archive PDF basename is duplicated")
+                    found.add(relative.name)
+                if frozenset(found) != frozenset(expected_names):
+                    raise HfChineseAcquisitionError("JSONL-to-archive PDF mapping is incomplete")
 
-        destination.mkdir(parents=True)
-        manifest: list[dict[str, object]] = []
-        with tarfile.open(archive_path, mode="r:gz") as archive:
-            for member in archive:
-                if not member.isfile():
-                    continue
-                relative = _safe_tar_member_path(member.name)
-                pdf_name = relative.name
-                source = archive.extractfile(member)
-                if source is None:
-                    raise HfChineseAcquisitionError("archive PDF member cannot be read")
-                target = destination / pdf_name
-                digest = hashlib.sha256()
-                size = 0
-                with source, target.open("xb") as output:
-                    while chunk := source.read(_COPY_CHUNK_BYTES):
-                        output.write(chunk)
-                        digest.update(chunk)
-                        size += len(chunk)
-                if size != member.size:
-                    raise HfChineseAcquisitionError("extracted PDF size drifted")
-                manifest.append(
-                    {
-                        "pdf_name": pdf_name,
-                        "sha256": digest.hexdigest(),
-                        "size_bytes": size,
-                    }
-                )
+            stream.seek(0)
+            destination.mkdir(parents=True)
+            manifest: list[dict[str, object]] = []
+            observed_members: list[tuple[str, str, int]] = []
+            with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+                for member in archive:
+                    member_kind = "directory" if member.isdir() else "file"
+                    observed_members.append((member.name, member_kind, member.size))
+                    if not member.isfile():
+                        continue
+                    relative = _safe_tar_member_path(member.name)
+                    pdf_name = relative.name
+                    if pdf_name not in expected_names:
+                        raise HfChineseAcquisitionError("archive contains an unreferenced file")
+                    source = archive.extractfile(member)
+                    if source is None:
+                        raise HfChineseAcquisitionError("archive PDF member cannot be read")
+                    target = destination / pdf_name
+                    digest = hashlib.sha256()
+                    size = 0
+                    with source, target.open("xb") as output:
+                        while chunk := source.read(_COPY_CHUNK_BYTES):
+                            output.write(chunk)
+                            digest.update(chunk)
+                            size += len(chunk)
+                    if size != member.size:
+                        raise HfChineseAcquisitionError("extracted PDF size drifted")
+                    manifest.append(
+                        {
+                            "pdf_name": pdf_name,
+                            "sha256": digest.hexdigest(),
+                            "size_bytes": size,
+                        }
+                    )
+            if observed_members != validated_members:
+                raise HfChineseAcquisitionError("archive members changed during extraction")
+            final_size, final_sha256 = _hash_open_file(stream)
+            after = os.fstat(stream.fileno())
+            if (
+                not os.path.samestat(before, after)
+                or before.st_size != after.st_size
+                or final_size != expected_archive_size
+                or final_sha256 != expected_archive_sha256
+            ):
+                raise HfChineseAcquisitionError("archive changed during extraction")
     except HfChineseAcquisitionError:
         raise
     except (OSError, tarfile.TarError) as exc:
@@ -794,7 +868,10 @@ def _recover_stale_staging(layout: HfChineseAcquisitionLayout) -> None:
     if _is_link_like(marker) or not marker.is_file():
         raise HfChineseAcquisitionError("stale acquisition staging marker is missing")
     try:
-        value: object = json.loads(marker.read_bytes(), object_pairs_hook=_reject_duplicate_keys)
+        value: object = json.loads(
+            _read_bounded_regular_file(marker, max_bytes=16_000),
+            object_pairs_hook=_reject_duplicate_keys,
+        )
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise HfChineseAcquisitionError("stale acquisition staging marker is invalid") from exc
     if _json_object(value, label="transaction marker") != _transaction_marker_value():
@@ -912,37 +989,75 @@ def _validate_receipt(value: object) -> dict[str, object]:
 
 
 def _scan_materialized_files(root: Path) -> tuple[Path, ...]:
+    if _is_link_like(root) or not root.is_dir():
+        raise HfChineseAcquisitionError("materialized corpus root is unsafe")
+    _ensure_no_link_components(root)
     result: list[Path] = []
-    for path in root.rglob("*"):
-        if _is_link_like(path):
-            raise HfChineseAcquisitionError("materialized corpus contains a link")
-        if path.is_file():
-            result.append(path)
-        elif not path.is_dir():
-            raise HfChineseAcquisitionError("materialized corpus contains a special file")
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        try:
+            with os.scandir(current) as iterator:
+                entries = tuple(iterator)
+        except OSError as exc:
+            raise HfChineseAcquisitionError("materialized corpus cannot be scanned") from exc
+        for entry in entries:
+            path = Path(entry.path)
+            if entry.is_symlink() or _is_link_like(path):
+                raise HfChineseAcquisitionError("materialized corpus contains a link")
+            if entry.is_file(follow_symlinks=False):
+                result.append(path)
+            elif entry.is_dir(follow_symlinks=False):
+                pending.append(path)
+            else:
+                raise HfChineseAcquisitionError("materialized corpus contains a special file")
     return tuple(sorted(result, key=lambda path: path.relative_to(root).as_posix()))
 
 
-def _verify_materialized(layout: HfChineseAcquisitionLayout) -> HfChineseAcquisitionVerification:
-    receipt_path = layout.evidence_root / "acquisition_receipt.json"
-    manifest_path = layout.evidence_root / "pdf_asset_manifest.jsonl"
-    data_path = layout.corpus_root / "data.jsonl"
+def _verify_materialized(
+    layout: HfChineseAcquisitionLayout,
+    *,
+    materialized_root: Path | None = None,
+    trusted_receipt: Mapping[str, object] | None = None,
+) -> HfChineseAcquisitionVerification:
+    root = materialized_root or layout.materialized_root
+    actual_paths = _scan_materialized_files(root)
+    corpus_root = root / "corpus"
+    evidence_root = root / "evidence"
+    receipt_path = evidence_root / "acquisition_receipt.json"
+    manifest_path = evidence_root / "pdf_asset_manifest.jsonl"
+    data_path = corpus_root / "data.jsonl"
     if not receipt_path.is_file() or not manifest_path.is_file() or not data_path.is_file():
         raise HfChineseAcquisitionError("materialized acquisition evidence is incomplete")
     rows = _parse_data_jsonl(data_path)
-    manifest_raw = manifest_path.read_bytes()
+    manifest_raw = _read_bounded_regular_file(manifest_path, max_bytes=_MAX_EVIDENCE_BYTES)
     manifest_rows: list[dict[str, object]] = []
+    manifest_names: set[str] = set()
     try:
         for line in manifest_raw.splitlines():
             value: object = json.loads(line, object_pairs_hook=_reject_duplicate_keys)
             row = _json_object(value, label="PDF asset manifest row")
             if frozenset(row) != frozenset({"pdf_name", "sha256", "size_bytes"}):
                 raise HfChineseAcquisitionError("PDF asset manifest schema drifted")
+            pdf_name = row["pdf_name"]
+            sha256 = row["sha256"]
+            size_bytes = row["size_bytes"]
+            if (
+                type(pdf_name) is not str
+                or pdf_name in manifest_names
+                or type(sha256) is not str
+                or re.fullmatch(r"[0-9a-f]{64}", sha256) is None
+                or type(size_bytes) is not int
+                or size_bytes < 0
+            ):
+                raise HfChineseAcquisitionError("PDF asset manifest value drifted")
+            manifest_names.add(pdf_name)
             manifest_rows.append(row)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise HfChineseAcquisitionError("PDF asset manifest cannot be parsed") from exc
-    if len(manifest_rows) != len(rows):
-        raise HfChineseAcquisitionError("PDF asset manifest count drifted")
+    expected_pdf_names = {row["pdf_name"] for row in rows}
+    if manifest_names != expected_pdf_names:
+        raise HfChineseAcquisitionError("PDF asset manifest identity set drifted")
     corpus_bytes = data_path.stat().st_size
     for item in manifest_rows:
         pdf_name = item["pdf_name"]
@@ -950,32 +1065,37 @@ def _verify_materialized(layout: HfChineseAcquisitionLayout) -> HfChineseAcquisi
         size_bytes = item["size_bytes"]
         if type(pdf_name) is not str or type(sha256) is not str or type(size_bytes) is not int:
             raise HfChineseAcquisitionError("PDF asset manifest value drifted")
-        size, observed_sha = _hash_file(
-            layout.corpus_root / "pdfs" / pdf_name, expected_size=size_bytes
-        )
+        size, observed_sha = _hash_file(corpus_root / "pdfs" / pdf_name, expected_size=size_bytes)
         if observed_sha != sha256:
             raise HfChineseAcquisitionError("materialized PDF hash drifted")
         corpus_bytes += size
     receipt_value: object = json.loads(
-        receipt_path.read_bytes(), object_pairs_hook=_reject_duplicate_keys
+        _read_bounded_regular_file(receipt_path, max_bytes=_MAX_EVIDENCE_BYTES),
+        object_pairs_hook=_reject_duplicate_keys,
     )
     receipt_map = _validate_receipt(receipt_value)
     dataset = receipt_map.get("dataset")
     if type(dataset) is not dict:
         raise HfChineseAcquisitionError("acquisition receipt dataset drifted")
     dataset_map = cast("dict[str, object]", dataset)
-    source_inventory_raw = (layout.evidence_root / "source_inventory.json").read_bytes()
+    source_inventory_raw = _read_bounded_regular_file(
+        evidence_root / "source_inventory.json", max_bytes=_MAX_EVIDENCE_BYTES
+    )
     if source_inventory_raw != _canonical_json_bytes(
         _source_inventory_value(_expected_remote_inventory())
     ):
         raise HfChineseAcquisitionError("source inventory binding drifted")
     archive_inventory_value: object = json.loads(
-        (layout.evidence_root / "archive_inventory.json").read_bytes(),
+        _read_bounded_regular_file(
+            evidence_root / "archive_inventory.json", max_bytes=_MAX_EVIDENCE_BYTES
+        ),
         object_pairs_hook=_reject_duplicate_keys,
     )
     archive_inventory = _json_object(archive_inventory_value, label="archive inventory")
     terms_value: object = json.loads(
-        (layout.evidence_root / "terms_observation.json").read_bytes(),
+        _read_bounded_regular_file(
+            evidence_root / "terms_observation.json", max_bytes=_MAX_EVIDENCE_BYTES
+        ),
         object_pairs_hook=_reject_duplicate_keys,
     )
     terms_observation = _json_object(terms_value, label="terms observation")
@@ -985,11 +1105,14 @@ def _verify_materialized(layout: HfChineseAcquisitionLayout) -> HfChineseAcquisi
         or dataset_map.get("source_statement") != "sampled_from_private_document_datasets"
         or dataset_map.get("source_inventory_sha256") != _sha256_bytes(source_inventory_raw)
         or dataset_map.get("data_jsonl_sha256") != _hash_file(data_path)[1]
-        or dataset_map.get("dataset_card_sha256")
-        != _hash_file(layout.evidence_root / "README.md")[1]
+        or dataset_map.get("dataset_card_sha256") != _hash_file(evidence_root / "README.md")[1]
         or receipt_map["terms_observation"] != terms_observation
     ):
         raise HfChineseAcquisitionError("materialized acquisition binding drifted")
+    if trusted_receipt is not None:
+        trusted_dataset = trusted_receipt.get("dataset")
+        if type(trusted_dataset) is not dict or dataset_map != trusted_dataset:
+            raise HfChineseAcquisitionError("materialized corpus trusted dataset binding drifted")
     verification = HfChineseAcquisitionVerification(
         row_count=len(rows),
         zh_row_count=sum(row["language"] == "zh" for row in rows),
@@ -1033,10 +1156,7 @@ def _verify_materialized(layout: HfChineseAcquisitionLayout) -> HfChineseAcquisi
         "evidence/source_inventory.json",
         "evidence/terms_observation.json",
     }
-    actual_files = {
-        path.relative_to(layout.materialized_root).as_posix()
-        for path in _scan_materialized_files(layout.materialized_root)
-    }
+    actual_files = {path.relative_to(root).as_posix() for path in actual_paths}
     if actual_files != expected_files:
         raise HfChineseAcquisitionError("materialized acquisition file set drifted")
     return verification
@@ -1049,6 +1169,7 @@ def _run_acquisition(
     inventory_loader: Callable[[], Sequence[HfChineseRemoteFile]],
     downloader: Callable[[Path, Path, Sequence[HfChineseRemoteFile]], Mapping[str, Path]],
     enforce_external_root: bool,
+    trusted_receipt: Mapping[str, object] | None,
 ) -> HfChineseAcquisitionResult:
     _validate_bound_controls()
     if enforce_external_root:
@@ -1056,9 +1177,12 @@ def _run_acquisition(
     elif not layout.root.is_absolute() or ".." in layout.root.parts:
         raise HfChineseAcquisitionError("test acquisition root must be an absolute path")
     if layout.materialized_root.exists():
-        verification = _verify_materialized(layout)
+        verification = _verify_materialized(layout, trusted_receipt=trusted_receipt)
         receipt = json.loads(
-            (layout.evidence_root / "acquisition_receipt.json").read_bytes(),
+            _read_bounded_regular_file(
+                layout.evidence_root / "acquisition_receipt.json",
+                max_bytes=_MAX_EVIDENCE_BYTES,
+            ),
             object_pairs_hook=_reject_duplicate_keys,
         )
         return HfChineseAcquisitionResult(
@@ -1086,10 +1210,15 @@ def _run_acquisition(
         evidence_root.mkdir()
         shutil.copyfile(downloaded["data.jsonl"], corpus_root / "data.jsonl")
         shutil.copyfile(downloaded["README.md"], evidence_root / "README.md")
+        archive_item = next(item for item in inventory if item.path == "pdfs.tar.gz")
+        if archive_item.lfs_sha256 is None:
+            raise HfChineseAcquisitionError("archive LFS hash is missing")
         pdf_manifest, member_count, archive_total_bytes = _extract_pdfs(
             downloaded["pdfs.tar.gz"],
             rows=rows,
             destination=corpus_root / "pdfs",
+            expected_archive_size=archive_item.size_bytes,
+            expected_archive_sha256=archive_item.lfs_sha256,
         )
         pdf_manifest_sha256 = _write_jsonl(evidence_root / "pdf_asset_manifest.jsonl", pdf_manifest)
         source_inventory = _source_inventory_value(inventory)
@@ -1148,11 +1277,15 @@ def _run_acquisition(
         _write_json(evidence_root / "acquisition_receipt.json", receipt)
         shutil.rmtree(source_root)
         (layout.staging_root / _TRANSACTION_MARKER_NAME).unlink()
+        verified = _verify_materialized(
+            layout,
+            materialized_root=layout.staging_root,
+            trusted_receipt=trusted_receipt,
+        )
         layout.staging_root.replace(layout.materialized_root)
     except Exception:
         shutil.rmtree(layout.staging_root, ignore_errors=True)
         raise
-    verified = _verify_materialized(layout)
     return HfChineseAcquisitionResult(
         verification=verified,
         repository_receipt=receipt,
@@ -1161,6 +1294,7 @@ def _run_acquisition(
 
 def acquire_hf_chinese_primary_v1() -> HfChineseAcquisitionResult:
     layout = default_hf_chinese_acquisition_layout_v1()
+    trusted_receipt = load_hf_chinese_acquisition_receipt_v1()
 
     def terms_fetcher(url: str) -> bytes:
         return _fetch_bounded_url(url, timeout_seconds=60.0)
@@ -1181,22 +1315,28 @@ def acquire_hf_chinese_primary_v1() -> HfChineseAcquisitionResult:
         inventory_loader=inventory_loader,
         downloader=downloader,
         enforce_external_root=True,
+        trusted_receipt=trusted_receipt,
     )
 
 
 def verify_hf_chinese_primary_v1() -> HfChineseAcquisitionVerification:
     _validate_bound_controls()
-    return _verify_materialized(default_hf_chinese_acquisition_layout_v1())
+    return _verify_materialized(
+        default_hf_chinese_acquisition_layout_v1(),
+        trusted_receipt=load_hf_chinese_acquisition_receipt_v1(),
+    )
 
 
 def load_hf_chinese_acquisition_receipt_v1(
     path: Path = P6_Q01_HF_CHINESE_ACQUISITION_RECEIPT_PATH,
 ) -> dict[str, object]:
-    size, sha256 = _hash_file(path)
+    raw = _read_bounded_regular_file(path, max_bytes=64_000)
+    size = len(raw)
+    sha256 = _sha256_bytes(raw)
     if size > 64_000 or sha256 != P6_Q01_HF_CHINESE_ACQUISITION_FILE_SHA256:
         raise HfChineseAcquisitionError("checked-in acquisition receipt file seal drifted")
     try:
-        value: object = json.loads(path.read_bytes(), object_pairs_hook=_reject_duplicate_keys)
+        value: object = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise HfChineseAcquisitionError("checked-in acquisition receipt cannot be parsed") from exc
     receipt = _validate_receipt(value)
@@ -1212,6 +1352,7 @@ def run_hf_chinese_acquisition_test_seam_v1(
     terms_fetcher: Callable[[str], bytes],
     inventory_loader: Callable[[], Sequence[HfChineseRemoteFile]],
     downloader: Callable[[Path, Path, Sequence[HfChineseRemoteFile]], Mapping[str, Path]],
+    trusted_receipt: Mapping[str, object] | None = None,
 ) -> HfChineseAcquisitionResult:
     return _run_acquisition(
         layout=layout,
@@ -1219,6 +1360,7 @@ def run_hf_chinese_acquisition_test_seam_v1(
         inventory_loader=inventory_loader,
         downloader=downloader,
         enforce_external_root=False,
+        trusted_receipt=trusted_receipt,
     )
 
 
