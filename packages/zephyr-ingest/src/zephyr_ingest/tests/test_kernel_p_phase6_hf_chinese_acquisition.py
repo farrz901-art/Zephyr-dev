@@ -3,10 +3,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
+import subprocess
 import tarfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import BinaryIO, NoReturn
+from typing import BinaryIO, NoReturn, cast
 
 import pytest
 
@@ -497,7 +499,76 @@ def test_offline_verification_rejects_resealed_asset_tampering(
     receipt["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
     receipt_path.write_bytes(_canonical_json_bytes(receipt))
 
-    with pytest.raises(HfChineseAcquisitionError, match="trusted dataset binding drifted"):
+    with pytest.raises(HfChineseAcquisitionError, match="trusted receipt binding drifted"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+            trusted_receipt=accepted.repository_receipt,
+        )
+
+
+def test_offline_verification_rejects_resealed_terms_evidence(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    accepted = run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    terms_path = layout.evidence_root / "terms_observation.json"
+    terms = json.loads(terms_path.read_text("utf-8"))
+    terms["observed_at_utc"] = "2099-01-01T00:00:00Z"
+    terms["hugging_face_terms_sha256"] = "0" * 64
+    terms_path.write_bytes(_canonical_json_bytes(terms))
+    receipt_path = layout.evidence_root / "acquisition_receipt.json"
+    receipt = json.loads(receipt_path.read_text("utf-8"))
+    receipt["terms_observation"] = terms
+    unsigned = dict(receipt)
+    unsigned.pop("evidence_sha256")
+    receipt["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
+    receipt_path.write_bytes(_canonical_json_bytes(receipt))
+
+    with pytest.raises(HfChineseAcquisitionError, match="trusted receipt binding drifted"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+            trusted_receipt=accepted.repository_receipt,
+        )
+
+
+def test_offline_verification_rejects_file_added_during_verification(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    accepted = run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    original_parse = cast(
+        "Callable[[Path], tuple[dict[str, str], ...]]",
+        getattr(acquisition, "_parse_data_jsonl"),
+    )
+
+    def add_unexpected_file(path: Path) -> tuple[dict[str, str], ...]:
+        (layout.materialized_root / "unexpected.bin").write_bytes(b"unregistered")
+        return original_parse(path)
+
+    monkeypatch.setattr(acquisition, "_parse_data_jsonl", add_unexpected_file)
+
+    with pytest.raises(HfChineseAcquisitionError, match="changed during verification"):
         run_hf_chinese_acquisition_test_seam_v1(
             layout=layout,
             terms_fetcher=_terms_fetcher,
@@ -550,6 +621,39 @@ def test_offline_verification_rejects_materialized_root_link(
         layout.materialized_root.symlink_to(real_root, target_is_directory=True)
     except OSError as exc:
         pytest.skip(f"directory symlink creation is unavailable: {exc}")
+
+    with pytest.raises(HfChineseAcquisitionError, match="root is unsafe"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+        )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction proof")
+def test_offline_verification_rejects_materialized_root_junction(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    real_root = layout.root / "materialized-real"
+    layout.materialized_root.replace(real_root)
+    completed = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(layout.materialized_root), str(real_root)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip(f"junction creation is unavailable: {completed.stderr.strip()}")
 
     with pytest.raises(HfChineseAcquisitionError, match="root is unsafe"):
         run_hf_chinese_acquisition_test_seam_v1(

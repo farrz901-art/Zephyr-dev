@@ -988,11 +988,13 @@ def _validate_receipt(value: object) -> dict[str, object]:
     return receipt
 
 
-def _scan_materialized_files(root: Path) -> tuple[Path, ...]:
+def _scan_materialized_files(
+    root: Path,
+) -> tuple[tuple[str, int, int, int, int, int], ...]:
     if _is_link_like(root) or not root.is_dir():
         raise HfChineseAcquisitionError("materialized corpus root is unsafe")
     _ensure_no_link_components(root)
-    result: list[Path] = []
+    result: list[tuple[str, int, int, int, int, int]] = []
     pending = [root]
     while pending:
         current = pending.pop()
@@ -1006,12 +1008,27 @@ def _scan_materialized_files(root: Path) -> tuple[Path, ...]:
             if entry.is_symlink() or _is_link_like(path):
                 raise HfChineseAcquisitionError("materialized corpus contains a link")
             if entry.is_file(follow_symlinks=False):
-                result.append(path)
+                try:
+                    file_stat = entry.stat(follow_symlinks=False)
+                except OSError as exc:
+                    raise HfChineseAcquisitionError(
+                        "materialized corpus file identity cannot be read"
+                    ) from exc
+                result.append(
+                    (
+                        path.relative_to(root).as_posix(),
+                        file_stat.st_dev,
+                        file_stat.st_ino,
+                        file_stat.st_size,
+                        file_stat.st_mtime_ns,
+                        file_stat.st_ctime_ns,
+                    )
+                )
             elif entry.is_dir(follow_symlinks=False):
                 pending.append(path)
             else:
                 raise HfChineseAcquisitionError("materialized corpus contains a special file")
-    return tuple(sorted(result, key=lambda path: path.relative_to(root).as_posix()))
+    return tuple(sorted(result, key=lambda item: item[0]))
 
 
 def _verify_materialized(
@@ -1021,7 +1038,7 @@ def _verify_materialized(
     trusted_receipt: Mapping[str, object] | None = None,
 ) -> HfChineseAcquisitionVerification:
     root = materialized_root or layout.materialized_root
-    actual_paths = _scan_materialized_files(root)
+    initial_snapshot = _scan_materialized_files(root)
     corpus_root = root / "corpus"
     evidence_root = root / "evidence"
     receipt_path = evidence_root / "acquisition_receipt.json"
@@ -1110,9 +1127,9 @@ def _verify_materialized(
     ):
         raise HfChineseAcquisitionError("materialized acquisition binding drifted")
     if trusted_receipt is not None:
-        trusted_dataset = trusted_receipt.get("dataset")
-        if type(trusted_dataset) is not dict or dataset_map != trusted_dataset:
-            raise HfChineseAcquisitionError("materialized corpus trusted dataset binding drifted")
+        trusted_map = _validate_receipt(dict(trusted_receipt))
+        if receipt_map != trusted_map:
+            raise HfChineseAcquisitionError("materialized corpus trusted receipt binding drifted")
     verification = HfChineseAcquisitionVerification(
         row_count=len(rows),
         zh_row_count=sum(row["language"] == "zh" for row in rows),
@@ -1156,8 +1173,12 @@ def _verify_materialized(
         "evidence/source_inventory.json",
         "evidence/terms_observation.json",
     }
-    actual_files = {path.relative_to(root).as_posix() for path in actual_paths}
-    if actual_files != expected_files:
+    final_snapshot = _scan_materialized_files(root)
+    initial_files = {item[0] for item in initial_snapshot}
+    final_files = {item[0] for item in final_snapshot}
+    if initial_snapshot != final_snapshot:
+        raise HfChineseAcquisitionError("materialized acquisition changed during verification")
+    if initial_files != expected_files or final_files != expected_files:
         raise HfChineseAcquisitionError("materialized acquisition file set drifted")
     return verification
 

@@ -108,6 +108,26 @@ creating them, and forced prepublication verification failure. The repaired cand
 test is skipped on Windows hosts without symlink privilege. A no-network verification of the real
 external corpus again confirmed all 2,000 PDFs and the accepted archive/PDF-manifest hashes.
 
+# HF02 Source Review Repair
+
+HF01 re-review found two remaining trust-window gaps. The verifier compared only the local and
+checked-in `dataset` objects, so locally resealed terms evidence could pass, and it reused the file
+tree captured before hashing all PDFs, so a file introduced during verification was absent from the
+final exact-set decision.
+
+HF02 requires the complete validated local acquisition receipt to equal the file-sealed checked-in
+receipt. A fresh terms observation or any other receipt change therefore creates a new acquisition
+candidate requiring review rather than silently inheriting this accepted evidence. File-tree scans
+now produce stable relative-path/device/inode/size/mtime/ctime snapshots both before and after all
+content verification. Both snapshots must be identical and must equal the expected materialized
+file set before staging can be published.
+
+Negative evidence now covers a jointly resealed terms observation and receipt, a file introduced
+during verification, and a real Windows directory junction. The repaired focused suite produced
+`25 passed, 1 skipped`; the remaining skip is the separate directory-symlink test on a Windows host
+without symlink privilege, while the no-privilege junction path executed and passed. The real
+external 2,000-PDF corpus also passed complete receipt and dual-snapshot verification.
+
 # Acceptance Matrix
 
 | Requirement | Result |
@@ -119,10 +139,11 @@ external corpus again confirmed all 2,000 PDFs and the accepted archive/PDF-mani
 | TAR traversal/link/special-file/expansion guards | PASS |
 | 2,000 JSONL names map one-to-one to 2,000 archive PDFs | PASS |
 | extracted PDF size/hash manifest generated | PASS |
-| local corpus identity bound to checked-in trusted receipt | PASS |
+| complete local acquisition receipt bound to checked-in trusted receipt | PASS |
 | archive identity stable across validation and extraction | PASS |
 | transaction recovery and atomic materialization | PASS |
 | final verification completes before publication | PASS |
+| materialized file identity and exact set stable across verification | PASS |
 | offline corpus/evidence verification | PASS |
 | repository receipt contains only bounded hash/count evidence | PASS |
 | private Chinese source policy remains unchanged | PASS |
