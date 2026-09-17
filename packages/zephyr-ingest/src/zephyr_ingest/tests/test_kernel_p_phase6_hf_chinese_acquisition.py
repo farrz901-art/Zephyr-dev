@@ -583,6 +583,51 @@ def test_offline_verification_rejects_resealed_terms_evidence(
         )
 
 
+@pytest.mark.parametrize(
+    "observed_at_utc",
+    [
+        "2026-9-7T8:0:0Z",
+        "2026-09-17T08:00:00z",
+        "2026-09-17T08:00:00+00:00",
+        "2026-09-17T08:00:00.000Z",
+        "2026-02-30T08:00:00Z",
+    ],
+)
+def test_offline_verification_rejects_noncanonical_or_invalid_terms_timestamp(
+    tmp_path: Path,
+    fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],
+    observed_at_utc: str,
+) -> None:
+    assets, inventory = fixture_contract
+    layout = _layout(tmp_path)
+    accepted = run_hf_chinese_acquisition_test_seam_v1(
+        layout=layout,
+        terms_fetcher=_terms_fetcher,
+        inventory_loader=lambda: inventory,
+        downloader=_downloader_for(assets),
+    )
+    terms_path = layout.evidence_root / "terms_observation.json"
+    terms = json.loads(terms_path.read_text("utf-8"))
+    terms["observed_at_utc"] = observed_at_utc
+    terms_path.write_bytes(_canonical_json_bytes(terms))
+    receipt_path = layout.evidence_root / "acquisition_receipt.json"
+    receipt = json.loads(receipt_path.read_text("utf-8"))
+    receipt["terms_observation"] = terms
+    unsigned = dict(receipt)
+    unsigned.pop("evidence_sha256")
+    receipt["evidence_sha256"] = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
+    receipt_path.write_bytes(_canonical_json_bytes(receipt))
+
+    with pytest.raises(HfChineseAcquisitionError, match="terms observation timestamp drifted"):
+        run_hf_chinese_acquisition_test_seam_v1(
+            layout=layout,
+            terms_fetcher=_terms_fetcher,
+            inventory_loader=lambda: inventory,
+            downloader=_downloader_for(assets),
+            trusted_receipt=accepted.repository_receipt,
+        )
+
+
 def test_offline_verification_rejects_file_added_during_verification(
     tmp_path: Path,
     fixture_contract: tuple[dict[str, bytes], tuple[HfChineseRemoteFile, ...]],

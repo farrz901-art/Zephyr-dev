@@ -73,6 +73,9 @@ _ALLOWED_DOWNLOAD_HOST_SUFFIXES: Final[tuple[str, ...]] = (".huggingface.co", ".
 _DOCUMENT_GROUP_RE: Final[re.Pattern[str]] = re.compile(
     r"(?P<document_id>.+)_(?P<page_number>[0-9]+)\.pdf"
 )
+_CANONICAL_UTC_SECONDS_RE: Final[re.Pattern[str]] = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+)
 
 _EXPECTED_REMOTE_FILES: Final[tuple[tuple[str, int, str, str | None, str | None], ...]] = (
     (
@@ -1016,6 +1019,8 @@ def _validate_terms_observation(value: object) -> dict[str, object]:
         or observation["terms_semantics_rechecked"] is not True
     ):
         raise HfChineseAcquisitionError("terms observation value drifted")
+    if _CANONICAL_UTC_SECONDS_RE.fullmatch(observed_at_utc) is None:
+        raise HfChineseAcquisitionError("terms observation timestamp drifted")
     try:
         datetime.strptime(observed_at_utc, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError as exc:

@@ -146,6 +146,18 @@ times and proves the second production-shaped acquisition succeeds with identica
 identity and a new run receipt. Existing jointly resealed terms/hash and corpus tamper tests remain
 negative.
 
+# HF04 Canonical Observation Timestamp Repair
+
+Independent HF03 source review found that Python's permissive `strptime` parsing accepted
+noncanonical timestamp spellings even though the receipt contract requires fixed-width UTC seconds.
+HF04 adds an exact `YYYY-MM-DDTHH:MM:SSZ` lexical boundary before calendar validation. Lowercase
+`z`, missing zero padding, numeric offsets, fractional seconds, and impossible calendar dates now
+fail closed even when the local terms evidence and receipt are jointly resealed.
+
+The authority/runtime-observation split introduced by HF03 is otherwise unchanged. A freshly
+generated canonical observation time may differ from the checked-in authority receipt, while all
+dataset, corpus, terms-document, source-policy, authority-effect, and nonclaim fields remain bound.
+
 # Acceptance Matrix
 
 | Requirement | Result |
@@ -159,6 +171,7 @@ negative.
 | extracted PDF size/hash manifest generated | PASS |
 | local acquisition authority identity bound to checked-in trusted receipt | PASS |
 | fresh-root reconstruction permits only validated observation-time drift | PASS |
+| observation timestamps use canonical UTC-second form and valid calendar dates | PASS |
 | archive identity stable across validation and extraction | PASS |
 | transaction recovery and atomic materialization | PASS |
 | final verification completes before publication | PASS |
