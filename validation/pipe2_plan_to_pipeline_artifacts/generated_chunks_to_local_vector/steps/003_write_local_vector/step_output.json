@@ -1,0 +1,65 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "local_vector_index_v1_42e576e0965f1bb2b1c56a81",
+      "artifact_kind": "local_vector_index",
+      "media_type": "application/jsonl",
+      "metadata": {
+        "collection_name": "pipe2a",
+        "vector_dimensions": 16,
+        "write_count": 2
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_chunks_to_local_vector\\steps\\003_write_local_vector\\local_vector_index.jsonl",
+      "schema_version": 1,
+      "sha256": "42e576e0965f1bb2b1c56a81e7a266d6b18c831390ac616a58f4837c0b592e3f",
+      "size_bytes": 3541
+    },
+    {
+      "artifact_id": "local_vector_manifest_v1_42e576e0965f1bb2b1c56a81",
+      "artifact_kind": "local_vector_destination_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "local_index_sha256": "42e576e0965f1bb2b1c56a81e7a266d6b18c831390ac616a58f4837c0b592e3f"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_chunks_to_local_vector\\steps\\003_write_local_vector\\local_vector_destination_manifest.json",
+      "schema_version": 1,
+      "sha256": "b574b244fcbe245f0684ef4f2c776ad895a110483fae3db1d53a03204492d103",
+      "size_bytes": 998
+    }
+  ],
+  "destination_kind": "local_vector",
+  "error_code": null,
+  "error_message": null,
+  "manifest": {
+    "collection_name": "pipe2a",
+    "compile_id": null,
+    "config_sha256": "73fa2a82b5055efbc2950b0e33288024350a9c05a0af21d2f0f0de792dea0171",
+    "destination_kind": "local_vector",
+    "index_format": "local_vector_index_jsonl_v1",
+    "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_chunks_to_local_vector\\steps\\003_write_local_vector\\local_vector_index.jsonl",
+    "local_index_sha256": "42e576e0965f1bb2b1c56a81e7a266d6b18c831390ac616a58f4837c0b592e3f",
+    "metadata": {
+      "idempotency_mode": "upsert",
+      "input_payload_sha256": "505f5c7ee3dedf564db097b086bf02762bc1c8ac2acceb7fbafdccf7f1e46906",
+      "local_vector_destination": "deterministic_only"
+    },
+    "run_id": "run_pipe2_a",
+    "schema_version": 1,
+    "skipped_count": 0,
+    "source_artifact_id": "vector_payload_v1_c901e5933e49616ea7ac1918",
+    "source_artifact_kind": "vector_payload",
+    "upsert_count": 2,
+    "vector_dimensions": 16,
+    "workflow_plan_id": null,
+    "write_count": 2
+  },
+  "metadata": {
+    "input_artifact_id": "vector_payload_v1_c901e5933e49616ea7ac1918",
+    "input_artifact_kind": "vector_payload"
+  },
+  "schema_version": 1,
+  "skipped_count": 0,
+  "status": "success",
+  "upsert_count": 2,
+  "write_count": 2
+}

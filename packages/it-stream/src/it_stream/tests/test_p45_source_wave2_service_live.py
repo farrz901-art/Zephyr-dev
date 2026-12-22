@@ -120,19 +120,12 @@ def test_p45_m5_kafka_partition_offset_live_success_failure_and_identity_stabili
         (tmp_path / "kafka-artifacts" / "records.jsonl").read_text(encoding="utf-8").splitlines()
     )
 
-    assert result.engine.backend == "kafka-partition-offset"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "00000000000000000000"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "kafka-partition-offset"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "00000000000000000000"
+    assert result.states[0].data == {
         "cursor": "00000000000000000001",
         "connection_name": "events-primary",
         "topic": topic,
@@ -324,19 +317,12 @@ def test_p45_m5_mongodb_incremental_live_success_failure_and_identity_stability(
         (tmp_path / "mongo-artifacts" / "records.jsonl").read_text(encoding="utf-8").splitlines()
     )
 
-    assert result.engine.backend == "mongodb-incremental"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "cust-0001"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "mongodb-incremental"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "cust-0001"
+    assert result.states[0].data == {
         "cursor": "cust-0002",
         "connection_name": "mongo-primary",
         "database": database,

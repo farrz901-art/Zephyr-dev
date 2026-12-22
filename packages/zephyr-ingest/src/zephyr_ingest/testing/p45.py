@@ -165,7 +165,7 @@ class LoadedP45Env:
     def require(self, name: str) -> str:
         value = self.get(name)
         if value is None:
-            raise KeyError(f"Missing required P4.5 env setting: {name}")
+            raise KeyError(f"Missing required Kernel-P authenticity env setting: {name}")
         return value
 
 
@@ -652,7 +652,7 @@ def redact_mapping(values: Mapping[str, str]) -> dict[str, str]:
 def format_runtime_resolution(runtime_paths: P45RuntimePaths) -> str:
     return "\n".join(
         (
-            "P4.5 runtime resolution:",
+            "Kernel-P authenticity runtime resolution:",
             f"- control plane repo: {runtime_paths.repo_root}",
             f"- runtime home: {runtime_paths.home} ({runtime_paths.home_source})",
             f"- runtime env dir: {runtime_paths.env_dir}",
@@ -666,7 +666,7 @@ def format_runtime_resolution(runtime_paths: P45RuntimePaths) -> str:
 def format_redacted_env_summary(env: LoadedP45Env, *, names: Sequence[str] | None = None) -> str:
     selected_names = sorted(env.values) if names is None else sorted(set(names))
     redacted = redact_mapping(env.values)
-    lines = ["P4.5 env summary:"]
+    lines = ["Kernel-P authenticity env summary:"]
     for name in selected_names:
         value = redacted.get(name, "")
         source = env.sources.get(name, "unset")
@@ -815,8 +815,8 @@ def check_services(
 
 def format_probe_results(results: Sequence[ProbeResult]) -> str:
     if not results:
-        return "No P4.5 substrate probes selected."
-    lines = ["P4.5 substrate probe results:"]
+        return "No Kernel-P authenticity substrate probes selected."
+    lines = ["Kernel-P authenticity substrate probe results:"]
     for result in results:
         state = "ok" if result.ok else "failed"
         lines.append(f"- {result.service}:{result.probe} -> {state} ({result.detail})")

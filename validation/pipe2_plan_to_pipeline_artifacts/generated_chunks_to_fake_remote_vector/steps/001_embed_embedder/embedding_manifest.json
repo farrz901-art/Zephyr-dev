@@ -1,0 +1,28 @@
+{
+  "compile_id": null,
+  "config_sha256": "4479c7b5ed7499000ad8d651a3dbf97048aac694e681a30f93fe985507ed2b77",
+  "dimensions": 16,
+  "embedded_chunk_count": 2,
+  "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_chunks_to_fake_remote_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+  "embedded_chunks_sha256": "4b4c41d6d655d98b21c7c5682f0df04aecfbd67522536ea2cd4cec8c275ecfd8",
+  "metadata": {
+    "credentials_ready": true,
+    "live_enabled": false,
+    "model": "fake-semantic-v1",
+    "provider_id": "fake_semantic",
+    "provider_request_count": 1,
+    "provider_response_item_count": 2,
+    "provider_runtime_ready": true,
+    "requires_credentials": false,
+    "requires_network": false,
+    "semantic_provider": true
+  },
+  "model": "fake-semantic-v1",
+  "module_id": "embedder",
+  "provider": "fake_semantic",
+  "run_id": "run_pipe2_b",
+  "schema_version": 1,
+  "source_artifact_id": "chunks_v1_demo",
+  "source_artifact_kind": "chunks",
+  "workflow_plan_id": null
+}

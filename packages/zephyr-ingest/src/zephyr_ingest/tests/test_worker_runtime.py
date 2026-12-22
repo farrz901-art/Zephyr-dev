@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sqlite3
+from dataclasses import replace
 from http.client import HTTPConnection
 from pathlib import Path
 from typing import Any
@@ -368,7 +369,11 @@ def test_run_worker_uses_shared_task_processor_delivery_chain(
 ) -> None:
     import zephyr_ingest.runner as runner_mod
 
-    task = make_task("task-shared-chain", kind="it")
+    shared_chain_sha = "1" * 64
+    task = replace(
+        make_task("task-shared-chain", kind="it"),
+        identity=TaskIdentityV1(pipeline_version="p-worker", sha256=shared_chain_sha),
+    )
     backend = build_local_queue_backend(kind="sqlite", root=tmp_path / "sqlite")
     backend.enqueue(task)
     ctx = RunContext.new(
@@ -425,9 +430,17 @@ def test_run_worker_uses_shared_task_processor_delivery_chain(
                 warnings=[],
             )
 
-    def fake_build_processor_for_flow_kind(*, flow_kind: str, backend: object | None) -> object:
+    def fake_build_processor_for_flow_kind(
+        *,
+        flow_kind: str,
+        backend: object | None,
+        partition_options: object | None = None,
+        strategy_was_explicit: bool = False,
+    ) -> object:
         captured["flow_kind"] = flow_kind
         captured["backend"] = backend
+        captured["partition_options"] = partition_options
+        captured["strategy_was_explicit"] = strategy_was_explicit
         return RecordingProcessor()
 
     monkeypatch.setattr(
@@ -451,6 +464,8 @@ def test_run_worker_uses_shared_task_processor_delivery_chain(
     assert rc == 0
     assert captured["flow_kind"] == "it"
     assert captured["backend"] is None
+    assert captured["partition_options"] == {}
+    assert captured["strategy_was_explicit"] is False
     assert captured["run_id"] == "r-worker-shared-chain"
     assert captured["pipeline_version"] == "p-worker"
     assert captured["strategy"] == PartitionStrategy.AUTO
@@ -466,7 +481,7 @@ def test_run_worker_uses_shared_task_processor_delivery_chain(
         "execution_mode": "worker",
         "task_id": "task-shared-chain",
         "task_identity_key": (
-            '{"kind":"it","pipeline_version":"p-worker","sha256":"sha-task-shared-chain"}'
+            '{"kind":"it","pipeline_version":"p-worker","sha256":"' + shared_chain_sha + '"}'
         ),
     }
 

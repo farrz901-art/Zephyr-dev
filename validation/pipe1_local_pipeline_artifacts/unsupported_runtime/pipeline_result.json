@@ -1,0 +1,59 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "pipeline_manifest_v1_f37623e95ae39592bc9cefe5",
+      "artifact_kind": "pipeline_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "pipeline_id": "pipe1_e",
+        "status": "failed"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\unsupported_runtime\\pipeline_manifest.json",
+      "schema_version": 1,
+      "sha256": "9e3939c4675054d32a5c25f67aff6121becf55c4625812c1f5a756cd5cb4dcd7",
+      "size_bytes": 646
+    },
+    {
+      "artifact_id": "pipeline_result_v1_f37623e95ae39592bc9cefe5",
+      "artifact_kind": "pipeline_result",
+      "media_type": "application/json",
+      "metadata": {
+        "pipeline_id": "pipe1_e",
+        "status": "failed"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\unsupported_runtime\\pipeline_result.json",
+      "schema_version": 1,
+      "sha256": "fbdfed0f85beb19445b0d2bd7dc49b620b69cfc050ea6a9c62b2e1b52b02866d",
+      "size_bytes": 1101
+    }
+  ],
+  "error_code": "pipeline_preflight_failed",
+  "error_message": "PIPE1 does not execute live provider/destination runtime 'weaviate_compatible'",
+  "final_artifact_kind": null,
+  "final_payload_ref": null,
+  "input_artifact_kind": "vector_payload",
+  "manifest": {
+    "failed_steps": 0,
+    "final_artifact_kind": null,
+    "input_artifact_kind": "vector_payload",
+    "metadata": {
+      "preflight_failed": true
+    },
+    "mode": "local_deterministic",
+    "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\unsupported_runtime",
+    "pipeline_id": "pipe1_e",
+    "pipeline_result_sha256": "f37623e95ae39592bc9cefe5ab2f7ec89950ebb413e598a9ef489696596f0bdf",
+    "run_id": "run_pipe1_e",
+    "schema_version": 1,
+    "skipped_steps": 0,
+    "status": "failed",
+    "step_count": 0,
+    "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "succeeded_steps": 0
+  },
+  "pipeline_id": "pipe1_e",
+  "run_id": "run_pipe1_e",
+  "schema_version": 1,
+  "status": "failed",
+  "step_results": []
+}

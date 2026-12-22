@@ -1,0 +1,541 @@
+{
+  "phase": "ZEPHYR-KERNEL-DEBT-CUT-PLAN1",
+  "baseline_sha": "efca3b498a4d7dfbf9daee963c3b28e04e5a05d5",
+  "repair_batches": [
+    {
+      "batch_id": "DEBT-CUT-BATCH-001",
+      "batch_name": "Ingest local-runtime support boundary",
+      "objective": "Classify runner, CLI, SQLite, queue/spool, worker runtime, artifact storage, bench, config/spec, observability, rate-limit, and public job view as local/operator/dev/production-supported surfaces.",
+      "finding_ids": [
+        "AUDIT2-INGEST-001",
+        "AUDIT2-INGEST-002",
+        "AUDIT2-INGEST-003",
+        "AUDIT2-INGEST-004",
+        "AUDIT2-INGEST-005",
+        "AUDIT2-INGEST-009",
+        "AUDIT2-INGEST-010",
+        "AUDIT2-INGEST-011",
+        "AUDIT2-INGEST-020",
+        "AUDIT2-INGEST-021"
+      ],
+      "packages": [
+        "zephyr-ingest"
+      ],
+      "risk_class": "high",
+      "can_merge_with": [
+        "DEBT-CUT-BATCH-007",
+        "DEBT-CUT-BATCH-008"
+      ],
+      "must_not_merge_with": [
+        "DEBT-CUT-BATCH-003",
+        "runtime scheduler implementation",
+        "queue durability implementation"
+      ],
+      "requires_separate_phase": true,
+      "touches_runtime": true,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": false,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/config",
+        "packages/zephyr-ingest/src/zephyr_ingest/spec",
+        "packages/zephyr-ingest/src/zephyr_ingest/obs",
+        "packages/zephyr-ingest/src/zephyr_ingest/batch_report.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/artifacts.py",
+        "focused zephyr-ingest tests for support-level classification"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "pyproject.toml",
+        "uv.lock",
+        "packages/zephyr-vlm",
+        "packages/zephyr-ocr",
+        "public API/Web/product code",
+        "provider/model/GPU runtime"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "Local runner/worker/bench/artifact behavior can no longer be misrepresented as production scheduler/platform capability."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-002",
+      "batch_name": "Ingest to UNS public adapter boundary",
+      "objective": "Remove or fence ingest imports of uns_stream._internal and direct UNS implementation entrypoints through a narrow public adapter while preserving behavior.",
+      "finding_ids": [
+        "AUDIT2-INGEST-007",
+        "AUDIT2-INGEST-013",
+        "AUDIT2-INGEST-015",
+        "AUDIT2-UNS-007"
+      ],
+      "packages": [
+        "zephyr-ingest",
+        "uns-stream"
+      ],
+      "risk_class": "medium",
+      "can_merge_with": [],
+      "must_not_merge_with": [
+        "DEBT-CUT-BATCH-003",
+        "DEBT-CUT-BATCH-004",
+        "output behavior changes",
+        "dependency changes"
+      ],
+      "requires_separate_phase": false,
+      "touches_runtime": false,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": false,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/tests",
+        "packages/uns-stream/src/uns_stream/__init__.py",
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/tests"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "packages/uns-stream/src/uns_stream/backends",
+        "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+        "packages/uns-stream/src/uns_stream/vector_staging",
+        "packages/zephyr-core/src/zephyr_core/contracts",
+        "pyproject.toml",
+        "uv.lock",
+        "packages/zephyr-vlm",
+        "packages/zephyr-ocr"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "zephyr-ingest depends on an explicit uns-stream public adapter instead of private implementation modules, without output/runtime/provider/dependency changes."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-003",
+      "batch_name": "Ingest delivery, fanout, and idempotency semantics",
+      "objective": "Separate single-destination reliable delivery from fanout best-effort behavior; define DeliveryReceipt details typing and transaction/compensation boundaries.",
+      "finding_ids": [
+        "AUDIT2-INGEST-008",
+        "AUDIT2-INGEST-017",
+        "AUDIT2-INGEST-018",
+        "AUDIT2-INGEST-019"
+      ],
+      "packages": [
+        "zephyr-ingest"
+      ],
+      "risk_class": "high",
+      "can_merge_with": [],
+      "must_not_merge_with": [
+        "DEBT-CUT-BATCH-001",
+        "DEBT-CUT-BATCH-002",
+        "public API/Web work"
+      ],
+      "requires_separate_phase": true,
+      "touches_runtime": true,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": true,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations",
+        "packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/delivery_idempotency.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/tests"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "packages/zephyr-vlm",
+        "packages/zephyr-ocr",
+        "packages/uns-stream output format code",
+        "public API/Web/product code",
+        "dependency manifests"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "Delivery behavior has explicit reliability, idempotency, diagnostics, and fanout semantics before production claims."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-004",
+      "batch_name": "uns-stream document-runtime substrate boundary",
+      "objective": "Classify source dispatcher, Unstructured adapter, partition options, OCR seams, public element output, chunk/embed/vector staging, and internal/backend-local APIs.",
+      "finding_ids": [
+        "AUDIT2-INGEST-006",
+        "AUDIT2-UNS-001",
+        "AUDIT2-UNS-002",
+        "AUDIT2-UNS-003",
+        "AUDIT2-UNS-004",
+        "AUDIT2-UNS-005",
+        "AUDIT2-UNS-006"
+      ],
+      "packages": [
+        "uns-stream",
+        "zephyr-ingest",
+        "zephyr-core"
+      ],
+      "risk_class": "high",
+      "can_merge_with": [
+        "DEBT-CUT-BATCH-007"
+      ],
+      "must_not_merge_with": [
+        "DEBT-CUT-BATCH-002",
+        "provider/model runtime",
+        "output format implementation"
+      ],
+      "requires_separate_phase": true,
+      "touches_runtime": true,
+      "touches_dependency": true,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": true,
+      "touches_output_behavior": true,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/sources",
+        "packages/uns-stream/src/uns_stream/_internal",
+        "packages/uns-stream/src/uns_stream/chunking",
+        "packages/uns-stream/src/uns_stream/embedding",
+        "packages/uns-stream/src/uns_stream/vector_staging",
+        "focused uns-stream tests"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "packages/zephyr-vlm",
+        "packages/zephyr-ocr",
+        "provider/model/GPU runtime",
+        "dependency manifests unless explicitly authorized",
+        "public API/Web/product code"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "uns-stream can be reasoned about as a document-runtime substrate without accidentally approving OCR/VLM/provider/output runtime."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-005",
+      "batch_name": "it-stream structured-flow semantics",
+      "objective": "Preserve real local V1 read/checkpoint/cursor/incremental semantics while separating them from Airbyte-like discover/catalog/platform claims.",
+      "finding_ids": [
+        "AUDIT2-IT-001",
+        "AUDIT2-IT-002",
+        "AUDIT2-IT-003",
+        "AUDIT2-IT-004",
+        "AUDIT2-IT-005",
+        "AUDIT2-IT-006",
+        "AUDIT2-IT-007",
+        "AUDIT2-IT-008",
+        "AUDIT2-IT-009",
+        "AUDIT2-IT-010",
+        "AUDIT2-IT-011"
+      ],
+      "packages": [
+        "it-stream"
+      ],
+      "risk_class": "high",
+      "can_merge_with": [
+        "DEBT-CUT-BATCH-007"
+      ],
+      "must_not_merge_with": [
+        "connector/source protocol expansion",
+        "queue/runtime scheduler work",
+        "destination transaction work"
+      ],
+      "requires_separate_phase": true,
+      "touches_runtime": true,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": true,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/it-stream/src/it_stream/resume.py",
+        "packages/it-stream/src/it_stream/sources",
+        "focused it-stream tests"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "new connector packages",
+        "dependency manifests",
+        "public API/Web/product code",
+        "provider/model/GPU runtime"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "it-stream keeps its real local structured-flow core while broader Airbyte-like claims remain deferred until explicitly implemented."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-006",
+      "batch_name": "zephyr-core contract/export policy",
+      "objective": "Split contracts/v2 export policy into stable runtime contracts, internal/support contracts, fixture/test support, and planning/governance contracts without blindly removing consumed v2 contracts.",
+      "finding_ids": [
+        "AUDIT2-INGEST-014",
+        "AUDIT2-CORE-001",
+        "AUDIT2-CORE-002",
+        "AUDIT2-CORE-003",
+        "AUDIT2-CORE-004",
+        "AUDIT2-CORE-006",
+        "AUDIT2-CORE-007",
+        "AUDIT2-CORE-008",
+        "AUDIT2-CORE-009",
+        "AUDIT2-CORE-010"
+      ],
+      "packages": [
+        "zephyr-core",
+        "zephyr-ingest",
+        "uns-stream",
+        "it-stream"
+      ],
+      "risk_class": "high",
+      "can_merge_with": [
+        "DEBT-CUT-BATCH-007",
+        "DEBT-CUT-BATCH-008"
+      ],
+      "must_not_merge_with": [
+        "DEBT-CUT-BATCH-002",
+        "runtime behavior changes",
+        "dependency changes"
+      ],
+      "requires_separate_phase": true,
+      "touches_runtime": false,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": false,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "packages/zephyr-core/src/zephyr_core/contracts",
+        "packages/zephyr-core/src/zephyr_core/tests",
+        "import inventory reports"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "runtime packages unless import fixes are explicitly scoped",
+        "pyproject.toml",
+        "uv.lock",
+        "packages/zephyr-vlm",
+        "packages/zephyr-ocr"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "zephyr-core exports no longer imply that planning-only governance symbols are stable runtime API."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-007",
+      "batch_name": "Test signal taxonomy",
+      "objective": "Classify behavior tests, contract validator tests, fixture tests, boundary/report tests, and audit tests without opportunistic deletion.",
+      "finding_ids": [
+        "AUDIT2-CORE-005"
+      ],
+      "packages": [
+        "zephyr-core",
+        "zephyr-ingest",
+        "uns-stream",
+        "it-stream"
+      ],
+      "risk_class": "low",
+      "can_merge_with": [
+        "DEBT-CUT-BATCH-006",
+        "DEBT-CUT-BATCH-008"
+      ],
+      "must_not_merge_with": [
+        "large test deletion",
+        "runtime behavior changes"
+      ],
+      "requires_separate_phase": false,
+      "touches_runtime": false,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": false,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "test taxonomy docs",
+        "validation indexes",
+        "non-behavioral test metadata"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "deleting tests without replacement",
+        "weakening existing test assertions",
+        "runtime implementation files"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "Local prompts remain make check plus make test-core while CI can retain broader suites and taxonomy improves signal."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-008",
+      "batch_name": "Docs and validation index/freeze",
+      "objective": "Index and freeze P6K governance artifacts, local bench/acceptance artifacts, and local validation residue so future work stops mechanical boundary expansion.",
+      "finding_ids": [
+        "AUDIT2-INGEST-012",
+        "AUDIT2-INGEST-016",
+        "AUDIT2-INGEST-022"
+      ],
+      "packages": [
+        "zephyr-ingest",
+        "zephyr-core"
+      ],
+      "risk_class": "low",
+      "can_merge_with": [
+        "DEBT-CUT-BATCH-007"
+      ],
+      "must_not_merge_with": [
+        "source/test/contract rewrites",
+        "runtime implementation"
+      ],
+      "requires_separate_phase": false,
+      "touches_runtime": false,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": false,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "docs/kernel",
+        "docs/p6k indexes",
+        "validation index files"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "packages",
+        "pyproject.toml",
+        "uv.lock",
+        "deleting historical artifacts"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "P6K and local benchmark artifacts are frozen/indexed as governance history rather than treated as capability expansion."
+    },
+    {
+      "batch_id": "DEBT-CUT-BATCH-009",
+      "batch_name": "Workspace residue cleanup confirmation",
+      "objective": "Handle known unrelated dirty workspace noise only in a dedicated cleanup confirmation phase.",
+      "finding_ids": [
+        "AUDIT1-WORKSPACE-RESIDUE"
+      ],
+      "packages": [
+        "workspace"
+      ],
+      "risk_class": "low",
+      "can_merge_with": [],
+      "must_not_merge_with": [
+        "real code repairs",
+        "contract/export changes",
+        "runtime changes"
+      ],
+      "requires_separate_phase": false,
+      "touches_runtime": false,
+      "touches_dependency": false,
+      "touches_api_or_web": false,
+      "touches_provider_or_model": false,
+      "touches_output_behavior": false,
+      "touches_package_manifest": false,
+      "allowed_file_areas_for_future_phase": [
+        "only user-confirmed known unrelated dirty paths"
+      ],
+      "forbidden_file_areas_for_future_phase": [
+        "all task-related source/test/contract/docs/validation changes"
+      ],
+      "validation_policy_for_future_phase": [
+        "git status --short",
+        "git diff --stat",
+        "git diff --check",
+        "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+        "make check",
+        "make test-core"
+      ],
+      "expected_outcome": "Workspace noise is resolved only when explicitly confirmed and never mixed into kernel repair commits."
+    }
+  ],
+  "first_real_code_repair_slice": {
+    "phase": "ZEPHYR-KERNEL-INGEST-UNS-PUBLIC-ADAPTER-CUT1",
+    "objective": "Cut zephyr-ingest dependencies on uns_stream._internal and direct UNS implementation entrypoints by introducing a narrow public uns-stream adapter/facade while preserving current behavior.",
+    "why_first": "AUDIT2 confirmed package-boundary leakage in AUDIT2-INGEST-007, AUDIT2-INGEST-015, and AUDIT2-UNS-007. This is real code work and is lower risk than queue durability, SQLite policy, worker process model, delivery compensation, output format, provider/model, dependency, or API/product changes.",
+    "audit2_evidence_refs": [
+      "AUDIT2-INGEST-007",
+      "AUDIT2-INGEST-015",
+      "AUDIT2-UNS-007"
+    ],
+    "allowed_file_areas": [
+      "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+      "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+      "packages/zephyr-ingest/src/zephyr_ingest/tests",
+      "packages/uns-stream/src/uns_stream/__init__.py",
+      "packages/uns-stream/src/uns_stream/service.py",
+      "packages/uns-stream/src/uns_stream/tests"
+    ],
+    "forbidden_file_areas": [
+      "packages/uns-stream/src/uns_stream/backends",
+      "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+      "packages/uns-stream/src/uns_stream/vector_staging",
+      "packages/zephyr-core/src/zephyr_core/contracts",
+      "packages/zephyr-vlm",
+      "packages/zephyr-ocr",
+      "pyproject.toml",
+      "uv.lock",
+      "public API/Web/product code",
+      "provider/model/GPU runtime"
+    ],
+    "must_not_change": [
+      "Do not add dependencies.",
+      "Do not alter public output behavior.",
+      "Do not create runtime/provider/model/API behavior.",
+      "Do not change queue, worker, SQLite, delivery, fanout, benchmark, or scheduler semantics.",
+      "Do not modify packages/zephyr-vlm or create packages/zephyr-ocr."
+    ],
+    "local_validation_policy": [
+      "git status --short",
+      "git diff --stat",
+      "git diff --check",
+      "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+      "make check",
+      "make test-core"
+    ]
+  }
+}

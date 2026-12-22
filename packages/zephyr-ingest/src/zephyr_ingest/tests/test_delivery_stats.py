@@ -118,7 +118,7 @@ def test_delivery_receipt_written_and_report_counts(tmp_path: Path) -> None:
 
     # delivery_receipt.json exists
     # sha is computed from file; locate by scanning out_root subdirs (only one)
-    subdirs = [p for p in out_root.iterdir() if p.is_dir()]
+    subdirs = [p for p in out_root.iterdir() if p.is_dir() and p.name != "_runs"]
     assert len(subdirs) == 1
     out_dir = subdirs[0]
     assert (out_dir / "delivery_receipt.json").exists()

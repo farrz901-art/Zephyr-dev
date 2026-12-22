@@ -1,0 +1,23 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": "remote_vector_destination_write_result",
+  "input_artifact_kind": "partition_elements",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "974acc85697ce25f1381524a95bdd25185d59b3dac2216303375ead23bcfcb6a"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\md_to_fake_remote_vector",
+  "pipeline_id": "pipe_fake_remote_vector",
+  "pipeline_result_sha256": "7c5faf7f48e120ece727da8061848e892d8f56cdbe869729f8fae3ef59addb45",
+  "run_id": "run_fake_remote_vector",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "success",
+  "step_count": 4,
+  "step_result_sha256": "73a772e6c5b3371a562aadddd9730f74b60c21157d82b7722ef361606227804c",
+  "succeeded_steps": 4
+}

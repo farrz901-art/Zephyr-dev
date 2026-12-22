@@ -5,9 +5,13 @@ from __future__ import annotations
 # pyright: reportUnknownMemberType=false
 # pyright: reportUnknownArgumentType=false
 # pyright: reportUnknownLambdaType=false
+import json
+import threading
 import time
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from zephyr_core import (
     DocumentMetadata,
@@ -65,6 +69,63 @@ def test_concurrent_execution_completes(tmp_path: Path) -> None:
 
     assert stats.total == 3
     assert stats.success == 3
+
+
+def test_concurrent_execution_retries_transient_package_manifest_access(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docs: list[DocumentRef] = []
+    for i in range(3):
+        source_path = tmp_path / f"retry-{i}.txt"
+        source_path.write_text(str(i), encoding="utf-8")
+        docs.append(
+            DocumentRef(
+                uri=str(source_path),
+                source="local",
+                discovered_at_utc="now",
+                filename=source_path.name,
+                extension=".txt",
+                size_bytes=1,
+            )
+        )
+
+    original_read_text = Path.read_text
+    denial_lock = threading.Lock()
+    denial_injected = False
+
+    def _read_text(
+        path: Path,
+        encoding: str | None = None,
+        errors: str | None = None,
+    ) -> str:
+        nonlocal denial_injected
+        if path.name == "package_manifest.json":
+            with denial_lock:
+                if not denial_injected:
+                    denial_injected = True
+                    raise PermissionError(
+                        13,
+                        "injected transient manifest access denial",
+                        str(path),
+                    )
+        return original_read_text(path, encoding=encoding, errors=errors)
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+    out_root = tmp_path / "out"
+    ctx = RunContext.new()
+    stats = run_documents(
+        docs=docs,
+        cfg=RunnerConfig(out_root=out_root, workers=2),
+        ctx=ctx,
+        partition_fn=lambda **kwargs: _fake_ok("x"),
+    )
+
+    assert denial_injected is True
+    assert stats.total == 3
+    assert stats.success == 3
+    run_index = json.loads((out_root / "_runs" / ctx.run_id / "run_index.json").read_text())
+    assert run_index["package_count"] == 3
 
 
 def test_concurrent_same_sha_is_locked(tmp_path: Path) -> None:

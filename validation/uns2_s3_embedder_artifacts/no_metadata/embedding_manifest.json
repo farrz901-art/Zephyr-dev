@@ -1,0 +1,20 @@
+{
+  "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+  "config_sha256": "d2b952489011eac7e54c56523128a10ae8ef23713bbc9e98999fc72250e8bf70",
+  "dimensions": 16,
+  "embedded_chunk_count": 3,
+  "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\uns2_s3_embedder_artifacts\\no_metadata\\embedded_chunks.jsonl",
+  "embedded_chunks_sha256": "85cf50ee90bb06d126873543ff6e7a5c9533356a693a857520594c80836d1324",
+  "metadata": {
+    "intended_use": "local_dev_test_boundary_validation_only",
+    "semantic_quality": "not_semantic_production_embedding"
+  },
+  "model": "deterministic-hash-v1",
+  "module_id": "embedder",
+  "provider": "deterministic_local",
+  "run_id": "run_uns2_s3_audit",
+  "schema_version": 1,
+  "source_artifact_id": "chunks_v1_demo",
+  "source_artifact_kind": "chunks",
+  "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+}

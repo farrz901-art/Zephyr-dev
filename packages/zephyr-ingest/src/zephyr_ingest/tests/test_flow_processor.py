@@ -132,9 +132,17 @@ def test_runner_defaults_to_uns_flow_kind(monkeypatch: pytest.MonkeyPatch, tmp_p
                 warnings=[],
             )
 
-    def fake_build_processor_for_flow_kind(*, flow_kind: str, backend: object | None) -> object:
+    def fake_build_processor_for_flow_kind(
+        *,
+        flow_kind: str,
+        backend: object | None,
+        partition_options: object | None = None,
+        strategy_was_explicit: bool = False,
+    ) -> object:
         captured["flow_kind"] = flow_kind
         captured["backend"] = backend
+        captured["partition_options"] = partition_options
+        captured["strategy_was_explicit"] = strategy_was_explicit
         return RecordingProcessor()
 
     import zephyr_ingest.runner as runner_mod
@@ -147,10 +155,12 @@ def test_runner_defaults_to_uns_flow_kind(monkeypatch: pytest.MonkeyPatch, tmp_p
 
     assert captured["flow_kind"] == DEFAULT_FLOW_KIND
     assert captured["backend"] is None
+    assert captured["partition_options"] == {}
+    assert captured["strategy_was_explicit"] is False
     assert captured["processor_used"] is True
 
 
-def test_it_flow_processor_returns_real_partition_result(tmp_path: Path) -> None:
+def test_it_flow_processor_returns_it_native_result(tmp_path: Path) -> None:
     f = tmp_path / "records.json"
     f.write_text(
         json_dumps_messages(
@@ -194,15 +204,17 @@ def test_it_flow_processor_returns_real_partition_result(tmp_path: Path) -> None
         sha256="sha-test",
     )
 
-    assert result.document.sha256 == "sha-test"
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "airbyte-message-json"
-    assert len(result.elements) == 3
-    assert result.elements[0].metadata["flow_kind"] == "it"
-    assert result.elements[0].metadata["stream"] == "customers"
-    assert result.elements[1].metadata["artifact_kind"] == "state"
-    assert result.elements[2].metadata["artifact_kind"] == "log"
-    assert '"name": "Ada"' in result.normalized_text
+    assert result.sha256 == "sha-test"
+    assert result.backend == "airbyte-message-json"
+    assert result.stream == "customers"
+    assert len(result.records) == 1
+    assert len(result.states) == 1
+    assert len(result.logs) == 1
+    assert result.records[0].data == {"id": 1, "name": "Ada"}
+    assert result.states[0].data == {"cursor": "c-1"}
+    assert result.logs[0].message == "processed page"
+    assert not hasattr(result, "elements")
+    assert not hasattr(result, "normalized_text")
 
 
 def test_runner_routes_to_it_flow_kind(tmp_path: Path) -> None:
@@ -249,21 +261,27 @@ def test_runner_routes_to_it_flow_kind(tmp_path: Path) -> None:
 
     assert stats.total == 1
     assert stats.success == 1
-    assert (tmp_path / "out").exists()
-    # out_dir = next((tmp_path / "out").iterdir())
-    output_subdirs = [p for p in (tmp_path / "out").iterdir() if p.is_dir()]
-    # 确保真的生成了目录
-    assert len(output_subdirs) > 0, (
-        f"Expected an output directory in {tmp_path / 'out'}, but found none."
+    out_root = tmp_path / "out"
+    assert out_root.exists()
+    run_meta_paths = sorted(
+        path
+        for path in out_root.glob("*/run_meta.json")
+        if path.parent.is_dir() and path.parent.name != "_runs"
     )
-    # 取第一个目录作为我们的目标
-    out_dir = output_subdirs[0]
+    assert len(run_meta_paths) == 1, (
+        f"Expected exactly one run_meta.json under {out_root}, "
+        f"excluding internal directories, but found {len(run_meta_paths)}."
+    )
+    out_dir = run_meta_paths[0].parent
     run_meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))
     checkpoint = json.loads((out_dir / "checkpoint.json").read_text(encoding="utf-8"))
     assert run_meta["engine"]["name"] == "it-stream"
+    assert run_meta["engine"]["backend"] == "airbyte-message-json"
     assert (out_dir / "records.jsonl").read_text(encoding="utf-8") == (
         '{"data":{"amount":12,"order_id":"o-1"},"emitted_at":null,"record_index":0,"stream":"orders"}'
     )
+    assert not (out_dir / "elements.json").exists()
+    assert not (out_dir / "normalized.txt").exists()
     assert checkpoint["flow_kind"] == "it"
     assert checkpoint["task_identity_key"] == (
         '{"kind":"it","pipeline_version":"p-test","sha256":"'
@@ -1801,7 +1819,7 @@ def test_it_http_source_and_sqlite_destination_integrate_through_runner(
     assert stats.total == 1
     assert stats.success == 1
 
-    output_subdirs = [path for path in out_root.iterdir() if path.is_dir()]
+    output_subdirs = [path for path in out_root.iterdir() if path.is_dir() and path.name != "_runs"]
     assert len(output_subdirs) == 1
     out_dir = output_subdirs[0]
     assert out_dir.name == expected_sha
@@ -1956,7 +1974,7 @@ def test_uns_http_source_and_sqlite_destination_integrate_through_runner(
     assert stats.total == 1
     assert stats.success == 1
 
-    output_subdirs = [path for path in out_root.iterdir() if path.is_dir()]
+    output_subdirs = [path for path in out_root.iterdir() if path.is_dir() and path.name != "_runs"]
     assert len(output_subdirs) == 1
     out_dir = output_subdirs[0]
     assert out_dir.name == expected_sha

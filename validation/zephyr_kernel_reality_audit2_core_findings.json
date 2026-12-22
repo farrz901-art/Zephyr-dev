@@ -1,0 +1,163 @@
+{
+  "phase": "ZEPHYR-KERNEL-REALITY-AUDIT2-PACKAGE-DEEPDIVE",
+  "package": "zephyr-core",
+  "baseline_sha": "6034409c892074eef1a90c4e4f77631d511cef16",
+  "findings": [
+    {
+      "id": "AUDIT2-CORE-001",
+      "area": "v1_v2_export_policy",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/__init__.py"
+      ],
+      "evidence": "contracts/v2/__init__.py is 4128 lines with about 1938 quote-entry lines; contracts/__init__.py exports only basic v1 partition symbols.",
+      "real_kernel_impact": "The v2 public export surface has outgrown clear policy for stable, internal, fixture, planning-only, and runtime surfaces.",
+      "recommended_next_step": "Define v2 export tiers and stop treating every v2 symbol as one flat public surface.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-CORE-002",
+      "area": "public_internal_legacy_layering",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v1",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2",
+        "packages/zephyr-core/src/zephyr_core/__init__.py"
+      ],
+      "evidence": "zephyr_core/__init__.py exports stable primitives like PartitionResult, DocumentRef, ErrorCode, ZephyrError, and RunContext, while v2 mixes runtime contracts, planning contracts, fixtures, and governance surfaces.",
+      "real_kernel_impact": "Stable core primitives are usable, but deeper contracts lack clear layering.",
+      "recommended_next_step": "Create public/internal/planning namespace guidance before more contract additions.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-CORE-003",
+      "area": "p6k_planning_only_contracts",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/doc_runtime_runtime_implementation_plan_contracts.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/doc_runtime_actual_implementation_plan_contracts.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/vlm_package_*"
+      ],
+      "evidence": "contracts/v2 contains doc_runtime implementation/readiness/runtime-implementation plan families, VLM package plan families, and related fixtures; real package imports primarily use chunk, embedding, delivery, lifecycle, health, config, source-artifact, and workflow contracts.",
+      "real_kernel_impact": "Planning-only contracts are exported alongside real runtime contracts and can be mistaken for implemented capability.",
+      "recommended_next_step": "Move planning-only governance contracts behind an explicit planning namespace or export fence.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-CORE-004",
+      "area": "real_runtime_consumption",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-ingest/src",
+        "packages/uns-stream/src",
+        "packages/it-stream/src",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "evidence": "Runtime imports use v2 healthz, lifecycle, batch_report, config_snapshot, delivery_payload, chunk, embedding, vector, module_runtime, source_artifact, controlled workflow, pipeline, package manifest, and run-index contracts.",
+      "real_kernel_impact": "A meaningful subset of v2 is real and consumed; cleanup must not bluntly remove v2.",
+      "recommended_next_step": "Inventory consumed v2 families as stable/runtime before pruning or moving planning-only exports.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-CORE-005",
+      "area": "test_only_symbols",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2",
+        "packages/zephyr-core/src/zephyr_core/tests"
+      ],
+      "evidence": "198 zephyr-core test files exist against 139 non-test py files; many v2 families are validated primarily by contract/fixture/boundary tests.",
+      "real_kernel_impact": "Some contract families are likely maintained for tests/audits rather than runtime consumers.",
+      "recommended_next_step": "Mark test-only and audit-only symbols in an export cleanup phase.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-CORE-006",
+      "area": "fixture_only_exports",
+      "severity": "P2",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/*fixtures.py"
+      ],
+      "evidence": "contracts/v2 has many *_fixtures.py files and fixture symbols exported through the flat v2 __init__.",
+      "real_kernel_impact": "Fixture exports inflate public surface and blur runtime versus test support.",
+      "recommended_next_step": "Move fixtures to explicit test/support namespace or exclude them from public contract exports.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-CORE-007",
+      "area": "export_bloat",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py"
+      ],
+      "evidence": "v2 __init__.py has 4128 lines and 1161 matches for __all__/doc_runtime/runtime_implementation/planning/fixture/readiness/implementation terms.",
+      "real_kernel_impact": "Large flat exports increase import cost, review cost, and accidental-stability risk.",
+      "recommended_next_step": "Split v2 exports by stable runtime, support fixtures, and governance/planning.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    },
+    {
+      "id": "AUDIT2-CORE-008",
+      "area": "contract_schema_version",
+      "severity": "P2",
+      "status": "partial",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2",
+        "packages/it-stream/src/it_stream/structured_read_contracts.py",
+        "packages/it-stream/src/it_stream/structured_sync_contracts.py"
+      ],
+      "evidence": "Search found 1743 v2 schema/version references. Multiple modules define schema_version, *_SCHEMA_VERSION, or Literal[1] independently.",
+      "real_kernel_impact": "Versioning is mostly explicit but scattered, making cross-contract compatibility policy hard to audit.",
+      "recommended_next_step": "Add versioning conventions and classify schema versions by contract family.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-CORE-009",
+      "area": "core_public_surface",
+      "severity": "P3",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/run_context.py",
+        "packages/zephyr-core/src/zephyr_core/versioning.py"
+      ],
+      "evidence": "Core top-level exports stable primitives: partition/document types, ErrorCode, ZephyrError, RunContext. RunContext.new defaults run_meta_schema_version from RUN_META_SCHEMA_VERSION.",
+      "real_kernel_impact": "Top-level core surface is relatively small and stable compared with contract v2.",
+      "recommended_next_step": "Use top-level core as the model for a smaller stable public contract surface.",
+      "safe_to_batch": true,
+      "requires_separate_phase": false
+    },
+    {
+      "id": "AUDIT2-CORE-010",
+      "area": "planning_internal_governance_surface",
+      "severity": "P1",
+      "status": "confirmed",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/planning_contracts.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/planning_dry_run.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/doc_runtime_*"
+      ],
+      "evidence": "Planning and dry-run contracts sit in the same v2 package as consumed runtime contracts and are exported through the same flat initializer.",
+      "real_kernel_impact": "Governance artifacts can be mistaken for runtime API, especially after P6K boundary expansion.",
+      "recommended_next_step": "Separate governance/planning contracts from real runtime contracts before DEBT-CUT-PLAN1 commits cleanup tasks.",
+      "safe_to_batch": false,
+      "requires_separate_phase": true
+    }
+  ]
+}

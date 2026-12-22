@@ -31,7 +31,7 @@ from uns_stream.tests._p45_source_wave3_helpers import (
 from uns_stream.tests._p45_source_wave3_helpers import (
     write_http_source_spec,
 )
-from zephyr_core import DocumentRef, PartitionStrategy, RunContext, RunMetaV1
+from zephyr_core import DocumentMetadata, DocumentRef, PartitionStrategy, RunContext, RunMetaV1
 from zephyr_core.contracts.v1.enums import RunOutcome
 from zephyr_core.contracts.v1.run_meta import EngineMetaV1, MetricsV1
 from zephyr_core.contracts.v2.lifecycle import WorkerPhase
@@ -366,17 +366,23 @@ def test_p45_m7_it_resume_replay_preserves_resume_facts_through_shared_delivery_
         timestamp_utc="2026-04-17T00:00:00Z",
         schema_version=RUN_META_SCHEMA_VERSION,
         outcome=RunOutcome.SUCCESS,
-        document=resumed.document,
+        document=DocumentMetadata(
+            filename=resumed.filename,
+            mime_type="application/json",
+            sha256=resumed.sha256,
+            size_bytes=resumed.size_bytes,
+            created_at_utc="2026-04-17T00:00:00Z",
+        ),
         engine=EngineMetaV1(
-            name=resumed.engine.name,
-            backend=resumed.engine.backend,
-            version=resumed.engine.version,
-            strategy=str(resumed.engine.strategy),
+            name="it-stream",
+            backend=resumed.backend,
+            version="0",
+            strategy="structured",
         ),
         metrics=MetricsV1(
             duration_ms=1,
-            elements_count=len(resumed.elements),
-            normalized_text_len=len(resumed.normalized_text),
+            elements_count=len(resumed.records) + len(resumed.states) + len(resumed.logs),
+            normalized_text_len=0,
             attempts=1,
         ),
         provenance=run_provenance,

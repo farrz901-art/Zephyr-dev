@@ -1,0 +1,1253 @@
+{
+  "base_changed": false,
+  "chunker_after_partition_or_enrich_rule": true,
+  "chunker_first_batch_strategies_declared": [
+    "by_title",
+    "by_character",
+    "by_page"
+  ],
+  "chunker_runtime_added": false,
+  "chunking_strategy_policy_added": true,
+  "chunking_strategy_registry": {
+    "by_character": {
+      "currently_implemented": false,
+      "deferral_reason": null,
+      "first_batch_allowed": true,
+      "requires_embedding": false,
+      "requires_model": false,
+      "requires_similarity_scoring": false,
+      "schema_version": 1,
+      "strategy_id": "by_character"
+    },
+    "by_page": {
+      "currently_implemented": false,
+      "deferral_reason": null,
+      "first_batch_allowed": true,
+      "requires_embedding": false,
+      "requires_model": false,
+      "requires_similarity_scoring": false,
+      "schema_version": 1,
+      "strategy_id": "by_page"
+    },
+    "by_title": {
+      "currently_implemented": false,
+      "deferral_reason": null,
+      "first_batch_allowed": true,
+      "requires_embedding": false,
+      "requires_model": false,
+      "requires_similarity_scoring": false,
+      "schema_version": 1,
+      "strategy_id": "by_title"
+    },
+    "contextual_chunker": {
+      "currently_implemented": false,
+      "deferral_reason": "contextual chunking depends on model/prompt/fallback design",
+      "first_batch_allowed": false,
+      "requires_embedding": false,
+      "requires_model": true,
+      "requires_similarity_scoring": false,
+      "schema_version": 1,
+      "strategy_id": "contextual_chunker"
+    },
+    "similarity": {
+      "currently_implemented": false,
+      "deferral_reason": "similarity scoring mechanism is not defined for UNS2 base runtime",
+      "first_batch_allowed": false,
+      "requires_embedding": false,
+      "requires_model": false,
+      "requires_similarity_scoring": true,
+      "schema_version": 1,
+      "strategy_id": "similarity"
+    },
+    "table_merging": {
+      "currently_implemented": false,
+      "deferral_reason": "table merging depends on model/table semantics and is deferred to enrichment/table phase",
+      "first_batch_allowed": false,
+      "requires_embedding": false,
+      "requires_model": true,
+      "requires_similarity_scoring": false,
+      "schema_version": 1,
+      "strategy_id": "table_merging"
+    }
+  },
+  "commercial_logic_added": false,
+  "compiled_workflow_executable_changed": false,
+  "dag_execution_added": false,
+  "deferred_chunker_strategies": [
+    "similarity",
+    "contextual_chunker",
+    "table_merging"
+  ],
+  "dependency_changed": false,
+  "destination_must_be_lane_end": true,
+  "docker_ocr_worker_added": false,
+  "embedder_after_partition_chunk_or_enrich_rule": true,
+  "embedder_runtime_added": false,
+  "enrichment_modules_deferred": [
+    "ner",
+    "generative_ocr",
+    "image_description",
+    "table_description",
+    "table_to_html"
+  ],
+  "enrichment_runtime_added": false,
+  "extract_after_partition_and_after_chunk_or_description_if_present_rule": true,
+  "invalid_chunker_before_partition_rejected": true,
+  "invalid_destination_not_end_rejected": true,
+  "invalid_extract_before_chunker_rejected": true,
+  "m2_m3_m4_m5_wf1_wf2_compatibility_preserved": true,
+  "module_placement_contracts_added": true,
+  "module_runtime_contracts_added": true,
+  "module_runtime_execution_added": false,
+  "next_recommended_phase": "P6K-UNS2-S2 rule-based chunker runtime v1",
+  "paddle_native_changed": false,
+  "partitioner_after_source_rule": true,
+  "phase": "P6K-UNS2-S0-S1",
+  "placement_diagnostics": {
+    "invalid_chunker_before_partition": {
+      "errors": [
+        "Module 'source_file_loader' is not allowed before 'chunker'.",
+        "Module 'chunker' is not allowed after 'source_file_loader'.",
+        "Module 'chunker' is not allowed before 'uns_partitioner'.",
+        "Module 'chunker' requires a prior partition or enrichment module.",
+        "Module 'uns_partitioner' is not allowed after 'chunker'.",
+        "Module 'uns_partitioner' cannot appear after 'chunk'.",
+        "Module 'uns_partitioner' must be before 'chunker' when it is present."
+      ],
+      "lane_kind": "uns",
+      "message": "Module 'source_file_loader' is not allowed before 'chunker'.",
+      "module_sequence": [
+        "source_file_loader",
+        "chunker",
+        "uns_partitioner",
+        "destination_boundary"
+      ],
+      "ok": false,
+      "schema_version": 1,
+      "severity": "error",
+      "warnings": [
+        "Module 'source_file_loader' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'chunker' is declared but not runtime-ready in UNS2-S0/S1."
+      ]
+    },
+    "invalid_destination_not_end": {
+      "errors": [
+        "Module 'destination_boundary' must be the lane end.",
+        "Module 'destination_boundary' cannot appear before 'chunk'.",
+        "Module 'chunker' is not allowed after 'destination_boundary'.",
+        "Module 'chunker' cannot appear after 'destination'.",
+        "Module 'chunker' must be before 'destination_boundary' when it is present."
+      ],
+      "lane_kind": "uns",
+      "message": "Module 'destination_boundary' must be the lane end.",
+      "module_sequence": [
+        "source_file_loader",
+        "uns_partitioner",
+        "destination_boundary",
+        "chunker"
+      ],
+      "ok": false,
+      "schema_version": 1,
+      "severity": "error",
+      "warnings": [
+        "Module 'source_file_loader' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'chunker' is declared but not runtime-ready in UNS2-S0/S1."
+      ]
+    },
+    "invalid_extract_before_chunker": {
+      "errors": [
+        "Module 'extract' is not allowed before 'chunker'.",
+        "Module 'extract' must be after 'chunker' when it is present.",
+        "Module 'chunker' is not allowed after 'extract'.",
+        "Module 'chunker' cannot appear after 'extract'.",
+        "Module 'chunker' must be before 'extract' when it is present."
+      ],
+      "lane_kind": "uns",
+      "message": "Module 'extract' is not allowed before 'chunker'.",
+      "module_sequence": [
+        "source_file_loader",
+        "uns_partitioner",
+        "extract",
+        "chunker",
+        "destination_boundary"
+      ],
+      "ok": false,
+      "schema_version": 1,
+      "severity": "error",
+      "warnings": [
+        "Module 'source_file_loader' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'extract' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'chunker' is declared but not runtime-ready in UNS2-S0/S1."
+      ]
+    },
+    "valid_sequence": {
+      "errors": [],
+      "lane_kind": "vector",
+      "message": "Module placement is valid, but one or more modules are not runtime-ready.",
+      "module_sequence": [
+        "source_file_loader",
+        "uns_partitioner",
+        "chunker",
+        "embedder",
+        "vector_stager",
+        "destination_boundary"
+      ],
+      "ok": true,
+      "schema_version": 1,
+      "severity": "warning",
+      "warnings": [
+        "Module 'source_file_loader' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'chunker' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'embedder' is declared but not runtime-ready in UNS2-S0/S1.",
+        "Module 'vector_stager' is declared but not runtime-ready in UNS2-S0/S1."
+      ]
+    }
+  },
+  "placement_diagnostics_added": true,
+  "placement_registry": {
+    "chunker": {
+      "allowed_after": [
+        "partition",
+        "enrich"
+      ],
+      "allowed_before": [
+        "embed",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "embed",
+        "extract",
+        "stage",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "chunk",
+      "module_id": "chunker",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "embedder",
+        "extract",
+        "destination_boundary",
+        "vector_stager"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Chunker is valid only when at least one prior module family is partition or enrich.",
+      "requires_lane_kind": [
+        "uns",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "destination_boundary": {
+      "allowed_after": [
+        "source",
+        "partition",
+        "enrich",
+        "chunk",
+        "embed",
+        "extract",
+        "stage"
+      ],
+      "allowed_before": [],
+      "forbidden_after": [],
+      "forbidden_before": [
+        "source",
+        "partition",
+        "chunk",
+        "embed",
+        "extract",
+        "enrich",
+        "stage"
+      ],
+      "module_family": "destination",
+      "module_id": "destination_boundary",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [],
+      "must_be_lane_end": true,
+      "must_be_lane_start": false,
+      "placement_notes": "Destination boundary is a lane-end pseudo module and must terminate the chain.",
+      "requires_lane_kind": [
+        "uns",
+        "it",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "embedder": {
+      "allowed_after": [
+        "partition",
+        "chunk",
+        "enrich"
+      ],
+      "allowed_before": [
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "stage",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "embed",
+      "module_id": "embedder",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "extract",
+        "destination_boundary",
+        "vector_stager"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Embedder is valid only when at least one prior module family is partition, chunk, or enrich.",
+      "requires_lane_kind": [
+        "uns",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "extract": {
+      "allowed_after": [
+        "partition",
+        "chunk",
+        "enrich"
+      ],
+      "allowed_before": [
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "extract",
+      "module_id": "extract",
+      "must_be_after_if_present": [
+        "chunker",
+        "table_description",
+        "image_description"
+      ],
+      "must_be_before_if_present": [
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Extract must follow partition and must come after chunker or description modules if they are present.",
+      "requires_lane_kind": [
+        "uns",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "generative_ocr": {
+      "allowed_after": [
+        "partition",
+        "enrich"
+      ],
+      "allowed_before": [
+        "chunk",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "source",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "enrich",
+      "module_id": "generative_ocr",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "chunker",
+        "extract",
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Generative OCR is deferred enrichment and must remain after partition.",
+      "requires_lane_kind": [
+        "uns",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "image_description": {
+      "allowed_after": [
+        "partition",
+        "enrich"
+      ],
+      "allowed_before": [
+        "chunk",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "source",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "enrich",
+      "module_id": "image_description",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "extract",
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Image description is deferred enrichment and must remain after partition.",
+      "requires_lane_kind": [
+        "uns",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "it_record_reader": {
+      "allowed_after": [],
+      "allowed_before": [
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "partition",
+        "chunk",
+        "embed",
+        "extract",
+        "enrich",
+        "stage",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "source",
+      "module_id": "it_record_reader",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [],
+      "must_be_lane_end": false,
+      "must_be_lane_start": true,
+      "placement_notes": "IT record reader is a lane-start source-stage boundary.",
+      "requires_lane_kind": [
+        "it",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "ner": {
+      "allowed_after": [
+        "partition",
+        "enrich"
+      ],
+      "allowed_before": [
+        "chunk",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "source",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "enrich",
+      "module_id": "ner",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "chunker",
+        "extract",
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "NER is deferred enrichment and must remain after partition.",
+      "requires_lane_kind": [
+        "uns",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "package_document_builder": {
+      "allowed_after": [
+        "source",
+        "partition",
+        "enrich",
+        "chunk",
+        "embed",
+        "extract",
+        "stage"
+      ],
+      "allowed_before": [
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "stage",
+      "module_id": "package_document_builder",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Package document builder is a dry-run/package staging boundary.",
+      "requires_lane_kind": [
+        "uns",
+        "it",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "package_event_builder": {
+      "allowed_after": [
+        "source",
+        "partition",
+        "enrich",
+        "chunk",
+        "embed",
+        "extract",
+        "stage"
+      ],
+      "allowed_before": [
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "stage",
+      "module_id": "package_event_builder",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Package event builder is a dry-run/package staging boundary.",
+      "requires_lane_kind": [
+        "uns",
+        "it",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "package_object_builder": {
+      "allowed_after": [
+        "source",
+        "partition",
+        "enrich",
+        "chunk",
+        "embed",
+        "extract",
+        "stage"
+      ],
+      "allowed_before": [
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "stage",
+      "module_id": "package_object_builder",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Package object builder is a dry-run/package staging boundary.",
+      "requires_lane_kind": [
+        "uns",
+        "it",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "source_file_loader": {
+      "allowed_after": [],
+      "allowed_before": [
+        "partition",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "partition",
+        "chunk",
+        "embed",
+        "extract",
+        "enrich",
+        "stage",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "source",
+      "module_id": "source_file_loader",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [],
+      "must_be_lane_end": false,
+      "must_be_lane_start": true,
+      "placement_notes": "Source file loader is a lane-start boundary only.",
+      "requires_lane_kind": [
+        "uns",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "table_description": {
+      "allowed_after": [
+        "partition",
+        "enrich"
+      ],
+      "allowed_before": [
+        "chunk",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "source",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "enrich",
+      "module_id": "table_description",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "extract",
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Table description is deferred enrichment and must remain after partition.",
+      "requires_lane_kind": [
+        "uns",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "table_to_html": {
+      "allowed_after": [
+        "partition",
+        "enrich"
+      ],
+      "allowed_before": [
+        "chunk",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "source",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "enrich",
+      "module_id": "table_to_html",
+      "must_be_after_if_present": [],
+      "must_be_before_if_present": [
+        "chunker",
+        "extract",
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Table-to-HTML is deferred enrichment and must remain after partition.",
+      "requires_lane_kind": [
+        "uns",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "uns_partitioner": {
+      "allowed_after": [
+        "source"
+      ],
+      "allowed_before": [
+        "chunk",
+        "enrich",
+        "extract",
+        "stage",
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "chunk",
+        "embed",
+        "extract",
+        "enrich",
+        "stage",
+        "destination"
+      ],
+      "forbidden_before": [],
+      "module_family": "partition",
+      "module_id": "uns_partitioner",
+      "must_be_after_if_present": [
+        "source_file_loader"
+      ],
+      "must_be_before_if_present": [
+        "chunker",
+        "embedder",
+        "extract",
+        "destination_boundary",
+        "package_event_builder",
+        "package_document_builder",
+        "package_object_builder"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Partitioner must follow source when present and precede downstream transforms.",
+      "requires_lane_kind": [
+        "uns",
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    },
+    "vector_stager": {
+      "allowed_after": [
+        "embed"
+      ],
+      "allowed_before": [
+        "destination_boundary"
+      ],
+      "forbidden_after": [
+        "destination"
+      ],
+      "forbidden_before": [
+        "source",
+        "partition"
+      ],
+      "module_family": "stage",
+      "module_id": "vector_stager",
+      "must_be_after_if_present": [
+        "embedder"
+      ],
+      "must_be_before_if_present": [
+        "destination_boundary"
+      ],
+      "must_be_lane_end": false,
+      "must_be_lane_start": false,
+      "placement_notes": "Vector stager must follow embedder and stay before the destination boundary.",
+      "requires_lane_kind": [
+        "vector",
+        "custom"
+      ],
+      "schema_version": 1
+    }
+  },
+  "previous_head_sha": "e355d21ec2ab2a969279023c67b6e62bd2a1110d",
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": false,
+  "runtime_boundary_audit": {
+    "existing_artifact_receipt_concepts": [
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/package_manifest.py",
+        "symbols": [
+          "ArtifactDescriptorV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/delivery_receipt.py",
+        "symbols": [
+          "DeliveryReceiptV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-ingest/src/zephyr_ingest/_internal/package_manifest.py",
+        "symbols": [
+          "write_package_manifest_for_run"
+        ]
+      },
+      {
+        "file": "packages/zephyr-ingest/src/zephyr_ingest/_internal/run_index.py",
+        "symbols": [
+          "refresh_run_index_for_run"
+        ]
+      }
+    ],
+    "existing_reusable_contracts": [
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/package_manifest.py",
+        "symbols": [
+          "PackageManifestV1",
+          "ArtifactDescriptorV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/run_index.py",
+        "symbols": [
+          "RunIndexV1",
+          "PackageViewV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/delivery_payload.py",
+        "symbols": [
+          "DeliveryPayloadV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/delivery_receipt.py",
+        "symbols": [
+          "DeliveryReceiptV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/module_contracts.py",
+        "symbols": [
+          "ModuleIOContractV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/destination_contracts.py",
+        "symbols": [
+          "DestinationInputContractV1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/workflow_compile_contracts.py",
+        "symbols": [
+          "WorkflowPlanArtifactV1",
+          "CompiledWorkflowPlanV1"
+        ]
+      }
+    ],
+    "existing_workflow_compile_boundary": [
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/workflow_compile.py",
+        "symbols": [
+          "compile_workflow_plan_v1",
+          "write_compiled_workflow_plan_v1"
+        ]
+      },
+      {
+        "file": "packages/zephyr-core/src/zephyr_core/contracts/v2/workflow_compile_contracts.py",
+        "symbols": [
+          "CompiledWorkflowPlanV1.executable=False"
+        ]
+      }
+    ],
+    "runtime_gaps": [
+      {
+        "summary": "No first-class module runtime execution contract existed before UNS2-S0/S1."
+      },
+      {
+        "summary": "Chunker/embedder/vector stager were planning-only and not runtime-ready."
+      },
+      {
+        "summary": "No module placement validator existed for linear UNS module chains."
+      },
+      {
+        "summary": "Enrichment modules remained deferred and unimplemented."
+      }
+    ]
+  },
+  "runtime_boundary_audit_completed": true,
+  "runtime_registry": {
+    "chunker": {
+      "accepts": [
+        "partition_elements",
+        "cleaned_elements",
+        "text_documents"
+      ],
+      "currently_implemented": false,
+      "deterministic": true,
+      "display_name": "Chunker",
+      "module_family": "chunk",
+      "module_id": "chunker",
+      "notes": {
+        "next_phase": "UNS2-S2",
+        "status": "declared_boundary_only"
+      },
+      "produces": [
+        "chunks"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "embedder": {
+      "accepts": [
+        "chunks"
+      ],
+      "currently_implemented": false,
+      "deterministic": false,
+      "display_name": "Embedder",
+      "module_family": "embed",
+      "module_id": "embedder",
+      "notes": {
+        "status": "declared_boundary_only"
+      },
+      "produces": [
+        "embedded_chunks"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": true,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "extract": {
+      "accepts": [
+        "partition_elements",
+        "cleaned_elements",
+        "chunks"
+      ],
+      "currently_implemented": false,
+      "deterministic": true,
+      "display_name": "Extract",
+      "module_family": "extract",
+      "module_id": "extract",
+      "notes": {
+        "placement_priority": "after chunk if present",
+        "status": "declared_boundary_only"
+      },
+      "produces": [
+        "extracted_records"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "generative_ocr": {
+      "accepts": [
+        "partition_elements",
+        "ocr_regions",
+        "cleaned_elements"
+      ],
+      "currently_implemented": false,
+      "deterministic": false,
+      "display_name": "Generative OCR",
+      "module_family": "enrich",
+      "module_id": "generative_ocr",
+      "notes": {
+        "status": "deferred_enrichment_runtime"
+      },
+      "produces": [
+        "cleaned_elements"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": true,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "image_description": {
+      "accepts": [
+        "partition_elements",
+        "cleaned_elements"
+      ],
+      "currently_implemented": false,
+      "deterministic": false,
+      "display_name": "Image Description",
+      "module_family": "enrich",
+      "module_id": "image_description",
+      "notes": {
+        "status": "deferred_enrichment_runtime"
+      },
+      "produces": [
+        "cleaned_elements"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": true,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "it_record_reader": {
+      "accepts": [
+        "structured_record",
+        "message_event",
+        "source_record"
+      ],
+      "currently_implemented": true,
+      "deterministic": true,
+      "display_name": "IT Record Reader",
+      "module_family": "source",
+      "module_id": "it_record_reader",
+      "notes": {
+        "boundary": "bounded IT normalization/runtime path only",
+        "represented_by": "packages/it-stream/src/it_stream/service.py::process_file"
+      },
+      "produces": [
+        "structured_record"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "ner": {
+      "accepts": [
+        "partition_elements",
+        "cleaned_elements",
+        "text_documents"
+      ],
+      "currently_implemented": false,
+      "deterministic": false,
+      "display_name": "Named Entity Recognition",
+      "module_family": "enrich",
+      "module_id": "ner",
+      "notes": {
+        "status": "deferred_enrichment_runtime"
+      },
+      "produces": [
+        "cleaned_elements"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": true,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "package_document_builder": {
+      "accepts": [
+        "partition_elements",
+        "structured_record",
+        "cleaned_elements",
+        "extracted_records",
+        "text_documents",
+        "chunks",
+        "embedded_chunks",
+        "vector_payload",
+        "staged_payload"
+      ],
+      "currently_implemented": true,
+      "deterministic": true,
+      "display_name": "Package Document Builder",
+      "module_family": "stage",
+      "module_id": "package_document_builder",
+      "notes": {
+        "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+      },
+      "produces": [
+        "package_document"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "package_event_builder": {
+      "accepts": [
+        "partition_elements",
+        "structured_record",
+        "cleaned_elements",
+        "extracted_records",
+        "text_documents",
+        "chunks",
+        "embedded_chunks",
+        "vector_payload",
+        "staged_payload"
+      ],
+      "currently_implemented": true,
+      "deterministic": true,
+      "display_name": "Package Event Builder",
+      "module_family": "stage",
+      "module_id": "package_event_builder",
+      "notes": {
+        "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+      },
+      "produces": [
+        "package_event"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "package_object_builder": {
+      "accepts": [
+        "partition_elements",
+        "structured_record",
+        "cleaned_elements",
+        "extracted_records",
+        "text_documents",
+        "chunks",
+        "embedded_chunks",
+        "vector_payload",
+        "staged_payload"
+      ],
+      "currently_implemented": true,
+      "deterministic": true,
+      "display_name": "Package Object Builder",
+      "module_family": "stage",
+      "module_id": "package_object_builder",
+      "notes": {
+        "represented_by": "packages/zephyr-ingest/src/zephyr_ingest/_internal/delivery_payload.py::build_delivery_payload_v1"
+      },
+      "produces": [
+        "package_object"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "source_file_loader": {
+      "accepts": [
+        "object_reference"
+      ],
+      "currently_implemented": false,
+      "deterministic": true,
+      "display_name": "Source File Loader",
+      "module_family": "source",
+      "module_id": "source_file_loader",
+      "notes": {
+        "status": "shared_source_loader_not_landed"
+      },
+      "produces": [
+        "file_artifact"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "table_description": {
+      "accepts": [
+        "partition_elements",
+        "cleaned_elements"
+      ],
+      "currently_implemented": false,
+      "deterministic": false,
+      "display_name": "Table Description",
+      "module_family": "enrich",
+      "module_id": "table_description",
+      "notes": {
+        "status": "deferred_enrichment_runtime"
+      },
+      "produces": [
+        "cleaned_elements"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": true,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "table_to_html": {
+      "accepts": [
+        "partition_elements",
+        "cleaned_elements"
+      ],
+      "currently_implemented": false,
+      "deterministic": true,
+      "display_name": "Table To HTML",
+      "module_family": "enrich",
+      "module_id": "table_to_html",
+      "notes": {
+        "status": "deferred_enrichment_runtime"
+      },
+      "produces": [
+        "text_documents"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "uns_partitioner": {
+      "accepts": [
+        "file_artifact",
+        "downloaded_asset"
+      ],
+      "currently_implemented": true,
+      "deterministic": false,
+      "display_name": "UNS Partitioner",
+      "module_family": "partition",
+      "module_id": "uns_partitioner",
+      "notes": {
+        "backend_variability": "ocr/backend selection may affect determinism",
+        "boundary": "existing partition runtime only; not workflow runtime",
+        "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+      },
+      "produces": [
+        "partition_elements"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": true,
+      "schema_version": 1,
+      "side_effect_free": true
+    },
+    "vector_stager": {
+      "accepts": [
+        "embedded_chunks"
+      ],
+      "currently_implemented": false,
+      "deterministic": true,
+      "display_name": "Vector Stager",
+      "module_family": "stage",
+      "module_id": "vector_stager",
+      "notes": {
+        "status": "declared_boundary_only"
+      },
+      "produces": [
+        "vector_payload"
+      ],
+      "requires_credentials": false,
+      "requires_external_service": false,
+      "requires_model": false,
+      "requires_network": false,
+      "runtime_ready": false,
+      "schema_version": 1,
+      "side_effect_free": true
+    }
+  },
+  "source_must_be_lane_start": true,
+  "uv_lock_changed": false,
+  "valid_sequence_diagnostic_ok": true,
+  "vector_stager_runtime_added": false,
+  "workflow_runtime_added": false
+}

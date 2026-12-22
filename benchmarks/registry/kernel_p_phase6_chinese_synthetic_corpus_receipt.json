@@ -1,0 +1,84 @@
+{
+  "aggregate_counts": {
+    "case_count": 24,
+    "content_profile_counts": {
+      "mixed_language": 6,
+      "numeric_dense": 6,
+      "simplified_chinese": 6,
+      "traditional_chinese": 6
+    },
+    "document_group_count": 12,
+    "role_counts": {
+      "calibration": 8,
+      "candidate": 8,
+      "synthetic_holdback": 8
+    }
+  },
+  "allowed_claims": [
+    "controlled_synthetic_chinese_ocr_regression",
+    "deterministic_render_and_degradation_evidence"
+  ],
+  "artifact_set_sha256": "61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec",
+  "blocked_claims": [
+    "independent_holdout_custody",
+    "mandatory_chinese_slice_complete",
+    "natural_document_distribution_quality",
+    "ocr_provider_quality",
+    "real_world_chinese_release_authority"
+  ],
+  "case_set_sha256": "d7addf3c848d012fd59d737d6d2dab2a3a3c74c7e8a26bad04d3f0fb8e055439",
+  "dataset_id": "zephyr-chinese-synthetic-ocr",
+  "determinism": {
+    "byte_equality_verified": true,
+    "compared_artifact_count": 50,
+    "degradation_seed_namespace": "zephyr-p6-q01-chinese-degradation-v1",
+    "first_artifact_set_sha256": "61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec",
+    "first_manifest_sha256": "d031c1d21a980bede5f6e55a7cc588a70aacc37cc2b6f0ff6f73b8103754eebe",
+    "proof_sha256": "e84f6c1bd9fa246175fc3fd9947b4d4babb88cf7a7aa795ac4f6307cb7ba77f5",
+    "render_seed_namespace": "zephyr-p6-q01-chinese-render-v1",
+    "run_count": 2,
+    "second_artifact_set_sha256": "61f62005283b4d1f08c0d33171f539a4553a66a8550cc6ae6bbacd4ff4eebcec",
+    "second_manifest_sha256": "d031c1d21a980bede5f6e55a7cc588a70aacc37cc2b6f0ff6f73b8103754eebe"
+  },
+  "encryption_at_rest": "ntfs_efs_verified_during_construction",
+  "font_rights": {
+    "assets": [
+      {
+        "byte_size": 16437364,
+        "file_name": "NotoSansCJKsc-Regular.otf",
+        "font_id": "noto_sans_cjk_sc_regular_2_004",
+        "sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
+      },
+      {
+        "byte_size": 16435884,
+        "file_name": "NotoSansCJKtc-Regular.otf",
+        "font_id": "noto_sans_cjk_tc_regular_2_004",
+        "sha256": "dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4"
+      }
+    ],
+    "license_file_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+    "license_spdx": "OFL-1.1",
+    "source_commit": "523d033d6cb47f4a80c58a35753646f5c3608a78",
+    "source_id": "notofonts/noto-cjk",
+    "source_tag": "Sans2.004"
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CHINESE-SYNTHETIC-CORPUS01",
+  "ground_truth_source": "pre_render_programmatic_source_text",
+  "lane_contract_file_sha256": "d45dfa86e3372da89b15cee653f714f73876912732ac5510a465fcb4648a06de",
+  "lane_contract_sha256": "7eda393e9a01f0d4cf454f66dae58138ae6457722598d1d09536e77a5a994a94",
+  "manifest_sha256": "5985f0ee4a580fcca4964849ec7cc77f12423f7d30550c31efc343c60352724b",
+  "provider_generated_text": false,
+  "receipt_sha256": "de281de9cd672eed84a4cbe97c59b22437232fc0dd585722fe8424813f17d077",
+  "release_holdout_present": false,
+  "renderer_runtime": {
+    "freetype_version": "2.14.1",
+    "pillow_version": "12.1.1",
+    "renderer_id": "pillow-noto-cjk-png-v2",
+    "zlib_version": "1.3.1"
+  },
+  "revision": "v1.0.1",
+  "schema_version": "kernel_p_phase6_chinese_synthetic_corpus_receipt_v2",
+  "status": "constructed_controlled_regression_only",
+  "synthetic_holdback_semantics": "source_reconstructable_regression_only",
+  "threshold_tuning_eligible": false
+}

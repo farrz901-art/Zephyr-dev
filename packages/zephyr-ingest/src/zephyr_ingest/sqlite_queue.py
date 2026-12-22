@@ -93,6 +93,12 @@ class SqliteQueueBackend:
                 if row is None:
                     return None
                 task_id = self._read_str(row, "task_id")
+                task_json = self._read_str(row, "task_json")
+                try:
+                    task = self._load_task(task_json)
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    self._move_corrupt_task_to_poison(conn=conn, task_id=task_id)
+                    continue
                 now = time.time()
                 updated = conn.execute(
                     """
@@ -107,10 +113,7 @@ class SqliteQueueBackend:
                 ).rowcount
                 if updated == 0:
                     continue
-                return ClaimedTask(
-                    task=self._load_task(self._read_str(row, "task_json")),
-                    claim_ref=task_id,
-                )
+                return ClaimedTask(task=task, claim_ref=task_id)
 
     def ack_success(self, claimed: ClaimedTask) -> str:
         self._set_bucket(
@@ -340,3 +343,19 @@ class SqliteQueueBackend:
 
     def _bump_counter(self, attr: str, value: int = 1) -> None:
         object.__setattr__(self, attr, getattr(self, attr) + value)
+
+    def _move_corrupt_task_to_poison(self, *, conn: sqlite3.Connection, task_id: str) -> None:
+        now = time.time()
+        updated = conn.execute(
+            """
+            UPDATE queue_tasks
+            SET bucket = 'poison',
+                claimed_at = NULL,
+                updated_at = ?
+            WHERE task_id = ?
+              AND bucket = 'pending'
+            """,
+            (now, task_id),
+        ).rowcount
+        if updated > 0:
+            self._bump_counter("_poison_transition_total")

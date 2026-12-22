@@ -1,0 +1,56 @@
+{
+  "repository": "Zephyr-dev",
+  "phase": "P6K-OCR1",
+  "previous_head_sha": "8d9d4f831794bd0b70bba24aa154b126a29989b1",
+  "unstructured_version": "0.22.28",
+  "paddle_extra_added": true,
+  "uv_lock_changed": true,
+  "ordinary_ci_uses_all_extras": false,
+  "install_all_preserved": true,
+  "install_dev_full_preserved": true,
+  "default_pdf_ocr_agent": "paddle",
+  "default_image_ocr_agent": "paddle",
+  "default_table_ocr_agent": "paddle",
+  "tesseract_fallback_preserved": true,
+  "google_vision_added": false,
+  "non_ocr_types_unchanged": true,
+  "profiles_added": [
+    "zh_paddle",
+    "invoice_paddle"
+  ],
+  "cli_flags_added": [
+    "--ocr-agent",
+    "--table-ocr-agent"
+  ],
+  "benchmark_tool_added": true,
+  "manual_benchmark_pending": false,
+  "dependency_changed": true,
+  "runtime_behavior_changed": true,
+  "base_changed": false,
+  "commercial_logic_added": false,
+  "benchmark_summary": {
+    "attempted": true,
+    "completed": true,
+    "samples": [
+      "fapiao.jpeg",
+      "fapiao3.jpg",
+      "hetong2-jiashuiyin.pdf"
+    ],
+    "default_paddleocr": {
+      "native_ok": 0,
+      "native_error": 3,
+      "final_ok": 3,
+      "fallback_ok": 3
+    },
+    "explicit_tesseract": {
+      "ok": 3,
+      "error": 0
+    },
+    "reason": "The Windows import-order blocker is mitigated, Paddle native runtime still fails on all three planned samples, and the default user path now succeeds through explicit Tesseract safe fallback."
+  },
+  "known_limitations": [
+    "Paddle native runtime still fails on fapiao.jpeg, fapiao3.jpg, and hetong2-jiashuiyin.pdf in this Windows environment.",
+    "Current OCR1 success depends on the safe Tesseract fallback path rather than native Paddle success."
+  ],
+  "next_recommended_phase": "P6K-M2"
+}

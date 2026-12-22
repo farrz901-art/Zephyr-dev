@@ -30,6 +30,7 @@ dev = [
   "zephyr-core",          # 联动：让根环境包含核心库
   "zephyr-ingest",
   "zephyr-api",
+  "zephyr-vlm",
   "pyright>=1.1.408",
 ]
 
@@ -43,6 +44,7 @@ uns-stream = { workspace = true }
 zephyr-core = { workspace = true }
 zephyr-api = { workspace = true }
 zephyr-ingest = { workspace = true }
+zephyr-vlm = { workspace = true }
 
 # 参考 unstructured / unstructured-api：pyright 严格模式写在 pyproject <!--citation:1-->
 [tool.pyright]
@@ -58,6 +60,13 @@ strictSetInference = true
 exclude = [
     ".tmp",
     "**/.tmp",
+    ".codex_tmp_*",
+    "**/.codex_tmp_*",
+    ".pytest_tmp_artifacts",
+    "**/.pytest_tmp_artifacts",
+    ".pytest_tmp_artifacts*",
+    "**/.pytest_tmp_artifacts*",
+    "validation/local_only",
     "packages/uns-stream/src/uns_stream/tests/fixtures",
     "**/node_modules",
     "**/__pycache__",
@@ -120,15 +129,23 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]
-addopts = ["-q", "-n", "auto", "--basetemp=.tmp/pytest"]
+addopts = ["-q", "-n", "auto", "--basetemp=.pytest_tmp_artifacts"]
+cache_dir = ".pytest_tmp_artifacts/.pytest_cache"
 markers = [
-  "integration: requires optional extras and fixture files",
-  "auth_contract: P4.5 authenticity contract tier",
-  "auth_orchestration: P4.5 authenticity orchestration tier",
-  "auth_local_real: P4.5 authenticity local-real tier",
-  "auth_service_live: P4.5 authenticity service-live tier",
-  "auth_saas_live: P4.5 authenticity saas-live tier",
-  "auth_recovery_drill: P4.5 authenticity recovery-drill tier",
+  "unit: fast deterministic unit test",
+  "contract: stable core contract/schema test",
+  "fixture: fixture or golden-output regression test",
+  "uns: uns-stream related test",
+  "it: it-stream related test",
+  "connector: source/destination connector contract test",
+  "slow: slow test excluded from ordinary PR test target",
+  "integration: integration test requiring optional extras or fixtures",
+  "auth_contract: Kernel-P authenticity contract tier",
+  "auth_orchestration: Kernel-P authenticity orchestration tier",
+  "auth_local_real: Kernel-P authenticity local-real tier requiring local services",
+  "auth_service_live: Kernel-P authenticity service-live tier requiring external/live credentials",
+  "auth_saas_live: Kernel-P authenticity SaaS-live tier requiring external SaaS credentials",
+  "auth_recovery_drill: Kernel-P authenticity recovery-drill tier",
 ]
 
 

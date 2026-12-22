@@ -1,0 +1,142 @@
+{
+  "allow_credentials": false,
+  "allow_live_remote": false,
+  "allow_network": false,
+  "fail_fast": true,
+  "input_artifact": {
+    "artifact_id": "chunks_v1_demo",
+    "artifact_kind": "chunks",
+    "payload": {
+      "chunks": [
+        {
+          "char_end": 25,
+          "char_start": 0,
+          "chunk_id": "chunk_v1_2e4347dc4f86eb17cbf6b35fbf8941f8ff7acb98264dd72d01a6ceadbd26b100",
+          "chunk_index": 0,
+          "metadata": {
+            "section": "alpha"
+          },
+          "schema_version": 1,
+          "source": {
+            "page_number": 1,
+            "schema_version": 1,
+            "source_artifact_id": "part_demo",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_1"
+            ],
+            "source_sha256": null
+          },
+          "strategy": "by_character",
+          "text": "Alpha growth held steady.",
+          "text_sha256": "0d4532c501d106999188898d13cfe7d39934f3d0656139e439f60a5768b755a5"
+        },
+        {
+          "char_end": 54,
+          "char_start": 26,
+          "chunk_id": "chunk_v1_0b2dbaf0ee03f8543fe89054df6d79c6747c3272b804b89fb61f1d44f17bfdfd",
+          "chunk_index": 1,
+          "metadata": {
+            "section": "beta"
+          },
+          "schema_version": 1,
+          "source": {
+            "page_number": 2,
+            "schema_version": 1,
+            "source_artifact_id": "part_demo",
+            "source_artifact_kind": "partition_elements",
+            "source_element_ids": [
+              "el_1"
+            ],
+            "source_sha256": null
+          },
+          "strategy": "by_character",
+          "text": "Beta demand remained stable.",
+          "text_sha256": "89008f9b100067b42681d013279bb1f10df134902dd5ef7cb6caf42505d57dd3"
+        }
+      ]
+    },
+    "schema_version": 1
+  },
+  "metadata": {
+    "bridge_id": "bridge_b",
+    "destination_id": "fake_remote_vector",
+    "provider_mode": "fake_semantic",
+    "source_kind": "workflow_plan_diagnostic"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "validation\\pipe2_plan_to_pipeline_artifacts\\generated_chunks_to_fake_remote_vector",
+  "pipeline_id": "pipe2_b",
+  "run_id": "run_pipe2_b",
+  "schema_version": 1,
+  "steps": [
+    {
+      "config": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "fake-semantic-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "fake_semantic",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "input_artifact_kind": "chunks",
+      "output_artifact_kind": "embedded_chunks",
+      "required": true,
+      "runtime_id": "embedder",
+      "schema_version": 1,
+      "step_id": "embed",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "output_artifact_kind": "vector_payload",
+      "required": true,
+      "runtime_id": "vector_stager",
+      "schema_version": 1,
+      "step_id": "stage",
+      "step_kind": "module"
+    },
+    {
+      "config": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "batch_size": 64,
+        "collection_name": "pipe2b",
+        "create_collection_if_missing": false,
+        "destination_id": "fake_remote_vector",
+        "dry_run": true,
+        "endpoint_url": null,
+        "idempotency_mode": "upsert",
+        "live_enabled": false,
+        "metadata_field_name": "metadata",
+        "metadata_mode": "preserve",
+        "schema_version": 1,
+        "source_field_name": "source",
+        "text_field_name": "text",
+        "timeout_seconds": null,
+        "vector_field_name": "vector"
+      },
+      "input_artifact_kind": "vector_payload",
+      "output_artifact_kind": "remote_vector_destination_write_result",
+      "required": true,
+      "runtime_id": "fake_remote_vector",
+      "schema_version": 1,
+      "step_id": "write",
+      "step_kind": "destination"
+    }
+  ]
+}

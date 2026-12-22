@@ -1,0 +1,207 @@
+{
+  "subtask": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-ACCEPTANCE1",
+  "baseline_sha": "edfbede7bbcc121cb94a52d4d80698578498482a",
+  "selected_slice_id": "local_uns_text_partition_capability",
+  "acceptance_matrix": [
+    {
+      "criterion_id": "ACCEPT-001",
+      "area": "input",
+      "requirement": "A single local UTF-8 .txt or .md fixture is accepted as the selected slice input.",
+      "pass_check": "The future implementation wave can run the slice from an explicit local file path without remote source, API, OCR, VLM, provider, model, or dependency setup.",
+      "non_goal_guard": "Do not introduce remote connector discovery, upload API, benchmark dataset, or production scheduler input."
+    },
+    {
+      "criterion_id": "ACCEPT-002",
+      "area": "execution_path",
+      "requirement": "Execution uses the existing UNS local file partition path or existing UNS ingest adapter seam.",
+      "pass_check": "The call path is limited to current uns-stream local partition behavior and does not modify queue, worker, delivery, scheduler, API, provider/model, OCR, or VLM surfaces.",
+      "non_goal_guard": "Do not create a generalized document runtime framework."
+    },
+    {
+      "criterion_id": "ACCEPT-003",
+      "area": "intermediate_artifacts",
+      "requirement": "Intermediate partition/result/artifact metadata is observable as local operator or diagnostic evidence.",
+      "pass_check": "The future implementation can assert local manifest/result/error facts with deterministic names or stable content checks.",
+      "non_goal_guard": "Do not promote diagnostics, staging metadata, or artifact details to stable public output schema."
+    },
+    {
+      "criterion_id": "ACCEPT-004",
+      "area": "canonical_output",
+      "requirement": "Canonical output is PublicElementV1 rows serialized as elements.jsonl.",
+      "pass_check": "Every output row validates against the existing public element contract and the output is deterministic for the selected fixture.",
+      "non_goal_guard": "Do not make Markdown, parsed_document_output, OCR output, VLM output, or DeliveryReceipt.details canonical public output."
+    },
+    {
+      "criterion_id": "ACCEPT-005",
+      "area": "non_outputs",
+      "requirement": "Forbidden outputs and claims are absent.",
+      "pass_check": "No provider/model/GPU, API/Web, OCR/VLM runtime, vector runtime platform, production benchmark, dependency, package, or output schema artifact is created.",
+      "non_goal_guard": "Stop if the slice needs a new dependency, provider call, public API route, model download, OCR backend switch, or schema change."
+    },
+    {
+      "criterion_id": "ACCEPT-006",
+      "area": "failure_modes",
+      "requirement": "Expected local failure modes are explicit and testable without broadening behavior.",
+      "pass_check": "Missing file, unsupported suffix, invalid output target, and existing safe-wrapper error paths are represented in future tests where already supported.",
+      "non_goal_guard": "Do not change error semantics except for narrow test stabilization explicitly approved in a future implementation phase."
+    }
+  ],
+  "inputs": [
+    {
+      "input_id": "fixture_text_document",
+      "shape": "one local UTF-8 .txt file with deterministic text content",
+      "owner": "future implementation test fixture",
+      "required": true
+    },
+    {
+      "input_id": "fixture_markdown_like_document",
+      "shape": "optional one local UTF-8 .md file treated as local document input, not Markdown canonical export",
+      "owner": "future implementation test fixture",
+      "required": false
+    },
+    {
+      "input_id": "local_output_root",
+      "shape": "temporary local directory controlled by the test or operator command",
+      "owner": "local operator/test harness",
+      "required": true
+    }
+  ],
+  "preconditions": [
+    "Use only dependencies already present in the repository lock and environment.",
+    "Use the existing UNS local file partition path or existing UNS ingest adapter seam.",
+    "Keep PublicElementV1/elements.jsonl as the only canonical public output.",
+    "Keep Markdown as non-canonical future derived export.",
+    "Keep OCR, VLM, provider/model/GPU, API/Web, queue/worker/scheduler, and delivery/fanout work out of scope.",
+    "Do not clean known unrelated workspace residue."
+  ],
+  "execution_path": [
+    {
+      "step": "select_input",
+      "description": "Select one local UTF-8 text or Markdown-like fixture path."
+    },
+    {
+      "step": "build_partition_config",
+      "description": "Use existing default local file partition configuration with no OCR/VLM/provider/model expansion."
+    },
+    {
+      "step": "run_local_partition",
+      "description": "Invoke existing safe local file partition behavior directly or through the existing public ingest adapter seam."
+    },
+    {
+      "step": "write_or_verify_artifacts",
+      "description": "Observe existing local partition artifacts and write/verify elements.jsonl where already supported."
+    },
+    {
+      "step": "validate_outputs",
+      "description": "Validate PublicElementV1 rows, deterministic counts/content, and absence of forbidden outputs."
+    }
+  ],
+  "intermediate_artifacts": [
+    "local partition request/config facts",
+    "partition result object from the safe local wrapper",
+    "local artifact manifest or metadata when artifact writer is used",
+    "diagnostic error facts for expected local failures"
+  ],
+  "canonical_outputs": [
+    {
+      "output": "elements.jsonl",
+      "contract": "PublicElementV1",
+      "canonical": true,
+      "notes": "This is the selected slice's public output boundary."
+    }
+  ],
+  "local_operator_outputs": [
+    "partition manifest or metadata",
+    "local artifact output directory",
+    "safe partition result summary",
+    "diagnostic failure facts"
+  ],
+  "expected_non_outputs": [
+    "Markdown canonical output",
+    "parsed_document_output",
+    "OCR output",
+    "VLM output",
+    "provider response",
+    "model output",
+    "GPU runtime artifact",
+    "public API response",
+    "DeliveryReceipt.details public schema",
+    "vector runtime platform output",
+    "production benchmark score",
+    "dependency or package artifact"
+  ],
+  "deterministic_checks": [
+    "Same fixture and same config produce the same number of PublicElementV1 rows.",
+    "PublicElementV1 required fields validate using existing zephyr-core contract tests or helpers.",
+    "elements.jsonl row order is stable for the selected local fixture.",
+    "No Markdown output file is created as canonical public output.",
+    "No OCR/VLM/provider/model/API/dependency files or calls are introduced.",
+    "Local artifact metadata remains local/operator evidence, not public output schema."
+  ],
+  "failure_modes": [
+    {
+      "mode": "missing_input_file",
+      "expected_handling": "existing safe partition error path or existing exception behavior is preserved"
+    },
+    {
+      "mode": "unsupported_suffix",
+      "expected_handling": "existing unsupported input behavior is preserved"
+    },
+    {
+      "mode": "invalid_output_root",
+      "expected_handling": "existing local filesystem error behavior is preserved"
+    },
+    {
+      "mode": "partition_backend_error",
+      "expected_handling": "existing safe wrapper diagnostic/error facts are preserved"
+    }
+  ],
+  "allowed_future_implementation_files": [
+    "packages/uns-stream/src/uns_stream/partitioning/local_file_partition.py",
+    "packages/uns-stream/src/uns_stream/ingest_adapter.py",
+    "packages/uns-stream/src/uns_stream/_internal/artifacts.py",
+    "packages/uns-stream/src/uns_stream/service.py",
+    "packages/uns-stream/src/uns_stream/tests/test_local_file_partition.py",
+    "packages/uns-stream/src/uns_stream/tests/test_artifacts_writer.py",
+    "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py",
+    "packages/zephyr-core/src/zephyr_core/tests/test_public_element_contracts.py",
+    "packages/zephyr-core/src/zephyr_core/tests/test_public_element_fixtures.py",
+    "validation/zephyr_kernel_minimal_capability_slice_implementation1_report.json"
+  ],
+  "forbidden_future_implementation_files": [
+    "packages/zephyr-vlm",
+    "packages/zephyr-ocr",
+    "packages/zephyr-api",
+    "packages/zephyr-core/src/zephyr_core/contracts",
+    "packages/it-stream",
+    "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/worker_runtime.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/destinations",
+    "packages/uns-stream/src/uns_stream/backends",
+    "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+    "packages/uns-stream/src/uns_stream/_internal/ocr_agents.py",
+    "packages/uns-stream/src/uns_stream/vector_staging",
+    "pyproject.toml",
+    "uv.lock",
+    "Makefile",
+    ".github"
+  ],
+  "validation_commands": [
+    "git status --short",
+    "git diff --stat",
+    "git diff --check",
+    "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+    "make check",
+    "make test-core"
+  ],
+  "pass_fail_criteria": [
+    "PASS only if the selected slice can be tied to a local runnable UNS path and PublicElementV1/elements.jsonl output.",
+    "PASS only if future implementation can be done without dependency, manifest, uv.lock, API/Web, provider/model/GPU, VLM, OCR backend, queue/worker/scheduler, delivery/fanout, or public output schema changes.",
+    "PASS only if acceptance separates canonical public output from local operator artifacts and diagnostics.",
+    "FAIL if Markdown is promoted to canonical public output.",
+    "FAIL if DeliveryReceipt.details, IT vector handoff, local benchmark output, or CLI/runner behavior is treated as production/public authority.",
+    "FAIL if workspace residue cleanup becomes part of the capability slice."
+  ],
+  "moves_kernel_toward_runnable_capability": true
+}

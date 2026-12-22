@@ -63,19 +63,11 @@ def test_process_file_normalizes_airbyte_style_messages(tmp_path: Path) -> None:
         size_bytes=path.stat().st_size,
     )
 
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "airbyte-message-json"
-    assert [element.type for element in result.elements] == [
-        "StructuredRecord",
-        "StructuredState",
-        "StructuredLog",
-    ]
-    assert result.elements[0].metadata["artifact_kind"] == "record"
-    assert result.elements[1].metadata["artifact_kind"] == "state"
-    assert result.elements[2].metadata["artifact_kind"] == "log"
-    assert '"name": "Ada"' in result.normalized_text
-    assert '"cursor": "2026-01-01"' in result.normalized_text
-    assert "starting sync" in result.normalized_text
+    assert result.backend == "airbyte-message-json"
+    assert result.stream == "customers"
+    assert [record.data for record in result.records] == [{"id": 1, "name": "Ada"}]
+    assert [state.data for state in result.states] == [{"cursor": "2026-01-01"}]
+    assert [(log.level, log.message) for log in result.logs] == [("INFO", "starting sync")]
 
 
 def test_dump_it_artifacts_writes_zephyr_owned_checkpoint_artifact(tmp_path: Path) -> None:
@@ -1537,13 +1529,9 @@ def test_resume_file_continues_it_processing_from_selected_checkpoint(tmp_path: 
         size_bytes=path.stat().st_size,
     )
 
-    assert [element.type for element in resumed.elements] == [
-        "StructuredRecord",
-        "StructuredState",
-    ]
-    assert resumed.elements[0].metadata["data"] == {"id": 2}
-    assert resumed.elements[1].metadata["data"] == {"cursor": "2026-01-02T00:00:00Z"}
-    assert "after-first-page" not in resumed.normalized_text
+    assert [record.data for record in resumed.records] == [{"id": 2}]
+    assert [state.data for state in resumed.states] == [{"cursor": "2026-01-02T00:00:00Z"}]
+    assert resumed.logs == []
 
 
 def test_resume_file_rejects_checkpoint_progress_outside_supported_cursor_subset(
@@ -1921,7 +1909,6 @@ def test_resume_file_is_deterministic_for_equivalent_inputs(tmp_path: Path) -> N
         size_bytes=path.stat().st_size,
     )
 
-    assert first.normalized_text == second.normalized_text
-    assert [element.metadata for element in first.elements] == [
-        element.metadata for element in second.elements
-    ]
+    assert first.records == second.records
+    assert first.states == second.states
+    assert first.logs == second.logs

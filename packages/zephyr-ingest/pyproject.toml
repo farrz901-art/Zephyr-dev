@@ -10,11 +10,15 @@ requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28.1",
     "it-stream",
+    "pillow==12.1.1",
     "uns-stream",
     "zephyr-core",
 ]
 
 [project.optional-dependencies]
+ccocrv2-acquisition = [
+  "huggingface-hub>=1.6.0,<2",
+]
 kafka = [
     "confluent-kafka>=2.3.0",
 ]

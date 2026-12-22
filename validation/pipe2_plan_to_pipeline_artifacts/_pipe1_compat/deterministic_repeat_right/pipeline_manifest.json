@@ -1,0 +1,23 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": "local_vector_destination_write_result",
+  "input_artifact_kind": "chunks",
+  "metadata": {
+    "allow_credentials": false,
+    "allow_live_remote": false,
+    "allow_network": false,
+    "fail_fast": true,
+    "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\deterministic_repeat_right",
+  "pipeline_id": "pipe1_a",
+  "pipeline_result_sha256": "37caf6ef7e04674cf0e69cf8baae0940058900f0a582c18ca7b71e6895f737e4",
+  "run_id": "run_pipe1_a",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "success",
+  "step_count": 3,
+  "step_result_sha256": "539a494d4b45a207d8ed8d46ce47089752a606b977e66463a5297e331d554d4a",
+  "succeeded_steps": 3
+}

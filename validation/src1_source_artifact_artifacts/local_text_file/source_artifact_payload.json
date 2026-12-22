@@ -1,0 +1,18 @@
+{
+  "text_documents": [
+    {
+      "document_id": "src_local_text_file_document",
+      "metadata": {
+        "extension": ".md",
+        "filename": "demo.md",
+        "stem": "demo"
+      },
+      "source": {
+        "source_artifact_id": "src_local_text_file",
+        "source_artifact_kind": "local_text_file"
+      },
+      "text": "# Demo\r\n\r\nalpha beta\r\n",
+      "text_sha256": "7adf0b60576f1085199be6725059a928df0bfa8f600e191372244219e58d19ea"
+    }
+  ]
+}

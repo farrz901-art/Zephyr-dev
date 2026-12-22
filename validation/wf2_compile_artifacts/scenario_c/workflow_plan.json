@@ -1,0 +1,82 @@
+{
+  "compatibility": {
+    "workflow_compile_schema_version": 1,
+    "workflow_contract_schema_version": 1,
+    "workflow_planning_model": "wf1_dry_run_static"
+  },
+  "created_at_utc": null,
+  "identity": {
+    "canonicalization": "json_sorted_keys_compact_v1",
+    "identity_inputs": [
+      "workflow_id",
+      "lanes",
+      "metadata"
+    ],
+    "schema_version": 1,
+    "workflow_id": "wf2_c",
+    "workflow_plan_id": "wfplan_v1_a605035919195e0d56dcd871",
+    "workflow_plan_sha256": "a605035919195e0d56dcd8713ac1cc549dd95d959f3c3d8c2886b655e0b239d5"
+  },
+  "plan": {
+    "lanes": [
+      {
+        "allow_auto_insert": true,
+        "allow_future_modules": true,
+        "display_name": "lane_vector",
+        "edges": [
+          {
+            "edge_id": "e_1",
+            "from_node_id": "src",
+            "lane_id": "lane_vector",
+            "schema_version": 1,
+            "to_node_id": "mod_1"
+          },
+          {
+            "edge_id": "e_2",
+            "from_node_id": "mod_1",
+            "lane_id": "lane_vector",
+            "schema_version": 1,
+            "to_node_id": "dest"
+          }
+        ],
+        "lane_id": "lane_vector",
+        "lane_kind": "vector",
+        "nodes": [
+          {
+            "display_name": "src",
+            "lane_id": "lane_vector",
+            "node_id": "src",
+            "node_type": "source",
+            "ref": "file_artifact",
+            "schema_version": 1
+          },
+          {
+            "display_name": "mod_1",
+            "lane_id": "lane_vector",
+            "node_id": "mod_1",
+            "node_type": "module",
+            "ref": "uns_partitioner",
+            "schema_version": 1
+          },
+          {
+            "display_name": "dest",
+            "lane_id": "lane_vector",
+            "node_id": "dest",
+            "node_type": "destination",
+            "ref": "weaviate",
+            "schema_version": 1
+          }
+        ],
+        "required": true,
+        "schema_version": 1
+      }
+    ],
+    "schema_version": 1,
+    "workflow_id": "wf2_c"
+  },
+  "producer": "zephyr-core.workflow_compile.v1",
+  "schema_version": 1,
+  "workflow_id": "wf2_c",
+  "workflow_plan_id": "wfplan_v1_a605035919195e0d56dcd871",
+  "workflow_plan_sha256": "a605035919195e0d56dcd8713ac1cc549dd95d959f3c3d8c2886b655e0b239d5"
+}

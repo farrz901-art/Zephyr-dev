@@ -1,0 +1,36 @@
+{
+  "allowed_future_append_points": [
+    "docs/kernel/ZEPHYR_KERNEL_DOCS_VALIDATION_INDEX1.md",
+    "validation/zephyr_kernel_docs_validation_index1_inventory.json",
+    "validation/zephyr_kernel_docs_validation_index1_report.json",
+    "validation/zephyr_kernel_docs_validation_index1_freeze_policy.json",
+    "future explicitly authorized kernel index or repair-plan artifacts"
+  ],
+  "baseline_sha": "95e81afc64444bf73c47b582cf709f2f9d83b684",
+  "default_policy": {
+    "existing_audit_and_debt_cut_reports": "active_reference",
+    "existing_code_repair_reports": "active_reference",
+    "existing_p6k_plan_qa_lock_matrix": "frozen_reference",
+    "local_benchmark_acceptance_artifacts": "local_dev_only",
+    "unknown_artifacts": "unknown_needs_review",
+    "workspace_residue_records": "dedicated_phase_only"
+  },
+  "forbidden_without_dedicated_phase": [
+    "deleting existing docs or validation artifacts",
+    "moving or renaming existing docs or validation artifacts",
+    "rewriting historical P6K reports, matrices, lock, QA, or planning artifacts",
+    "promoting local benchmark or acceptance artifacts to production authority",
+    "cleaning known workspace residue",
+    "creating new mechanical P6K PLAN/QA/LOCK/MATRIX chains by default"
+  ],
+  "future_prompt_rules": [
+    "Prefer referencing indexed artifacts over creating new governance chains.",
+    "Do not create new PLAN/QA/LOCK/MATRIX chains unless a concrete high-risk runtime/dependency/API/provider/output change requires it.",
+    "Do not delete or clean governance artifacts without an explicit cleanup phase.",
+    "Treat local benchmark/acceptance artifacts as local-dev evidence unless promoted by a dedicated benchmark authority phase.",
+    "Treat workspace residue as dedicated cleanup-confirmation work only."
+  ],
+  "mechanical_boundary_expansion_stopped": true,
+  "phase": "ZEPHYR-KERNEL-DOCS-VALIDATION-INDEX1",
+  "policy_type": "docs_validation_freeze_policy"
+}

@@ -1,0 +1,56 @@
+{
+  "authority_effect": {
+    "acquisition_completed": true,
+    "chinese_slice_authorized": false,
+    "commercial_product_use_authorized": false,
+    "main_authority_registry_changed": false,
+    "provider_executed": false,
+    "redistribution_authorized": false,
+    "roles_assigned": false,
+    "sealed_holdout_created": false
+  },
+  "dataset": {
+    "archive_member_count": 2001,
+    "archive_sha256": "4cd5b1815cc59c69a64038c7dde7bef418f60e00c4b6e512c9b0dd445f28c95f",
+    "archive_total_uncompressed_bytes": 680646141,
+    "corpus_bytes": 686563873,
+    "data_jsonl_sha256": "9ec96ad8d9954df98b5801d080b8c4fd8e73e5896baabe1335f8eb1ad2667c35",
+    "dataset_card_sha256": "8eda68e06c8a109693e31bd163e7b6b26db4fda230b6f8bb3f5eaec925905ea0",
+    "document_group_count": 853,
+    "pdf_count": 2000,
+    "pdf_manifest_sha256": "4d1283a32289df710a5fad20dd07b83a8be708bbccf32462d8dc0effcf1b9c6c",
+    "repository_id": "ChatDOC/OCRFlux-bench-single",
+    "revision_sha": "2ef2080038c7ce9696e34d2b59a7e81c3eb0c600",
+    "row_count": 2000,
+    "source_inventory_sha256": "320ea9f07faf905098674d0ed3d6f14915e57ce57ecbd930d6e4b01e82e73ed8",
+    "source_statement": "sampled_from_private_document_datasets",
+    "zh_row_count": 1000
+  },
+  "decision": "pinned_public_hf_assets_materialized_in_external_quarantine",
+  "evidence_sha256": "54b58a6145e71cea71eb2becd899c4526636c808ebba70aa211a7a2f7e684f7a",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-HF-CHINESE-ACQUISITION01",
+  "input_bindings": {
+    "source_selection_evidence_sha256": "c65a6b5b04c9d6cbedf48c1b5115552435b0f2896861b6a9082b9a464a850bd7",
+    "terms_source_policy_evidence_sha256": "30a2eb359f04ad284fa9df657c826e43e23b248ba2edfb6f99a2159622087445"
+  },
+  "nonclaims": [
+    "legal_clearance_not_claimed",
+    "per_asset_rights_clearance_not_claimed",
+    "original_document_redistribution_not_authorized",
+    "commercial_product_use_not_authorized",
+    "chinese_slice_authority_not_claimed",
+    "evaluation_role_membership_not_claimed",
+    "sealed_holdout_not_claimed",
+    "ocr_provider_execution_not_claimed",
+    "ocr_quality_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "schema_version": "kernel_p_phase6_q01_hf_chinese_acquisition_v1",
+  "terms_observation": {
+    "hugging_face_license_documentation_sha256": "07e336deaaa8354c6de4ef59b4c578c1a3abcf658876570ab1fc312be2ccf32e",
+    "hugging_face_terms_sha256": "4ba8eaae17708f724694751fb0d7c26b68a683cf569343ba2ad805fcceae7e74",
+    "observed_at_utc": "2026-09-17T02:12:10Z",
+    "terms_semantics_rechecked": true
+  }
+}

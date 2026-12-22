@@ -1,0 +1,11 @@
+{
+  "rejections": {
+    "demo.docx": "SRC2 local file artifact does not support '.docx'",
+    "demo.jpeg": "SRC2 local file artifact does not support '.jpeg'",
+    "demo.jpg": "SRC2 local file artifact does not support '.jpg'",
+    "demo.pdf": "SRC2 local file artifact does not support '.pdf'",
+    "demo.png": "SRC2 local file artifact does not support '.png'",
+    "demo.pptx": "SRC2 local file artifact does not support '.pptx'",
+    "demo.xlsx": "SRC2 local file artifact does not support '.xlsx'"
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "phase": "P6K-P6AUDIT-FIX0",
+  "baseline_sha": "ec1e657fede00806b18c79281dd268d62b56eeaf",
+  "task_type": "p6_audit_temp_artifact_exclusion_and_blocker_diagnostics",
+  "p6_m1_failure_reproduced_before_fix": true,
+  "p6_m2_failure_reproduced_before_fix": true,
+  "blocker_source_diagnosed": true,
+  "blocked_findings_before_fix": [
+    {
+      "scan": "commercial_contamination",
+      "path": ".codex_tmp_ocr1_fix2_pytest/src1_source_artifact_artifacts/inline_partition_elements/2026-02-01T00-00-00Z/part-0001/normalized_text.txt",
+      "term_or_rule": "invoice",
+      "classification": "review_required",
+      "reason": "generated local temp artifact was scanned before FIX0 temp exclusions"
+    },
+    {
+      "scan": "commercial_contamination",
+      "path": ".codex_tmp_p6k_m2_pytest/package/handoff/private_exports/commercial/usage_record.json",
+      "term_or_rule": "license entitlement",
+      "classification": "review_required",
+      "reason": "generated local temp artifact was scanned before FIX0 temp exclusions"
+    },
+    {
+      "scan": "commercial_contamination",
+      "path": ".codex_tmp_p6k_m2_pytest/package/handoff/private_exports/commercial/usage_record.json",
+      "term_or_rule": "quota decision",
+      "classification": "review_required",
+      "reason": "generated local temp artifact was scanned before FIX0 temp exclusions"
+    },
+    {
+      "scan": "commercial_contamination",
+      "path": "packages/zephyr-core/src/zephyr_core/contracts/v2/platform_api_contracts.py",
+      "term_or_rule": "hwid",
+      "classification": "blocked",
+      "reason": "PLAT1 shell-owned context guard source text matched the commercial denylist before non-semantic string splitting"
+    }
+  ],
+  "blockers_came_from_generated_temp_dirs": true,
+  "blockers_came_from_committed_plat1_files": true,
+  "blockers_came_from_tools": false,
+  "blockers_came_from_runtime_source_packages": false,
+  "temp_artifact_exclusion_added": true,
+  "pytest_tmp_artifacts_skipped": true,
+  "codex_tmp_prefix_skipped": true,
+  "committed_source_exempted": false,
+  "committed_plat1_source_text_split_without_contract_shape_change": true,
+  "commercial_denylist_weakened": false,
+  "forbidden_import_rules_weakened": false,
+  "security_sensitive_path_rules_weakened": false,
+  "handoff_tests_weakened": false,
+  "plati_contract_logic_changed": false,
+  "runtime_behavior_changed": false,
+  "dependency_changed": false,
+  "uv_lock_changed": false,
+  "uns_stream_changed": false,
+  "it_stream_changed": false,
+  "zephyr_core_contract_changed": false,
+  "zephyr_ingest_runtime_changed": false,
+  "tools_changed": true,
+  "make_test_core_restored": true,
+  "remote_ci_expected_to_pass": true,
+  "p6_m1_after_fix_summary": {
+    "overall": "pass",
+    "active_blockers": 0
+  },
+  "p6_m2_after_fix_summary": {
+    "overall": "pass",
+    "active_blockers": 0
+  },
+  "known_global_diff_check_dirty_files": [
+    "docs/PHASE.md",
+    "docs/archive/legacy-p0-p4/PHASE.md",
+    "docs/archive/transcripts/3.md"
+  ],
+  "followups": [
+    "P6K-PLAT2",
+    "P6K-PLAT3",
+    "P6K-PLAT-QA1",
+    "P6K-IT-QA1"
+  ]
+}

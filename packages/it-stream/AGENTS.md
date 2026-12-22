@@ -1,133 +1,95 @@
-# AGENTS.md
+# AGENTS.md - it-stream
 
-This file adds `it-stream` package-local guardrails on top of the repository root `AGENTS.md`.
-Use it for `it-stream` recovery, checkpoint, and source/runtime changes.
+This file narrows the repository constitution for `it-stream`. Kernel-P route and gate status
+remain owned by `docs/Idel_kernel`; do not duplicate phase history here.
 
 ## Package role
-- `it-stream` owns structured-flow parsing and local checkpoint/resume semantics for `it` inputs.
-- It must keep flow-local recovery/runtime behavior in-package and must not push first-generation
-  recovery mechanics into shared orchestration surfaces casually.
+
+`it-stream` owns structured record transport, source-protocol adaptation, and IT-local
+checkpoint/resume semantics. It must not become a full upstream-native connector platform or push
+flow-local recovery mechanics into shared orchestration prematurely.
 
 ## Recovery governance boundary
-Treat the current P4 recovery model as an explicit architecture boundary, not an implementation
-accident.
 
 Keep these concepts distinct:
-- task identity: identifies the requested work
-- checkpoint identity: identifies a specific checkpoint entry for that work
-- lineage: `parent_checkpoint_identity_key` links only the immediate prior checkpoint
-- progress family: `progress_kind` is explicit and remains separate from raw `progress` payload data
-- resume selection: selected checkpoint facts stay explicit and inspectable
-- resume provenance: resumed execution facts stay explicit and inspectable
-- recovery failure class: `malformed`, `incompatible`, `unsupported`, and `blocked` remain distinct
 
-Do not collapse these concepts into one another through convenience helpers, implicit inference, or
-source-specific shortcuts.
+- task identity identifies requested work;
+- checkpoint identity identifies one checkpoint entry for that work;
+- `parent_checkpoint_identity_key` links only the immediate prior checkpoint;
+- `progress_kind` identifies the progress family and is separate from raw `progress` data;
+- resume selection and resume provenance remain explicit and inspectable;
+- `malformed`, `incompatible`, `unsupported`, and `blocked` recovery classes remain distinct.
 
-## Current supported recovery model
-- Compatibility/schema checks happen before resume selection and remain separate from runtime resume
-  decisions.
-- Resume selection is explicit and currently supports the proven cursor-based subset.
-- Recognized progress families may still be unsupported for resume; recognition is not the same as
-  resumability.
-- Blocked recovery within a supported family is distinct from malformed and incompatible
-  checkpoints.
-- Real-path HTTP cursor source recovery is currently bounded by the existing execution model:
-  cursor-state continuation is supported, while record-level continuation on that path remains
-  blocked unless resumable record timestamps exist.
+Compatibility/schema validation precedes resume selection. Recognition of a progress family does
+not imply resumability. Current resume support is the proven cursor-based subset. HTTP cursor-state
+continuation is supported within its bounded path; record-level continuation remains blocked unless
+resumable record timestamps exist.
 
-## Current supported `it-stream` source surface
-The current non-enterprise `it-stream` source surface is explicitly supported as this bounded set:
+## Current supported source surface
+
+The supported non-enterprise source surface is this bounded set:
+
 - `http_json_cursor_v1`
 - `postgresql_incremental_v1`
 - `clickhouse_incremental_v1`
 - `kafka_partition_offset_v1`
 - `mongodb_incremental_v1`
 
-These sources are supported only in the narrow subsets already proven by code and anti-drift tests:
-- `http_json_cursor_v1`: explicit HTTP JSON cursor reads over one stream, explicit URL plus query
-  subset, one explicit cursor parameter, JSON-object response subset, optional next-cursor
-  continuation, and shared `cursor_v1` checkpoint/resume behavior within the current bounded HTTP
-  cursor path
-- `postgresql_incremental_v1`: ordered incremental table reads over one ascending cursor column,
-  explicit selected columns, optional starting cursor, bounded batch size, and shared
-  `cursor_v1` checkpoint/resume behavior
-- `clickhouse_incremental_v1`: ordered incremental warehouse table-query reads over one ascending
-  cursor column, explicit selected columns, optional starting cursor, bounded batch size, and
-  shared `cursor_v1` checkpoint/resume behavior
-- `kafka_partition_offset_v1`: explicit topic plus one partition, ascending offset progression,
-  optional starting offset, bounded batch size, JSON-object payload subset, and shared `cursor_v1`
-  checkpoint/resume behavior
-- `mongodb_incremental_v1`: ordered collection reads over one ascending cursor field, explicit
-  projected fields, optional starting cursor, bounded batch size, and shared `cursor_v1`
-  checkpoint/resume behavior
+Support is limited to these proven subsets:
 
-Across that full current supported surface, these semantics are currently shared and should be
-treated as the stable `it-stream` source boundary:
-- task identity is derived from stable source selector plus intended read slice; secrets, transient
-  sessions, and inspect-only toggles must not affect identity
-- progress family stays explicit as `cursor_v1`
-- checkpoint identity stays distinct from task identity
-- lineage remains checkpoint-local: `parent_checkpoint_identity_key` links only the immediate prior
-  checkpoint
-- resume selection and resumed provenance stay explicit and inspectable
-- resumed runs keep the current shared provenance shape: `run_origin="resume"`,
-  `delivery_origin="primary"`, explicit resumed-from checkpoint identity, and explicit cursor
-  continuation
+- `http_json_cursor_v1`: one explicit HTTP JSON stream, bounded URL/query and object-response
+  subsets, one cursor parameter, optional next-cursor continuation, and `cursor_v1` resume.
+- `postgresql_incremental_v1`: one table, selected columns, one ascending cursor, optional start,
+  bounded batch size, and `cursor_v1` resume.
+- `clickhouse_incremental_v1`: one bounded table-query path, selected columns, one ascending cursor,
+  optional start, bounded batch size, and `cursor_v1` resume.
+- `kafka_partition_offset_v1`: one explicit topic and partition, ascending offsets, optional start,
+  bounded batch size, JSON-object payloads, and `cursor_v1` resume.
+- `mongodb_incremental_v1`: one collection, selected projection, one ascending cursor field,
+  optional start, bounded batch size, and `cursor_v1` resume.
 
-## Preserved `it-stream` input paths
-The following input path remains part of the current retained `it-stream` surface even though it is
-not a remote source connector:
-- `airbyte-message-json` / legacy message-json path
+Across this surface, task identity uses stable source selection and intended read slice, never
+secrets or transient sessions. `progress_kind` remains `cursor_v1`; checkpoint identity stays
+separate from task identity; lineage is immediate-parent only; resume selection/provenance remain
+explicit; resumed runs preserve `run_origin="resume"`, `delivery_origin="primary"`, the source
+checkpoint identity, and cursor continuation.
 
-`airbyte-message-json` remains a real preserved input surface and must receive the same level of
-P4.5 authenticity hardening as the connector-based source set. Its hardening emphasis is protocol,
-corpus, checkpoint/recovery, and replay-relevant path evidence rather than remote-source fetch
-validation.
+## Preserved local and message input surfaces
 
-## P4.5 authenticity-hardening rule
-All current retained `it-stream` source surfaces are in P4.5 authenticity-hardening scope:
-- `http_json_cursor_v1`
-- `postgresql_incremental_v1`
-- `clickhouse_incremental_v1`
-- `kafka_partition_offset_v1`
-- `mongodb_incremental_v1`
-- preserved `airbyte-message-json`
+These bounded non-remote paths remain supported:
 
-Baseline and later-added `it-stream` surfaces must not use dual authenticity standards during
-P4.5.
+- local JSON and `airbyte-message-json` / legacy message JSON normalization;
+- `sqlite_local_source_v1` for explicit local SQLite source specs, deterministic ordered reads,
+  bounded full-refresh/incremental cursor behavior, and checkpoint/resume;
+- the accepted SQLite-local representative artifact/workflow closure built from those contracts.
 
-The following semantics remain intentionally source-local and should not be normalized further
-right now:
-- HTTP request shaping, query parameter details, response-envelope adaptation, and cursor parameter
-  naming
-- SQL/query shaping, ordering-column selection, and row/document projection details
-- Kafka broker/client construction, partition assignment, JSON decoding, and offset fetch behavior
-- Mongo query/projection shaping, BSON mapping, and local cursor encoding
-- ClickHouse batching/window sizing, query shaping, and engine-specific read tuning
-- PostgreSQL read consistency hints, SQL dialect shaping, and local cursor encoding
-- source-local progress payload fields such as `schema`, `query_mode`, `topic`, `partition`,
-  `last_offset`, `collection`, `cursor_field`, `row_count`, and `document_count`
+Any authenticity/reality gate covering the IT retained surface must include the preserved
+message-JSON path unless explicitly narrowed. Its proof concerns protocol corpus,
+checkpoint/recovery, and replay-relevant evidence rather than remote fetch. Local SQLite remains a
+bounded local source and does not establish production database, CDC, or distributed-sync support.
 
-The following categories or deeper capabilities remain deferred beyond the current retained support
-boundary:
-- non-cursor progress families
-- CDC, changefeed, oplog-token, or log-native recovery models
-- broader HTTP polling/session variants that require record-level continuation, rate-limit-owned
-  recovery, or long-lived sync/runtime semantics
-- multi-partition or consumer-group-managed stream reads
-- broader warehouse export/job workflows or staged-query recovery
-- snapshot/session/transaction-owned database recovery semantics
-- additional `it` source families outside the currently listed five-source breadth
-- enterprise-managed source connectors
+## Authenticity and local semantics
 
-## Change discipline
-When changing `it-stream` checkpoint/resume behavior:
-- update this file in the same change if you alter the recovery boundary or the supported recovery
-  subset
-- keep tests focused on boundary semantics, not broad invalid-input matrices
-- prefer strengthening existing checkpoint/provenance/recovery semantics over creating a parallel
-  recovery path
+An explicit authenticity/reality gate covers all five remote sources and the preserved local/message
+paths unless it narrows scope. Baseline and later-added paths must meet the same standard.
 
-If a future P4/P5 change intentionally expands recovery support, make the boundary change explicit
-here and in focused anti-drift tests in the same patch.
+Keep HTTP envelope/query shaping, SQL and projection details, Kafka client/partition decoding,
+Mongo query/BSON mapping, warehouse batching, database consistency hints, cursor encoding, and
+source-local progress detail fields inside `it-stream`. These local fields include `schema`,
+`query_mode`, `topic`, `partition`, `last_offset`, `collection`, `cursor_field`, `row_count`, and
+`document_count`; their presence does not make them shared cross-package vocabulary.
+
+## Deferred boundary
+
+Current support does not include non-cursor progress families, CDC/changefeed/oplog recovery,
+record-level long-lived HTTP polling, consumer-group or multi-partition ownership, warehouse export
+jobs, snapshot/session/transaction-owned recovery, additional source families, distributed sync,
+exactly-once semantics, or enterprise-managed connectors.
+
+## Change and testing discipline
+
+When changing checkpoint, resume, or supported source behavior, update this boundary and focused
+anti-drift tests in the same change. Prefer strengthening the existing identity/provenance/recovery
+path over creating a parallel path. Keep tests focused on config, deterministic identity,
+checkpoint lineage, resume selection, provenance, and failure classes rather than broad repetitive
+invalid-input matrices.

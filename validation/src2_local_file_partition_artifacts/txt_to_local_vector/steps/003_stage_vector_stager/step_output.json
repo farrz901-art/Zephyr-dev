@@ -1,0 +1,258 @@
+{
+  "manifest": {
+    "compile_id": null,
+    "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+    "dimensions": 16,
+    "metadata": {
+      "intended_use": "destination_neutral_vector_payload_only",
+      "vector_db_upload": "not_implemented"
+    },
+    "module_id": "vector_stager",
+    "payload_format": "generic_vector_payload_v1",
+    "run_id": "run_local_vector",
+    "schema_version": 1,
+    "source_artifact_id": "embedded_chunks_v1_2c0cf68595343809141e26a3",
+    "source_artifact_kind": "embedded_chunks",
+    "vector_count": 1,
+    "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\txt_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+    "vector_payload_sha256": "a733f029b5a2f3e4a44c2577797390e0a67fc8551b8ecb6a489b3f416eb0fb83",
+    "workflow_plan_id": null
+  },
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "vector_payload_v1_a733f029b5a2f3e4a44c2577",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 1
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\txt_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "a733f029b5a2f3e4a44c2577797390e0a67fc8551b8ecb6a489b3f416eb0fb83",
+        "size_bytes": 4071
+      },
+      {
+        "artifact_id": "vector_payload_manifest_v1_a733f029b5a2f3e4a44c2577",
+        "artifact_kind": "vector_payload_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "vector_payload_sha256": "a733f029b5a2f3e4a44c2577797390e0a67fc8551b8ecb6a489b3f416eb0fb83"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\txt_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+        "schema_version": 1,
+        "sha256": "884792171b7aa4cf1783a292093674cf501056ab049f27b2173997420aa83166",
+        "size_bytes": 834
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe_local_vector"
+        },
+        "module_id": "vector_stager",
+        "node_id": "003_stage",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_local_vector",
+        "schema_version": 1,
+        "workflow_id": "pipe_local_vector",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "input_ref": {
+        "artifact_id": "embedded_chunks_v1_2c0cf68595343809141e26a3",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "75c73fff3167aefbd9d8dff4f51bb25346b0ff077e484356d53be4f35f513cb3",
+        "size_bytes": 7398
+      },
+      "module_id": "vector_stager",
+      "parameters": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "schema_version": 1
+    },
+    "module_id": "vector_stager",
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\txt_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json"
+      },
+      "module_id": "vector_stager",
+      "output_artifact_kind": "vector_payload",
+      "output_ref": {
+        "artifact_id": "vector_payload_v1_a733f029b5a2f3e4a44c2577",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 1
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\txt_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "a733f029b5a2f3e4a44c2577797390e0a67fc8551b8ecb6a489b3f416eb0fb83",
+        "size_bytes": 4071
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "records": [
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_7bd5e0c1ce1a98507ba5268c9e9d4507b952c7e6713492234c1481685aa0f408",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_2233047890d12ab0cfc02186c3fafb0149093ff99e2c71fa59541aa7340fbe58",
+        "embedded_chunk_metadata": {
+          "source_element_types": [
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_metadata": [
+            {
+              "content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+              "element_index": 0,
+              "extension": ".txt",
+              "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+              "filename": "demo.txt",
+              "partition_strategy": "basic_text",
+              "source_id": "src2_txt_demo"
+            },
+            {
+              "content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+              "element_index": 1,
+              "extension": ".txt",
+              "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+              "filename": "demo.txt",
+              "partition_strategy": "basic_text",
+              "source_id": "src2_txt_demo"
+            }
+          ]
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "source_artifact_id": "partition_elements_v1_5b66b3f01fe927803ad6dc8b",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "element_v1_d5defd014f364007d5ce0ea8e06d841a67411b4f8505c60e575d66013ab7f073",
+          "element_v1_25ec622d299127baefe54372bcf1843851a73f0f8d9fb062c8af0c6cd1f3d430"
+        ],
+        "source_metadata": {
+          "source_element_types": [
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+              "element_index": 0,
+              "extension": ".txt",
+              "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+              "filename": "demo.txt",
+              "partition_strategy": "basic_text",
+              "source_id": "src2_txt_demo"
+            },
+            {
+              "content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+              "element_index": 1,
+              "extension": ".txt",
+              "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+              "filename": "demo.txt",
+              "partition_strategy": "basic_text",
+              "source_id": "src2_txt_demo"
+            }
+          ]
+        }
+      },
+      "point_id": "point_v1_8f45a07020b7a33adfcfcec4f4e81dc8",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_7bd5e0c1ce1a98507ba5268c9e9d4507b952c7e6713492234c1481685aa0f408",
+        "chunk_index": 0,
+        "embedded_chunk_id": "embchunk_v1_2233047890d12ab0cfc02186c3fafb0149093ff99e2c71fa59541aa7340fbe58",
+        "metadata": {
+          "source_element_types": [
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+              "element_index": 0,
+              "extension": ".txt",
+              "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+              "filename": "demo.txt",
+              "partition_strategy": "basic_text",
+              "source_id": "src2_txt_demo"
+            },
+            {
+              "content_sha256": "b67481862c08aceb70ca675c7f2de9c298484fa5a7dccb31fd10016b930189fa",
+              "element_index": 1,
+              "extension": ".txt",
+              "file_artifact_id": "local_file_artifact_v1_14da3fa2fdce46ee2e369bff73045dda84737e1676209e84020c6ddd86fdde72",
+              "filename": "demo.txt",
+              "partition_strategy": "basic_text",
+              "source_id": "src2_txt_demo"
+            }
+          ]
+        },
+        "page_number": null,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_5b66b3f01fe927803ad6dc8b",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "element_v1_d5defd014f364007d5ce0ea8e06d841a67411b4f8505c60e575d66013ab7f073",
+          "element_v1_25ec622d299127baefe54372bcf1843851a73f0f8d9fb062c8af0c6cd1f3d430"
+        ],
+        "text_sha256": "41d2e8a5beafc86f1b7817b2299adc2f62095b4e942aebbbd1488db96416b9fe"
+      },
+      "text": "alpha paragraph\nbeta paragraph",
+      "text_sha256": "41d2e8a5beafc86f1b7817b2299adc2f62095b4e942aebbbd1488db96416b9fe",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.3140773177,
+          0.1129987036,
+          0.0234327322,
+          0.400296657,
+          -0.1594408199,
+          0.3295755571,
+          -0.2940269431,
+          -0.2910077912,
+          -0.0251525686,
+          -0.1013903441,
+          -0.2221995631,
+          -0.3225688623,
+          0.286668455,
+          -0.3408985033,
+          -0.2094215565,
+          0.1266391447
+        ],
+        "vector_sha256": "78b7ae2f3becdf5897c1961b543381067933f1389db2562a1249dcc64c3ae532"
+      },
+      "vector_payload_id": "vecpayload_v1_15ecb7a35edc9655f26e8bd0142078bd7c9efac076998636d80402582e55768d"
+    }
+  ],
+  "schema_version": 1
+}

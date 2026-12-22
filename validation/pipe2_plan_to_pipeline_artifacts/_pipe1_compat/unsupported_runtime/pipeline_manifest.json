@@ -1,0 +1,19 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": null,
+  "input_artifact_kind": "vector_payload",
+  "metadata": {
+    "preflight_failed": true
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\unsupported_runtime",
+  "pipeline_id": "pipe1_e",
+  "pipeline_result_sha256": "f37623e95ae39592bc9cefe5ab2f7ec89950ebb413e598a9ef489696596f0bdf",
+  "run_id": "run_pipe1_e",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "failed",
+  "step_count": 0,
+  "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "succeeded_steps": 0
+}

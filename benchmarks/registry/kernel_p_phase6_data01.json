@@ -1,0 +1,313 @@
+{
+  "datasets": [
+    {
+      "acquisition_status": "restricted_manual_ack_required",
+      "adapter_truth_policy": "read_only_source_truth_sha256_guarded",
+      "adapter_version": "data01-omnidocbench-v1",
+      "commercial_use_allowed": false,
+      "dataset_family": "document_parsing_evaluation",
+      "dataset_id": "omnidocbench",
+      "expected_file_count": 1652,
+      "expected_size_bytes": 1488530162,
+      "external_relative_path": "omnidocbench/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+      "file_manifest_sha256": "4231d09d30226f7669cf1ea3e6a4eed5416f19bfdf0952e41eb84c1ffa105b00",
+      "ground_truth_format": [
+        "OmniDocBench JSON annotations",
+        "page image files"
+      ],
+      "intended_metrics": [
+        "end_to_end_document_parsing",
+        "layout_detection",
+        "reading_order",
+        "table_structure",
+        "formula_recognition"
+      ],
+      "known_contamination": [
+        "public evaluation documents may overlap model pretraining data",
+        "upstream source-document copyright remains with original owners"
+      ],
+      "license_id": "LicenseRef-OmniDocBench-Research-Only-2026",
+      "license_preflight": {
+        "decision": "restricted_internal_research",
+        "notice": "The pinned upstream notice limits the dataset to research and forbids commercial use; acquisition requires an explicit research-only acknowledgement and outputs must remain non-public."
+      },
+      "license_source": "https://huggingface.co/datasets/opendatalab/OmniDocBench/blob/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/README.md",
+      "manifest_source": {
+        "api_url": "https://huggingface.co/api/datasets/opendatalab/OmniDocBench/revision/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+        "archive_limits": null,
+        "archive_name": null,
+        "archive_sha256": null,
+        "archive_url": null,
+        "download_base_url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+        "exclude_patterns": [],
+        "include_patterns": [
+          "OmniDocBench.json",
+          "images/*"
+        ],
+        "kind": "huggingface_revision",
+        "source_etag": null
+      },
+      "pii_or_sensitive_data_policy": "internal research storage only; do not republish pages or annotations; aggregate non-text metrics only",
+      "preflight_blockers": [
+        "explicit research-only terms acknowledgement is required before network download"
+      ],
+      "prohibited_uses": [
+        "commercial use",
+        "public corpus redistribution",
+        "public CI artifacts containing source pages or annotations",
+        "release-authority use without a separate legal decision"
+      ],
+      "public_artifact_allowed": false,
+      "redistribution_allowed": false,
+      "repository_id": "opendatalab/OmniDocBench",
+      "retrieved_at": null,
+      "revision_or_release": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+      "selection_filter": [
+        "OmniDocBench.json",
+        "images/*"
+      ],
+      "source_url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/tree/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+      "splits": [
+        "official_evaluation"
+      ]
+    },
+    {
+      "acquisition_status": "preflight_ready",
+      "adapter_truth_policy": "read_only_source_truth_sha256_guarded",
+      "adapter_version": "data01-doclaynet-selector-v1",
+      "commercial_use_allowed": true,
+      "dataset_family": "document_layout_detection",
+      "dataset_id": "doclaynet",
+      "expected_file_count": 1,
+      "expected_size_bytes": 30012083650,
+      "external_relative_path": "doclaynet/1.0.0",
+      "file_manifest_sha256": "b233d68d857e62ebce58d1b7189d930d0cae9b6473a9baabe1b3f1d9651b7b96",
+      "ground_truth_format": [
+        "COCO JSON annotations",
+        "PNG page images"
+      ],
+      "intended_metrics": [
+        "layout_detection_average_precision",
+        "layout_class_f1",
+        "bounding_box_iou"
+      ],
+      "known_contamination": [
+        "public benchmark may overlap model pretraining data",
+        "validation and test pages must not be used for tuning"
+      ],
+      "license_id": "CDLA-Permissive-1.0",
+      "license_preflight": {
+        "decision": "allowed",
+        "notice": "The official repository identifies DocLayNet as CDLA-Permissive-1.0; DATA01 selects validation/test only. The official 1.0.0 archive does not publish a SHA256 in the reviewed first-party sources. DATA01 pins a locally reproduced SHA256 only after exact size and the pre-existing 448-part source ETag topology match; this is source-bound acquisition evidence, not an independently published checksum."
+      },
+      "license_source": "https://github.com/DS4SD/DocLayNet/blob/66947398f04d050fed84e89e5509828f2ee17ecf/LICENSE",
+      "manifest_source": {
+        "api_url": null,
+        "archive_limits": {
+          "max_compression_ratio": 40,
+          "max_member_bytes": 1073741824,
+          "max_member_count": 250000,
+          "max_total_uncompressed_bytes": 85899345920
+        },
+        "archive_name": "DocLayNet_core.zip",
+        "archive_sha256": "af4cd16150209ee1df353c1b619489668408257e72f5e6bfbb906f1059506d2a",
+        "archive_url": "https://codait-cos-dax.s3.us.cloud-object-storage.appdomain.cloud/dax-doclaynet/1.0.0/DocLayNet_core.zip",
+        "download_base_url": null,
+        "exclude_patterns": [],
+        "include_patterns": [],
+        "kind": "direct_archive",
+        "source_etag": "52242220284e12538949c5b06eb2777c-448"
+      },
+      "pii_or_sensitive_data_policy": "external runtime plane only; preserve official split; publish aggregate metrics, never source pages",
+      "preflight_blockers": [],
+      "prohibited_uses": [
+        "training on validation or test pages",
+        "public CI artifacts containing source pages",
+        "quality claims before benchmark authority thresholds",
+        "trust-on-first-use download presented as independently verified"
+      ],
+      "public_artifact_allowed": false,
+      "redistribution_allowed": true,
+      "repository_id": "docling-project/DocLayNet",
+      "retrieved_at": "2026-07-25T06:48:50.524410Z",
+      "revision_or_release": "1.0.0",
+      "selection_filter": [
+        "COCO/val.json",
+        "COCO/test.json",
+        "PNG files referenced by validation/test annotations"
+      ],
+      "source_url": "https://github.com/DS4SD/DocLayNet/tree/66947398f04d050fed84e89e5509828f2ee17ecf",
+      "splits": [
+        "validation",
+        "test"
+      ]
+    },
+    {
+      "acquisition_status": "preflight_ready",
+      "adapter_truth_policy": "read_only_source_truth_sha256_guarded",
+      "adapter_version": "data01-pubtables1m-v1",
+      "commercial_use_allowed": true,
+      "dataset_family": "table_detection_and_structure",
+      "dataset_id": "pubtables1m",
+      "expected_file_count": 8,
+      "expected_size_bytes": 20450970386,
+      "external_relative_path": "pubtables1m/35b1c097807e0b07ec5313879b85956b7b3890db",
+      "file_manifest_sha256": "c63da66e283840c210353da0c735e6cb032f6b90dc343ee34d2af3a931a6bdef",
+      "ground_truth_format": [
+        "PASCAL VOC XML detection annotations",
+        "PASCAL VOC XML structure annotations",
+        "JPEG page/table images"
+      ],
+      "intended_metrics": [
+        "table_detection_average_precision",
+        "table_structure_grits",
+        "table_html_topology"
+      ],
+      "known_contamination": [
+        "public benchmark may overlap model pretraining data",
+        "source material originates from PubMed Central"
+      ],
+      "license_id": "CDLA-Permissive-2.0",
+      "license_preflight": {
+        "decision": "allowed",
+        "notice": "The pinned Hugging Face dataset card declares CDLA-Permissive-2.0; DATA01 excludes every train archive and selects only detection/structure validation and test annotations/images."
+      },
+      "license_source": "https://huggingface.co/datasets/bsmock/pubtables-1m/blob/35b1c097807e0b07ec5313879b85956b7b3890db/README.md",
+      "manifest_source": {
+        "api_url": "https://huggingface.co/api/datasets/bsmock/pubtables-1m/revision/35b1c097807e0b07ec5313879b85956b7b3890db",
+        "archive_limits": {
+          "max_compression_ratio": 32,
+          "max_member_bytes": 268435456,
+          "max_member_count": 1100000,
+          "max_total_uncompressed_bytes": 42949672960
+        },
+        "archive_name": null,
+        "archive_sha256": null,
+        "archive_url": null,
+        "download_base_url": "https://huggingface.co/datasets/bsmock/pubtables-1m/resolve/35b1c097807e0b07ec5313879b85956b7b3890db",
+        "exclude_patterns": [
+          "*Train*"
+        ],
+        "include_patterns": [
+          "PubTables-1M-Detection_Annotations_Test.tar.gz",
+          "PubTables-1M-Detection_Annotations_Val.tar.gz",
+          "PubTables-1M-Detection_Images_Test.tar.gz",
+          "PubTables-1M-Detection_Images_Val.tar.gz",
+          "PubTables-1M-Structure_Annotations_Test.tar.gz",
+          "PubTables-1M-Structure_Annotations_Val.tar.gz",
+          "PubTables-1M-Structure_Images_Test.tar.gz",
+          "PubTables-1M-Structure_Images_Val.tar.gz"
+        ],
+        "kind": "huggingface_revision",
+        "source_etag": null
+      },
+      "pii_or_sensitive_data_policy": "external runtime plane only; fixed evaluation splits; aggregate reports must not embed source images or annotation text",
+      "preflight_blockers": [],
+      "prohibited_uses": [
+        "train split acquisition in DATA01",
+        "public CI artifacts containing source images or annotations",
+        "table or layout quality claims before benchmark authority thresholds"
+      ],
+      "public_artifact_allowed": false,
+      "redistribution_allowed": true,
+      "repository_id": "bsmock/pubtables-1m",
+      "retrieved_at": null,
+      "revision_or_release": "35b1c097807e0b07ec5313879b85956b7b3890db",
+      "selection_filter": [
+        "detection validation/test annotations",
+        "detection validation/test images",
+        "structure validation/test annotations",
+        "structure validation/test images",
+        "exclude all train archives"
+      ],
+      "source_url": "https://huggingface.co/datasets/bsmock/pubtables-1m/tree/35b1c097807e0b07ec5313879b85956b7b3890db",
+      "splits": [
+        "validation",
+        "test"
+      ]
+    },
+    {
+      "acquisition_status": "preflight_ready",
+      "adapter_truth_policy": "read_only_source_truth_sha256_guarded",
+      "adapter_version": "data01-cord-v2-v1",
+      "commercial_use_allowed": true,
+      "dataset_family": "receipt_ocr_and_semantic_parsing",
+      "dataset_id": "cord-v2",
+      "expected_file_count": 6,
+      "expected_size_bytes": 2307284272,
+      "external_relative_path": "cord/v2/7f0115a4b758a71d6473b8d085751692da2fef98",
+      "file_manifest_sha256": "fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78",
+      "ground_truth_format": [
+        "Parquet image and OCR annotation rows",
+        "hierarchical receipt semantic labels"
+      ],
+      "intended_metrics": [
+        "receipt_ocr_cer",
+        "receipt_ocr_wer",
+        "numeric_exact_match",
+        "receipt_field_f1"
+      ],
+      "known_contamination": [
+        "public benchmark may overlap model pretraining data",
+        "Indonesian receipt domain is not a general receipt-quality authority"
+      ],
+      "license_id": "CC-BY-4.0",
+      "license_preflight": {
+        "decision": "allowed",
+        "notice": "CORD v2 is published under CC-BY-4.0. Attribution and source/revision references must remain attached to reports and derived metadata."
+      },
+      "license_source": "https://huggingface.co/datasets/naver-clova-ix/cord-v2/blob/7f0115a4b758a71d6473b8d085751692da2fef98/README.md",
+      "manifest_source": {
+        "api_url": "https://huggingface.co/api/datasets/naver-clova-ix/cord-v2/revision/7f0115a4b758a71d6473b8d085751692da2fef98",
+        "archive_limits": null,
+        "archive_name": null,
+        "archive_sha256": null,
+        "archive_url": null,
+        "download_base_url": "https://huggingface.co/datasets/naver-clova-ix/cord-v2/resolve/7f0115a4b758a71d6473b8d085751692da2fef98",
+        "exclude_patterns": [],
+        "include_patterns": [
+          "data/*.parquet"
+        ],
+        "kind": "huggingface_revision",
+        "source_etag": null
+      },
+      "pii_or_sensitive_data_policy": "external runtime plane only; treat receipt images and text as sensitive benchmark inputs; publish aggregate metrics only",
+      "preflight_blockers": [],
+      "prohibited_uses": [
+        "public CI artifacts containing receipt images or text",
+        "general receipt quality claims outside the pinned CORD v2 domain",
+        "removal of required CC-BY attribution"
+      ],
+      "public_artifact_allowed": false,
+      "redistribution_allowed": true,
+      "repository_id": "naver-clova-ix/cord-v2",
+      "retrieved_at": null,
+      "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+      "selection_filter": [
+        "data/train-*.parquet",
+        "data/validation-*.parquet",
+        "data/test-*.parquet"
+      ],
+      "source_url": "https://huggingface.co/datasets/naver-clova-ix/cord-v2/tree/7f0115a4b758a71d6473b8d085751692da2fef98",
+      "splits": [
+        "train",
+        "validation",
+        "test"
+      ]
+    }
+  ],
+  "external_runtime_root": "E:\\Zephyr_Runtime\\benchmarks",
+  "gate_id": "Kernel-P-Phase6-DATA01",
+  "metadata_observed_at": "2026-07-24T00:00:00Z",
+  "network_download_policy": "only_after_manifest_and_license_preflight",
+  "nonclaims": [
+    "dataset_acquisition_complete_not_claimed",
+    "benchmark_quality_authority_not_claimed",
+    "model_quality_not_claimed",
+    "release_thresholds_not_defined",
+    "production_readiness_not_claimed",
+    "Phase6_complete_not_claimed"
+  ],
+  "repository_large_dataset_write_allowed": false,
+  "schema_version": "kernel_p_phase6_data01_registry_v1"
+}

@@ -1,0 +1,181 @@
+{
+  "artifact_contract_taxonomy_added": true,
+  "artifact_registry_count": 23,
+  "base_changed": false,
+  "chunker_runtime_added": false,
+  "commercial_logic_added": false,
+  "contract_diagnostics_added": true,
+  "dependency_changed": false,
+  "destination_registry_count": 10,
+  "destination_required_input_contracts_added": true,
+  "diagnostics": {
+    "chunks_to_weaviate": {
+      "accepted_outputs": [
+        "embedded_chunks",
+        "vector_payload"
+      ],
+      "current_output": "chunks",
+      "destination_id": "weaviate",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'chunks' is not accepted by destination 'weaviate'. Accepted outputs: embedded_chunks, vector_payload. Missing modules: embedder, vector_stager. Target output: vector_payload.",
+      "missing_artifact_kinds": [
+        "vector_payload"
+      ],
+      "missing_modules": [
+        "embedder",
+        "vector_stager"
+      ],
+      "ok": false,
+      "preferred_outputs": [
+        "vector_payload",
+        "embedded_chunks"
+      ],
+      "schema_version": 1,
+      "severity": "error"
+    },
+    "embedded_chunks_to_weaviate": {
+      "accepted_outputs": [
+        "embedded_chunks",
+        "vector_payload"
+      ],
+      "current_output": "embedded_chunks",
+      "destination_id": "weaviate",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'embedded_chunks' is accepted by destination 'weaviate'.",
+      "missing_artifact_kinds": [],
+      "missing_modules": [],
+      "ok": true,
+      "preferred_outputs": [
+        "vector_payload",
+        "embedded_chunks"
+      ],
+      "schema_version": 1,
+      "severity": "info"
+    },
+    "package_document_to_opensearch": {
+      "accepted_outputs": [
+        "package_document",
+        "text_documents",
+        "chunks"
+      ],
+      "current_output": "package_document",
+      "destination_id": "opensearch",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'package_document' is accepted by destination 'opensearch'.",
+      "missing_artifact_kinds": [],
+      "missing_modules": [],
+      "ok": true,
+      "preferred_outputs": [
+        "package_document",
+        "text_documents"
+      ],
+      "schema_version": 1,
+      "severity": "info"
+    },
+    "package_event_to_kafka": {
+      "accepted_outputs": [
+        "package_event",
+        "evidence_event"
+      ],
+      "current_output": "package_event",
+      "destination_id": "kafka",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'package_event' is accepted by destination 'kafka'.",
+      "missing_artifact_kinds": [],
+      "missing_modules": [],
+      "ok": true,
+      "preferred_outputs": [
+        "package_event"
+      ],
+      "schema_version": 1,
+      "severity": "info"
+    },
+    "partition_elements_to_weaviate": {
+      "accepted_outputs": [
+        "embedded_chunks",
+        "vector_payload"
+      ],
+      "current_output": "partition_elements",
+      "destination_id": "weaviate",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'partition_elements' is not accepted by destination 'weaviate'. Accepted outputs: embedded_chunks, vector_payload. Missing modules: chunker, embedder, vector_stager. Target output: vector_payload.",
+      "missing_artifact_kinds": [
+        "vector_payload"
+      ],
+      "missing_modules": [
+        "chunker",
+        "embedder",
+        "vector_stager"
+      ],
+      "ok": false,
+      "preferred_outputs": [
+        "vector_payload",
+        "embedded_chunks"
+      ],
+      "schema_version": 1,
+      "severity": "error"
+    },
+    "partition_elements_to_webhook": {
+      "accepted_outputs": [
+        "package_event"
+      ],
+      "current_output": "partition_elements",
+      "destination_id": "webhook",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'partition_elements' is not accepted by destination 'webhook'. Accepted outputs: package_event. Missing modules: package_event_builder. Target output: package_event.",
+      "missing_artifact_kinds": [
+        "package_event"
+      ],
+      "missing_modules": [
+        "package_event_builder"
+      ],
+      "ok": false,
+      "preferred_outputs": [
+        "package_event"
+      ],
+      "schema_version": 1,
+      "severity": "error"
+    },
+    "structured_record_to_clickhouse": {
+      "accepted_outputs": [
+        "structured_record",
+        "staged_payload",
+        "package_document"
+      ],
+      "current_output": "structured_record",
+      "destination_id": "clickhouse",
+      "hidden_compensation_allowed": false,
+      "message": "Current output 'structured_record' is accepted by destination 'clickhouse'.",
+      "missing_artifact_kinds": [],
+      "missing_modules": [],
+      "ok": true,
+      "preferred_outputs": [
+        "structured_record",
+        "staged_payload"
+      ],
+      "schema_version": 1,
+      "severity": "info"
+    }
+  },
+  "docker_ocr_worker_added": false,
+  "embedder_runtime_added": false,
+  "hidden_destination_compensation_allowed": false,
+  "m2_m3_compatibility_preserved": true,
+  "m3_5_recalibrated": true,
+  "module_io_contracts_added": true,
+  "module_registry_count": 15,
+  "next_recommended_phase": "P6K-M5 or P6K-WF1 planning gate",
+  "paddle_native_changed": false,
+  "partition_to_vector_diagnostic_ok": true,
+  "phase": "P6K-M4",
+  "planner_runtime_added": false,
+  "previous_head_sha": "e01b7d8b752ae96798fe951d703999db6f3f118f",
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": true,
+  "source_artifact_boundary_added": true,
+  "source_registry_count": 9,
+  "stager_runtime_added": false,
+  "uv_lock_changed": false,
+  "workflow_dual_lane_claimed": false,
+  "workflow_runtime_added": false
+}

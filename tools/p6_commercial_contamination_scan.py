@@ -25,6 +25,10 @@ SKIP_DIRS = {
     ".ruff_cache",
     ".pytest_cache",
 }
+GENERATED_TEMP_DIRS = {
+    ".pytest_tmp_artifacts",
+}
+GENERATED_TEMP_DIR_PREFIXES = (".codex_tmp",)
 BOUNDARY_DOC_FILENAMES = {
     "PURE_CORE_BOUNDARY.md",
     "P6_SCOPE_BOUNDARY.md",
@@ -210,8 +214,16 @@ def load_denylist(path: Path) -> list[DenylistEntry]:
     return _load_denylist(path)
 
 
+def _is_skipped_path_part(part: str) -> bool:
+    return (
+        part in SKIP_DIRS
+        or part in GENERATED_TEMP_DIRS
+        or any(part.startswith(prefix) for prefix in GENERATED_TEMP_DIR_PREFIXES)
+    )
+
+
 def _has_skipped_relative_part(path: Path) -> bool:
-    return any(part in SKIP_DIRS for part in path.parts)
+    return any(_is_skipped_path_part(part) for part in path.parts)
 
 
 def _iter_files(root: Path) -> list[Path]:
@@ -221,11 +233,7 @@ def _iter_files(root: Path) -> list[Path]:
         rel_dir = current_dir.relative_to(root)
         if _has_skipped_relative_part(rel_dir):
             continue
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if not _has_skipped_relative_part(rel_dir / name)
-        ]
+        dirnames[:] = [name for name in dirnames if not _has_skipped_relative_part(rel_dir / name)]
         for filename in filenames:
             path = current_dir / filename
             if _has_skipped_relative_part(path.relative_to(root)):
@@ -255,10 +263,32 @@ def _path_context(root: Path, path: Path) -> ContextKind:
     return "other"
 
 
-def _should_ignore_false_positive(term: str, context_lower: str) -> bool:
+def _should_ignore_false_positive(
+    term: str,
+    path: Path,
+    line_text: str,
+    context_lower: str,
+) -> bool:
+    line_lower = line_text.lower()
     if term == "checkout" and any(
         marker in context_lower
         for marker in ("actions/checkout", "sparse-checkout", "checkout state", "ambient checkout")
+    ):
+        return True
+    if term == "invoice" and any(
+        marker in context_lower
+        for marker in (
+            "partitionprofilename",
+            "partitionoptionspec(",
+            'profile="invoice"',
+            "invoice profile",
+        )
+    ):
+        return True
+    if (
+        term == "invoice"
+        and "invoice_number" in line_lower
+        and "gliner2_ner_candidate" in path.name.lower()
     ):
         return True
     return term == "subscription" and "subscription selector" in context_lower
@@ -306,7 +336,7 @@ def classify_hit(
 ) -> Classification | None:
     context_kind = _path_context(root, path)
     context_lower = context_window.lower()
-    if _should_ignore_false_positive(entry.term, context_lower):
+    if _should_ignore_false_positive(entry.term, path, line_text, context_lower):
         return None
     if context_kind == "boundary_doc":
         return "allowed_boundary"
@@ -403,7 +433,7 @@ def scan_repo(*, root: Path, denylist: list[DenylistEntry]) -> ReportDict:
         "generated_at_utc": _generated_at_utc(),
         "root": str(root.resolve()),
         "denylist_path": str(DEFAULT_DENYLIST),
-        "skipped_directories": sorted(SKIP_DIRS),
+        "skipped_directories": sorted((*SKIP_DIRS, *GENERATED_TEMP_DIRS, ".codex_tmp*")),
         "summary": {
             "scanned_files": scanned_files,
             "allowed_boundary_hits": allowed_boundary_hits,

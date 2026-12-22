@@ -1,0 +1,31 @@
+{
+  "baseline_sha": "a7f5ab26d3a4c67bebdf54282300373e6c8c977b",
+  "capability_audit_table_defined": true,
+  "commercial_logic_added": false,
+  "current_route": [
+    "P6K-OSS1",
+    "P6K-EL1",
+    "P6K-CH2"
+  ],
+  "dependency_changed": false,
+  "followups": [
+    "P6K-EL1",
+    "P6K-CH2"
+  ],
+  "latest_completed_phase": "P6K-ART1",
+  "machine_evidence_implication_defined": true,
+  "ocr_layout_vlm_separation_preserved": true,
+  "original_epic_names_preserved": true,
+  "original_epic_official_names_recorded": true,
+  "oss_not_production_product_boundary": true,
+  "oss_replaceable_backend_boundary_defined": true,
+  "phase": "P6K-OSS1",
+  "public_view_implication_defined": true,
+  "runtime_behavior_changed": false,
+  "source_code_changed": false,
+  "task_type": "planning_docs_architecture_audit_only",
+  "tests_changed": false,
+  "tools_changed": false,
+  "transform_enrich_category_guidance_defined": true,
+  "uv_lock_changed": false
+}

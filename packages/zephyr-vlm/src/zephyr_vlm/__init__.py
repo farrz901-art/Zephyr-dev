@@ -1,0 +1,24 @@
+from __future__ import annotations
+
+PACKAGE_NAME = "zephyr-vlm"
+PACKAGE_STATUS = "skeleton_only"
+# Compatibility-only serialized identifier; it is not current Kernel-P route authority.
+PACKAGE_PHASE = "P6K-VLM-PACKAGE-SKELETON1-FIX1"
+RUNTIME_AVAILABLE = False
+WORKER_AVAILABLE = False
+PROVIDER_ADAPTER_AVAILABLE = False
+DEPENDENCIES_DECLARED = False
+MODEL_DOWNLOAD_AVAILABLE = False
+GPU_RUNTIME_AVAILABLE = False
+
+__all__ = [
+    "PACKAGE_NAME",
+    "PACKAGE_STATUS",
+    "PACKAGE_PHASE",
+    "RUNTIME_AVAILABLE",
+    "WORKER_AVAILABLE",
+    "PROVIDER_ADAPTER_AVAILABLE",
+    "DEPENDENCIES_DECLARED",
+    "MODEL_DOWNLOAD_AVAILABLE",
+    "GPU_RUNTIME_AVAILABLE",
+]

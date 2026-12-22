@@ -1,0 +1,312 @@
+{
+  "embedded_chunks": [
+    {
+      "chunk_id": "chunk_v1_28c8d75b55acc2b39a65b5ec221eb97ec0748ce0c511e5a6b7335223822b4536",
+      "chunk_index": 0,
+      "embedded_chunk_id": "embchunk_v1_bc1a0ed085453daf6e93d714254c3c31ba1b493f1b54c38714a7c2e886225541",
+      "embedding": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.2055598765,
+          0.1223325863,
+          -0.0251686944,
+          -0.1895345625,
+          0.2466341235,
+          0.2539260815,
+          -0.2514594014,
+          0.4195728347,
+          -0.0564939198,
+          0.0831929618,
+          0.2756614274,
+          0.2372017023,
+          0.2579947712,
+          0.4259074093,
+          -0.1774758352,
+          0.3461508698
+        ],
+        "vector_sha256": "f28588cbec6553853102b2759b076afe9d11b83288c8067e0421c60a66fa181c"
+      },
+      "embedding_config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+      "embedding_model": "deterministic-hash-v1",
+      "embedding_provider": "deterministic_local",
+      "metadata": {
+        "source_element_types": [
+          "Title",
+          "NarrativeText",
+          "NarrativeText"
+        ],
+        "source_metadata": [
+          {
+            "page_number": 1
+          },
+          {
+            "page_number": 1
+          },
+          {
+            "page_number": 2
+          }
+        ]
+      },
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_28c8d75b55acc2b39a65b5ec221eb97ec0748ce0c511e5a6b7335223822b4536",
+        "chunk_index": 0,
+        "chunk_text_sha256": "d4cdf3720e3d58a3a9284d2b194a0ce19c917dcb1e86b2f77a272c6f349822af",
+        "metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "page_number": null,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1",
+          "el_2",
+          "el_3"
+        ]
+      },
+      "text": "Quarterly Report\nRevenue grew steadily across all segments.\nAsia Pacific led gro",
+      "text_sha256": "d4cdf3720e3d58a3a9284d2b194a0ce19c917dcb1e86b2f77a272c6f349822af"
+    },
+    {
+      "chunk_id": "chunk_v1_7289bbd238dd0f45814a1533f91912369617205b10fa698cac0c33c77e5259d1",
+      "chunk_index": 1,
+      "embedded_chunk_id": "embchunk_v1_d8a59cc141f074f329f9c1edd4c8eaf69691f743bec7f1ca86079ed81c0bb8f4",
+      "embedding": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          0.2137173447,
+          0.1182353382,
+          0.4922178974,
+          -0.1196295965,
+          0.0551159764,
+          -0.0275506249,
+          -0.0538553781,
+          0.0665587246,
+          -0.3791046505,
+          -0.247581927,
+          -0.1541788057,
+          0.1982853074,
+          0.3939493188,
+          -0.4725526579,
+          -0.1099843637,
+          0.1180015875
+        ],
+        "vector_sha256": "217b87d892d1ec309c905f2bebbd46d08bf9ec726e19411acd1eedcfa50a6917"
+      },
+      "embedding_config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+      "embedding_model": "deterministic-hash-v1",
+      "embedding_provider": "deterministic_local",
+      "metadata": {
+        "source_element_types": [
+          "NarrativeText"
+        ],
+        "source_metadata": [
+          {
+            "page_number": 2
+          }
+        ]
+      },
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_7289bbd238dd0f45814a1533f91912369617205b10fa698cac0c33c77e5259d1",
+        "chunk_index": 1,
+        "chunk_text_sha256": "99298c2e583fa9330bbcb8aa814e986ddb1803988baeaab5063f9fc8071efb46",
+        "metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "page_number": 2,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_3"
+        ]
+      },
+      "text": "wth while EMEA remained stable.",
+      "text_sha256": "99298c2e583fa9330bbcb8aa814e986ddb1803988baeaab5063f9fc8071efb46"
+    }
+  ],
+  "manifest": {
+    "compile_id": null,
+    "config_sha256": "4cc2d37f66a8238c136dc4f4c66ba65e0d5a31f063a689688c4ad759070c0976",
+    "dimensions": 16,
+    "embedded_chunk_count": 2,
+    "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+    "embedded_chunks_sha256": "e43f699c0bc4ed85631c181d58b8b6e10a8e344b1cb89a3a87585d54d19b310b",
+    "metadata": {
+      "credentials_ready": true,
+      "intended_use": "local_dev_test_boundary_validation_only",
+      "live_enabled": false,
+      "model": "deterministic-hash-v1",
+      "provider_id": "deterministic_local",
+      "provider_request_count": 1,
+      "provider_response_item_count": 2,
+      "provider_runtime_ready": true,
+      "requires_credentials": false,
+      "requires_network": false,
+      "semantic_provider": false,
+      "semantic_quality": "not_semantic_production_embedding"
+    },
+    "model": "deterministic-hash-v1",
+    "module_id": "embedder",
+    "provider": "deterministic_local",
+    "run_id": "run_pipe2_c",
+    "schema_version": 1,
+    "source_artifact_id": "chunks_v1_757c634f314fa8192cee66f3",
+    "source_artifact_kind": "chunks",
+    "workflow_plan_id": null
+  },
+  "provider_readiness": {
+    "contract_known": true,
+    "credentials_ready": true,
+    "currently_implemented": true,
+    "dependency_ready": true,
+    "errors": [],
+    "live_enabled": false,
+    "missing_reason": null,
+    "model_ready": true,
+    "provider_id": "deterministic_local",
+    "requires_credentials": false,
+    "requires_network": false,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "warnings": []
+  },
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "embedded_chunks_v1_e43f699c0bc4ed85631c181d",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 2,
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "e43f699c0bc4ed85631c181d58b8b6e10a8e344b1cb89a3a87585d54d19b310b",
+        "size_bytes": 3047
+      },
+      {
+        "artifact_id": "embedding_manifest_v1_e43f699c0bc4ed85631c181d",
+        "artifact_kind": "embedding_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "embedded_chunks_sha256": "e43f699c0bc4ed85631c181d58b8b6e10a8e344b1cb89a3a87585d54d19b310b"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedding_manifest.json",
+        "schema_version": 1,
+        "sha256": "9fa463311bb298e321ee4d246ad15b4443f8915b1a615e887a551a860b0b32ef",
+        "size_bytes": 1220
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe2_c"
+        },
+        "module_id": "embedder",
+        "node_id": "002_embed",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_pipe2_c",
+        "schema_version": 1,
+        "workflow_id": "pipe2_c",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "chunks",
+      "input_ref": {
+        "artifact_id": "chunks_v1_757c634f314fa8192cee66f3",
+        "artifact_kind": "chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "aa3f5995f5636b5571e7f96f451d50d36517ac477b85aae5da6c45808a68b5e4",
+        "size_bytes": 5044
+      },
+      "module_id": "embedder",
+      "parameters": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "deterministic-hash-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "deterministic_local",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "schema_version": 1
+    },
+    "module_id": "embedder",
+    "notes": {
+      "provider_id": "deterministic_local",
+      "provider_runtime_ready": true
+    },
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedding_manifest.json"
+      },
+      "module_id": "embedder",
+      "output_artifact_kind": "embedded_chunks",
+      "output_ref": {
+        "artifact_id": "embedded_chunks_v1_e43f699c0bc4ed85631c181d",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 2,
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "e43f699c0bc4ed85631c181d58b8b6e10a8e344b1cb89a3a87585d54d19b310b",
+        "size_bytes": 3047
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "schema_version": 1
+}

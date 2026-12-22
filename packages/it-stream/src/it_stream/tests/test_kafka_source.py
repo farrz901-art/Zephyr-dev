@@ -177,20 +177,12 @@ def test_kafka_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "kafka-partition-offset"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "00000000000000000009"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "kafka-partition-offset"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "00000000000000000009"
+    assert result.states[0].data == {
         "cursor": "00000000000000000010",
         "connection_name": "events-primary",
         "topic": "orders.events",
@@ -234,19 +226,17 @@ def test_kafka_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "order_id": "ord-3",
         "status": "shipped",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "00000000000000000011"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "00000000000000000011"
-    assert (
-        resumed.elements[1].metadata["data"]["source_operational_contract"]
-        == _expected_kafka_operational_contract()
+    assert resumed.records[0].emitted_at == "00000000000000000011"
+    assert resumed.states[0].data["cursor"] == "00000000000000000011"
+    assert resumed.states[0].data["source_operational_contract"] == (
+        _expected_kafka_operational_contract()
     )
 
     resumed_artifacts = dump_it_artifacts(

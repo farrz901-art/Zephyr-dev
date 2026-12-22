@@ -1,0 +1,225 @@
+{
+  "batches": [
+    {
+      "collection_name": "FakeRemote",
+      "destination_id": "fake_remote_vector",
+      "metadata": {
+        "batch_index": 0,
+        "batch_size": 3
+      },
+      "records": [
+        {
+          "collection_name": "FakeRemote",
+          "metadata": {
+            "metadata_mode": "preserve",
+            "vector_dimensions": 16
+          },
+          "point_id": "point_v1_6f67e0a3c51d44c1e9476c5066c48f94",
+          "properties": {
+            "metadata": {
+              "chunk_id": "chunk_v1_0",
+              "dimensions": 16,
+              "embedded_chunk_id": "embchunk_v1_a700cafc10e6b0e75da5f08f22e0f2a4bb2ac62c62aa73a649ca7db9e7560c13",
+              "embedded_chunk_metadata": {
+                "label": "chunk_0"
+              },
+              "embedding_model": "deterministic-hash-v1",
+              "embedding_provider": "deterministic_local",
+              "page_number": 1,
+              "point_id": "point_v1_6f67e0a3c51d44c1e9476c5066c48f94",
+              "source_artifact_id": "artifact_partition",
+              "source_artifact_kind": "partition_elements",
+              "source_element_ids": [
+                "el_0"
+              ],
+              "source_metadata": {
+                "filename": "file_0.pdf"
+              },
+              "vector_payload_id": "vecpayload_v1_6738c9bd31215aee9092ed4e22df4efc0cb6cee4a12637e74d7d5ea8f9687184"
+            },
+            "source": {
+              "chunk_id": "chunk_v1_0",
+              "chunk_index": 0,
+              "embedded_chunk_id": "embchunk_v1_a700cafc10e6b0e75da5f08f22e0f2a4bb2ac62c62aa73a649ca7db9e7560c13",
+              "metadata": {
+                "filename": "file_0.pdf"
+              },
+              "page_number": 1,
+              "schema_version": 1,
+              "source_artifact_id": "artifact_partition",
+              "source_artifact_kind": "partition_elements",
+              "source_element_ids": [
+                "el_0"
+              ],
+              "text_sha256": "b1a96dd646bccaa24cef7a3db22a6f995f05658f4f1c3272913e258c03e6fb24"
+            },
+            "text": "Alpha"
+          },
+          "schema_version": 1,
+          "vector": [
+            0.1624443856,
+            0.4025119204,
+            0.3584812896,
+            -0.3041054217,
+            -0.008654915,
+            -0.4108189973,
+            -0.3183389982,
+            -0.2088835859,
+            -0.1808872308,
+            -0.251252822,
+            0.0014476436,
+            -0.006031796,
+            0.2243454793,
+            0.1460456694,
+            0.3260287077,
+            0.0542789803
+          ],
+          "vector_payload_id": "vecpayload_v1_6738c9bd31215aee9092ed4e22df4efc0cb6cee4a12637e74d7d5ea8f9687184",
+          "vector_sha256": "eb2460dc0057eb356c1c71885849f6479342c049c0a929951f11ac3924173818"
+        },
+        {
+          "collection_name": "FakeRemote",
+          "metadata": {
+            "metadata_mode": "preserve",
+            "vector_dimensions": 16
+          },
+          "point_id": "point_v1_43fcb54d59bb9e97c1ad64e14c388a93",
+          "properties": {
+            "metadata": {
+              "chunk_id": "chunk_v1_1",
+              "dimensions": 16,
+              "embedded_chunk_id": "embchunk_v1_70be2444e743a3a0ad0aedf73ff63f6b422390380e797788483dc22688588a31",
+              "embedded_chunk_metadata": {
+                "label": "chunk_1"
+              },
+              "embedding_model": "deterministic-hash-v1",
+              "embedding_provider": "deterministic_local",
+              "page_number": 2,
+              "point_id": "point_v1_43fcb54d59bb9e97c1ad64e14c388a93",
+              "source_artifact_id": "artifact_partition",
+              "source_artifact_kind": "partition_elements",
+              "source_element_ids": [
+                "el_1"
+              ],
+              "source_metadata": {
+                "filename": "file_1.pdf"
+              },
+              "vector_payload_id": "vecpayload_v1_8c49c721756d23282e8e8d703f3575e058d870f39a7f2906704a286c0fdb882b"
+            },
+            "source": {
+              "chunk_id": "chunk_v1_1",
+              "chunk_index": 1,
+              "embedded_chunk_id": "embchunk_v1_70be2444e743a3a0ad0aedf73ff63f6b422390380e797788483dc22688588a31",
+              "metadata": {
+                "filename": "file_1.pdf"
+              },
+              "page_number": 2,
+              "schema_version": 1,
+              "source_artifact_id": "artifact_partition",
+              "source_artifact_kind": "partition_elements",
+              "source_element_ids": [
+                "el_1"
+              ],
+              "text_sha256": "703390318bd55aef50b7823d2b90a846debff99e6e3d401a24a921b733912a6d"
+            },
+            "text": "Beta"
+          },
+          "schema_version": 1,
+          "vector": [
+            0.3807717145,
+            -0.334725042,
+            -0.1181536082,
+            -0.240634724,
+            0.2387630048,
+            0.0015021598,
+            -0.2072230108,
+            0.0743459626,
+            -0.2226609401,
+            -0.224805094,
+            -0.2913806844,
+            0.3807687901,
+            0.0089003498,
+            0.1360119032,
+            0.3920650752,
+            -0.2516578995
+          ],
+          "vector_payload_id": "vecpayload_v1_8c49c721756d23282e8e8d703f3575e058d870f39a7f2906704a286c0fdb882b",
+          "vector_sha256": "3ace0e7b9f92f40dabb589ed9156e5274b2e41cc5f434c2c009497ec45ad0d17"
+        },
+        {
+          "collection_name": "FakeRemote",
+          "metadata": {
+            "metadata_mode": "preserve",
+            "vector_dimensions": 16
+          },
+          "point_id": "point_v1_abd8e3932920bd5e20bdae597b76b99b",
+          "properties": {
+            "metadata": {
+              "chunk_id": "chunk_v1_2",
+              "dimensions": 16,
+              "embedded_chunk_id": "embchunk_v1_51c5a0968efddd3229f0b40053fc6a5c29e4ab5285aa766e429fb37d469156f4",
+              "embedded_chunk_metadata": {
+                "label": "chunk_2"
+              },
+              "embedding_model": "deterministic-hash-v1",
+              "embedding_provider": "deterministic_local",
+              "page_number": 3,
+              "point_id": "point_v1_abd8e3932920bd5e20bdae597b76b99b",
+              "source_artifact_id": "artifact_partition",
+              "source_artifact_kind": "partition_elements",
+              "source_element_ids": [
+                "el_2"
+              ],
+              "source_metadata": {
+                "filename": "file_2.pdf"
+              },
+              "vector_payload_id": "vecpayload_v1_ec70982f904ef8ea9fa2c2835a1009c80d1277c413883e72f62c3cd733c84783"
+            },
+            "source": {
+              "chunk_id": "chunk_v1_2",
+              "chunk_index": 2,
+              "embedded_chunk_id": "embchunk_v1_51c5a0968efddd3229f0b40053fc6a5c29e4ab5285aa766e429fb37d469156f4",
+              "metadata": {
+                "filename": "file_2.pdf"
+              },
+              "page_number": 3,
+              "schema_version": 1,
+              "source_artifact_id": "artifact_partition",
+              "source_artifact_kind": "partition_elements",
+              "source_element_ids": [
+                "el_2"
+              ],
+              "text_sha256": "a8ab3d5805c9214bc66b794f599cbccd5a5958dc5a6a322ee81e3a68344c6db7"
+            },
+            "text": "Gamma"
+          },
+          "schema_version": 1,
+          "vector": [
+            -0.2417951687,
+            0.3073870142,
+            0.2792207435,
+            -0.3117936181,
+            0.2533833149,
+            0.1237699976,
+            0.3878634934,
+            0.161285901,
+            0.3208615238,
+            -0.1639904376,
+            -0.026593039,
+            0.0668981042,
+            -0.351018497,
+            -0.0815195298,
+            0.3885665325,
+            -0.0049589966
+          ],
+          "vector_payload_id": "vecpayload_v1_ec70982f904ef8ea9fa2c2835a1009c80d1277c413883e72f62c3cd733c84783",
+          "vector_sha256": "adb39048c6a08723a269328c1b80517952f3c3ae5f826faf8f0da8c640ca3add"
+        }
+      ],
+      "schema_version": 1
+    }
+  ],
+  "collection_name": "FakeRemote",
+  "destination_id": "fake_remote_vector",
+  "schema_version": 1
+}

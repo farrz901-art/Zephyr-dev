@@ -10,6 +10,7 @@ class ArtifactsPathsV1(TypedDict):
     run_meta_path: str
     elements_path: str
     normalized_path: str
+    package_manifest_path: NotRequired[str]
     records_path: NotRequired[str]
     state_path: NotRequired[str]
     logs_path: NotRequired[str]
@@ -29,6 +30,24 @@ class DeliveryContentEvidenceV1(TypedDict, total=False):
     elements_count: int
     structured_state_visibility: str
     structured_log_visibility: str
+    package_manifest_available: bool
+    artifact_count: int
+    primary_artifact_kinds: list[str]
+    package_id: str
+
+
+class DeliveryPackageSummaryV1(TypedDict, total=False):
+    package_id: str
+    source_filename: str
+    display_name: str
+    safe_package_name: str
+    source_sha256: str
+    manifest_sha256: str
+    package_manifest_path: str
+    artifact_count: int
+    primary_artifact_kinds: list[str]
+    primary_outputs: list[str]
+    human_view_path: str
 
 
 class DeliveryPayloadV1(TypedDict):
@@ -45,3 +64,4 @@ class DeliveryPayloadV1(TypedDict):
     run_meta: dict[str, Any]
     artifacts: ArtifactsPathsV1
     content_evidence: NotRequired[DeliveryContentEvidenceV1]
+    package: NotRequired[DeliveryPackageSummaryV1]

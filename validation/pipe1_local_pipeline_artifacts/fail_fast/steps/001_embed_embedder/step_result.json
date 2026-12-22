@@ -1,0 +1,19 @@
+{
+  "artifact_descriptors": [],
+  "duration_ms": 0,
+  "error_code": "step_failed",
+  "error_message": "PIPE1 step 'embed' failed: fake_semantic provider request failed: rate limited",
+  "finished_at_utc": "2026-05-25T07:14:33Z",
+  "input_artifact_id": "chunks_v1_demo",
+  "input_artifact_kind": "chunks",
+  "output_artifact_id": null,
+  "output_artifact_kind": null,
+  "output_payload_ref": null,
+  "receipt": null,
+  "runtime_id": "embedder",
+  "schema_version": 1,
+  "started_at_utc": "2026-05-25T07:14:33Z",
+  "status": "failed",
+  "step_id": "embed",
+  "step_kind": "module"
+}

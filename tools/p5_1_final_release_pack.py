@@ -161,9 +161,7 @@ def _normalize_non_blocking_notes(
     if add_filesystem_note:
         notes.append("filesystem is retained destination but not registry spec id")
     if add_minio_port_note:
-        notes.append(
-            "MinIO host port migrated from 59000 to 59100 due Windows excluded port range"
-        )
+        notes.append("MinIO host port migrated from 59000 to 59100 due Windows excluded port range")
     if add_powershell_note:
         notes.append("PowerShell output encoding/path caveat is documented")
     deduped: list[str] = []
@@ -187,9 +185,7 @@ def _backend_only_non_blocking(repair_plan: dict[str, object]) -> bool:
 
 
 def _minio_port_migrated_to_59100() -> bool:
-    source = _read_text(
-        _repo_root() / "packages/zephyr-ingest/src/zephyr_ingest/testing/p45.py"
-    )
+    source = _read_text(_repo_root() / "packages/zephyr-ingest/src/zephyr_ingest/testing/p45.py")
     return '"ZEPHYR_P45_S3_PORT": "59100"' in source and "default_port=59100" in source
 
 
@@ -549,13 +545,9 @@ def build_report(
         "m4_final": {
             "readiness_fail_dependency": _as_int(gap["readiness_fail_dependency"]),
             "readiness_fail_service": _as_int(gap["readiness_fail_service"]),
-            "readiness_missing_implementation": _as_int(
-                gap["readiness_missing_implementation"]
-            ),
+            "readiness_missing_implementation": _as_int(gap["readiness_missing_implementation"]),
             "destination_evidence_failed": _as_int(gap["destination_evidence_failed"]),
-            "remote_only_content_evidence_gap": _as_int(
-                gap["remote_only_content_evidence_gap"]
-            ),
+            "remote_only_content_evidence_gap": _as_int(gap["remote_only_content_evidence_gap"]),
             "nm_blocked": _as_int(gap["nm_blocked"]),
             "nm_failed_executed": _as_int(gap["nm_failed_executed"]),
             "source_spec_fields_empty": _as_int(gap["source_spec_fields_empty"]),
@@ -577,9 +569,7 @@ def build_report(
             "active_blockers": _as_int(m5b_summary["active_blockers"]),
             "major_ux_gaps": _as_int(m5b_summary["major_ux_gaps"]),
             "source_specs_readable": _as_int(m5b_spec_show["source_specs_readable"]),
-            "destination_specs_readable": _as_int(
-                m5b_spec_show["destination_specs_readable"]
-            ),
+            "destination_specs_readable": _as_int(m5b_spec_show["destination_specs_readable"]),
             "secret_values_printed": _as_bool(m5b_secret_safety["secret_values_printed"]),
             "error_taxonomy_classifiable": error_taxonomy_classifiable,
         },
@@ -607,15 +597,11 @@ def build_report(
     }
     if issues or overclaim_issues:
         severity_values = {_as_str(item["severity"]) for item in issues}
-        overall = (
-            "fail" if "blocker" in severity_values or overclaim_issues else "conditional"
-        )
+        overall = "fail" if "blocker" in severity_values or overclaim_issues else "conditional"
         summary = {
             "overall": overall,
             "p5_1_final_status": "sealed",
-            "active_blockers": sum(
-                1 for item in issues if _as_str(item["severity"]) == "blocker"
-            ),
+            "active_blockers": sum(1 for item in issues if _as_str(item["severity"]) == "blocker"),
             "major_gaps": sum(1 for item in issues if _as_str(item["severity"]) == "major")
             + len(overclaim_issues),
             "release_pack_complete": False,
@@ -647,7 +633,7 @@ def render_markdown(report: dict[str, object]) -> str:
         "",
         "## What is completed",
         (
-            "- P4.5 bounded local substrate health restored: "
+            "- Kernel-P bounded local authenticity substrate health restored: "
             f"{_as_str(runtime_substrate['p45_substrate_healthcheck_status'])}"
         ),
         f"- 10 retained sources: {_as_int(matrix['retained_source_count'])}",
@@ -662,11 +648,13 @@ def render_markdown(report: dict[str, object]) -> str:
         ),
         (
             "- readiness fail = 0: "
-            f"{_bool_word(
-                _as_int(m4_final['readiness_fail_dependency']) == 0
-                and _as_int(m4_final['readiness_fail_service']) == 0
-                and _as_int(m4_final['readiness_missing_implementation']) == 0
-            )}"
+            f"{
+                _bool_word(
+                    _as_int(m4_final['readiness_fail_dependency']) == 0
+                    and _as_int(m4_final['readiness_fail_service']) == 0
+                    and _as_int(m4_final['readiness_missing_implementation']) == 0
+                )
+            }"
         ),
         (
             "- destination evidence pass: "
@@ -708,20 +696,20 @@ def render_markdown(report: dict[str, object]) -> str:
                 "pre-dumped artifacts"
             ),
             (
-            "- artifact_prepared_direct = audit/prepared-artifact validation mode, not "
-            "remote-only direct product proof"
-        ),
-        "- fanout = optional composite destination / audit mode, not mandatory default path",
-        "- readiness pass = dependency/env/service availability, not full product direct pass",
-        "- representative N×M = bounded representative pairing, not exhaustive all-pairs",
-        (
-            "- destination evidence = endpoint readback plus DeliveryPayloadV1/"
-            "content_evidence checks"
-        ),
-        (
-            "- repair plan active-only semantics = resolved historical blockers stay "
-            "out of active groups"
-        ),
+                "- artifact_prepared_direct = audit/prepared-artifact validation mode, not "
+                "remote-only direct product proof"
+            ),
+            "- fanout = optional composite destination / audit mode, not mandatory default path",
+            "- readiness pass = dependency/env/service availability, not full product direct pass",
+            "- representative N×M = bounded representative pairing, not exhaustive all-pairs",
+            (
+                "- destination evidence = endpoint readback plus DeliveryPayloadV1/"
+                "content_evidence checks"
+            ),
+            (
+                "- repair plan active-only semantics = resolved historical blockers stay "
+                "out of active groups"
+            ),
             "",
             "## Artifact index",
         ]

@@ -1,0 +1,425 @@
+{
+  "manifest": {
+    "compile_id": null,
+    "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+    "dimensions": 16,
+    "metadata": {
+      "intended_use": "destination_neutral_vector_payload_only",
+      "vector_db_upload": "not_implemented"
+    },
+    "module_id": "vector_stager",
+    "payload_format": "generic_vector_payload_v1",
+    "run_id": "run_pipe1_c",
+    "schema_version": 1,
+    "source_artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+    "source_artifact_kind": "embedded_chunks",
+    "vector_count": 3,
+    "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+    "vector_payload_sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6",
+    "workflow_plan_id": null
+  },
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 3
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6",
+        "size_bytes": 5979
+      },
+      {
+        "artifact_id": "vector_payload_manifest_v1_be8662ee209a88c436e54a21",
+        "artifact_kind": "vector_payload_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "vector_payload_sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+        "schema_version": 1,
+        "sha256": "bc1d452488f27525e6661643c123afd73b2335a70cf393106c8801022a5fca38",
+        "size_bytes": 839
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe1_c"
+        },
+        "module_id": "vector_stager",
+        "node_id": "003_stage",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_pipe1_c",
+        "schema_version": 1,
+        "workflow_id": "pipe1_c",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "embedded_chunks",
+      "input_ref": {
+        "artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "8b717e335f283f0f5337f3265420a42d16f2d85553a0018ade69a506b3da8ee9",
+        "size_bytes": 9143
+      },
+      "module_id": "vector_stager",
+      "parameters": {
+        "id_namespace": "default",
+        "include_source": true,
+        "include_text": true,
+        "metadata_mode": "preserve",
+        "payload_format": "generic_vector_payload_v1",
+        "schema_version": 1
+      },
+      "schema_version": 1
+    },
+    "module_id": "vector_stager",
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json"
+      },
+      "module_id": "vector_stager",
+      "output_artifact_kind": "vector_payload",
+      "output_ref": {
+        "artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+        "artifact_kind": "vector_payload",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "payload_format": "generic_vector_payload_v1",
+          "vector_count": 3
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+        "schema_version": 1,
+        "sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6",
+        "size_bytes": 5979
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "records": [
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_4801469ae4e8dbe6e16ecffecfa5ba1caeeb96c45754c416d99f6e98d5f40f4e",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_31b795779b2fc143e2e68f661c112c78d4df8b78714daf498723672646e021e5",
+        "embedded_chunk_metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText"
+          ],
+          "source_metadata": [
+            {
+              "filename": "report.pdf",
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            }
+          ]
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "page_number": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1",
+          "el_2"
+        ],
+        "source_metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "filename": "report.pdf",
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            }
+          ]
+        }
+      },
+      "point_id": "point_v1_b0584eb0fb0e56330e3f69c0ec03f643",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_4801469ae4e8dbe6e16ecffecfa5ba1caeeb96c45754c416d99f6e98d5f40f4e",
+        "chunk_index": 0,
+        "embedded_chunk_id": "embchunk_v1_31b795779b2fc143e2e68f661c112c78d4df8b78714daf498723672646e021e5",
+        "metadata": {
+          "source_element_types": [
+            "Title",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "filename": "report.pdf",
+              "page_number": 1
+            },
+            {
+              "page_number": 1
+            }
+          ]
+        },
+        "page_number": 1,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_1",
+          "el_2"
+        ],
+        "text_sha256": "a8eb2836e74e989628f0a846e517940028a449b53f3c2014a0b5f16774f7faa3"
+      },
+      "text": "Quarterly Report\nRevenue grew steadily across al",
+      "text_sha256": "a8eb2836e74e989628f0a846e517940028a449b53f3c2014a0b5f16774f7faa3",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.1976648899,
+          -0.1221805486,
+          -0.1191985199,
+          -0.2840229178,
+          -0.2568055455,
+          -0.3133262084,
+          -0.4310689404,
+          -0.0439860219,
+          0.2247662254,
+          0.3035627155,
+          0.2937259245,
+          0.3583552456,
+          0.2416209831,
+          -0.1239957447,
+          -0.2332295864,
+          0.1171765083
+        ],
+        "vector_sha256": "b298f369bc815979942cae665b34f0664afe40759f0d835f62b7cc0815652ad6"
+      },
+      "vector_payload_id": "vecpayload_v1_6f9ea06f1e6fcb292e1a56fd4b46625bc19f690379771ef54102618b723b8bd7"
+    },
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_1f36cf88d988371fb7246a1ce3c0634e9fd1d11471eb8213e0fa75b9c4db49a5",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_8edae1e6d9636b900cc1f62dcef425d5cad5b145cc6ce58c12bf6cac20ccdc59",
+        "embedded_chunk_metadata": {
+          "source_element_types": [
+            "NarrativeText",
+            "Header",
+            "NarrativeText"
+          ],
+          "source_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_2",
+          "el_3",
+          "el_4"
+        ],
+        "source_metadata": {
+          "source_element_types": [
+            "NarrativeText",
+            "Header",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        }
+      },
+      "point_id": "point_v1_b24e218dc4221c9a65f2d5db7e03fd57",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_1f36cf88d988371fb7246a1ce3c0634e9fd1d11471eb8213e0fa75b9c4db49a5",
+        "chunk_index": 1,
+        "embedded_chunk_id": "embchunk_v1_8edae1e6d9636b900cc1f62dcef425d5cad5b145cc6ce58c12bf6cac20ccdc59",
+        "metadata": {
+          "source_element_types": [
+            "NarrativeText",
+            "Header",
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 1
+            },
+            {
+              "page_number": 2
+            },
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "page_number": null,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_2",
+          "el_3",
+          "el_4"
+        ],
+        "text_sha256": "db2e1f422061687018a8701fde7f0d7468638e80e282ede8e004b2fda7ce7a1a"
+      },
+      "text": "oss all segments.\nRegional Breakdown\nAsia Pacifi",
+      "text_sha256": "db2e1f422061687018a8701fde7f0d7468638e80e282ede8e004b2fda7ce7a1a",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.0633205725,
+          0.1117377233,
+          0.3055875764,
+          -0.0738154174,
+          0.230586964,
+          -0.32958169,
+          0.3847819653,
+          -0.138595923,
+          -0.1872572292,
+          0.1107696265,
+          -0.3459483653,
+          0.2787521764,
+          -0.3439299159,
+          -0.1996803922,
+          0.2485679127,
+          -0.3015758511
+        ],
+        "vector_sha256": "dbd9e6a083c4028aee50133a40b3c2680e5daf0aa4a8af1de43715af307abe85"
+      },
+      "vector_payload_id": "vecpayload_v1_34d636d7a6fd40858ea5d0ec29b9cf203251df24a6f2bfc1b0722edde5b676eb"
+    },
+    {
+      "metadata": {
+        "chunk_id": "chunk_v1_4f00875adc615fd909761d504557c938b77dfe041753fa37fa4fe789496262f4",
+        "dimensions": 16,
+        "embedded_chunk_id": "embchunk_v1_756a097ce5993da51ab2e2be723c291f62bf793ab96cec3a78c53e7f7bc4cc60",
+        "embedded_chunk_metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "embedding_model": "deterministic-hash-v1",
+        "embedding_provider": "deterministic_local",
+        "page_number": 2,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_4"
+        ],
+        "source_metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        }
+      },
+      "point_id": "point_v1_a511ea5d29e5b12e1f9fabdcb09dd57c",
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_4f00875adc615fd909761d504557c938b77dfe041753fa37fa4fe789496262f4",
+        "chunk_index": 2,
+        "embedded_chunk_id": "embchunk_v1_756a097ce5993da51ab2e2be723c291f62bf793ab96cec3a78c53e7f7bc4cc60",
+        "metadata": {
+          "source_element_types": [
+            "NarrativeText"
+          ],
+          "source_item_metadata": [
+            {
+              "page_number": 2
+            }
+          ]
+        },
+        "page_number": 2,
+        "schema_version": 1,
+        "source_artifact_id": "partition_elements_v1_demo",
+        "source_artifact_kind": "partition_elements",
+        "source_element_ids": [
+          "el_4"
+        ],
+        "text_sha256": "fcf0ab0dbc152ca25b4c9339b5abdf505828a3f6a7d39ef4826808412621b1e5"
+      },
+      "text": "Pacific led growth while EMEA remained stable.",
+      "text_sha256": "fcf0ab0dbc152ca25b4c9339b5abdf505828a3f6a7d39ef4826808412621b1e5",
+      "vector": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          0.0340396196,
+          0.3421903958,
+          -0.0097503769,
+          0.2210617984,
+          -0.2588855514,
+          -0.124481058,
+          0.3698686015,
+          0.0333591657,
+          0.1466684343,
+          0.0315598454,
+          -0.4093605556,
+          -0.3878559407,
+          -0.2207642779,
+          -0.2327811496,
+          0.3640262063,
+          0.1907768655
+        ],
+        "vector_sha256": "d81ba081aae31aa434d10319459ba28e3eb575a49463872b8ff14e22d8c52a91"
+      },
+      "vector_payload_id": "vecpayload_v1_87c8debf745159b1b7772bd8790cb6c38a3a5ea8eb1128f714076903993249ab"
+    }
+  ],
+  "schema_version": 1
+}

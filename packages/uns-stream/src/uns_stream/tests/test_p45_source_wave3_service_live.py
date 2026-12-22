@@ -79,7 +79,7 @@ def test_p45_m55_http_document_live_success_failure_identity_and_partition_path(
     assert result.engine.name == "unstructured"
     assert result.engine.backend == "local"
     assert len(result.elements) > 0
-    assert "Zephyr P4.5 fixture document." in result.normalized_text
+    assert "Zephyr Kernel-P authenticity fixture document." in result.normalized_text
     for element in result.elements:
         assert element.metadata["source_kind"] == "http_document_v1"
         assert element.metadata["source_url"] == f"{base_url}/documents/plain"
@@ -143,7 +143,7 @@ def test_p45_m55_s3_document_live_success_failure_identity_and_partition_path(
         p45_env,
         bucket=bucket,
         key=key,
-        body="Zephyr P4.5 S3 fixture document.\n",
+        body="Zephyr Kernel-P authenticity S3 fixture document.\n",
     )
 
     left = tmp_path / "s3-left.json"
@@ -207,7 +207,7 @@ def test_p45_m55_s3_document_live_success_failure_identity_and_partition_path(
     assert result.engine.name == "unstructured"
     assert result.engine.backend == "local"
     assert len(result.elements) > 0
-    assert "Zephyr P4.5 S3 fixture document." in result.normalized_text
+    assert "Zephyr Kernel-P authenticity S3 fixture document." in result.normalized_text
     for element in result.elements:
         assert element.metadata["source_kind"] == "s3_document_v1"
         assert element.metadata["source_bucket"] == bucket

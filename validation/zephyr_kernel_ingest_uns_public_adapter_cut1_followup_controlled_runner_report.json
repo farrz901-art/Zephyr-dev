@@ -1,0 +1,69 @@
+{
+  "phase": "ZEPHYR-KERNEL-INGEST-UNS-PUBLIC-ADAPTER-CUT1-FOLLOWUP-CONTROLLED-RUNNER",
+  "baseline_sha": "45cfc9c4c95553a7b3ae45464163eea2de7bca2d",
+  "task_type": "independent_narrow_code_repair_followup",
+  "source_phase": "ZEPHYR-KERNEL-INGEST-UNS-PUBLIC-ADAPTER-CUT1",
+  "source_batch": "DEBT-CUT-BATCH-002",
+  "requires_high_risk_separate_phase": false,
+  "executed_as_independent_code_repair_task": true,
+  "code_modified": true,
+  "tests_modified": true,
+  "contracts_modified": false,
+  "dependencies_changed": false,
+  "root_pyproject_changed": false,
+  "uv_lock_changed": false,
+  "package_manifests_changed": false,
+  "packages_zephyr_vlm_changed": false,
+  "packages_zephyr_ocr_created": false,
+  "runtime_added": false,
+  "provider_model_added": false,
+  "api_web_added": false,
+  "output_behavior_changed": false,
+  "controlled_runner_direct_uns_partition_import_removed": true,
+  "controlled_runner_uses_public_uns_adapter": true,
+  "uns_public_adapter_extended_narrowly": true,
+  "adapter_delegates_to_existing_local_file_partition_behavior": true,
+  "no_flow_processor_or_cli_regression": true,
+  "no_queue_worker_sqlite_delivery_semantics_changed": true,
+  "no_public_output_semantics_changed": true,
+  "no_ocr_vlm_provider_runtime_added": true,
+  "no_dependency_or_manifest_change": true,
+  "touched_files": [
+    "packages/zephyr-ingest/src/zephyr_ingest/workflow/controlled_runner.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/tests/test_orchestration_boundaries.py",
+    "packages/uns-stream/src/uns_stream/ingest_adapter.py",
+    "packages/uns-stream/src/uns_stream/__init__.py",
+    "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py",
+    "validation/zephyr_kernel_ingest_uns_public_adapter_cut1_followup_controlled_runner_report.json"
+  ],
+  "forbidden_files_touched": [],
+  "adapter_public_api_added": [
+    "default_local_file_partition_config_for_ingest",
+    "run_safe_local_file_partition_for_ingest"
+  ],
+  "behavior_preservation_notes": [
+    "The controlled runner still builds the same safe local file partition config through the existing uns-stream implementation.",
+    "The controlled runner still invokes the same safe local file partition function with the same input artifact, config, output_dir, and run_id arguments.",
+    "The adapter changes only move package-boundary ownership of the import; they do not alter partition payload, manifest, pipeline artifact, output, queue, worker, SQLite, delivery, fanout, scheduler, provider/model, API/Web, or dependency behavior."
+  ],
+  "tests_added_or_updated": [
+    "packages/zephyr-ingest/src/zephyr_ingest/tests/test_orchestration_boundaries.py::test_controlled_runner_uses_public_uns_ingest_adapter",
+    "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py::test_ingest_adapter_builds_controlled_runner_partition_config",
+    "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py::test_ingest_adapter_runs_controlled_runner_partition_path_by_delegation"
+  ],
+  "validation_policy": [
+    "git status --short",
+    "git diff --stat",
+    "git diff --check",
+    "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+    "make check",
+    "make test-core"
+  ],
+  "recommended_next_phase": "ZEPHYR-KERNEL-CONTRACT-EXPORT-POLICY-FENCE1",
+  "alternative_next_phases": [
+    "ZEPHYR-KERNEL-TEST-SIGNAL-TAXONOMY1",
+    "ZEPHYR-KERNEL-INGEST-LOCAL-RUNTIME-SUPPORT-BOUNDARY1"
+  ],
+  "next_phase_rationale": "The remaining controlled-runner package-boundary leak is now fenced behind the public UNS ingest adapter. The next lowest-risk kernel debt cut is to fence contract/export policy before higher-risk runtime, delivery, queue, SQLite, output, or API semantics work.",
+  "conditions_or_blockers": []
+}

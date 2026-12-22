@@ -163,7 +163,11 @@ def _ok_partition(**kwargs: Any) -> PartitionResult:
 
 
 def _single_output_dir(*, out_root: Path) -> Path:
-    out_dirs = [p for p in out_root.iterdir() if p.is_dir() and not p.name.startswith("_dlq")]
+    out_dirs = [
+        p
+        for p in out_root.iterdir()
+        if p.is_dir() and not p.name.startswith("_dlq") and p.name != "_runs"
+    ]
     assert len(out_dirs) == 1
     return out_dirs[0]
 

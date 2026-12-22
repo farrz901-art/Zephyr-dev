@@ -1,0 +1,250 @@
+{
+  "audit_only": true,
+  "base_changed": false,
+  "commercial_logic_added": false,
+  "dependency_changed": false,
+  "findings": [
+    {
+      "category": "duplicate_logic",
+      "evidence_paths": [
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/uns-stream/src/uns_stream/_internal/utils.py",
+        "packages/uns-stream/src/uns_stream/chunking/rule_based.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/artifacts.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/utils.py"
+      ],
+      "evidence_summary": "Near-identical `sha256_file` implementations exist in uns-stream and zephyr-ingest, while JSON/text artifact writing helpers are repeated across it-stream artifacts, ingest artifacts, and the UNS chunker runtime.",
+      "id": "QA1-P2-duplicate-artifact-and-hash-helpers",
+      "priority": "P2",
+      "recommended_action": "Inventory the duplicated helper set and converge on bounded shared helpers at the correct ownership layer after the current runtime phases settle.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX0",
+      "title": "Artifact hashing and write helpers are duplicated across packages",
+      "why_it_matters": "Repeated persistence and hashing logic increases drift risk for manifest, artifact, and evidence formats that are meant to stay stable across phases."
+    },
+    {
+      "category": "test_coupling",
+      "evidence_paths": [
+        "packages/uns-stream/src/uns_stream/tests/test_http_uns_api_backend.py",
+        "packages/uns-stream/src/uns_stream/tests/test_metadata_normalize.py",
+        "validation/local_only/p6_m1_m3_base_product/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p6_m3_s10_window_interaction_handoff.py",
+        "validation/local_only/p6_m1_m3_base_product/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p6_m3_s11_runtime_packaging_handoff.py"
+      ],
+      "evidence_summary": "The audit found tests with absolute local paths or runtime imports through the core compatibility wrapper instead of the owning package.",
+      "id": "QA1-P2-cross-package-runtime-test-coupling",
+      "priority": "P2",
+      "recommended_action": "Keep runtime tests in the owning package and replace local absolute path fixtures with portable temp-path or relative-fixture patterns.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX1",
+      "title": "Tests still contain package-boundary or machine-local runtime coupling",
+      "why_it_matters": "Test suites are part of the architecture surface. Cross-package runtime coupling in tests makes future boundary refactors harder and hides the intended ownership model."
+    },
+    {
+      "category": "tooling_debt",
+      "evidence_paths": [
+        "tools/_p5_nm_support.py",
+        "tools/_p6k_m0_common.py",
+        "tools/p5_1_final_release_pack.py",
+        "tools/p5_1_m5_cli_env_ux_report.py",
+        "tools/p5_1_m5_user_facing_boundary_report.py",
+        "tools/p5_connector_catalog.py",
+        "tools/p5_connector_readiness.py",
+        "tools/p5_destination_evidence_audit.py"
+      ],
+      "evidence_summary": "The repo currently has dozens of `p5_*`, `p6_*`, and `p6k_*` scripts, with multiple tool files exceeding 20 KB and some exceeding 50 KB.",
+      "id": "QA1-P2-large-phase-tool-surface",
+      "needs_manual_review": true,
+      "priority": "P2",
+      "recommended_action": "Create a tool inventory, label authoritative versus archival scripts, and split actively maintained large tools into smaller bounded modules.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX0",
+      "title": "The tools surface has accumulated many large phase scripts",
+      "why_it_matters": "Large single-file tools are hard to review, can become unofficial runtime surfaces, and make it difficult to tell which scripts are still active versus archived."
+    },
+    {
+      "category": "validation_debt",
+      "evidence_paths": [
+        "validation/P4_5_CLOSEOUT_AUDIT.md"
+      ],
+      "evidence_summary": "The tracked validation surface is large, and non-quarantined validation artifacts still contain machine-local path references in current reports.",
+      "id": "QA1-P2-validation-report-surface",
+      "priority": "P2",
+      "recommended_action": "Keep active validation reports portable, quarantine machine-local examples, and periodically prune oversized retained evidence.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX1",
+      "title": "Validation surface is large and still contains active local-path residue",
+      "why_it_matters": "Validation artifacts should stay deterministic and portable; local-path residue in active reports increases scan noise and makes evidence harder to reuse across machines."
+    },
+    {
+      "category": "obsolete_or_quarantined_residue",
+      "evidence_paths": [
+        "validation/local_only/p6_m1_m3_base_product/README.md"
+      ],
+      "evidence_summary": "The local-only validation subtree is explicitly documented as historical and excluded from CI, but it still carries a sizable tracked surface under `validation/`.",
+      "id": "QA1-P3-quarantined-validation-surface",
+      "priority": "P3",
+      "recommended_action": "Keep the directory quarantined for now, then decide whether to archive it outside the main repo or reduce it to the minimum retained evidence set.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX1",
+      "title": "Historical local-only validation tree remains intentionally quarantined",
+      "why_it_matters": "The quarantine is documented, so this is not a correctness bug, but the tracked historical surface increases repo weight and audit noise over time."
+    }
+  ],
+  "next_recommended_phase": "P6K-WF3 runtime-readiness integration",
+  "p0_findings": [],
+  "p1_findings": [],
+  "p2_findings": [
+    {
+      "category": "duplicate_logic",
+      "evidence_paths": [
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/uns-stream/src/uns_stream/_internal/utils.py",
+        "packages/uns-stream/src/uns_stream/chunking/rule_based.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/artifacts.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/_internal/utils.py"
+      ],
+      "evidence_summary": "Near-identical `sha256_file` implementations exist in uns-stream and zephyr-ingest, while JSON/text artifact writing helpers are repeated across it-stream artifacts, ingest artifacts, and the UNS chunker runtime.",
+      "id": "QA1-P2-duplicate-artifact-and-hash-helpers",
+      "priority": "P2",
+      "recommended_action": "Inventory the duplicated helper set and converge on bounded shared helpers at the correct ownership layer after the current runtime phases settle.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX0",
+      "title": "Artifact hashing and write helpers are duplicated across packages",
+      "why_it_matters": "Repeated persistence and hashing logic increases drift risk for manifest, artifact, and evidence formats that are meant to stay stable across phases."
+    },
+    {
+      "category": "test_coupling",
+      "evidence_paths": [
+        "packages/uns-stream/src/uns_stream/tests/test_http_uns_api_backend.py",
+        "packages/uns-stream/src/uns_stream/tests/test_metadata_normalize.py",
+        "validation/local_only/p6_m1_m3_base_product/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p6_m3_s10_window_interaction_handoff.py",
+        "validation/local_only/p6_m1_m3_base_product/packages/zephyr-ingest/src/zephyr_ingest/tests/test_p6_m3_s11_runtime_packaging_handoff.py"
+      ],
+      "evidence_summary": "The audit found tests with absolute local paths or runtime imports through the core compatibility wrapper instead of the owning package.",
+      "id": "QA1-P2-cross-package-runtime-test-coupling",
+      "priority": "P2",
+      "recommended_action": "Keep runtime tests in the owning package and replace local absolute path fixtures with portable temp-path or relative-fixture patterns.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX1",
+      "title": "Tests still contain package-boundary or machine-local runtime coupling",
+      "why_it_matters": "Test suites are part of the architecture surface. Cross-package runtime coupling in tests makes future boundary refactors harder and hides the intended ownership model."
+    },
+    {
+      "category": "tooling_debt",
+      "evidence_paths": [
+        "tools/_p5_nm_support.py",
+        "tools/_p6k_m0_common.py",
+        "tools/p5_1_final_release_pack.py",
+        "tools/p5_1_m5_cli_env_ux_report.py",
+        "tools/p5_1_m5_user_facing_boundary_report.py",
+        "tools/p5_connector_catalog.py",
+        "tools/p5_connector_readiness.py",
+        "tools/p5_destination_evidence_audit.py"
+      ],
+      "evidence_summary": "The repo currently has dozens of `p5_*`, `p6_*`, and `p6k_*` scripts, with multiple tool files exceeding 20 KB and some exceeding 50 KB.",
+      "id": "QA1-P2-large-phase-tool-surface",
+      "needs_manual_review": true,
+      "priority": "P2",
+      "recommended_action": "Create a tool inventory, label authoritative versus archival scripts, and split actively maintained large tools into smaller bounded modules.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX0",
+      "title": "The tools surface has accumulated many large phase scripts",
+      "why_it_matters": "Large single-file tools are hard to review, can become unofficial runtime surfaces, and make it difficult to tell which scripts are still active versus archived."
+    },
+    {
+      "category": "validation_debt",
+      "evidence_paths": [
+        "validation/P4_5_CLOSEOUT_AUDIT.md"
+      ],
+      "evidence_summary": "The tracked validation surface is large, and non-quarantined validation artifacts still contain machine-local path references in current reports.",
+      "id": "QA1-P2-validation-report-surface",
+      "priority": "P2",
+      "recommended_action": "Keep active validation reports portable, quarantine machine-local examples, and periodically prune oversized retained evidence.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX1",
+      "title": "Validation surface is large and still contains active local-path residue",
+      "why_it_matters": "Validation artifacts should stay deterministic and portable; local-path residue in active reports increases scan noise and makes evidence harder to reuse across machines."
+    }
+  ],
+  "p3_findings": [
+    {
+      "category": "obsolete_or_quarantined_residue",
+      "evidence_paths": [
+        "validation/local_only/p6_m1_m3_base_product/README.md"
+      ],
+      "evidence_summary": "The local-only validation subtree is explicitly documented as historical and excluded from CI, but it still carries a sizable tracked surface under `validation/`.",
+      "id": "QA1-P3-quarantined-validation-surface",
+      "priority": "P3",
+      "recommended_action": "Keep the directory quarantined for now, then decide whether to archive it outside the main repo or reduce it to the minimum retained evidence set.",
+      "safe_to_fix_now": false,
+      "suggested_phase": "P6K-QA1-FIX1",
+      "title": "Historical local-only validation tree remains intentionally quarantined",
+      "why_it_matters": "The quarantine is documented, so this is not a correctness bug, but the tracked historical surface increases repo weight and audit noise over time."
+    }
+  ],
+  "phase": "P6K-QA1",
+  "positive_controls": {
+    "core_rule_based_chunker_wrapper_only": true,
+    "ordinary_ci_excludes_live_p45": true,
+    "rule_based_chunker_runtime_in_uns_stream": true,
+    "wf2_compiled_plan_executable_false": true
+  },
+  "previous_head_sha": "96eb155f90dee5c7899e21a6b09ad5ff7ae9b92a",
+  "recommended_next_actions": [
+    "Inventory duplicated hashing/artifact-write helpers before WF3 or additional runtime phases broaden the duplication surface.",
+    "Keep transcript-style residues archived and continue reducing oversized retained validation evidence so future architecture scans stay high-signal."
+  ],
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": false,
+  "scan_scope": [
+    "packages/zephyr-core",
+    "packages/uns-stream",
+    "packages/it-stream",
+    "packages/zephyr-ingest",
+    "tools",
+    "docs",
+    "validation",
+    ".github/workflows",
+    "Makefile",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "summary": {
+    "docs_files_scanned": 87,
+    "findings_by_category": {
+      "ci_makefile_install_debt": 0,
+      "contract_runtime_mixing": 0,
+      "core_bloat": 0,
+      "dependency_extras_debt": 0,
+      "destination_hidden_compensation_risk": 0,
+      "docs_drift": 0,
+      "duplicate_logic": 1,
+      "it_stream_boundary": 0,
+      "local_path_or_acl_residue": 0,
+      "module_runtime_boundary": 0,
+      "naming_or_phase_confusion": 0,
+      "obsolete_or_quarantined_residue": 1,
+      "package_boundary_violation": 0,
+      "source_artifact_boundary": 0,
+      "test_coupling": 1,
+      "tooling_debt": 1,
+      "uns_stream_boundary": 0,
+      "validation_debt": 1,
+      "vector_pipeline_boundary": 0,
+      "workflow_boundary_confusion": 0,
+      "zephyr_ingest_overreach": 0
+    },
+    "findings_by_priority": {
+      "P0": 0,
+      "P1": 0,
+      "P2": 4,
+      "P3": 1
+    },
+    "findings_total": 5,
+    "python_files_scanned": 534,
+    "tool_files_scanned": 79,
+    "total_files_scanned": 1060,
+    "validation_files_scanned": 219
+  },
+  "uv_lock_changed": false
+}

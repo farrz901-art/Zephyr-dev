@@ -1,0 +1,31 @@
+{
+  "benchmark_id": "p5-q01-ocr-min-v1",
+  "cases": [
+    {
+      "case_id": "clean_invoice_en",
+      "input_sha256": "84b12584eb027e497a4fa2c98b60e62c23f1e38a00bc4ce6099df2ae08447e10",
+      "text": "Invoice ZP-2026-0042\nDate 2026-07-21\nSubtotai USD 1,200.00\nTax USD 34.50\nTotal USD 1,234.80"
+    },
+    {
+      "case_id": "clean_prose_en",
+      "input_sha256": "cbae66093b38ad410d95c31a52a5b3b3ac6e9f0c0247d6c9adc805cbe3529500",
+      "text": "Zephyr OCR benchmark verifies deterministic text metrics."
+    },
+    {
+      "case_id": "degraded_numbers_en",
+      "input_sha256": "878f405e375494a10173e23f4f04c941b1e3515816a8bcb88c3eca019d4c54eb",
+      "text": "Batch 90818 contains 42 records.\nChecksum 771204."
+    }
+  ],
+  "nonclaims": [
+    "not_observed_ocr_runtime",
+    "not_provider_quality_evidence",
+    "not_an_acceptance_threshold"
+  ],
+  "observed_runtime": false,
+  "prediction_set_id": "metric-sensitivity-v1",
+  "prediction_source_kind": "metric_fixture",
+  "provider_id": "fixture-non-provider",
+  "provider_profile": "intentional-errors-v1",
+  "schema_version": 1
+}

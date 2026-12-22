@@ -9,7 +9,8 @@ from zephyr_ingest.testing.p5_fuv_d_fix import collect_p45_s3_bucket_status
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Check or explicitly ensure the retained P4.5/P5 S3 bucket without printing secrets."
+            "Check or explicitly ensure the retained Kernel-P authenticity S3 bucket without "
+            "printing secrets."
         )
     )
     parser.add_argument("--check-bucket", action="store_true")

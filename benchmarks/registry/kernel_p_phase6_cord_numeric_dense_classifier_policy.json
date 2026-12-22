@@ -1,0 +1,62 @@
+{
+  "classifier_policy_id": "cord_numeric_dense_gt_unicode_v1",
+  "dataset_id": "cord-v2",
+  "evidence_kind": "ground_truth_numeric_statistics",
+  "forbidden_evidence_kinds": [
+    "provider_error",
+    "provider_numeric_output",
+    "provider_output"
+  ],
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CORD-NUMERIC-CLASSIFIER01",
+  "holdout_policy": {
+    "access_allowed": false,
+    "authorized_roles": [
+      "calibration",
+      "candidate"
+    ],
+    "source_split": "test",
+    "status": "not_authorized"
+  },
+  "normalization": "unicode_nfkc",
+  "numeric_character_definition": "unicode_decimal_character",
+  "ratio_rounding": "floor_integer_basis_points",
+  "revision": "1",
+  "revision_or_release": "7f0115a4b758a71d6473b8d085751692da2fef98",
+  "role_bindings": [
+    {
+      "evaluation_role": "calibration",
+      "source_split": "train"
+    },
+    {
+      "evaluation_role": "candidate",
+      "source_split": "validation"
+    }
+  ],
+  "schema_version": "kernel_p_phase6_cord_numeric_classifier_policy_v1",
+  "selection_policy": {
+    "ground_truth_content_used_for_positive_classification": true,
+    "ground_truth_content_used_for_ranking": false,
+    "maximum_selected_cases_per_role": 25,
+    "rank_fields": [
+      "seed_sha256",
+      "dataset_id",
+      "revision_or_release",
+      "source_split",
+      "source_case_ref",
+      "input_sha256"
+    ],
+    "seed_sha256": "47290003641fd51a18e20daab345a3456097561e471e6ca041574f11049cd15d",
+    "selector_id": "cord-numeric-dense-positive-sha256-rank-v1"
+  },
+  "slice_id": "numeric_dense",
+  "thresholds": {
+    "minimum_alphanumeric_characters": 32,
+    "minimum_numeric_character_ratio_basis_points": 2000,
+    "minimum_numeric_characters": 24,
+    "minimum_numeric_token_ratio_basis_points": 3000,
+    "minimum_numeric_tokens": 12,
+    "minimum_tokens": 12,
+    "required_predicates": "all"
+  },
+  "tokenization": "unicode_whitespace_nonempty_tokens"
+}

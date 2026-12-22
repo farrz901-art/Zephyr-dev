@@ -9,7 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Local imported corpora are quarantined until DATA01 records source and license facts.
 packages/uns-stream/src/uns_stream/tests/fixtures/*
+!packages/uns-stream/src/uns_stream/tests/fixtures/README.md
 
 .cache/
 
@@ -20,6 +22,12 @@ packages/uns-stream/src/uns_stream/tests/fixtures/*
 .uv-cache/
 
 .tmp/
+.codex_tmp_*/
 .pytest_tmp_artifacts/
 .pytest_tmp_artifacts2/
+.pytest_tmp_artifacts_*/
 .artifact_smoke/
+.idea/
+
+# Generated validation scratch space is never source evidence.
+validation/**/_roundtrip_check/

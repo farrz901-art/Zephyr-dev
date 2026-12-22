@@ -1,0 +1,3543 @@
+{
+  "artifact_hashes_deterministic": true,
+  "base_changed": false,
+  "commercial_logic_added": false,
+  "compiled_workflow_executable_changed": false,
+  "dag_execution_added": false,
+  "dependency_changed": false,
+  "deterministic_repeat_ok": true,
+  "emb1_provider_compatibility": true,
+  "fail_fast_behavior_ok": true,
+  "hidden_compensation_rejected": true,
+  "invalid_step_chain_rejected": true,
+  "live_provider_destination_rejected_by_default": true,
+  "local_pipeline_executor_added": true,
+  "m2_m3_m4_m5_wf1_wf2_wf3_qa1_compatibility_preserved": true,
+  "network_call_in_ordinary_tests": false,
+  "next_recommended_phase": "P6K-PIPE2 plan-to-pipeline bridge or P6K-VEC3 live Weaviate hardening",
+  "openai_live_call_added": false,
+  "phase": "P6K-PIPE1",
+  "pipeline_a_deterministic_local_to_local_vector_ok": true,
+  "pipeline_b_fake_semantic_to_fake_remote_vector_ok": true,
+  "pipeline_c_partition_elements_to_local_vector_ok_or_deferred": true,
+  "pipeline_execution_contracts_added": true,
+  "pipeline_manifest_written": true,
+  "pipeline_result_written": true,
+  "previous_head_sha": "6eba2705a8fa590d1f26d647873333b2d1c5298d",
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": true,
+  "s2_chunker_compatibility": true,
+  "s3_embedder_compatibility": true,
+  "s4_vector_stager_compatibility": true,
+  "scenarios": {
+    "compiled_local": {
+      "compile_id": "wfcompile_v1_dc08a1a93ae8965c8298e19a",
+      "compile_mode": "dry_run_static",
+      "compile_sha256": "dc08a1a93ae8965c8298e19a8bcac1f3858389af1cbac222058718324d591180",
+      "contract_path_reachable": true,
+      "created_at_utc": null,
+      "destination_runtime_ready": true,
+      "diagnostic": {
+        "destination_runtime_ready": true,
+        "graph_errors": [],
+        "hidden_compensation_allowed": false,
+        "lane_diagnostics": [
+          {
+            "contract_path_reachable": true,
+            "destination_accepted": true,
+            "destination_id": "local_vector",
+            "destination_runtime_ready": true,
+            "final_output": "vector_payload",
+            "future_modules_required": [],
+            "graph_errors": [],
+            "lane_id": "lane_vector",
+            "lane_kind": "uns",
+            "message": "Contract path is reachable and static runtime is ready for destination 'local_vector'.",
+            "missing_runtime_contracts": [],
+            "module_runtime_ready": true,
+            "not_runtime_ready_modules": [],
+            "ok": true,
+            "planning_diagnostic": {
+              "accepted_outputs": [
+                "vector_payload"
+              ],
+              "contract_path_reachable": true,
+              "destination_accepted": true,
+              "destination_id": "local_vector",
+              "destination_runtime_currently_implemented": true,
+              "destination_runtime_ready": true,
+              "final_output": "vector_payload",
+              "future_modules_required": [],
+              "hidden_compensation_allowed": false,
+              "message": "Contract path is reachable and static runtime is ready for destination 'local_vector'.",
+              "missing_artifact_kinds": [],
+              "missing_modules": [],
+              "missing_runtime_contracts": [],
+              "module_runtime_ready": true,
+              "not_runtime_ready_modules": [],
+              "ok": true,
+              "preferred_outputs": [
+                "vector_payload"
+              ],
+              "runtime_readiness": {
+                "contract_path_reachable": true,
+                "errors": [],
+                "future_modules_required": [],
+                "missing_runtime_contracts": [],
+                "module_readiness": [
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": false,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "partition",
+                    "module_id": "uns_partitioner",
+                    "notes": {
+                      "backend_variability": "ocr/backend selection may affect determinism",
+                      "boundary": "existing partition runtime only; not workflow runtime",
+                      "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  },
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": true,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "chunk",
+                    "module_id": "chunker",
+                    "notes": {
+                      "implemented_in": "UNS2-S2",
+                      "relocated_in": "UNS2-S2.5",
+                      "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                      "status": "implemented_rule_based_runtime"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  },
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": true,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "embed",
+                    "module_id": "embedder",
+                    "notes": {
+                      "implemented_in": "UNS2-S3",
+                      "model": "deterministic-hash-v1",
+                      "provider": "deterministic_local",
+                      "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                      "semantic_quality": "not_semantic_production_embedding",
+                      "status": "implemented_deterministic_local_runtime"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  },
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": true,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "stage",
+                    "module_id": "vector_stager",
+                    "notes": {
+                      "implemented_in": "UNS2-S4",
+                      "payload_format": "generic_vector_payload_v1",
+                      "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                      "status": "implemented_generic_vector_payload_runtime",
+                      "vector_db_upload": "not_implemented"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  }
+                ],
+                "not_runtime_ready_modules": [],
+                "ok": true,
+                "required_modules": [
+                  "chunker",
+                  "embedder",
+                  "uns_partitioner",
+                  "vector_stager"
+                ],
+                "runtime_ready": true,
+                "runtime_ready_modules": [
+                  "chunker",
+                  "embedder",
+                  "uns_partitioner",
+                  "vector_stager"
+                ],
+                "schema_version": 1,
+                "unimplemented_modules": [],
+                "warnings": []
+              },
+              "runtime_ready": true,
+              "runtime_ready_modules": [
+                "chunker",
+                "embedder",
+                "uns_partitioner",
+                "vector_stager"
+              ],
+              "schema_version": 1,
+              "selected_modules": [
+                "uns_partitioner",
+                "chunker",
+                "embedder",
+                "vector_stager"
+              ],
+              "severity": "info",
+              "source_artifact_kind": "file_artifact",
+              "steps": [
+                {
+                  "accepts": [
+                    "file_artifact",
+                    "downloaded_asset"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "file_artifact",
+                  "inserted_by_planner": false,
+                  "module_id": "uns_partitioner",
+                  "output_artifact_kind": "partition_elements",
+                  "produces": [
+                    "partition_elements"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                },
+                {
+                  "accepts": [
+                    "partition_elements",
+                    "cleaned_elements",
+                    "text_documents"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "partition_elements",
+                  "inserted_by_planner": false,
+                  "module_id": "chunker",
+                  "output_artifact_kind": "chunks",
+                  "produces": [
+                    "chunks"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                },
+                {
+                  "accepts": [
+                    "chunks"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "chunks",
+                  "inserted_by_planner": false,
+                  "module_id": "embedder",
+                  "output_artifact_kind": "embedded_chunks",
+                  "produces": [
+                    "embedded_chunks"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                },
+                {
+                  "accepts": [
+                    "embedded_chunks"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "embedded_chunks",
+                  "inserted_by_planner": false,
+                  "module_id": "vector_stager",
+                  "output_artifact_kind": "vector_payload",
+                  "produces": [
+                    "vector_payload"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                }
+              ],
+              "unimplemented_modules": []
+            },
+            "required": true,
+            "runtime_readiness": {
+              "contract_path_reachable": true,
+              "errors": [],
+              "future_modules_required": [],
+              "missing_runtime_contracts": [],
+              "module_readiness": [
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": false,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "partition",
+                  "module_id": "uns_partitioner",
+                  "notes": {
+                    "backend_variability": "ocr/backend selection may affect determinism",
+                    "boundary": "existing partition runtime only; not workflow runtime",
+                    "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                },
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": true,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "chunk",
+                  "module_id": "chunker",
+                  "notes": {
+                    "implemented_in": "UNS2-S2",
+                    "relocated_in": "UNS2-S2.5",
+                    "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                    "status": "implemented_rule_based_runtime"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                },
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": true,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "embed",
+                  "module_id": "embedder",
+                  "notes": {
+                    "implemented_in": "UNS2-S3",
+                    "model": "deterministic-hash-v1",
+                    "provider": "deterministic_local",
+                    "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                    "semantic_quality": "not_semantic_production_embedding",
+                    "status": "implemented_deterministic_local_runtime"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                },
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": true,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "stage",
+                  "module_id": "vector_stager",
+                  "notes": {
+                    "implemented_in": "UNS2-S4",
+                    "payload_format": "generic_vector_payload_v1",
+                    "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                    "status": "implemented_generic_vector_payload_runtime",
+                    "vector_db_upload": "not_implemented"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                }
+              ],
+              "not_runtime_ready_modules": [],
+              "ok": true,
+              "required_modules": [
+                "chunker",
+                "embedder",
+                "uns_partitioner",
+                "vector_stager"
+              ],
+              "runtime_ready": true,
+              "runtime_ready_modules": [
+                "chunker",
+                "embedder",
+                "uns_partitioner",
+                "vector_stager"
+              ],
+              "schema_version": 1,
+              "unimplemented_modules": [],
+              "warnings": []
+            },
+            "runtime_ready": true,
+            "runtime_ready_modules": [
+              "chunker",
+              "embedder",
+              "uns_partitioner",
+              "vector_stager"
+            ],
+            "schema_version": 1,
+            "selected_modules": [
+              "uns_partitioner",
+              "chunker",
+              "embedder",
+              "vector_stager"
+            ],
+            "severity": "info",
+            "source_artifact_kind": "file_artifact",
+            "unimplemented_modules": []
+          }
+        ],
+        "message": "All required lanes are contractually reachable and runtime-ready.",
+        "module_runtime_ready": true,
+        "ok": true,
+        "optional_lane_count": 0,
+        "required_lane_count": 1,
+        "runtime_readiness_summary": {
+          "contract_path_reachable": true,
+          "errors": [],
+          "future_modules_required": [],
+          "missing_runtime_contracts": [],
+          "module_readiness": [
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": false,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "partition",
+              "module_id": "uns_partitioner",
+              "notes": {
+                "backend_variability": "ocr/backend selection may affect determinism",
+                "boundary": "existing partition runtime only; not workflow runtime",
+                "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "chunk",
+              "module_id": "chunker",
+              "notes": {
+                "implemented_in": "UNS2-S2",
+                "relocated_in": "UNS2-S2.5",
+                "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                "status": "implemented_rule_based_runtime"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "embed",
+              "module_id": "embedder",
+              "notes": {
+                "implemented_in": "UNS2-S3",
+                "model": "deterministic-hash-v1",
+                "provider": "deterministic_local",
+                "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                "semantic_quality": "not_semantic_production_embedding",
+                "status": "implemented_deterministic_local_runtime"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "stage",
+              "module_id": "vector_stager",
+              "notes": {
+                "implemented_in": "UNS2-S4",
+                "payload_format": "generic_vector_payload_v1",
+                "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                "status": "implemented_generic_vector_payload_runtime",
+                "vector_db_upload": "not_implemented"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            }
+          ],
+          "not_runtime_ready_modules": [],
+          "ok": true,
+          "required_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "runtime_ready": true,
+          "runtime_ready_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "schema_version": 1,
+          "unimplemented_modules": [],
+          "warnings": []
+        },
+        "schema_version": 1,
+        "severity": "info",
+        "workflow_contract_path_reachable": true,
+        "workflow_id": "wf_pipe1_local_vector",
+        "workflow_runtime_ready": true
+      },
+      "executable": false,
+      "future_modules_required": [],
+      "hidden_compensation_allowed": false,
+      "lane_compile_results": [
+        {
+          "compile_notes": [],
+          "contract_path_reachable": true,
+          "destination_id": "local_vector",
+          "destination_runtime_ready": true,
+          "final_output": "vector_payload",
+          "future_modules_required": [],
+          "lane_id": "lane_vector",
+          "lane_kind": "uns",
+          "missing_runtime_contracts": [],
+          "module_runtime_ready": true,
+          "not_runtime_ready_modules": [],
+          "ok": true,
+          "required": true,
+          "runtime_ready": true,
+          "runtime_ready_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "schema_version": 1,
+          "selected_modules": [
+            "uns_partitioner",
+            "chunker",
+            "embedder",
+            "vector_stager"
+          ],
+          "unimplemented_modules": []
+        }
+      ],
+      "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
+      "not_runtime_ready_modules": [],
+      "ok": true,
+      "producer": "zephyr-core.workflow_compile.v1",
+      "required_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
+      "runtime_readiness": {
+        "contract_path_reachable": true,
+        "errors": [],
+        "future_modules_required": [],
+        "missing_runtime_contracts": [],
+        "module_readiness": [
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": false,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "partition",
+            "module_id": "uns_partitioner",
+            "notes": {
+              "backend_variability": "ocr/backend selection may affect determinism",
+              "boundary": "existing partition runtime only; not workflow runtime",
+              "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          },
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": true,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "chunk",
+            "module_id": "chunker",
+            "notes": {
+              "implemented_in": "UNS2-S2",
+              "relocated_in": "UNS2-S2.5",
+              "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+              "status": "implemented_rule_based_runtime"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          },
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": true,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "embed",
+            "module_id": "embedder",
+            "notes": {
+              "implemented_in": "UNS2-S3",
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local",
+              "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+              "semantic_quality": "not_semantic_production_embedding",
+              "status": "implemented_deterministic_local_runtime"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          },
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": true,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "stage",
+            "module_id": "vector_stager",
+            "notes": {
+              "implemented_in": "UNS2-S4",
+              "payload_format": "generic_vector_payload_v1",
+              "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+              "status": "implemented_generic_vector_payload_runtime",
+              "vector_db_upload": "not_implemented"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          }
+        ],
+        "not_runtime_ready_modules": [],
+        "ok": true,
+        "required_modules": [
+          "chunker",
+          "embedder",
+          "uns_partitioner",
+          "vector_stager"
+        ],
+        "runtime_ready": true,
+        "runtime_ready_modules": [
+          "chunker",
+          "embedder",
+          "uns_partitioner",
+          "vector_stager"
+        ],
+        "schema_version": 1,
+        "unimplemented_modules": [],
+        "warnings": []
+      },
+      "runtime_ready": true,
+      "runtime_ready_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
+      "schema_version": 1,
+      "unimplemented_modules": [],
+      "workflow_id": "wf_pipe1_local_vector",
+      "workflow_plan_id": "wfplan_v1_f0095c13691807cd5b91bbce",
+      "workflow_plan_sha256": "f0095c13691807cd5b91bbce75bc2314122bdeeaf33d8aafd4c4e97d68faf117"
+    },
+    "compiled_remote": {
+      "compile_id": "wfcompile_v1_6fd2e1d2eb0a6e1ee860e0a7",
+      "compile_mode": "dry_run_static",
+      "compile_sha256": "6fd2e1d2eb0a6e1ee860e0a71a16a5faebbdc44938bd0ff65f60870cbf08a2bd",
+      "contract_path_reachable": true,
+      "created_at_utc": null,
+      "destination_runtime_ready": true,
+      "diagnostic": {
+        "destination_runtime_ready": true,
+        "graph_errors": [],
+        "hidden_compensation_allowed": false,
+        "lane_diagnostics": [
+          {
+            "contract_path_reachable": true,
+            "destination_accepted": true,
+            "destination_id": "fake_remote_vector",
+            "destination_runtime_ready": true,
+            "final_output": "vector_payload",
+            "future_modules_required": [],
+            "graph_errors": [],
+            "lane_id": "lane_vector",
+            "lane_kind": "uns",
+            "message": "Contract path is reachable and static runtime is ready for destination 'fake_remote_vector'.",
+            "missing_runtime_contracts": [],
+            "module_runtime_ready": true,
+            "not_runtime_ready_modules": [],
+            "ok": true,
+            "planning_diagnostic": {
+              "accepted_outputs": [
+                "vector_payload"
+              ],
+              "contract_path_reachable": true,
+              "destination_accepted": true,
+              "destination_id": "fake_remote_vector",
+              "destination_runtime_currently_implemented": true,
+              "destination_runtime_ready": true,
+              "final_output": "vector_payload",
+              "future_modules_required": [],
+              "hidden_compensation_allowed": false,
+              "message": "Contract path is reachable and static runtime is ready for destination 'fake_remote_vector'.",
+              "missing_artifact_kinds": [],
+              "missing_modules": [],
+              "missing_runtime_contracts": [],
+              "module_runtime_ready": true,
+              "not_runtime_ready_modules": [],
+              "ok": true,
+              "preferred_outputs": [
+                "vector_payload"
+              ],
+              "runtime_readiness": {
+                "contract_path_reachable": true,
+                "errors": [],
+                "future_modules_required": [],
+                "missing_runtime_contracts": [],
+                "module_readiness": [
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": false,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "partition",
+                    "module_id": "uns_partitioner",
+                    "notes": {
+                      "backend_variability": "ocr/backend selection may affect determinism",
+                      "boundary": "existing partition runtime only; not workflow runtime",
+                      "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  },
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": true,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "chunk",
+                    "module_id": "chunker",
+                    "notes": {
+                      "implemented_in": "UNS2-S2",
+                      "relocated_in": "UNS2-S2.5",
+                      "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                      "status": "implemented_rule_based_runtime"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  },
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": true,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "embed",
+                    "module_id": "embedder",
+                    "notes": {
+                      "implemented_in": "UNS2-S3",
+                      "model": "deterministic-hash-v1",
+                      "provider": "deterministic_local",
+                      "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                      "semantic_quality": "not_semantic_production_embedding",
+                      "status": "implemented_deterministic_local_runtime"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  },
+                  {
+                    "contract_known": true,
+                    "currently_implemented": true,
+                    "deterministic": true,
+                    "inserted_by_planner": false,
+                    "missing_reason": null,
+                    "module_family": "stage",
+                    "module_id": "vector_stager",
+                    "notes": {
+                      "implemented_in": "UNS2-S4",
+                      "payload_format": "generic_vector_payload_v1",
+                      "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                      "status": "implemented_generic_vector_payload_runtime",
+                      "vector_db_upload": "not_implemented"
+                    },
+                    "readiness_source": "module_runtime_registry",
+                    "required": true,
+                    "requires_credentials": false,
+                    "requires_external_service": false,
+                    "requires_model": false,
+                    "requires_network": false,
+                    "runtime_ready": true,
+                    "schema_version": 1,
+                    "selected": true,
+                    "side_effect_free": true
+                  }
+                ],
+                "not_runtime_ready_modules": [],
+                "ok": true,
+                "required_modules": [
+                  "chunker",
+                  "embedder",
+                  "uns_partitioner",
+                  "vector_stager"
+                ],
+                "runtime_ready": true,
+                "runtime_ready_modules": [
+                  "chunker",
+                  "embedder",
+                  "uns_partitioner",
+                  "vector_stager"
+                ],
+                "schema_version": 1,
+                "unimplemented_modules": [],
+                "warnings": []
+              },
+              "runtime_ready": true,
+              "runtime_ready_modules": [
+                "chunker",
+                "embedder",
+                "uns_partitioner",
+                "vector_stager"
+              ],
+              "schema_version": 1,
+              "selected_modules": [
+                "uns_partitioner",
+                "chunker",
+                "embedder",
+                "vector_stager"
+              ],
+              "severity": "info",
+              "source_artifact_kind": "file_artifact",
+              "steps": [
+                {
+                  "accepts": [
+                    "file_artifact",
+                    "downloaded_asset"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "file_artifact",
+                  "inserted_by_planner": false,
+                  "module_id": "uns_partitioner",
+                  "output_artifact_kind": "partition_elements",
+                  "produces": [
+                    "partition_elements"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                },
+                {
+                  "accepts": [
+                    "partition_elements",
+                    "cleaned_elements",
+                    "text_documents"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "partition_elements",
+                  "inserted_by_planner": false,
+                  "module_id": "chunker",
+                  "output_artifact_kind": "chunks",
+                  "produces": [
+                    "chunks"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                },
+                {
+                  "accepts": [
+                    "chunks"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "chunks",
+                  "inserted_by_planner": false,
+                  "module_id": "embedder",
+                  "output_artifact_kind": "embedded_chunks",
+                  "produces": [
+                    "embedded_chunks"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                },
+                {
+                  "accepts": [
+                    "embedded_chunks"
+                  ],
+                  "auto_insertable_future": false,
+                  "currently_implemented": true,
+                  "input_artifact_kind": "embedded_chunks",
+                  "inserted_by_planner": false,
+                  "module_id": "vector_stager",
+                  "output_artifact_kind": "vector_payload",
+                  "produces": [
+                    "vector_payload"
+                  ],
+                  "schema_version": 1,
+                  "selected_by_user": true,
+                  "status": "selected_implemented"
+                }
+              ],
+              "unimplemented_modules": []
+            },
+            "required": true,
+            "runtime_readiness": {
+              "contract_path_reachable": true,
+              "errors": [],
+              "future_modules_required": [],
+              "missing_runtime_contracts": [],
+              "module_readiness": [
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": false,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "partition",
+                  "module_id": "uns_partitioner",
+                  "notes": {
+                    "backend_variability": "ocr/backend selection may affect determinism",
+                    "boundary": "existing partition runtime only; not workflow runtime",
+                    "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                },
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": true,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "chunk",
+                  "module_id": "chunker",
+                  "notes": {
+                    "implemented_in": "UNS2-S2",
+                    "relocated_in": "UNS2-S2.5",
+                    "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                    "status": "implemented_rule_based_runtime"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                },
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": true,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "embed",
+                  "module_id": "embedder",
+                  "notes": {
+                    "implemented_in": "UNS2-S3",
+                    "model": "deterministic-hash-v1",
+                    "provider": "deterministic_local",
+                    "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                    "semantic_quality": "not_semantic_production_embedding",
+                    "status": "implemented_deterministic_local_runtime"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                },
+                {
+                  "contract_known": true,
+                  "currently_implemented": true,
+                  "deterministic": true,
+                  "inserted_by_planner": false,
+                  "missing_reason": null,
+                  "module_family": "stage",
+                  "module_id": "vector_stager",
+                  "notes": {
+                    "implemented_in": "UNS2-S4",
+                    "payload_format": "generic_vector_payload_v1",
+                    "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                    "status": "implemented_generic_vector_payload_runtime",
+                    "vector_db_upload": "not_implemented"
+                  },
+                  "readiness_source": "module_runtime_registry",
+                  "required": true,
+                  "requires_credentials": false,
+                  "requires_external_service": false,
+                  "requires_model": false,
+                  "requires_network": false,
+                  "runtime_ready": true,
+                  "schema_version": 1,
+                  "selected": true,
+                  "side_effect_free": true
+                }
+              ],
+              "not_runtime_ready_modules": [],
+              "ok": true,
+              "required_modules": [
+                "chunker",
+                "embedder",
+                "uns_partitioner",
+                "vector_stager"
+              ],
+              "runtime_ready": true,
+              "runtime_ready_modules": [
+                "chunker",
+                "embedder",
+                "uns_partitioner",
+                "vector_stager"
+              ],
+              "schema_version": 1,
+              "unimplemented_modules": [],
+              "warnings": []
+            },
+            "runtime_ready": true,
+            "runtime_ready_modules": [
+              "chunker",
+              "embedder",
+              "uns_partitioner",
+              "vector_stager"
+            ],
+            "schema_version": 1,
+            "selected_modules": [
+              "uns_partitioner",
+              "chunker",
+              "embedder",
+              "vector_stager"
+            ],
+            "severity": "info",
+            "source_artifact_kind": "file_artifact",
+            "unimplemented_modules": []
+          }
+        ],
+        "message": "All required lanes are contractually reachable and runtime-ready.",
+        "module_runtime_ready": true,
+        "ok": true,
+        "optional_lane_count": 0,
+        "required_lane_count": 1,
+        "runtime_readiness_summary": {
+          "contract_path_reachable": true,
+          "errors": [],
+          "future_modules_required": [],
+          "missing_runtime_contracts": [],
+          "module_readiness": [
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": false,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "partition",
+              "module_id": "uns_partitioner",
+              "notes": {
+                "backend_variability": "ocr/backend selection may affect determinism",
+                "boundary": "existing partition runtime only; not workflow runtime",
+                "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "chunk",
+              "module_id": "chunker",
+              "notes": {
+                "implemented_in": "UNS2-S2",
+                "relocated_in": "UNS2-S2.5",
+                "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+                "status": "implemented_rule_based_runtime"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "embed",
+              "module_id": "embedder",
+              "notes": {
+                "implemented_in": "UNS2-S3",
+                "model": "deterministic-hash-v1",
+                "provider": "deterministic_local",
+                "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+                "semantic_quality": "not_semantic_production_embedding",
+                "status": "implemented_deterministic_local_runtime"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            },
+            {
+              "contract_known": true,
+              "currently_implemented": true,
+              "deterministic": true,
+              "inserted_by_planner": false,
+              "missing_reason": null,
+              "module_family": "stage",
+              "module_id": "vector_stager",
+              "notes": {
+                "implemented_in": "UNS2-S4",
+                "payload_format": "generic_vector_payload_v1",
+                "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+                "status": "implemented_generic_vector_payload_runtime",
+                "vector_db_upload": "not_implemented"
+              },
+              "readiness_source": "module_runtime_registry",
+              "required": true,
+              "requires_credentials": false,
+              "requires_external_service": false,
+              "requires_model": false,
+              "requires_network": false,
+              "runtime_ready": true,
+              "schema_version": 1,
+              "selected": true,
+              "side_effect_free": true
+            }
+          ],
+          "not_runtime_ready_modules": [],
+          "ok": true,
+          "required_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "runtime_ready": true,
+          "runtime_ready_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "schema_version": 1,
+          "unimplemented_modules": [],
+          "warnings": []
+        },
+        "schema_version": 1,
+        "severity": "info",
+        "workflow_contract_path_reachable": true,
+        "workflow_id": "wf_pipe1_fake_remote_vector",
+        "workflow_runtime_ready": true
+      },
+      "executable": false,
+      "future_modules_required": [],
+      "hidden_compensation_allowed": false,
+      "lane_compile_results": [
+        {
+          "compile_notes": [],
+          "contract_path_reachable": true,
+          "destination_id": "fake_remote_vector",
+          "destination_runtime_ready": true,
+          "final_output": "vector_payload",
+          "future_modules_required": [],
+          "lane_id": "lane_vector",
+          "lane_kind": "uns",
+          "missing_runtime_contracts": [],
+          "module_runtime_ready": true,
+          "not_runtime_ready_modules": [],
+          "ok": true,
+          "required": true,
+          "runtime_ready": true,
+          "runtime_ready_modules": [
+            "chunker",
+            "embedder",
+            "uns_partitioner",
+            "vector_stager"
+          ],
+          "schema_version": 1,
+          "selected_modules": [
+            "uns_partitioner",
+            "chunker",
+            "embedder",
+            "vector_stager"
+          ],
+          "unimplemented_modules": []
+        }
+      ],
+      "missing_runtime_contracts": [],
+      "module_runtime_ready": true,
+      "not_runtime_ready_modules": [],
+      "ok": true,
+      "producer": "zephyr-core.workflow_compile.v1",
+      "required_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
+      "runtime_readiness": {
+        "contract_path_reachable": true,
+        "errors": [],
+        "future_modules_required": [],
+        "missing_runtime_contracts": [],
+        "module_readiness": [
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": false,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "partition",
+            "module_id": "uns_partitioner",
+            "notes": {
+              "backend_variability": "ocr/backend selection may affect determinism",
+              "boundary": "existing partition runtime only; not workflow runtime",
+              "represented_by": "packages/uns-stream/src/uns_stream/service.py::partition_file"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          },
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": true,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "chunk",
+            "module_id": "chunker",
+            "notes": {
+              "implemented_in": "UNS2-S2",
+              "relocated_in": "UNS2-S2.5",
+              "runtime_entrypoint": "packages/uns-stream/src/uns_stream/chunking/rule_based.py::run_rule_based_chunker_v1",
+              "status": "implemented_rule_based_runtime"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          },
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": true,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "embed",
+            "module_id": "embedder",
+            "notes": {
+              "implemented_in": "UNS2-S3",
+              "model": "deterministic-hash-v1",
+              "provider": "deterministic_local",
+              "represented_by": "packages/uns-stream/src/uns_stream/embedding/deterministic.py",
+              "semantic_quality": "not_semantic_production_embedding",
+              "status": "implemented_deterministic_local_runtime"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          },
+          {
+            "contract_known": true,
+            "currently_implemented": true,
+            "deterministic": true,
+            "inserted_by_planner": false,
+            "missing_reason": null,
+            "module_family": "stage",
+            "module_id": "vector_stager",
+            "notes": {
+              "implemented_in": "UNS2-S4",
+              "payload_format": "generic_vector_payload_v1",
+              "represented_by": "packages/uns-stream/src/uns_stream/vector_staging/payload.py",
+              "status": "implemented_generic_vector_payload_runtime",
+              "vector_db_upload": "not_implemented"
+            },
+            "readiness_source": "module_runtime_registry",
+            "required": true,
+            "requires_credentials": false,
+            "requires_external_service": false,
+            "requires_model": false,
+            "requires_network": false,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "selected": true,
+            "side_effect_free": true
+          }
+        ],
+        "not_runtime_ready_modules": [],
+        "ok": true,
+        "required_modules": [
+          "chunker",
+          "embedder",
+          "uns_partitioner",
+          "vector_stager"
+        ],
+        "runtime_ready": true,
+        "runtime_ready_modules": [
+          "chunker",
+          "embedder",
+          "uns_partitioner",
+          "vector_stager"
+        ],
+        "schema_version": 1,
+        "unimplemented_modules": [],
+        "warnings": []
+      },
+      "runtime_ready": true,
+      "runtime_ready_modules": [
+        "chunker",
+        "embedder",
+        "uns_partitioner",
+        "vector_stager"
+      ],
+      "schema_version": 1,
+      "unimplemented_modules": [],
+      "workflow_id": "wf_pipe1_fake_remote_vector",
+      "workflow_plan_id": "wfplan_v1_f4d0e7d6959b46bb62764094",
+      "workflow_plan_sha256": "f4d0e7d6959b46bb62764094e51a953f931e7e892860b53de2e83e334eff63a3"
+    },
+    "pipe1_a": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_37caf6ef7e04674cf0e69cf8",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_a",
+            "status": "success"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "5f7c3ef859cc791651400f4dbb4cbb795490b18ed77f631cc0221fb02e3826d4",
+          "size_bytes": 871
+        },
+        {
+          "artifact_id": "pipeline_result_v1_37caf6ef7e04674cf0e69cf8",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_a",
+            "status": "success"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "78b8767791452a72c6339bc3dafabd1e15905e58fb313e436e3ab675b757314d",
+          "size_bytes": 19760
+        }
+      ],
+      "error_code": null,
+      "error_message": null,
+      "final_artifact_kind": "local_vector_destination_write_result",
+      "final_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\step_output.json",
+      "input_artifact_kind": "chunks",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": "local_vector_destination_write_result",
+        "input_artifact_kind": "chunks",
+        "metadata": {
+          "allow_credentials": false,
+          "allow_live_remote": false,
+          "allow_network": false,
+          "fail_fast": true,
+          "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector",
+        "pipeline_id": "pipe1_a",
+        "pipeline_result_sha256": "37caf6ef7e04674cf0e69cf8baae0940058900f0a582c18ca7b71e6895f737e4",
+        "run_id": "run_pipe1_a",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "success",
+        "step_count": 3,
+        "step_result_sha256": "539a494d4b45a207d8ed8d46ce47089752a606b977e66463a5297e331d554d4a",
+        "succeeded_steps": 3
+      },
+      "pipeline_id": "pipe1_a",
+      "run_id": "run_pipe1_a",
+      "schema_version": 1,
+      "status": "success",
+      "step_results": [
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+              "artifact_kind": "embedded_chunks",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "dimensions": 16,
+                "embedded_chunk_count": 3,
+                "model": "deterministic-hash-v1",
+                "provider": "deterministic_local"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+              "schema_version": 1,
+              "sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60",
+              "size_bytes": 3757
+            },
+            {
+              "artifact_id": "embedding_manifest_v1_dc6c49678e656aeb4dc9287a",
+              "artifact_kind": "embedding_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "embedded_chunks_sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedding_manifest.json",
+              "schema_version": 1,
+              "sha256": "ff1fa7d02b53deb1460ee0829aaf0a82af1c9baa64b0a89b70a8de673dceeaf7",
+              "size_bytes": 1189
+            }
+          ],
+          "duration_ms": 24,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "chunks_v1_demo",
+          "input_artifact_kind": "chunks",
+          "output_artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+          "output_artifact_kind": "embedded_chunks",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "embedded_chunk_count": 3,
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60",
+                "size_bytes": 3757
+              },
+              {
+                "artifact_id": "embedding_manifest_v1_dc6c49678e656aeb4dc9287a",
+                "artifact_kind": "embedding_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "embedded_chunks_sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedding_manifest.json",
+                "schema_version": 1,
+                "sha256": "ff1fa7d02b53deb1460ee0829aaf0a82af1c9baa64b0a89b70a8de673dceeaf7",
+                "size_bytes": 1189
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_a"
+                },
+                "module_id": "embedder",
+                "node_id": "001_embed",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_a",
+                "schema_version": 1,
+                "workflow_id": "pipe1_a",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "chunks",
+              "input_ref": {
+                "artifact_id": "chunks_v1_demo",
+                "artifact_kind": "chunks",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "98cfdd6514dc40d1eeda7d56adc79fa0b6ab919970b4fc77f7aca252373dd520",
+                "size_bytes": 1525
+              },
+              "module_id": "embedder",
+              "parameters": {
+                "api_key_env_var": null,
+                "api_key_ref": null,
+                "base_url": null,
+                "batch_size": 64,
+                "dimensions": 16,
+                "live_enabled": false,
+                "model": "deterministic-hash-v1",
+                "normalize": true,
+                "preserve_metadata": true,
+                "provider_id": "deterministic_local",
+                "schema_version": 1,
+                "timeout_seconds": null
+              },
+              "schema_version": 1
+            },
+            "module_id": "embedder",
+            "notes": {
+              "provider_id": "deterministic_local",
+              "provider_runtime_ready": true
+            },
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedding_manifest.json"
+              },
+              "module_id": "embedder",
+              "output_artifact_kind": "embedded_chunks",
+              "output_ref": {
+                "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "embedded_chunk_count": 3,
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "dc6c49678e656aeb4dc9287a0270e4bc7a270d39fa87110ceb858f95ceee9f60",
+                "size_bytes": 3757
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "embedder",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "embed",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+              "artifact_kind": "vector_payload",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "dimensions": 16,
+                "payload_format": "generic_vector_payload_v1",
+                "vector_count": 3
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+              "schema_version": 1,
+              "sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+              "size_bytes": 4653
+            },
+            {
+              "artifact_id": "vector_payload_manifest_v1_2f8d507b87c2847f07bff4d9",
+              "artifact_kind": "vector_payload_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "vector_payload_sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json",
+              "schema_version": 1,
+              "sha256": "d8da22660b9247b327b3d9f1abe19fcff1a26aba613e5749c43e3869177b87fb",
+              "size_bytes": 840
+            }
+          ],
+          "duration_ms": 26,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+          "input_artifact_kind": "embedded_chunks",
+          "output_artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+          "output_artifact_kind": "vector_payload",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+                "artifact_kind": "vector_payload",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "payload_format": "generic_vector_payload_v1",
+                  "vector_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+                "schema_version": 1,
+                "sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+                "size_bytes": 4653
+              },
+              {
+                "artifact_id": "vector_payload_manifest_v1_2f8d507b87c2847f07bff4d9",
+                "artifact_kind": "vector_payload_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "vector_payload_sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json",
+                "schema_version": 1,
+                "sha256": "d8da22660b9247b327b3d9f1abe19fcff1a26aba613e5749c43e3869177b87fb",
+                "size_bytes": 840
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_a"
+                },
+                "module_id": "vector_stager",
+                "node_id": "002_stage",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_a",
+                "schema_version": 1,
+                "workflow_id": "pipe1_a",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "embedded_chunks",
+              "input_ref": {
+                "artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "eba1ceaa1b25746d5889264ad19a8a88d4ca0c54fffe70818ecc740925194a6a",
+                "size_bytes": 8277
+              },
+              "module_id": "vector_stager",
+              "parameters": {
+                "id_namespace": "default",
+                "include_source": true,
+                "include_text": true,
+                "metadata_mode": "preserve",
+                "payload_format": "generic_vector_payload_v1",
+                "schema_version": 1
+              },
+              "schema_version": 1
+            },
+            "module_id": "vector_stager",
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json"
+              },
+              "module_id": "vector_stager",
+              "output_artifact_kind": "vector_payload",
+              "output_ref": {
+                "artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+                "artifact_kind": "vector_payload",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "payload_format": "generic_vector_payload_v1",
+                  "vector_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+                "schema_version": 1,
+                "sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+                "size_bytes": 4653
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "vector_stager",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "stage",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "local_vector_index_v1_03b3d21076efbbb30c18105e",
+              "artifact_kind": "local_vector_index",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "collection_name": "pipe1",
+                "vector_dimensions": 16,
+                "write_count": 3
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\local_vector_index.jsonl",
+              "schema_version": 1,
+              "sha256": "03b3d21076efbbb30c18105e4000da4bb7598f1b86dd68c51e21d2660e91d629",
+              "size_bytes": 5301
+            },
+            {
+              "artifact_id": "local_vector_manifest_v1_03b3d21076efbbb30c18105e",
+              "artifact_kind": "local_vector_destination_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "local_index_sha256": "03b3d21076efbbb30c18105e4000da4bb7598f1b86dd68c51e21d2660e91d629"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\local_vector_destination_manifest.json",
+              "schema_version": 1,
+              "sha256": "e8c1043aad4bd4eab4da061afb5e29e2030f336aed8d274ad5f908c344de5f4b",
+              "size_bytes": 1004
+            }
+          ],
+          "duration_ms": 22,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+          "input_artifact_kind": "vector_payload",
+          "output_artifact_id": "local_vector_destination_write_result_v1_d82bce905fcc4d5b7ef2b030",
+          "output_artifact_kind": "local_vector_destination_write_result",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "local_vector_index_v1_03b3d21076efbbb30c18105e",
+                "artifact_kind": "local_vector_index",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "collection_name": "pipe1",
+                  "vector_dimensions": 16,
+                  "write_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\local_vector_index.jsonl",
+                "schema_version": 1,
+                "sha256": "03b3d21076efbbb30c18105e4000da4bb7598f1b86dd68c51e21d2660e91d629",
+                "size_bytes": 5301
+              },
+              {
+                "artifact_id": "local_vector_manifest_v1_03b3d21076efbbb30c18105e",
+                "artifact_kind": "local_vector_destination_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "local_index_sha256": "03b3d21076efbbb30c18105e4000da4bb7598f1b86dd68c51e21d2660e91d629"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\local_vector_destination_manifest.json",
+                "schema_version": 1,
+                "sha256": "e8c1043aad4bd4eab4da061afb5e29e2030f336aed8d274ad5f908c344de5f4b",
+                "size_bytes": 1004
+              }
+            ],
+            "destination_kind": "local_vector",
+            "error_code": null,
+            "error_message": null,
+            "manifest": {
+              "collection_name": "pipe1",
+              "compile_id": null,
+              "config_sha256": "bb683f22ba83aa3d3efbd3f338afee9a466d308949d810e314dfcf0cddd9ec0f",
+              "destination_kind": "local_vector",
+              "index_format": "local_vector_index_jsonl_v1",
+              "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_local_to_local_vector\\steps\\003_local_write_local_vector\\local_vector_index.jsonl",
+              "local_index_sha256": "03b3d21076efbbb30c18105e4000da4bb7598f1b86dd68c51e21d2660e91d629",
+              "metadata": {
+                "idempotency_mode": "upsert",
+                "input_payload_sha256": "91ba8eceaf09bcbedabf8b34551b9a058486a4521ee712945d8648d0671106e2",
+                "local_vector_destination": "deterministic_only"
+              },
+              "run_id": "run_pipe1_a",
+              "schema_version": 1,
+              "skipped_count": 0,
+              "source_artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+              "source_artifact_kind": "vector_payload",
+              "upsert_count": 3,
+              "vector_dimensions": 16,
+              "workflow_plan_id": null,
+              "write_count": 3
+            },
+            "metadata": {
+              "input_artifact_id": "vector_payload_v1_2f8d507b87c2847f07bff4d9",
+              "input_artifact_kind": "vector_payload"
+            },
+            "schema_version": 1,
+            "skipped_count": 0,
+            "status": "success",
+            "upsert_count": 3,
+            "write_count": 3
+          },
+          "runtime_id": "local_vector",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "local_write",
+          "step_kind": "destination"
+        }
+      ]
+    },
+    "pipe1_b": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_650edc51461889d2e0f606bb",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_b",
+            "status": "success"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "78f93ace77fb96d6882cebb93fe60b3814a639ff48b9fa3d7d27ef2aa3583ae3",
+          "size_bytes": 872
+        },
+        {
+          "artifact_id": "pipeline_result_v1_650edc51461889d2e0f606bb",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_b",
+            "status": "success"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "b8133b1fd13d1875ff3a6a4a830f73eaee7e319959235445ab8357ba50dad1f4",
+          "size_bytes": 21517
+        }
+      ],
+      "error_code": null,
+      "error_message": null,
+      "final_artifact_kind": "remote_vector_destination_write_result",
+      "final_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\step_output.json",
+      "input_artifact_kind": "chunks",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": "remote_vector_destination_write_result",
+        "input_artifact_kind": "chunks",
+        "metadata": {
+          "allow_credentials": false,
+          "allow_live_remote": false,
+          "allow_network": false,
+          "fail_fast": true,
+          "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector",
+        "pipeline_id": "pipe1_b",
+        "pipeline_result_sha256": "650edc51461889d2e0f606bb35265c98c44e24c8bd131d191377df662dbd9b42",
+        "run_id": "run_pipe1_b",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "success",
+        "step_count": 3,
+        "step_result_sha256": "f7ab4165a2188b1d7a961b5654109445d61803d4b31d127c9665800b70d80fd0",
+        "succeeded_steps": 3
+      },
+      "pipeline_id": "pipe1_b",
+      "run_id": "run_pipe1_b",
+      "schema_version": 1,
+      "status": "success",
+      "step_results": [
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "embedded_chunks_v1_21f08e275e478727500289d7",
+              "artifact_kind": "embedded_chunks",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "dimensions": 16,
+                "embedded_chunk_count": 3,
+                "model": "fake-semantic-v1",
+                "provider": "fake_semantic"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+              "schema_version": 1,
+              "sha256": "21f08e275e478727500289d714a1a2dd65b5408404eba37ad9207434597960ed",
+              "size_bytes": 3722
+            },
+            {
+              "artifact_id": "embedding_manifest_v1_21f08e275e478727500289d7",
+              "artifact_kind": "embedding_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "embedded_chunks_sha256": "21f08e275e478727500289d714a1a2dd65b5408404eba37ad9207434597960ed"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\embedding_manifest.json",
+              "schema_version": 1,
+              "sha256": "ab410aa8144e979010a826991d03e0084b528677830d2a42d80d5eb97065af23",
+              "size_bytes": 1042
+            }
+          ],
+          "duration_ms": 24,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "chunks_v1_demo",
+          "input_artifact_kind": "chunks",
+          "output_artifact_id": "embedded_chunks_v1_21f08e275e478727500289d7",
+          "output_artifact_kind": "embedded_chunks",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "embedded_chunks_v1_21f08e275e478727500289d7",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "embedded_chunk_count": 3,
+                  "model": "fake-semantic-v1",
+                  "provider": "fake_semantic"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "21f08e275e478727500289d714a1a2dd65b5408404eba37ad9207434597960ed",
+                "size_bytes": 3722
+              },
+              {
+                "artifact_id": "embedding_manifest_v1_21f08e275e478727500289d7",
+                "artifact_kind": "embedding_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "embedded_chunks_sha256": "21f08e275e478727500289d714a1a2dd65b5408404eba37ad9207434597960ed"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\embedding_manifest.json",
+                "schema_version": 1,
+                "sha256": "ab410aa8144e979010a826991d03e0084b528677830d2a42d80d5eb97065af23",
+                "size_bytes": 1042
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_b"
+                },
+                "module_id": "embedder",
+                "node_id": "001_embed",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_b",
+                "schema_version": 1,
+                "workflow_id": "pipe1_b",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "chunks",
+              "input_ref": {
+                "artifact_id": "chunks_v1_demo",
+                "artifact_kind": "chunks",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "98cfdd6514dc40d1eeda7d56adc79fa0b6ab919970b4fc77f7aca252373dd520",
+                "size_bytes": 1525
+              },
+              "module_id": "embedder",
+              "parameters": {
+                "api_key_env_var": null,
+                "api_key_ref": null,
+                "base_url": null,
+                "batch_size": 64,
+                "dimensions": 16,
+                "live_enabled": false,
+                "model": "fake-semantic-v1",
+                "normalize": true,
+                "preserve_metadata": true,
+                "provider_id": "fake_semantic",
+                "schema_version": 1,
+                "timeout_seconds": null
+              },
+              "schema_version": 1
+            },
+            "module_id": "embedder",
+            "notes": {
+              "provider_id": "fake_semantic",
+              "provider_runtime_ready": true
+            },
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\embedding_manifest.json"
+              },
+              "module_id": "embedder",
+              "output_artifact_kind": "embedded_chunks",
+              "output_ref": {
+                "artifact_id": "embedded_chunks_v1_21f08e275e478727500289d7",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "embedded_chunk_count": 3,
+                  "model": "fake-semantic-v1",
+                  "provider": "fake_semantic"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "21f08e275e478727500289d714a1a2dd65b5408404eba37ad9207434597960ed",
+                "size_bytes": 3722
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "embedder",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "embed",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "vector_payload_v1_018d69dea1424b25c972efed",
+              "artifact_kind": "vector_payload",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "dimensions": 16,
+                "payload_format": "generic_vector_payload_v1",
+                "vector_count": 3
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+              "schema_version": 1,
+              "sha256": "018d69dea1424b25c972efed7763d7328cc49e40e402f9107f1c4771fb1247fe",
+              "size_bytes": 4618
+            },
+            {
+              "artifact_id": "vector_payload_manifest_v1_018d69dea1424b25c972efed",
+              "artifact_kind": "vector_payload_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "vector_payload_sha256": "018d69dea1424b25c972efed7763d7328cc49e40e402f9107f1c4771fb1247fe"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json",
+              "schema_version": 1,
+              "sha256": "1d49ec1136b2862a1f8f389c5ebb2aaefe0dfda1eacf04f1aac8fdc06564df9c",
+              "size_bytes": 840
+            }
+          ],
+          "duration_ms": 31,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "embedded_chunks_v1_21f08e275e478727500289d7",
+          "input_artifact_kind": "embedded_chunks",
+          "output_artifact_id": "vector_payload_v1_018d69dea1424b25c972efed",
+          "output_artifact_kind": "vector_payload",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "vector_payload_v1_018d69dea1424b25c972efed",
+                "artifact_kind": "vector_payload",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "payload_format": "generic_vector_payload_v1",
+                  "vector_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+                "schema_version": 1,
+                "sha256": "018d69dea1424b25c972efed7763d7328cc49e40e402f9107f1c4771fb1247fe",
+                "size_bytes": 4618
+              },
+              {
+                "artifact_id": "vector_payload_manifest_v1_018d69dea1424b25c972efed",
+                "artifact_kind": "vector_payload_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "vector_payload_sha256": "018d69dea1424b25c972efed7763d7328cc49e40e402f9107f1c4771fb1247fe"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json",
+                "schema_version": 1,
+                "sha256": "1d49ec1136b2862a1f8f389c5ebb2aaefe0dfda1eacf04f1aac8fdc06564df9c",
+                "size_bytes": 840
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_b"
+                },
+                "module_id": "vector_stager",
+                "node_id": "002_stage",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_b",
+                "schema_version": 1,
+                "workflow_id": "pipe1_b",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "embedded_chunks",
+              "input_ref": {
+                "artifact_id": "embedded_chunks_v1_21f08e275e478727500289d7",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "48ad30c1efd1065659fcaf4a5b834b1efcd1f857d430b0a4b04a4f6b6409112a",
+                "size_bytes": 8062
+              },
+              "module_id": "vector_stager",
+              "parameters": {
+                "id_namespace": "default",
+                "include_source": true,
+                "include_text": true,
+                "metadata_mode": "preserve",
+                "payload_format": "generic_vector_payload_v1",
+                "schema_version": 1
+              },
+              "schema_version": 1
+            },
+            "module_id": "vector_stager",
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\vector_payload_manifest.json"
+              },
+              "module_id": "vector_stager",
+              "output_artifact_kind": "vector_payload",
+              "output_ref": {
+                "artifact_id": "vector_payload_v1_018d69dea1424b25c972efed",
+                "artifact_kind": "vector_payload",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "payload_format": "generic_vector_payload_v1",
+                  "vector_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+                "schema_version": 1,
+                "sha256": "018d69dea1424b25c972efed7763d7328cc49e40e402f9107f1c4771fb1247fe",
+                "size_bytes": 4618
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "vector_stager",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "stage",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "remote_vector_manifest_v1_cf533874f8a1487418cbaa54",
+              "artifact_kind": "remote_vector_destination_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "collection_name": "default",
+                "destination_id": "fake_remote_vector"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_destination_manifest.json",
+              "schema_version": 1,
+              "sha256": "7eae28f176212e5c7ca4611d0b0606034070b4e159d3751077449b39b8a83719",
+              "size_bytes": 895
+            },
+            {
+              "artifact_id": "remote_vector_request_v1_cf533874f8a1487418cbaa54",
+              "artifact_kind": "remote_vector_request",
+              "media_type": "application/json",
+              "metadata": {
+                "destination_id": "fake_remote_vector"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_request.json",
+              "schema_version": 1,
+              "sha256": "cf533874f8a1487418cbaa549d299fa801c26c9e7680248b04edb07588cc32b8",
+              "size_bytes": 8005
+            },
+            {
+              "artifact_id": "remote_vector_response_v1_7c53b80bd80f6eb8c00ea237",
+              "artifact_kind": "remote_vector_response",
+              "media_type": "application/json",
+              "metadata": {
+                "destination_id": "fake_remote_vector"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_response.json",
+              "schema_version": 1,
+              "sha256": "7c53b80bd80f6eb8c00ea237eac1a1ef2143e7ea2ea40a9e4f8d4ec615a59f64",
+              "size_bytes": 1400
+            }
+          ],
+          "duration_ms": 30,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "vector_payload_v1_018d69dea1424b25c972efed",
+          "input_artifact_kind": "vector_payload",
+          "output_artifact_id": "remote_vector_destination_write_result_v1_7b9c734eebb0b9f19a7027b5",
+          "output_artifact_kind": "remote_vector_destination_write_result",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\step_output.json",
+          "receipt": {
+            "accepted_count": 3,
+            "artifact_descriptors": [
+              {
+                "artifact_id": "remote_vector_manifest_v1_cf533874f8a1487418cbaa54",
+                "artifact_kind": "remote_vector_destination_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "collection_name": "default",
+                  "destination_id": "fake_remote_vector"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_destination_manifest.json",
+                "schema_version": 1,
+                "sha256": "7eae28f176212e5c7ca4611d0b0606034070b4e159d3751077449b39b8a83719",
+                "size_bytes": 895
+              },
+              {
+                "artifact_id": "remote_vector_request_v1_cf533874f8a1487418cbaa54",
+                "artifact_kind": "remote_vector_request",
+                "media_type": "application/json",
+                "metadata": {
+                  "destination_id": "fake_remote_vector"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_request.json",
+                "schema_version": 1,
+                "sha256": "cf533874f8a1487418cbaa549d299fa801c26c9e7680248b04edb07588cc32b8",
+                "size_bytes": 8005
+              },
+              {
+                "artifact_id": "remote_vector_response_v1_7c53b80bd80f6eb8c00ea237",
+                "artifact_kind": "remote_vector_response",
+                "media_type": "application/json",
+                "metadata": {
+                  "destination_id": "fake_remote_vector"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_response.json",
+                "schema_version": 1,
+                "sha256": "7c53b80bd80f6eb8c00ea237eac1a1ef2143e7ea2ea40a9e4f8d4ec615a59f64",
+                "size_bytes": 1400
+              }
+            ],
+            "attempted_count": 3,
+            "collection_name": "default",
+            "destination_id": "fake_remote_vector",
+            "error_code": null,
+            "error_message": null,
+            "failed_count": 0,
+            "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fake_semantic_to_fake_remote_vector\\steps\\003_remote_write_fake_remote_vector\\remote_vector_destination_manifest.json",
+            "metadata": {
+              "destination_runtime_ready": true,
+              "dry_run": true
+            },
+            "response_records": [
+              {
+                "error_code": null,
+                "error_message": null,
+                "metadata": {
+                  "dry_run": true
+                },
+                "point_id": "point_v1_9a845d01662afc489b38789834578363",
+                "remote_id": "fake_remote::point_v1_9a845d01662afc489b38789834578363",
+                "schema_version": 1,
+                "status": "accepted",
+                "vector_payload_id": "vecpayload_v1_2e9cde028bcf5c27bd596a655f92ad6ecbad2fa6ae69df81cbd27197880a934f"
+              },
+              {
+                "error_code": null,
+                "error_message": null,
+                "metadata": {
+                  "dry_run": true
+                },
+                "point_id": "point_v1_0637820480e5d77ce76419dbd6861cb4",
+                "remote_id": "fake_remote::point_v1_0637820480e5d77ce76419dbd6861cb4",
+                "schema_version": 1,
+                "status": "accepted",
+                "vector_payload_id": "vecpayload_v1_d27b922eea3d9c51f95615f222006d93f06cdb1b36fa64b6473da479cae30891"
+              },
+              {
+                "error_code": null,
+                "error_message": null,
+                "metadata": {
+                  "dry_run": true
+                },
+                "point_id": "point_v1_d318d50d48b2fe656cc56fbd4b38d741",
+                "remote_id": "fake_remote::point_v1_d318d50d48b2fe656cc56fbd4b38d741",
+                "schema_version": 1,
+                "status": "accepted",
+                "vector_payload_id": "vecpayload_v1_0422ae7d8e98a108ef335e817665ce3af0cc13c7de87fe35a3892bf5e4d0151b"
+              }
+            ],
+            "schema_version": 1,
+            "skipped_count": 0,
+            "status": "success"
+          },
+          "runtime_id": "fake_remote_vector",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "remote_write",
+          "step_kind": "destination"
+        }
+      ]
+    },
+    "pipe1_c": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_fb5633d83d662bc1b1895141",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_c",
+            "status": "success"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "e6bcecd4c33dbfa2a62ed32c0f11462719eb4e3e4baf5d946e5bd5a15bccb22c",
+          "size_bytes": 882
+        },
+        {
+          "artifact_id": "pipeline_result_v1_fb5633d83d662bc1b1895141",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_c",
+            "status": "success"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "88cf228aa75d87e22807f2220fa37d31f4992b33cf1e28980d59ff936c6f8934",
+          "size_bytes": 25851
+        }
+      ],
+      "error_code": null,
+      "error_message": null,
+      "final_artifact_kind": "local_vector_destination_write_result",
+      "final_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\step_output.json",
+      "input_artifact_kind": "partition_elements",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": "local_vector_destination_write_result",
+        "input_artifact_kind": "partition_elements",
+        "metadata": {
+          "allow_credentials": false,
+          "allow_live_remote": false,
+          "allow_network": false,
+          "fail_fast": true,
+          "input_payload_sha256": "e22db4c05a26545e942533d78724aa30657b75b22e9eb2e87183a50a95b08094"
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector",
+        "pipeline_id": "pipe1_c",
+        "pipeline_result_sha256": "fb5633d83d662bc1b189514111d2fdf6a8b13b102730a7e23b9a1966f7f40d53",
+        "run_id": "run_pipe1_c",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "success",
+        "step_count": 4,
+        "step_result_sha256": "482246c1ee4939a4acbf1b0ae3151965533370ca22bcb4b5c9dabbf64470a9e5",
+        "succeeded_steps": 4
+      },
+      "pipeline_id": "pipe1_c",
+      "run_id": "run_pipe1_c",
+      "schema_version": 1,
+      "status": "success",
+      "step_results": [
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+              "artifact_kind": "chunks",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "chunk_count": 3,
+                "strategy": "by_character"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+              "schema_version": 1,
+              "sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7",
+              "size_bytes": 2530
+            },
+            {
+              "artifact_id": "chunk_manifest_v1_2123dcbeded215d86dc0987a",
+              "artifact_kind": "chunk_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "chunks_sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunk_manifest.json",
+              "schema_version": 1,
+              "sha256": "21b0bbc7a9750ffb821932138fb016a1a1582c8cc0b3a2857e4e3c0cbc18b11d",
+              "size_bytes": 623
+            }
+          ],
+          "duration_ms": 24,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "partition_elements_v1_demo",
+          "input_artifact_kind": "partition_elements",
+          "output_artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+          "output_artifact_kind": "chunks",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+                "artifact_kind": "chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "chunk_count": 3,
+                  "strategy": "by_character"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7",
+                "size_bytes": 2530
+              },
+              {
+                "artifact_id": "chunk_manifest_v1_2123dcbeded215d86dc0987a",
+                "artifact_kind": "chunk_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "chunks_sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunk_manifest.json",
+                "schema_version": 1,
+                "sha256": "21b0bbc7a9750ffb821932138fb016a1a1582c8cc0b3a2857e4e3c0cbc18b11d",
+                "size_bytes": 623
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_c"
+                },
+                "module_id": "chunker",
+                "node_id": "001_chunk",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_c",
+                "schema_version": 1,
+                "workflow_id": "pipe1_c",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "partition_elements",
+              "input_ref": {
+                "artifact_id": "partition_elements_v1_demo",
+                "artifact_kind": "partition_elements",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "3d3e55df0b3f0d7b26b7c2aa48d4b810db733c5884de770527738223abe7d3f7",
+                "size_bytes": 486
+              },
+              "module_id": "chunker",
+              "parameters": {
+                "include_empty": false,
+                "max_chars": 48,
+                "overlap_chars": 6,
+                "preserve_metadata": true,
+                "schema_version": 1,
+                "strategy": "by_character",
+                "title_element_types": [
+                  "Title",
+                  "Header",
+                  "SectionHeader",
+                  "Heading"
+                ]
+              },
+              "schema_version": 1
+            },
+            "module_id": "chunker",
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunk_manifest.json"
+              },
+              "module_id": "chunker",
+              "output_artifact_kind": "chunks",
+              "output_ref": {
+                "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+                "artifact_kind": "chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "chunk_count": 3,
+                  "strategy": "by_character"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\001_chunk_chunker\\chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "2123dcbeded215d86dc0987abe9087d536c17411cc1fb20b486fcef9384e41e7",
+                "size_bytes": 2530
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "chunker",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "chunk",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+              "artifact_kind": "embedded_chunks",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "dimensions": 16,
+                "embedded_chunk_count": 3,
+                "model": "deterministic-hash-v1",
+                "provider": "deterministic_local"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+              "schema_version": 1,
+              "sha256": "ae48b66d84becf4232a362f00339b916eb8350da48c85ed8bce4139f568736b2",
+              "size_bytes": 4588
+            },
+            {
+              "artifact_id": "embedding_manifest_v1_ae48b66d84becf4232a362f0",
+              "artifact_kind": "embedding_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "embedded_chunks_sha256": "ae48b66d84becf4232a362f00339b916eb8350da48c85ed8bce4139f568736b2"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedding_manifest.json",
+              "schema_version": 1,
+              "sha256": "f90662bfe4f3441ac2834531987059e8d6b7cf8a1d683adb6b745cc788c9dfac",
+              "size_bytes": 1208
+            }
+          ],
+          "duration_ms": 25,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+          "input_artifact_kind": "chunks",
+          "output_artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+          "output_artifact_kind": "embedded_chunks",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "embedded_chunk_count": 3,
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "ae48b66d84becf4232a362f00339b916eb8350da48c85ed8bce4139f568736b2",
+                "size_bytes": 4588
+              },
+              {
+                "artifact_id": "embedding_manifest_v1_ae48b66d84becf4232a362f0",
+                "artifact_kind": "embedding_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "embedded_chunks_sha256": "ae48b66d84becf4232a362f00339b916eb8350da48c85ed8bce4139f568736b2"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedding_manifest.json",
+                "schema_version": 1,
+                "sha256": "f90662bfe4f3441ac2834531987059e8d6b7cf8a1d683adb6b745cc788c9dfac",
+                "size_bytes": 1208
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_c"
+                },
+                "module_id": "embedder",
+                "node_id": "002_embed",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_c",
+                "schema_version": 1,
+                "workflow_id": "pipe1_c",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "chunks",
+              "input_ref": {
+                "artifact_id": "chunks_v1_2123dcbeded215d86dc0987a",
+                "artifact_kind": "chunks",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "26c813ae065d89cd9b6743cf6082de42aeeebe52570bbcf40f8d37bd51d10fa5",
+                "size_bytes": 5880
+              },
+              "module_id": "embedder",
+              "parameters": {
+                "api_key_env_var": null,
+                "api_key_ref": null,
+                "base_url": null,
+                "batch_size": 64,
+                "dimensions": 16,
+                "live_enabled": false,
+                "model": "deterministic-hash-v1",
+                "normalize": true,
+                "preserve_metadata": true,
+                "provider_id": "deterministic_local",
+                "schema_version": 1,
+                "timeout_seconds": null
+              },
+              "schema_version": 1
+            },
+            "module_id": "embedder",
+            "notes": {
+              "provider_id": "deterministic_local",
+              "provider_runtime_ready": true
+            },
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedding_manifest.json"
+              },
+              "module_id": "embedder",
+              "output_artifact_kind": "embedded_chunks",
+              "output_ref": {
+                "artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "embedded_chunk_count": 3,
+                  "model": "deterministic-hash-v1",
+                  "provider": "deterministic_local"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+                "schema_version": 1,
+                "sha256": "ae48b66d84becf4232a362f00339b916eb8350da48c85ed8bce4139f568736b2",
+                "size_bytes": 4588
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "embedder",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "embed",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+              "artifact_kind": "vector_payload",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "dimensions": 16,
+                "payload_format": "generic_vector_payload_v1",
+                "vector_count": 3
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+              "schema_version": 1,
+              "sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6",
+              "size_bytes": 5979
+            },
+            {
+              "artifact_id": "vector_payload_manifest_v1_be8662ee209a88c436e54a21",
+              "artifact_kind": "vector_payload_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "vector_payload_sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+              "schema_version": 1,
+              "sha256": "bc1d452488f27525e6661643c123afd73b2335a70cf393106c8801022a5fca38",
+              "size_bytes": 839
+            }
+          ],
+          "duration_ms": 24,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+          "input_artifact_kind": "embedded_chunks",
+          "output_artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+          "output_artifact_kind": "vector_payload",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+                "artifact_kind": "vector_payload",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "payload_format": "generic_vector_payload_v1",
+                  "vector_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+                "schema_version": 1,
+                "sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6",
+                "size_bytes": 5979
+              },
+              {
+                "artifact_id": "vector_payload_manifest_v1_be8662ee209a88c436e54a21",
+                "artifact_kind": "vector_payload_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "vector_payload_sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json",
+                "schema_version": 1,
+                "sha256": "bc1d452488f27525e6661643c123afd73b2335a70cf393106c8801022a5fca38",
+                "size_bytes": 839
+              }
+            ],
+            "duration_ms": null,
+            "error_code": null,
+            "error_message": null,
+            "finished_at_utc": null,
+            "input": {
+              "context": {
+                "compile_id": null,
+                "lane_id": "lane_pipeline",
+                "metadata": {
+                  "pipeline_id": "pipe1_c"
+                },
+                "module_id": "vector_stager",
+                "node_id": "003_stage",
+                "pipeline_version": "local_deterministic",
+                "run_id": "run_pipe1_c",
+                "schema_version": 1,
+                "workflow_id": "pipe1_c",
+                "workflow_plan_id": null
+              },
+              "input_artifact_kind": "embedded_chunks",
+              "input_ref": {
+                "artifact_id": "embedded_chunks_v1_ae48b66d84becf4232a362f0",
+                "artifact_kind": "embedded_chunks",
+                "media_type": "application/json",
+                "path": null,
+                "schema_version": 1,
+                "sha256": "8b717e335f283f0f5337f3265420a42d16f2d85553a0018ade69a506b3da8ee9",
+                "size_bytes": 9143
+              },
+              "module_id": "vector_stager",
+              "parameters": {
+                "id_namespace": "default",
+                "include_source": true,
+                "include_text": true,
+                "metadata_mode": "preserve",
+                "payload_format": "generic_vector_payload_v1",
+                "schema_version": 1
+              },
+              "schema_version": 1
+            },
+            "module_id": "vector_stager",
+            "output": {
+              "metadata": {
+                "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload_manifest.json"
+              },
+              "module_id": "vector_stager",
+              "output_artifact_kind": "vector_payload",
+              "output_ref": {
+                "artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+                "artifact_kind": "vector_payload",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "dimensions": 16,
+                  "payload_format": "generic_vector_payload_v1",
+                  "vector_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+                "schema_version": 1,
+                "sha256": "be8662ee209a88c436e54a21c27751e0e18a2015dfc085946624d5daefcaf2e6",
+                "size_bytes": 5979
+              },
+              "schema_version": 1
+            },
+            "retryable": null,
+            "runtime_ready": true,
+            "schema_version": 1,
+            "side_effect_free": true,
+            "started_at_utc": null,
+            "status": "success"
+          },
+          "runtime_id": "vector_stager",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "stage",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [
+            {
+              "artifact_id": "local_vector_index_v1_5a0a8734c9b81fdf497737d2",
+              "artifact_kind": "local_vector_index",
+              "media_type": "application/jsonl",
+              "metadata": {
+                "collection_name": "pipe1c",
+                "vector_dimensions": 16,
+                "write_count": 3
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\local_vector_index.jsonl",
+              "schema_version": 1,
+              "sha256": "5a0a8734c9b81fdf497737d26b62a6815e85d70654a6f7317a52171ad9d40cfa",
+              "size_bytes": 6630
+            },
+            {
+              "artifact_id": "local_vector_manifest_v1_5a0a8734c9b81fdf497737d2",
+              "artifact_kind": "local_vector_destination_manifest",
+              "media_type": "application/json",
+              "metadata": {
+                "local_index_sha256": "5a0a8734c9b81fdf497737d26b62a6815e85d70654a6f7317a52171ad9d40cfa"
+              },
+              "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\local_vector_destination_manifest.json",
+              "schema_version": 1,
+              "sha256": "cec24dd361a00e0f35705da8658f5e066891ea49740ca9e722eda6962aedf72c",
+              "size_bytes": 1004
+            }
+          ],
+          "duration_ms": 25,
+          "error_code": null,
+          "error_message": null,
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+          "input_artifact_kind": "vector_payload",
+          "output_artifact_id": "local_vector_destination_write_result_v1_ba014afa02cf646a4b1fb80b",
+          "output_artifact_kind": "local_vector_destination_write_result",
+          "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\step_output.json",
+          "receipt": {
+            "artifact_descriptors": [
+              {
+                "artifact_id": "local_vector_index_v1_5a0a8734c9b81fdf497737d2",
+                "artifact_kind": "local_vector_index",
+                "media_type": "application/jsonl",
+                "metadata": {
+                  "collection_name": "pipe1c",
+                  "vector_dimensions": 16,
+                  "write_count": 3
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\local_vector_index.jsonl",
+                "schema_version": 1,
+                "sha256": "5a0a8734c9b81fdf497737d26b62a6815e85d70654a6f7317a52171ad9d40cfa",
+                "size_bytes": 6630
+              },
+              {
+                "artifact_id": "local_vector_manifest_v1_5a0a8734c9b81fdf497737d2",
+                "artifact_kind": "local_vector_destination_manifest",
+                "media_type": "application/json",
+                "metadata": {
+                  "local_index_sha256": "5a0a8734c9b81fdf497737d26b62a6815e85d70654a6f7317a52171ad9d40cfa"
+                },
+                "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\local_vector_destination_manifest.json",
+                "schema_version": 1,
+                "sha256": "cec24dd361a00e0f35705da8658f5e066891ea49740ca9e722eda6962aedf72c",
+                "size_bytes": 1004
+              }
+            ],
+            "destination_kind": "local_vector",
+            "error_code": null,
+            "error_message": null,
+            "manifest": {
+              "collection_name": "pipe1c",
+              "compile_id": null,
+              "config_sha256": "cde5657bae38ab65fe995f7e7019333991f6798dd9a66843084f472c9514704a",
+              "destination_kind": "local_vector",
+              "index_format": "local_vector_index_jsonl_v1",
+              "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\partition_elements_to_local_vector\\steps\\004_local_write_local_vector\\local_vector_index.jsonl",
+              "local_index_sha256": "5a0a8734c9b81fdf497737d26b62a6815e85d70654a6f7317a52171ad9d40cfa",
+              "metadata": {
+                "idempotency_mode": "upsert",
+                "input_payload_sha256": "80ea2380908d3f1b8268aca1ee02059e39a7d13ed863abf78c9813fcbcc5f245",
+                "local_vector_destination": "deterministic_only"
+              },
+              "run_id": "run_pipe1_c",
+              "schema_version": 1,
+              "skipped_count": 0,
+              "source_artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+              "source_artifact_kind": "vector_payload",
+              "upsert_count": 3,
+              "vector_dimensions": 16,
+              "workflow_plan_id": null,
+              "write_count": 3
+            },
+            "metadata": {
+              "input_artifact_id": "vector_payload_v1_be8662ee209a88c436e54a21",
+              "input_artifact_kind": "vector_payload"
+            },
+            "schema_version": 1,
+            "skipped_count": 0,
+            "status": "success",
+            "upsert_count": 3,
+            "write_count": 3
+          },
+          "runtime_id": "local_vector",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "success",
+          "step_id": "local_write",
+          "step_kind": "destination"
+        }
+      ]
+    },
+    "pipe1_d": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_c3cbc532b022383903508502",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_d",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\invalid_step_chain\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "ea4d08121f997fbb3172a8865185a05ece94d4b0b6e10ea27574cdd73e0c75c2",
+          "size_bytes": 637
+        },
+        {
+          "artifact_id": "pipeline_result_v1_c3cbc532b022383903508502",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_d",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\invalid_step_chain\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "8d6ad54666106c37e8f3949fa740e6559c7cb90740487a6f34ccc7faa48d2656",
+          "size_bytes": 1071
+        }
+      ],
+      "error_code": "pipeline_preflight_failed",
+      "error_message": "PIPE1 step 'stage' runtime 'vector_stager' does not accept chunks",
+      "final_artifact_kind": null,
+      "final_payload_ref": null,
+      "input_artifact_kind": "chunks",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": null,
+        "input_artifact_kind": "chunks",
+        "metadata": {
+          "preflight_failed": true
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\invalid_step_chain",
+        "pipeline_id": "pipe1_d",
+        "pipeline_result_sha256": "c3cbc532b0223839035085022bc28b591c24d731c497cf71da9c4db143208c20",
+        "run_id": "run_pipe1_d",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "failed",
+        "step_count": 0,
+        "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "succeeded_steps": 0
+      },
+      "pipeline_id": "pipe1_d",
+      "run_id": "run_pipe1_d",
+      "schema_version": 1,
+      "status": "failed",
+      "step_results": []
+    },
+    "pipe1_e": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_f37623e95ae39592bc9cefe5",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_e",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\unsupported_runtime\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "9e3939c4675054d32a5c25f67aff6121becf55c4625812c1f5a756cd5cb4dcd7",
+          "size_bytes": 646
+        },
+        {
+          "artifact_id": "pipeline_result_v1_f37623e95ae39592bc9cefe5",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_e",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\unsupported_runtime\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "fbdfed0f85beb19445b0d2bd7dc49b620b69cfc050ea6a9c62b2e1b52b02866d",
+          "size_bytes": 1101
+        }
+      ],
+      "error_code": "pipeline_preflight_failed",
+      "error_message": "PIPE1 does not execute live provider/destination runtime 'weaviate_compatible'",
+      "final_artifact_kind": null,
+      "final_payload_ref": null,
+      "input_artifact_kind": "vector_payload",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": null,
+        "input_artifact_kind": "vector_payload",
+        "metadata": {
+          "preflight_failed": true
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\unsupported_runtime",
+        "pipeline_id": "pipe1_e",
+        "pipeline_result_sha256": "f37623e95ae39592bc9cefe5ab2f7ec89950ebb413e598a9ef489696596f0bdf",
+        "run_id": "run_pipe1_e",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "failed",
+        "step_count": 0,
+        "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "succeeded_steps": 0
+      },
+      "pipeline_id": "pipe1_e",
+      "run_id": "run_pipe1_e",
+      "schema_version": 1,
+      "status": "failed",
+      "step_results": []
+    },
+    "pipe1_f": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_d665b00c9082d911f1124a70",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_f",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\hidden_compensation\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "c565e10c232bc034b83f26111e7ff2592c8bf90437050482b03e219452ee24e2",
+          "size_bytes": 647
+        },
+        {
+          "artifact_id": "pipeline_result_v1_d665b00c9082d911f1124a70",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_f",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\hidden_compensation\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "021b19ff8f0d83f2d24111bef6e328a6cb78d9f38f732ca101bfb83356495c6f",
+          "size_bytes": 1104
+        }
+      ],
+      "error_code": "pipeline_preflight_failed",
+      "error_message": "PIPE1 step 'local_write' runtime 'local_vector' does not accept embedded_chunks",
+      "final_artifact_kind": null,
+      "final_payload_ref": null,
+      "input_artifact_kind": "embedded_chunks",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": null,
+        "input_artifact_kind": "embedded_chunks",
+        "metadata": {
+          "preflight_failed": true
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\hidden_compensation",
+        "pipeline_id": "pipe1_f",
+        "pipeline_result_sha256": "d665b00c9082d911f1124a7024c3e2537d27524f45e580c87ee690ec6e641f4f",
+        "run_id": "run_pipe1_f",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "failed",
+        "step_count": 0,
+        "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "succeeded_steps": 0
+      },
+      "pipeline_id": "pipe1_f",
+      "run_id": "run_pipe1_f",
+      "schema_version": 1,
+      "status": "failed",
+      "step_results": []
+    },
+    "pipe1_g": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_224851ef39731ec9b0db3d5e",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_g",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fail_fast\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "bcdcd8f0b83d26558ffe8d1c73592cbaefb7c65a0b2369142423fc3b3265d8f4",
+          "size_bytes": 809
+        },
+        {
+          "artifact_id": "pipeline_result_v1_224851ef39731ec9b0db3d5e",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_g",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fail_fast\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "f88227c8f078e1735b3ec919cdcd2c171a37e51818073f536b5b220c7a92fb19",
+          "size_bytes": 3111
+        }
+      ],
+      "error_code": "pipeline_step_failed",
+      "error_message": "PIPE1 step 'embed' failed",
+      "final_artifact_kind": null,
+      "final_payload_ref": null,
+      "input_artifact_kind": "chunks",
+      "manifest": {
+        "failed_steps": 1,
+        "final_artifact_kind": null,
+        "input_artifact_kind": "chunks",
+        "metadata": {
+          "allow_credentials": false,
+          "allow_live_remote": false,
+          "allow_network": false,
+          "fail_fast": true,
+          "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\fail_fast",
+        "pipeline_id": "pipe1_g",
+        "pipeline_result_sha256": "224851ef39731ec9b0db3d5ea9f8a6b31f73e6a8cfdfd81648cc2043674725db",
+        "run_id": "run_pipe1_g",
+        "schema_version": 1,
+        "skipped_steps": 2,
+        "status": "failed",
+        "step_count": 3,
+        "step_result_sha256": "cadcd346749ece083c3946c3dde79375fe37aab573084679aeacd3a37bfc6613",
+        "succeeded_steps": 0
+      },
+      "pipeline_id": "pipe1_g",
+      "run_id": "run_pipe1_g",
+      "schema_version": 1,
+      "status": "failed",
+      "step_results": [
+        {
+          "artifact_descriptors": [],
+          "duration_ms": 0,
+          "error_code": "step_failed",
+          "error_message": "PIPE1 step 'embed' failed: fake_semantic provider request failed: rate limited",
+          "finished_at_utc": "2026-05-25T07:14:33Z",
+          "input_artifact_id": "chunks_v1_demo",
+          "input_artifact_kind": "chunks",
+          "output_artifact_id": null,
+          "output_artifact_kind": null,
+          "output_payload_ref": null,
+          "receipt": null,
+          "runtime_id": "embedder",
+          "schema_version": 1,
+          "started_at_utc": "2026-05-25T07:14:33Z",
+          "status": "failed",
+          "step_id": "embed",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [],
+          "duration_ms": null,
+          "error_code": "upstream_step_failed",
+          "error_message": "Skipped because an earlier required step failed",
+          "finished_at_utc": null,
+          "input_artifact_id": "chunks_v1_demo",
+          "input_artifact_kind": "embedded_chunks",
+          "output_artifact_id": null,
+          "output_artifact_kind": null,
+          "output_payload_ref": null,
+          "receipt": null,
+          "runtime_id": "vector_stager",
+          "schema_version": 1,
+          "started_at_utc": null,
+          "status": "skipped",
+          "step_id": "stage",
+          "step_kind": "module"
+        },
+        {
+          "artifact_descriptors": [],
+          "duration_ms": null,
+          "error_code": "upstream_step_failed",
+          "error_message": "Skipped because an earlier required step failed",
+          "finished_at_utc": null,
+          "input_artifact_id": "chunks_v1_demo",
+          "input_artifact_kind": "vector_payload",
+          "output_artifact_id": null,
+          "output_artifact_kind": null,
+          "output_payload_ref": null,
+          "receipt": null,
+          "runtime_id": "local_vector",
+          "schema_version": 1,
+          "started_at_utc": null,
+          "status": "skipped",
+          "step_id": "local_write",
+          "step_kind": "destination"
+        }
+      ]
+    },
+    "pipe1_h_left_manifest": {
+      "failed_steps": 0,
+      "final_artifact_kind": "local_vector_destination_write_result",
+      "input_artifact_kind": "chunks",
+      "metadata": {
+        "allow_credentials": false,
+        "allow_live_remote": false,
+        "allow_network": false,
+        "fail_fast": true,
+        "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+      },
+      "mode": "local_deterministic",
+      "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_repeat_left",
+      "pipeline_id": "pipe1_a",
+      "pipeline_result_sha256": "37caf6ef7e04674cf0e69cf8baae0940058900f0a582c18ca7b71e6895f737e4",
+      "run_id": "run_pipe1_a",
+      "schema_version": 1,
+      "skipped_steps": 0,
+      "status": "success",
+      "step_count": 3,
+      "step_result_sha256": "539a494d4b45a207d8ed8d46ce47089752a606b977e66463a5297e331d554d4a",
+      "succeeded_steps": 3
+    },
+    "pipe1_h_right_manifest": {
+      "failed_steps": 0,
+      "final_artifact_kind": "local_vector_destination_write_result",
+      "input_artifact_kind": "chunks",
+      "metadata": {
+        "allow_credentials": false,
+        "allow_live_remote": false,
+        "allow_network": false,
+        "fail_fast": true,
+        "input_payload_sha256": "5df59fce96ce3975f77bded74abd7b02a0e6fb2415c794b1ba05395aec6e3008"
+      },
+      "mode": "local_deterministic",
+      "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_repeat_right",
+      "pipeline_id": "pipe1_a",
+      "pipeline_result_sha256": "37caf6ef7e04674cf0e69cf8baae0940058900f0a582c18ca7b71e6895f737e4",
+      "run_id": "run_pipe1_a",
+      "schema_version": 1,
+      "skipped_steps": 0,
+      "status": "success",
+      "step_count": 3,
+      "step_result_sha256": "539a494d4b45a207d8ed8d46ce47089752a606b977e66463a5297e331d554d4a",
+      "succeeded_steps": 3
+    },
+    "pipe1_j": {
+      "artifact_descriptors": [
+        {
+          "artifact_id": "pipeline_manifest_v1_c2945196b66cdc2f7f6670b6",
+          "artifact_kind": "pipeline_manifest",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_j",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\live_reject\\pipeline_manifest.json",
+          "schema_version": 1,
+          "sha256": "13a0cafb3a3f3473b8953f77fa046f8efa7244625d9f330c03518458da0e3286",
+          "size_bytes": 630
+        },
+        {
+          "artifact_id": "pipeline_result_v1_c2945196b66cdc2f7f6670b6",
+          "artifact_kind": "pipeline_result",
+          "media_type": "application/json",
+          "metadata": {
+            "pipeline_id": "pipe1_j",
+            "status": "failed"
+          },
+          "path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\live_reject\\pipeline_result.json",
+          "schema_version": 1,
+          "sha256": "2e8a48d8b67ee55b7ee8258a2f7486ae1650fecc83a64053770fb6b584f75c7d",
+          "size_bytes": 1064
+        }
+      ],
+      "error_code": "pipeline_preflight_failed",
+      "error_message": "PIPE1 embedder only supports deterministic_local or fake_semantic",
+      "final_artifact_kind": null,
+      "final_payload_ref": null,
+      "input_artifact_kind": "chunks",
+      "manifest": {
+        "failed_steps": 0,
+        "final_artifact_kind": null,
+        "input_artifact_kind": "chunks",
+        "metadata": {
+          "preflight_failed": true
+        },
+        "mode": "local_deterministic",
+        "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\live_reject",
+        "pipeline_id": "pipe1_j",
+        "pipeline_result_sha256": "c2945196b66cdc2f7f6670b63c4f41364c9531fa0d55d36a4974f133f0759698",
+        "run_id": "run_pipe1_j",
+        "schema_version": 1,
+        "skipped_steps": 0,
+        "status": "failed",
+        "step_count": 0,
+        "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "succeeded_steps": 0
+      },
+      "pipeline_id": "pipe1_j",
+      "run_id": "run_pipe1_j",
+      "schema_version": 1,
+      "status": "failed",
+      "step_results": []
+    }
+  },
+  "secret_guard_ok": true,
+  "source_execution_added": false,
+  "step_results_written": true,
+  "unstructured_partition_execution_added": false,
+  "unsupported_runtime_rejected": true,
+  "uv_lock_changed": false,
+  "vec1_local_vector_compatibility": true,
+  "vec2_remote_adapter_compatibility": true,
+  "weaviate_live_call_added": false,
+  "workflow_runtime_added": false
+}

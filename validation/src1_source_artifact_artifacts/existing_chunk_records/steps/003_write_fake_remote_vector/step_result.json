@@ -1,0 +1,126 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "remote_vector_manifest_v1_5271a30ad58b2acb1a41081a",
+      "artifact_kind": "remote_vector_destination_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "collection_name": "fake_remote_vector",
+        "destination_id": "fake_remote_vector"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_destination_manifest.json",
+      "schema_version": 1,
+      "sha256": "d87b434c660101195a35fdd37e45134cc8fb8f4a442317f74819d86a75123376",
+      "size_bytes": 917
+    },
+    {
+      "artifact_id": "remote_vector_request_v1_5271a30ad58b2acb1a41081a",
+      "artifact_kind": "remote_vector_request",
+      "media_type": "application/json",
+      "metadata": {
+        "destination_id": "fake_remote_vector"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_request.json",
+      "schema_version": 1,
+      "sha256": "5271a30ad58b2acb1a41081aed47f1655eb6528e50c854ee3210cea6d83010b7",
+      "size_bytes": 2964
+    },
+    {
+      "artifact_id": "remote_vector_response_v1_6163e4b3d4192094681aae78",
+      "artifact_kind": "remote_vector_response",
+      "media_type": "application/json",
+      "metadata": {
+        "destination_id": "fake_remote_vector"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_response.json",
+      "schema_version": 1,
+      "sha256": "6163e4b3d4192094681aae788b648901de2d3a83616e01a09eb4d0468538d776",
+      "size_bytes": 563
+    }
+  ],
+  "duration_ms": 29,
+  "error_code": null,
+  "error_message": null,
+  "finished_at_utc": "2026-05-26T03:23:22Z",
+  "input_artifact_id": "vector_payload_v1_7e485d73ab57f8bda0ed4c2a",
+  "input_artifact_kind": "vector_payload",
+  "output_artifact_id": "remote_vector_destination_write_result_v1_bc2368627472e03772a4b46e",
+  "output_artifact_kind": "remote_vector_destination_write_result",
+  "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\step_output.json",
+  "receipt": {
+    "accepted_count": 1,
+    "artifact_descriptors": [
+      {
+        "artifact_id": "remote_vector_manifest_v1_5271a30ad58b2acb1a41081a",
+        "artifact_kind": "remote_vector_destination_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "collection_name": "fake_remote_vector",
+          "destination_id": "fake_remote_vector"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_destination_manifest.json",
+        "schema_version": 1,
+        "sha256": "d87b434c660101195a35fdd37e45134cc8fb8f4a442317f74819d86a75123376",
+        "size_bytes": 917
+      },
+      {
+        "artifact_id": "remote_vector_request_v1_5271a30ad58b2acb1a41081a",
+        "artifact_kind": "remote_vector_request",
+        "media_type": "application/json",
+        "metadata": {
+          "destination_id": "fake_remote_vector"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_request.json",
+        "schema_version": 1,
+        "sha256": "5271a30ad58b2acb1a41081aed47f1655eb6528e50c854ee3210cea6d83010b7",
+        "size_bytes": 2964
+      },
+      {
+        "artifact_id": "remote_vector_response_v1_6163e4b3d4192094681aae78",
+        "artifact_kind": "remote_vector_response",
+        "media_type": "application/json",
+        "metadata": {
+          "destination_id": "fake_remote_vector"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_response.json",
+        "schema_version": 1,
+        "sha256": "6163e4b3d4192094681aae788b648901de2d3a83616e01a09eb4d0468538d776",
+        "size_bytes": 563
+      }
+    ],
+    "attempted_count": 1,
+    "collection_name": "fake_remote_vector",
+    "destination_id": "fake_remote_vector",
+    "error_code": null,
+    "error_message": null,
+    "failed_count": 0,
+    "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\003_write_fake_remote_vector\\remote_vector_destination_manifest.json",
+    "metadata": {
+      "destination_runtime_ready": true,
+      "dry_run": true
+    },
+    "response_records": [
+      {
+        "error_code": null,
+        "error_message": null,
+        "metadata": {
+          "dry_run": true
+        },
+        "point_id": "point_v1_6e95026ce62c3d57664f636869b227e2",
+        "remote_id": "fake_remote::point_v1_6e95026ce62c3d57664f636869b227e2",
+        "schema_version": 1,
+        "status": "accepted",
+        "vector_payload_id": "vecpayload_v1_189fe21689f35d0d5c0ab872f99ff10b4491628862574abadae163edb0d897a8"
+      }
+    ],
+    "schema_version": 1,
+    "skipped_count": 0,
+    "status": "success"
+  },
+  "runtime_id": "fake_remote_vector",
+  "schema_version": 1,
+  "started_at_utc": "2026-05-26T03:23:22Z",
+  "status": "success",
+  "step_id": "write",
+  "step_kind": "destination"
+}

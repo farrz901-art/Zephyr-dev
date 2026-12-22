@@ -1,0 +1,172 @@
+{
+  "subtask": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-RISK-GATES1",
+  "baseline_sha": "edfbede7bbcc121cb94a52d4d80698578498482a",
+  "selected_slice_id": "local_uns_text_partition_capability",
+  "risk_gates": [
+    {
+      "gate_id": "RISK-API-WEB-PRODUCT",
+      "area": "API/Web/product",
+      "rule": "The selected slice must not create public API, Web UI, dashboard, account, tenant, billing, commercial, or auth behavior.",
+      "future_review": "Requires a separate API/product phase."
+    },
+    {
+      "gate_id": "RISK-PROVIDER-MODEL-GPU",
+      "area": "provider/model/GPU",
+      "rule": "The selected slice must not call providers, connect models, download weights, or enable GPU runtime.",
+      "future_review": "Requires a separate provider/model/GPU phase."
+    },
+    {
+      "gate_id": "RISK-VLM-RUNTIME",
+      "area": "VLM runtime",
+      "rule": "DeepSeek-OCR, DeepSeek-OCR-2, LocalDocumentVLM, and VLMProvider remain future candidates only.",
+      "future_review": "Requires a separate VLM runtime/provider phase."
+    },
+    {
+      "gate_id": "RISK-OCR-BACKEND",
+      "area": "OCR backend switch",
+      "rule": "The first slice must avoid OCR-required inputs and must not switch or promote PaddleOCR/OCR backend behavior.",
+      "future_review": "Requires a separate OCR semantics phase."
+    },
+    {
+      "gate_id": "RISK-DEPENDENCY-MANIFEST",
+      "area": "dependency/package manifest/uv.lock",
+      "rule": "No pyproject.toml, package manifest, dependency declaration, or uv.lock change is allowed.",
+      "future_review": "Requires a separate dependency/package phase."
+    },
+    {
+      "gate_id": "RISK-PUBLIC-OUTPUT-SCHEMA",
+      "area": "public output schema",
+      "rule": "PublicElementV1/elements.jsonl remains canonical and unchanged.",
+      "future_review": "Requires a separate public output contract phase."
+    },
+    {
+      "gate_id": "RISK-MARKDOWN-EXPORT",
+      "area": "Markdown export",
+      "rule": "Markdown may be an input suffix for a local text fixture, but Markdown output must not become canonical public output.",
+      "future_review": "Requires a separate derived export phase."
+    },
+    {
+      "gate_id": "RISK-DELIVERY-FANOUT-IDEMPOTENCY",
+      "area": "delivery/fanout/transaction/exactly-once",
+      "rule": "Do not add delivery, fanout, transaction, compensation, exactly-once, or DeliveryReceipt.details public schema semantics.",
+      "future_review": "Requires a separate ingest delivery/fanout/idempotency phase."
+    },
+    {
+      "gate_id": "RISK-QUEUE-WORKER-SCHEDULER",
+      "area": "queue/worker/scheduler",
+      "rule": "Do not route this slice through new queue, worker, scheduler, runner, or production platform claims.",
+      "future_review": "Requires a separate local runtime/scheduler phase."
+    },
+    {
+      "gate_id": "RISK-VECTOR-RUNTIME",
+      "area": "vector runtime platform",
+      "rule": "Optional chunk/vector staging must not be included in Wave1 implementation unless it remains local diagnostics/staging; no vector runtime platform claim.",
+      "future_review": "Requires a separate vector/runtime platform phase."
+    },
+    {
+      "gate_id": "RISK-HOSTED-CONNECTOR-CATALOG",
+      "area": "hosted connector/catalog platform",
+      "rule": "Do not add hosted connector discovery, catalog, remote document suite sync, or source platform behavior.",
+      "future_review": "Requires a separate connector/catalog phase."
+    },
+    {
+      "gate_id": "RISK-BENCHMARK-SCORING",
+      "area": "production benchmark/scoring authority",
+      "rule": "Local deterministic checks are test evidence only and must not become production benchmark/scoring authority.",
+      "future_review": "Requires a separate benchmark authority phase."
+    },
+    {
+      "gate_id": "RISK-WORKSPACE-RESIDUE",
+      "area": "workspace residue cleanup",
+      "rule": "Known unrelated dirty workspace files remain ignored local noise and must not be cleaned, staged, deleted, or committed.",
+      "future_review": "Requires a dedicated cleanup confirmation phase."
+    }
+  ],
+  "forbidden_claims": [
+    "production_ready",
+    "release_ready",
+    "runtime_ready",
+    "document_runtime_ready",
+    "OCR_ready",
+    "VLM_ready",
+    "provider_ready",
+    "model_ready",
+    "GPU_ready",
+    "API_ready",
+    "shell_ready",
+    "public_api_supported",
+    "production_scheduler_supported",
+    "distributed_worker_supported",
+    "exactly_once_supported",
+    "transactional_fanout_supported",
+    "Markdown_canonical_output",
+    "vector_runtime_platform_supported",
+    "hosted_connector_catalog_supported",
+    "production_benchmark_authority"
+  ],
+  "forbidden_file_areas": [
+    "packages/zephyr-vlm",
+    "packages/zephyr-ocr",
+    "packages/zephyr-api",
+    "packages/zephyr-core/src/zephyr_core/contracts",
+    "packages/it-stream",
+    "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/worker_runtime.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/destinations",
+    "packages/uns-stream/src/uns_stream/backends",
+    "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+    "packages/uns-stream/src/uns_stream/_internal/ocr_agents.py",
+    "packages/uns-stream/src/uns_stream/vector_staging",
+    "pyproject.toml",
+    "uv.lock",
+    "Makefile",
+    ".github"
+  ],
+  "required_flags_for_future_implementation": {
+    "selected_slice_id": "local_uns_text_partition_capability",
+    "source_runtime_modified_only_for_selected_uns_local_partition": true,
+    "public_element_output_remains_canonical": true,
+    "markdown_canonical_output_added": false,
+    "public_output_schema_changed": false,
+    "ocr_runtime_added": false,
+    "vlm_runtime_added": false,
+    "provider_model_added": false,
+    "gpu_runtime_enabled": false,
+    "api_web_added": false,
+    "queue_worker_scheduler_semantics_changed": false,
+    "delivery_fanout_idempotency_semantics_changed": false,
+    "vector_runtime_platform_added": false,
+    "hosted_connector_catalog_added": false,
+    "production_benchmark_scoring_added": false,
+    "dependency_or_manifest_changed": false,
+    "workspace_residue_cleaned": false
+  },
+  "stop_conditions": [
+    "Stop if the selected slice cannot be run from one local text/Markdown-like file without new dependencies.",
+    "Stop if PublicElementV1/elements.jsonl cannot remain the only canonical public output.",
+    "Stop if implementation requires OCR, VLM, provider/model/GPU, API/Web, queue/worker/scheduler, delivery/fanout, or IT-stream changes.",
+    "Stop if any public output schema or zephyr-core contract change is needed.",
+    "Stop if pyproject.toml, package manifests, or uv.lock would change.",
+    "Stop if packages/zephyr-vlm changes or packages/zephyr-ocr is created.",
+    "Stop if known unrelated workspace residue would need to be cleaned or staged.",
+    "Stop if tests prove only governance artifacts and cannot prove runnable local behavior."
+  ],
+  "review_checklist": [
+    "Does the future implementation run one explicit local input through existing UNS local partition behavior?",
+    "Does it produce or validate PublicElementV1/elements.jsonl as canonical output?",
+    "Are local operator artifacts separated from public output?",
+    "Are Markdown output, parsed document output, OCR output, VLM output, provider/model output, and API output absent?",
+    "Are all dependency, manifest, uv.lock, package, provider/model/GPU, queue/worker/scheduler, delivery/fanout, and output-schema diffs absent?",
+    "Do behavior tests prove the runnable slice rather than only governance/report artifacts?",
+    "Are known unrelated dirty workspace paths ignored and untouched?"
+  ],
+  "allowed_expansion_conditions": [
+    "Additive behavior tests inside uns-stream may be added in a future implementation wave if they exercise only the selected local partition slice.",
+    "Narrow use of existing uns_stream.ingest_adapter is allowed if it preserves behavior and avoids direct internal coupling.",
+    "Narrow use of existing artifact writer behavior is allowed if local operator artifacts remain non-public diagnostics/operator evidence.",
+    "Any OCR, VLM, provider/model/GPU, API/Web, delivery, queue/worker/scheduler, vector platform, dependency, or schema expansion requires a separate named phase."
+  ],
+  "future_wave_recommendation": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-UNS-LOCAL-PARTITION1 should implement or tighten one local UTF-8 document to PublicElementV1/elements.jsonl path with deterministic behavior tests and no dependency, API, OCR/VLM, provider/model, scheduler, delivery, or output-schema changes.",
+  "moves_kernel_toward_runnable_capability": true
+}

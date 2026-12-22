@@ -1,0 +1,1029 @@
+{
+  "phase": "ZEPHYR-KERNEL-DEBT-CUT-PLAN1",
+  "baseline_sha": "efca3b498a4d7dfbf9daee963c3b28e04e5a05d5",
+  "source_findings_total": 50,
+  "dispositions_total": 50,
+  "all_findings_have_disposition": true,
+  "all_p1_findings_have_repair_batch": true,
+  "disposition_counts": {
+    "fix_now": 3,
+    "batch_later": 21,
+    "archive/freeze": 3,
+    "keep_as_compatibility": 2,
+    "requires_separate_phase": 19,
+    "defer_with_reason": 2
+  },
+  "dispositions": [
+    {
+      "finding_id": "AUDIT2-INGEST-001",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "runner",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Runner is real local kernel behavior, but the immediate first code slice should target lower-risk package-boundary leakage before changing runner shape.",
+      "concrete_action": "Classify RunnerConfig/run_documents/process_task as local/operator runner surfaces, document artifact/retry ownership, and define a later split between local runner concerns and production-neutral execution semantics.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-002",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "cli",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "CLI classification is needed before platform claims, but changing commands is not required before the first package-boundary cut.",
+      "concrete_action": "Tag run, worker, replay, config, spec, dlq, bench, metrics, and queue commands as dev/operator/validation/public-candidate and fence output as operator convenience unless explicitly promoted later.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-003",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "sqlite",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "SQLite production policy, migrations, WAL, timeout, and concurrency semantics are high-risk persistence decisions.",
+      "concrete_action": "Open a dedicated SQLite support-profile phase that either freezes SQLite as local/optional or adds explicit migration, WAL/timeout, locking, and concurrency guarantees.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_queue.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_lock_provider.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations/sqlite.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-004",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "queue_spool",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Queue durability, duplicate prevention, redrive, poison handling, and multi-worker claim semantics touch scheduler/concurrency behavior.",
+      "concrete_action": "Create a queue support-profile phase that states local-only versus production guarantees for spool and SQLite backends before modifying claim/redrive behavior.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/spool_queue.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_queue.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-005",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "worker_runtime",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Worker process model, shutdown, backpressure, polling, and supervision semantics are runtime scheduler concerns.",
+      "concrete_action": "Open a worker-runtime semantics phase to classify current single-process polling support and only then consider backpressure, supervision, and multi-worker behavior.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/worker_runtime.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/health_server.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-006",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "source_layer",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "Source metadata and lifecycle classification can be batched with document-runtime substrate boundaries without expanding connector protocols.",
+      "concrete_action": "Document LocalFileSource and ingest source abstractions as local artifact/source-entry support and align with uns-stream dispatcher ownership.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/sources",
+        "packages/zephyr-ingest/src/zephyr_ingest/artifacts.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-007",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "flow_processor",
+      "primary_disposition": "fix_now",
+      "repair_batch_id": "DEBT-CUT-BATCH-002",
+      "repair_batch_name": "Ingest to UNS public adapter boundary",
+      "why_this_disposition": "FlowProcessor package-boundary leakage is confirmed and is lower risk than queue, worker, SQLite, delivery, output, or dependency changes.",
+      "concrete_action": "Cut direct UNS implementation construction behind a narrow public adapter imported from uns-stream public surface, preserving behavior and tests.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/uns-stream/src/uns_stream"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": false,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-008",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "destination_delivery",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-003",
+      "repair_batch_name": "Ingest delivery, fanout, and idempotency semantics",
+      "why_this_disposition": "Delivery reliability, retries, partial failures, idempotency, and compensation affect externally visible runtime behavior.",
+      "concrete_action": "Create a delivery semantics phase that separates single-destination reliability from fanout best-effort behavior and defines retry/idempotency boundaries.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations",
+        "packages/zephyr-ingest/src/zephyr_ingest/replay_delivery.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/delivery_idempotency.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-009",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "config_spec",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Config/spec ownership should be classified with local-runtime support before further runtime expansion.",
+      "concrete_action": "Classify V1 config/spec registry as local operator schema versus production configuration system and define allowed override/environment handling.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/config",
+        "packages/zephyr-ingest/src/zephyr_ingest/spec"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-010",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "observability",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Batch reports, logs, metrics, and health are useful but need support-level classification rather than immediate behavior change.",
+      "concrete_action": "Index observability surfaces as local/operator reporting, Prometheus export, or future production telemetry candidates.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/obs",
+        "packages/zephyr-ingest/src/zephyr_ingest/batch_report.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/health_server.py"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-011",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "artifact_storage",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Local artifact-store naming and retention need classification before production claims, but changing layout can wait.",
+      "concrete_action": "Define local_out_root/artifact lifecycle ownership, retention, cleanup, and source/destination mapping as local operator behavior unless promoted later.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/artifacts.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-012",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "bench_acceptance",
+      "primary_disposition": "archive/freeze",
+      "repair_batch_id": "DEBT-CUT-BATCH-008",
+      "repair_batch_name": "Docs and validation index/freeze",
+      "why_this_disposition": "Local bench artifacts are useful but must not be treated as production benchmark/scoring authority.",
+      "concrete_action": "Freeze/index local bench and acceptance artifacts as local validation helpers and require separate benchmark authority phase for production scoring.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/bench",
+        "validation"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-013",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "legacy_partition_fn_adapter",
+      "primary_disposition": "keep_as_compatibility",
+      "repair_batch_id": "DEBT-CUT-BATCH-002",
+      "repair_batch_name": "Ingest to UNS public adapter boundary",
+      "why_this_disposition": "The legacy adapter may preserve existing callers and should be fenced rather than removed opportunistically.",
+      "concrete_action": "Keep partition_fn as compatibility shim, document its boundaries, and prevent new code from depending on it when the public UNS adapter is added.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/runner.py"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-014",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "contract_schema_version_mixing",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Schema/version naming should be fixed with contract/export policy instead of ad hoc ingest-only cleanup.",
+      "concrete_action": "Inventory ingest schema_version/version fields and align them with core contract-version taxonomy in the export policy phase.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest",
+        "packages/zephyr-core/src/zephyr_core/contracts"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-015",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "ingest_uns_coupling",
+      "primary_disposition": "fix_now",
+      "repair_batch_id": "DEBT-CUT-BATCH-002",
+      "repair_batch_name": "Ingest to UNS public adapter boundary",
+      "why_this_disposition": "Direct import of uns_stream._internal is confirmed package-boundary leakage and is the safest real code repair slice.",
+      "concrete_action": "Replace ingest imports of uns_stream._internal with a narrow public adapter/facade while preserving behavior and avoiding output or dependency changes.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+        "packages/uns-stream/src/uns_stream/_internal",
+        "packages/uns-stream/src/uns_stream"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": false,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-016",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "p45_local_validation_residue",
+      "primary_disposition": "archive/freeze",
+      "repair_batch_id": "DEBT-CUT-BATCH-008",
+      "repair_batch_name": "Docs and validation index/freeze",
+      "why_this_disposition": "P4.5/local validation residue is historical governance noise and should be indexed/frozen, not mixed with code repair.",
+      "concrete_action": "Index P4.5/local validation markers as retained historical artifacts and forbid new runtime work from depending on them.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/spec",
+        "packages/zephyr-ingest/src/zephyr_ingest/testing/p45.py",
+        "validation"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-017",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "lock_idempotency",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-003",
+      "repair_batch_name": "Ingest delivery, fanout, and idempotency semantics",
+      "why_this_disposition": "Lock keys, idempotency keys, retry safety, and duplicate protection can alter cross-process behavior.",
+      "concrete_action": "Run a dedicated lock/idempotency semantics phase before changing duplicate prevention or retry behavior.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/delivery_idempotency.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/sqlite_lock_provider.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/queue_backend.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-018",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "fanout_delivery",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-003",
+      "repair_batch_name": "Ingest delivery, fanout, and idempotency semantics",
+      "why_this_disposition": "Fanout transaction, compensation, and partial failure policy changes directly affect delivery semantics.",
+      "concrete_action": "Define fanout as best-effort, all-or-nothing, or compensated delivery in a separate delivery semantics phase before behavior changes.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations/fanout.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-019",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "delivery_receipt_details",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-003",
+      "repair_batch_name": "Ingest delivery, fanout, and idempotency semantics",
+      "why_this_disposition": "Receipt details typing is important, but can be planned alongside delivery semantics before changing emitted payload shape.",
+      "concrete_action": "Define typed stable receipt fields versus diagnostics-only details and stage any payload-shape changes behind compatibility tests.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/destinations/base.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-020",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "max_inflight_rate_limit",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Rate and max-inflight fields need classification before enforcement; changing enforcement is a separate runtime concern.",
+      "concrete_action": "Mark max_inflight/rate_limit fields as enforced, advisory, or residue and require separate runtime phase before adding global enforcement.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-021",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "public_job_view_internal_report",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-001",
+      "repair_batch_name": "Ingest local-runtime support boundary",
+      "why_this_disposition": "Public status versus internal diagnostics separation is required before API/product work, but can be batched with local-runtime classification.",
+      "concrete_action": "Define public job view fields separately from internal batch/report diagnostics and prevent accidental product/API stabilization.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/status",
+        "packages/zephyr-ingest/src/zephyr_ingest/batch_report.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-INGEST-022",
+      "source_package": "zephyr-ingest",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "local_bench_command_risk",
+      "primary_disposition": "archive/freeze",
+      "repair_batch_id": "DEBT-CUT-BATCH-008",
+      "repair_batch_name": "Docs and validation index/freeze",
+      "why_this_disposition": "Local bench command should be preserved as local helper but frozen away from production benchmark authority.",
+      "concrete_action": "Index bench command as local-only and require separate benchmark/scoring authority phase before any production benchmark claims.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+        "packages/zephyr-ingest/src/zephyr_ingest/bench"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-UNS-001",
+      "source_package": "uns-stream",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "source_dispatcher",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "Dispatcher source lifecycle should be classified after the first ingest-to-UNS adapter cut exposes the public seam.",
+      "concrete_action": "Define supported source dispatcher inputs, identity semantics, and incremental/lifecycle non-claims without adding connector protocol expansion.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/sources/__init__.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-UNS-002",
+      "source_package": "uns-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "unstructured_adapter",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "Unstructured dependency policy and OCR fallback behavior touch runtime dependency and backend execution semantics.",
+      "concrete_action": "Run a separate backend policy phase to split local runtime dependency handling from normalized partition behavior.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/backends/local_unstructured.py",
+        "packages/uns-stream/src/uns_stream/service.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-UNS-003",
+      "source_package": "uns-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "partition_options",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "Partition option reclassification can change caller-visible behavior and backend-specific configuration ownership.",
+      "concrete_action": "Separate stable public partition options, backend-local options, and experimental options in a dedicated document-runtime substrate phase.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/_internal/enhanced_partition.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-UNS-004",
+      "source_package": "uns-stream",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "chunk_embed_vector_staging",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "Chunking and vector staging are real modules but can be classified without provider/model runtime expansion.",
+      "concrete_action": "Preserve deterministic/local staging behavior and label provider-backed paths as separate runtime/provider capability candidates.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/chunking",
+        "packages/uns-stream/src/uns_stream/embedding",
+        "packages/uns-stream/src/uns_stream/vector_staging"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-UNS-005",
+      "source_package": "uns-stream",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "public_element_output",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "Public element/elements.jsonl runtime output contract changes affect output behavior.",
+      "concrete_action": "Create a separate output-contract phase to align PartitionResult/ZephyrElement/PublicElement without changing output format opportunistically.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/service.py",
+        "packages/uns-stream/src/uns_stream/_internal/serde.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/public_element.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-UNS-006",
+      "source_package": "uns-stream",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "ocr_vlm_entry_points",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-004",
+      "repair_batch_name": "uns-stream document-runtime substrate boundary",
+      "why_this_disposition": "OCR/VLM seams touch provider/model/OCR runtime boundaries and must not be expanded in a debt cut phase.",
+      "concrete_action": "Fence OCR helper seams as internal/backend-local and require explicit OCR/VLM runtime phase before public extension or provider behavior.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream/_internal/paddleocr_runtime.py",
+        "packages/uns-stream/src/uns_stream/_internal/ocr_agents.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-UNS-007",
+      "source_package": "uns-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "internal_api_coupling",
+      "primary_disposition": "fix_now",
+      "repair_batch_id": "DEBT-CUT-BATCH-002",
+      "repair_batch_name": "Ingest to UNS public adapter boundary",
+      "why_this_disposition": "This is the matching uns-stream side of the confirmed ingest internal import leak and is lower risk than runtime/output/provider changes.",
+      "concrete_action": "Expose the minimal public adapter needed by ingest and mark _internal modules as non-import targets for cross-package callers.",
+      "affected_paths": [
+        "packages/uns-stream/src/uns_stream",
+        "packages/uns-stream/src/uns_stream/_internal"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": false,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-001",
+      "source_package": "it-stream",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "discover_semantics",
+      "primary_disposition": "defer_with_reason",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Discover is contract-partial and should not be implemented until local V1 semantics are explicitly fenced.",
+      "concrete_action": "Defer source-backed discover runtime until a later structured-flow capability phase; meanwhile label discover as contract/planning unless backed by a source.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/structured_sync_contracts.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-IT-002",
+      "source_package": "it-stream",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "catalog_semantics",
+      "primary_disposition": "defer_with_reason",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Catalog selection is not yet complete runtime behavior and should not be promoted during debt planning.",
+      "concrete_action": "Defer full catalog runtime selection until source-backed discover/catalog is explicitly authorized; keep catalog_id as reference field for now.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/structured_sync_contracts.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-IT-003",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "read_semantics",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Read semantics are real local V1 behavior and should be preserved while explicitly limiting Airbyte-like claims.",
+      "concrete_action": "Document and test local V1 read envelope semantics as Zephyr-owned, not a full connector protocol engine.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/structured_read_contracts.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-004",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "state_semantics",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Connector state versus checkpoint state changes affect durable structured-flow semantics.",
+      "concrete_action": "Create a structured state/checkpoint phase to distinguish connector state, checkpoint state, and processing logs before widening sync.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-005",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "checkpoint_semantics",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Checkpoint semantics are strong and should be preserved as core behavior before adding non-cursor families.",
+      "concrete_action": "Promote current cursor/local artifact checkpoint semantics as stable core and explicitly defer non-cursor progress families.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/artifacts.py",
+        "packages/it-stream/src/it_stream/resume.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-006",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "cursor_semantics",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Cursor semantics are real and need terminology hardening rather than immediate source protocol expansion.",
+      "concrete_action": "Define declared, validated, advanced, and persisted cursor field semantics for local V1 structured flows.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/sources"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-007",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "resume_semantics",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Resume correctness and idempotency after failure affect durable runtime semantics.",
+      "concrete_action": "Run a separate resume correctness phase before changing failure recovery, idempotency, or replay behavior.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/resume.py",
+        "packages/it-stream/src/it_stream/sync_runtime.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-008",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "partial",
+      "title_or_area": "incremental_semantics",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Incremental sync behavior changes can alter source/cursor semantics and replay correctness.",
+      "concrete_action": "Separate existing local incremental behavior from future broader incremental sync in an explicit structured-flow semantics phase.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/sync_runtime.py",
+        "packages/it-stream/src/it_stream/sources"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-IT-009",
+      "source_package": "it-stream",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "local_v1_message_record_state_log",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Local message/record/state/log semantics are useful and should be mapped to Zephyr terminology before wider claims.",
+      "concrete_action": "Index current V1 message/record/state/log semantics and distinguish them from Airbyte-compatible protocol claims.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/contracts.py"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-IT-010",
+      "source_package": "it-stream",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "vector_handoff",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Vector handoff is output-adjacent staging and should remain bounded until output/provider behavior is authorized.",
+      "concrete_action": "Classify vector handoff as local/internal staging and require separate output/provider phase before vector runtime expansion.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/vector_handoff.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-IT-011",
+      "source_package": "it-stream",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "source_specific_input",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-005",
+      "repair_batch_name": "it-stream structured-flow semantics",
+      "why_this_disposition": "Source-specific input normalization and connector abstraction maturity touch connector/source protocol expansion.",
+      "concrete_action": "Create a connector abstraction phase before widening source-specific input support or normalizing new source families.",
+      "affected_paths": [
+        "packages/it-stream/src/it_stream/service.py",
+        "packages/it-stream/src/it_stream/sources"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-CORE-001",
+      "source_package": "zephyr-core",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "v1_v2_export_policy",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Changing export policy touches public contract compatibility and must not be folded into the adapter cut.",
+      "concrete_action": "Run CONTRACT-EXPORT-POLICY-FENCE1 to define stable, internal, fixture/test, and planning/governance export tiers before moving symbols.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/__init__.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-CORE-002",
+      "source_package": "zephyr-core",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "public_internal_legacy_layering",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Public/internal/legacy layering is a compatibility boundary and should be handled in a contract policy phase.",
+      "concrete_action": "Define namespace guidance for public runtime, internal support, legacy compatibility, and planning-only contracts.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v1",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2",
+        "packages/zephyr-core/src/zephyr_core/__init__.py"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-CORE-003",
+      "source_package": "zephyr-core",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "p6k_planning_only_contracts",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Planning-only P6K contracts are exported like runtime contracts and need a compatibility-aware fence.",
+      "concrete_action": "Move or fence planning/governance contracts behind an explicit planning namespace without breaking consumed runtime contracts.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/doc_runtime_runtime_implementation_plan_contracts.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/doc_runtime_actual_implementation_plan_contracts.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/vlm_package_*"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-CORE-004",
+      "source_package": "zephyr-core",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "real_runtime_consumption",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Consumed runtime v2 families must be inventoried before any export pruning.",
+      "concrete_action": "Create a consumed-contract inventory and protect real runtime imports from broad cleanup.",
+      "affected_paths": [
+        "packages/zephyr-ingest/src",
+        "packages/uns-stream/src",
+        "packages/it-stream/src",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-CORE-005",
+      "source_package": "zephyr-core",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "test_only_symbols",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-007",
+      "repair_batch_name": "Test signal taxonomy",
+      "why_this_disposition": "Test-only and audit-only symbols should be classified with test signal before deleting or moving symbols.",
+      "concrete_action": "Tag test-only/audit-only symbols and map them to behavior, validator, fixture, boundary, report, or audit test categories.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2",
+        "packages/zephyr-core/src/zephyr_core/tests"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-CORE-006",
+      "source_package": "zephyr-core",
+      "original_severity": "P2",
+      "original_status": "confirmed",
+      "title_or_area": "fixture_only_exports",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Fixture exports should be classified before any compatibility-affecting movement.",
+      "concrete_action": "Define fixture/test support export tier and prevent fixture helpers from being mistaken for stable runtime contracts.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/*fixtures*.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-CORE-007",
+      "source_package": "zephyr-core",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "export_bloat",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Flat export bloat is a major compatibility risk and needs its own fence phase before pruning.",
+      "concrete_action": "Split contracts/v2 export map into stable runtime, support/internal, fixture/test, and planning/governance groups with compatibility notes.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    },
+    {
+      "finding_id": "AUDIT2-CORE-008",
+      "source_package": "zephyr-core",
+      "original_severity": "P2",
+      "original_status": "partial",
+      "title_or_area": "contract_schema_version",
+      "primary_disposition": "batch_later",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Schema/version convention cleanup should be grouped with contract policy instead of fixed piecemeal.",
+      "concrete_action": "Inventory schema_version, contract_version, and package version patterns and define one convention per contract family.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2"
+      ],
+      "risk_class": "medium",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-CORE-009",
+      "source_package": "zephyr-core",
+      "original_severity": "P3",
+      "original_status": "confirmed",
+      "title_or_area": "core_public_surface",
+      "primary_disposition": "keep_as_compatibility",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Top-level core exports are small, stable, and not a blocker.",
+      "concrete_action": "Keep current zephyr_core top-level primitives as compatibility surface and avoid mixing planning-only symbols into it.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/__init__.py",
+        "packages/zephyr-core/src/zephyr_core/run_context.py",
+        "packages/zephyr-core/src/zephyr_core/version.py"
+      ],
+      "risk_class": "low",
+      "safe_to_batch": true,
+      "requires_separate_phase": false,
+      "blocks_real_kernel_enhancement": false
+    },
+    {
+      "finding_id": "AUDIT2-CORE-010",
+      "source_package": "zephyr-core",
+      "original_severity": "P1",
+      "original_status": "confirmed",
+      "title_or_area": "planning_internal_governance_surface",
+      "primary_disposition": "requires_separate_phase",
+      "repair_batch_id": "DEBT-CUT-BATCH-006",
+      "repair_batch_name": "zephyr-core contract/export policy",
+      "why_this_disposition": "Planning/governance surfaces need a deliberate namespace and export policy before more contract expansion.",
+      "concrete_action": "Create planning/governance export fence and prohibit new planning-only contracts from entering the flat runtime export surface.",
+      "affected_paths": [
+        "packages/zephyr-core/src/zephyr_core/contracts/v2",
+        "docs/p6k",
+        "validation"
+      ],
+      "risk_class": "high",
+      "safe_to_batch": false,
+      "requires_separate_phase": true,
+      "blocks_real_kernel_enhancement": true
+    }
+  ]
+}

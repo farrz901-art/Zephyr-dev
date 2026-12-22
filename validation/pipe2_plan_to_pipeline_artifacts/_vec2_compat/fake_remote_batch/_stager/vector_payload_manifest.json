@@ -1,0 +1,19 @@
+{
+  "compile_id": "wfcompile_v1_vec2",
+  "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+  "dimensions": 16,
+  "metadata": {
+    "intended_use": "destination_neutral_vector_payload_only",
+    "vector_db_upload": "not_implemented"
+  },
+  "module_id": "vector_stager",
+  "payload_format": "generic_vector_payload_v1",
+  "run_id": "run_vec2_stage",
+  "schema_version": 1,
+  "source_artifact_id": "embedded_demo",
+  "source_artifact_kind": "embedded_chunks",
+  "vector_count": 5,
+  "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_vec2_compat\\fake_remote_batch\\_stager\\vector_payload.jsonl",
+  "vector_payload_sha256": "e4393a862151f806c9ae620c99b0c58d556443370afb21dfd7715e8a6dcf6c97",
+  "workflow_plan_id": "wfplan_v1_vec2"
+}

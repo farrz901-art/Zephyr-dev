@@ -26,6 +26,8 @@ from it_stream.artifacts import load_it_checkpoint
 from it_stream.sources import http_source
 from zephyr_core import ErrorCode, PartitionStrategy, ZephyrError
 
+pytestmark = [pytest.mark.it, pytest.mark.connector]
+
 
 class _FakeResponse:
     def __init__(self, payload: dict[str, object]) -> None:
@@ -167,17 +169,11 @@ def test_http_source_builds_zephyr_owned_records_and_checkpoint_artifacts(
         size_bytes=path.stat().st_size,
     )
 
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "http-json-cursor"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[2].metadata["data"] == {
+    assert result.backend == "http-json-cursor"
+    assert len(result.records) == 2
+    assert len(result.states) == 1
+    assert len(result.logs) == 3
+    assert result.states[0].data == {
         "cursor": "c-1",
         "page_number": 1,
         "source_url": "https://example.test/api/customers",
@@ -277,15 +273,10 @@ def test_http_source_real_path_recovery_supports_state_only_resume_and_resumed_p
         pipeline_version="p-http-resume",
     )
 
-    assert initial.engine.backend == "http-json-cursor"
-    assert [element.metadata["artifact_kind"] for element in initial.elements] == [
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-        "log",
-    ]
+    assert initial.backend == "http-json-cursor"
+    assert initial.records == []
+    assert len(initial.states) == 2
+    assert len(initial.logs) == 4
 
     first_checkpoint, second_checkpoint = initial_artifacts.checkpoint.checkpoints
     assert first_checkpoint.parent_checkpoint_identity_key is None
@@ -327,8 +318,10 @@ def test_http_source_real_path_recovery_supports_state_only_resume_and_resumed_p
         size_bytes=path.stat().st_size,
     )
 
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == ["state"]
-    assert resumed.elements[0].metadata["data"] == {
+    assert resumed.records == []
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.states[0].data == {
         "cursor": "c-2",
         "page_number": 2,
         "source_url": "https://example.test/api/customers",

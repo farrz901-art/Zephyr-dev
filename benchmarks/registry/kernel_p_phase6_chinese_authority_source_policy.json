@@ -1,0 +1,160 @@
+{
+  "annotation_policy": {
+    "adjudication_required": true,
+    "ground_truth_source": "independent_human_transcription",
+    "minimum_independent_transcribers": 2,
+    "normalization_profile_id": "p6-q01-chinese-transcription-v1",
+    "provider_output_allowed_in_ground_truth": false,
+    "qa_sample_rate_basis_points": 10000,
+    "script_coverage_targets": [
+      "simplified_chinese",
+      "traditional_chinese"
+    ],
+    "transcription_guideline_sha256_status": "required_at_corpus_gate"
+  },
+  "authority_status": "source_policy_defined_corpus_not_constructed",
+  "corpus_construction": {
+    "corpus_gate": "Kernel-P-Phase6-P6-Q01-CHINESE-CORPUS01",
+    "entry_allowed_after_policy_acceptance": true,
+    "private_content_in_repository_allowed": false,
+    "release_authority_from_this_gate": false
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CHINESE-AUTHORITY-SOURCE01",
+  "holdout_policy": {
+    "development_access_allowed": false,
+    "ground_truth_visibility": "sealed_release_only",
+    "membership_disclosed_before_release": false,
+    "provider_or_threshold_tuning_access_allowed": false,
+    "separate_storage_boundary_required": true
+  },
+  "nonclaims": [
+    "chinese_corpus_constructed_not_claimed",
+    "chinese_source_receipts_present_not_claimed",
+    "chinese_role_membership_not_claimed",
+    "chinese_slice_authority_not_claimed",
+    "sealed_holdout_population_not_claimed",
+    "ocr_provider_execution_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "policy_id": "zephyr-private-chinese-ocr-authority-source-v1",
+  "policy_sha256": "f5bca7de5c650a0e8f1d52b25c2031fec1826d6448d9a375f1296cae7eab3514",
+  "receipt_contract": {
+    "allowed_license_ids": [
+      "CC-BY-4.0",
+      "CC0-1.0",
+      "LicenseRef-Explicit-Commercial-Reuse",
+      "LicenseRef-Public-Domain",
+      "LicenseRef-Zephyr-Owned"
+    ],
+    "allowed_rights_bases": [
+      "cc0_1_0",
+      "cc_by_4_0",
+      "explicit_commercial_reuse_license",
+      "public_domain",
+      "zephyr_owned_original"
+    ],
+    "authority_verification_gate": "Kernel-P-Phase6-P6-Q01-CHINESE-CORPUS01",
+    "evidence_manifest_schema_version": "kernel_p_phase6_chinese_source_evidence_manifest_v1",
+    "evidence_verification_status": "pending_corpus_gate_external_evidence_verification",
+    "forbidden_fields": [
+      "absolute_path",
+      "api_key",
+      "authorization",
+      "cookie",
+      "document_content",
+      "ground_truth_text",
+      "password",
+      "private_key",
+      "provider_output",
+      "raw_locator",
+      "source_url",
+      "token"
+    ],
+    "required_fields": [
+      "attribution_notice_sha256",
+      "attribution_required",
+      "authority_policy_id",
+      "authority_policy_sha256",
+      "authority_source_gate_id",
+      "commercial_benchmark_use_allowed",
+      "compliance_review_sha256",
+      "confidentiality_status",
+      "derivative_annotations_allowed",
+      "document_group_evidence_sha256",
+      "document_group_id",
+      "evidence_manifest_schema_version",
+      "evidence_manifest_sha256",
+      "evidence_verification_status",
+      "license_evidence_sha256",
+      "license_id",
+      "license_scope_review_status",
+      "personal_data_status",
+      "privacy_review_sha256",
+      "receipt_digest_authenticity_claimed",
+      "receipt_sha256",
+      "retention_allowed",
+      "review_valid_until_utc",
+      "revocation_status",
+      "revocation_checked_at_utc",
+      "rights_basis",
+      "rights_reviewed_at_utc",
+      "schema_version",
+      "source_bytes_sha256",
+      "source_document_id",
+      "source_locator_sha256"
+    ],
+    "receipt_digest_authenticity_claimed": false,
+    "review_validity_max_days": 90,
+    "schema_version": "kernel_p_phase6_chinese_source_receipt_v1",
+    "validation_scope": "structure_policy_binding_and_integrity_only"
+  },
+  "role_policy": {
+    "document_group_evidence_required": true,
+    "document_group_overlap_allowed": false,
+    "page_level_random_split_allowed": false,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "role_assignment_gate": "Kernel-P-Phase6-P6-Q01-CHINESE-CORPUS01",
+    "role_assignment_status": "deferred_no_source_documents",
+    "source_content_overlap_check_required": true
+  },
+  "schema_version": "kernel_p_phase6_chinese_authority_source_policy_v1",
+  "source_policy": {
+    "attribution_obligations_required": true,
+    "commercial_benchmark_use_required": true,
+    "derivative_annotation_rights_required": true,
+    "forbidden_rights_bases": [
+      "confidential_without_authorization",
+      "noncommercial_only",
+      "personal_collection_without_receipts",
+      "research_only",
+      "unknown_or_unverified"
+    ],
+    "independent_rights_review_required": true,
+    "per_document_receipt_required": true,
+    "raw_locator_external_only": true,
+    "release_authority_as_of_check_required": true,
+    "retention_rights_required": true,
+    "review_freshness_max_days": 90,
+    "rights_revocation_check_required": true,
+    "source_bytes_sha256_required": true,
+    "source_scope": "rights_cleared_private_chinese_document_corpus"
+  },
+  "storage_policy": {
+    "allowed_repository_artifacts": [
+      "aggregate_role_counts",
+      "hash_only_receipt_manifest",
+      "policy_registry"
+    ],
+    "encryption_at_rest_required": true,
+    "external_root_environment_variable": "ZEPHYR_P6_Q01_CHINESE_CORPUS_ROOT",
+    "private_image_or_ground_truth_in_repository_allowed": false,
+    "raw_locator_in_registry_allowed": false
+  }
+}

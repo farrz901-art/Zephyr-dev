@@ -1,0 +1,69 @@
+{
+  "adapter_binding": {
+    "adapter_case_set_sha256": "4d9b42783bf0ccd2efdcb106c045e7a95514e64c7e68eca74a24ead4087cff99",
+    "adapter_id": "p6-q01-scan-authority-replacement-pagexml-v1",
+    "adapter_manifest_sha256": "dab98ecb98c39b7e65a48a79977f50bfb099b2e91d6993591fda849b0db6ed2d",
+    "adapter_policy_sha256": "e002bc31b43e394a70b85adac9fb47dac530282f924022ba3a5c2bea3b14e3e3",
+    "case_count": 348,
+    "work_group_count": 67
+  },
+  "assignment_policy": {
+    "assignment_unit": "work_group_ref",
+    "ground_truth_content_used_for_rank": false,
+    "page_level_random_split_allowed": false,
+    "policy_id": "p6-q01-scan-work-group-sha256-rank-v1",
+    "provider_facts_used_for_rank": false,
+    "rank_input_fields": [
+      "dataset_id",
+      "policy_id",
+      "work_group_ref"
+    ],
+    "role_group_counts": {
+      "calibration": 10,
+      "candidate": 47,
+      "holdout": 10
+    },
+    "role_order": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ]
+  },
+  "dataset_id": "ocr-d-gt-vd-sbb",
+  "expected_evidence": {
+    "all_projected_case_set_sha256": "34970f5f9c6ed729b3b3416e268bf5257e3929dc86bf6f4f10774841e2a2a4b5",
+    "assignment_set_sha256": "fd6f652eac14a0768de64c9b597e67cb21d301259c36d45c472393a92f063871",
+    "development_case_set_sha256": "7db52df715c00e791b5feeabe79bcc70ec80c11213c9f193afb93f1d491c70b8",
+    "holdout_case_set_sha256": "6392448c5f8068aec75236f8e7d521a39db37cda268f7c3e824468a2ebaffac5",
+    "holdout_group_set_sha256": "d02926e07a9bbba2378cb04ceef54b769e9b08a48538bba0132ea2b26535a66c",
+    "role_case_counts": {
+      "calibration": 75,
+      "candidate": 188,
+      "holdout": 85
+    }
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-SCAN-AUTHORITY-REPLACEMENT-ROLE-AUTHORITY01",
+  "holdout_policy": {
+    "count_visibility": "count_and_hash_only_before_release_authorization",
+    "ground_truth_access_allowed": false,
+    "independent_custody_claimed": false,
+    "membership_persistence": "commitment_only_no_case_list",
+    "provider_evaluation_allowed": false,
+    "release_authorization_required": true
+  },
+  "nonclaims": [
+    "scan_slice_authority_reconciliation_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "holdout_ground_truth_access_not_claimed",
+    "sealed_holdout_evaluation_not_claimed",
+    "independent_holdout_custody_not_claimed",
+    "ocr_provider_execution_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "threshold_calibration_not_claimed",
+    "production_readiness_not_claimed",
+    "phase6_complete_not_claimed"
+  ],
+  "public_artifact_allowed": false,
+  "release_version": "1",
+  "schema_version": "kernel_p_phase6_scan_authority_replacement_role_authority_policy_v1"
+}

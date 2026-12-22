@@ -1,0 +1,122 @@
+{
+  "aggregate": {
+    "cer": 0.015228426396,
+    "character_error_count": 3,
+    "numeric_applicable_case_count": 2,
+    "numeric_exact_token_match_count": 7,
+    "numeric_exact_token_rate": 0.777777777778,
+    "numeric_sequence_exact_case_count": 0,
+    "numeric_sequence_exact_case_rate": 0.0,
+    "prediction_numeric_token_count": 9,
+    "reference_character_count": 197,
+    "reference_numeric_token_count": 9,
+    "reference_word_count": 27,
+    "wer": 0.111111111111,
+    "word_error_count": 3
+  },
+  "benchmark_id": "p5-q01-ocr-min-v1",
+  "case_count": 3,
+  "cases": [
+    {
+      "case_id": "clean_invoice_en",
+      "degradation_profile": "clean",
+      "document_family": "invoice_like",
+      "ground_truth_sha256": "3f4a88c53d750d3da0a680b9befb102f3e9f68bbaa78c018446cd65ee04724ae",
+      "input_sha256": "84b12584eb027e497a4fa2c98b60e62c23f1e38a00bc4ce6099df2ae08447e10",
+      "language": "en",
+      "metrics": {
+        "cer": 0.021978021978,
+        "character_error_count": 2,
+        "numeric_exact_token_match_count": 5,
+        "numeric_exact_token_rate": 0.833333333333,
+        "numeric_sequence_exact_match": false,
+        "prediction_character_count": 91,
+        "prediction_numeric_token_count": 6,
+        "prediction_word_count": 13,
+        "reference_character_count": 91,
+        "reference_numeric_token_count": 6,
+        "reference_word_count": 13,
+        "wer": 0.153846153846,
+        "word_error_count": 2
+      },
+      "prediction_text_sha256": "adfaf6831967272a245e633e49da2933ce6bfc422e3a42346fc5815a4a46e48e"
+    },
+    {
+      "case_id": "clean_prose_en",
+      "degradation_profile": "clean",
+      "document_family": "prose",
+      "ground_truth_sha256": "2d064d7611535454ea2cbe00e9ad3b8a493595bdd7e65f5c57c4d837893b2436",
+      "input_sha256": "cbae66093b38ad410d95c31a52a5b3b3ac6e9f0c0247d6c9adc805cbe3529500",
+      "language": "en",
+      "metrics": {
+        "cer": 0.0,
+        "character_error_count": 0,
+        "numeric_exact_token_match_count": 0,
+        "numeric_exact_token_rate": null,
+        "numeric_sequence_exact_match": true,
+        "prediction_character_count": 57,
+        "prediction_numeric_token_count": 0,
+        "prediction_word_count": 7,
+        "reference_character_count": 57,
+        "reference_numeric_token_count": 0,
+        "reference_word_count": 7,
+        "wer": 0.0,
+        "word_error_count": 0
+      },
+      "prediction_text_sha256": "eab368628937be5a6be6e3186a36d361892b9f27c8d729111218b3ff007bd1c5"
+    },
+    {
+      "case_id": "degraded_numbers_en",
+      "degradation_profile": "mild_blur_low_contrast",
+      "document_family": "numeric_batch_note",
+      "ground_truth_sha256": "12b9099fcf88557e57ea613e1a36ca14570fe63df162ca938e8d488bded09145",
+      "input_sha256": "878f405e375494a10173e23f4f04c941b1e3515816a8bcb88c3eca019d4c54eb",
+      "language": "en",
+      "metrics": {
+        "cer": 0.020408163265,
+        "character_error_count": 1,
+        "numeric_exact_token_match_count": 2,
+        "numeric_exact_token_rate": 0.666666666667,
+        "numeric_sequence_exact_match": false,
+        "prediction_character_count": 49,
+        "prediction_numeric_token_count": 3,
+        "prediction_word_count": 7,
+        "reference_character_count": 49,
+        "reference_numeric_token_count": 3,
+        "reference_word_count": 7,
+        "wer": 0.142857142857,
+        "word_error_count": 1
+      },
+      "prediction_text_sha256": "4c6f50298e9f4834e01323d8180c2eec98d896e5628233fdeb0ca2aa5ffedd19"
+    }
+  ],
+  "corpus_sha256": "a0537cb2027c8836e8e76e7cc7449fea78b89a48577193ce606d2d72adf67cae",
+  "corpus_version": "1.0.0",
+  "gate_id": "Kernel-P-Phase5-P5-Q01",
+  "metric_contract": {
+    "cer": "levenshtein_char_errors_divided_by_reference_characters",
+    "normalization_policy": "unicode_nfkc_whitespace_collapse_case_sensitive_v1",
+    "numeric_exact_token_rate": "multiset_exact_matches_divided_by_max_reference_or_prediction_numeric_tokens",
+    "numeric_sequence_exact_case_rate": "exact_ordered_numeric_sequence_cases_divided_by_numeric_applicable_cases",
+    "rate_rounding_decimal_places": 12,
+    "wer": "levenshtein_word_errors_divided_by_reference_words"
+  },
+  "nonclaims": [
+    "ocr_quality_authority_not_claimed",
+    "production_ocr_not_claimed",
+    "default_ocr_provider_not_claimed",
+    "all_document_types_quality_not_claimed",
+    "threshold_gate_not_defined"
+  ],
+  "prediction_set_id": "metric-sensitivity-v1",
+  "prediction_set_sha256": "140002811be77900a312a3def99701abdbaf945abd62edefe4e4ab10ed297ee9",
+  "prediction_source": {
+    "kind": "metric_fixture",
+    "observed_runtime": false,
+    "provider_id": "fixture-non-provider",
+    "provider_profile": "intentional-errors-v1"
+  },
+  "quality_gate_status": "metrics_only_no_acceptance_threshold",
+  "schema_version": 1,
+  "thresholds_defined": false
+}

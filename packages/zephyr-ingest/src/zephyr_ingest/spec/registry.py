@@ -818,7 +818,7 @@ _REGISTRY: dict[str, ConnectorSpecV1] = {
                     "Repository root containing the requested blob. Prefer an absolute path or "
                     "a stable path relative to the current working directory."
                 ),
-                "examples": ["E:/Github_Projects/Zephyr"],
+                "examples": ["/path/to/repo"],
             },
             {
                 "name": "source.commit",

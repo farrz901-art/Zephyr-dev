@@ -1,0 +1,209 @@
+{
+  "embedded_chunks": [
+    {
+      "chunk_id": "chunk_v1_293dcebb827aba5c86a7293dfb8db12c46b2043441502d430dd68f6fe6e2ecc2",
+      "chunk_index": 0,
+      "embedded_chunk_id": "embchunk_v1_fbf11a1a16567dd11ea5efb9907506521d9187e09d02b258b3d8121705bdadc9",
+      "embedding": {
+        "dimensions": 16,
+        "schema_version": 1,
+        "values": [
+          -0.2236250783,
+          -0.1819761991,
+          0.3867731193,
+          -0.3324810908,
+          0.3848231546,
+          0.2533643116,
+          -0.155156814,
+          -0.002641204,
+          -0.3014925833,
+          0.1966905539,
+          -0.3267749141,
+          -0.1304971744,
+          -0.3044034095,
+          -0.057325275,
+          0.0722725037,
+          -0.2565329836
+        ],
+        "vector_sha256": "b82276bac4bb29f23323d618013361f17a76e89f5ef126615a2b9754123a485f"
+      },
+      "embedding_config_sha256": "4479c7b5ed7499000ad8d651a3dbf97048aac694e681a30f93fe985507ed2b77",
+      "embedding_model": "fake-semantic-v1",
+      "embedding_provider": "fake_semantic",
+      "metadata": {
+        "page_number": 2
+      },
+      "schema_version": 1,
+      "source": {
+        "chunk_id": "chunk_v1_293dcebb827aba5c86a7293dfb8db12c46b2043441502d430dd68f6fe6e2ecc2",
+        "chunk_index": 0,
+        "chunk_text_sha256": "f44e64e75f3948e9f73f8dfa94721c4ce8cbb4f265c4790c702b2d41cfbf2753",
+        "page_number": 2,
+        "schema_version": 1,
+        "source_artifact_id": "src_existing_chunk_records",
+        "source_artifact_kind": "existing_chunk",
+        "source_element_ids": [
+          "legacy_chunk_1"
+        ]
+      },
+      "text": "beta",
+      "text_sha256": "f44e64e75f3948e9f73f8dfa94721c4ce8cbb4f265c4790c702b2d41cfbf2753"
+    }
+  ],
+  "manifest": {
+    "compile_id": null,
+    "config_sha256": "4479c7b5ed7499000ad8d651a3dbf97048aac694e681a30f93fe985507ed2b77",
+    "dimensions": 16,
+    "embedded_chunk_count": 1,
+    "embedded_chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+    "embedded_chunks_sha256": "cbc2154c1ef448f48b3ec4a3a0802d7fecdcdae19a1353acc4aa5d0919f55462",
+    "metadata": {
+      "credentials_ready": true,
+      "live_enabled": false,
+      "model": "fake-semantic-v1",
+      "provider_id": "fake_semantic",
+      "provider_request_count": 1,
+      "provider_response_item_count": 1,
+      "provider_runtime_ready": true,
+      "requires_credentials": false,
+      "requires_network": false,
+      "semantic_provider": true
+    },
+    "model": "fake-semantic-v1",
+    "module_id": "embedder",
+    "provider": "fake_semantic",
+    "run_id": "run_fake_remote_vector",
+    "schema_version": 1,
+    "source_artifact_id": "chunks_v1_06dfb97a848f8c2e7469d320",
+    "source_artifact_kind": "chunks",
+    "workflow_plan_id": null
+  },
+  "provider_readiness": {
+    "contract_known": true,
+    "credentials_ready": true,
+    "currently_implemented": true,
+    "dependency_ready": true,
+    "errors": [],
+    "live_enabled": false,
+    "missing_reason": null,
+    "model_ready": true,
+    "provider_id": "fake_semantic",
+    "requires_credentials": false,
+    "requires_network": false,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "warnings": []
+  },
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "embedded_chunks_v1_cbc2154c1ef448f48b3ec4a3",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 1,
+          "model": "fake-semantic-v1",
+          "provider": "fake_semantic"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "cbc2154c1ef448f48b3ec4a3a0802d7fecdcdae19a1353acc4aa5d0919f55462",
+        "size_bytes": 1239
+      },
+      {
+        "artifact_id": "embedding_manifest_v1_cbc2154c1ef448f48b3ec4a3",
+        "artifact_kind": "embedding_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "embedded_chunks_sha256": "cbc2154c1ef448f48b3ec4a3a0802d7fecdcdae19a1353acc4aa5d0919f55462"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\001_embed_embedder\\embedding_manifest.json",
+        "schema_version": 1,
+        "sha256": "95e235833ce3cea8865c6dd9346a349c2c11e3fc37a66df31f8978feca3dc039",
+        "size_bytes": 1060
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe_fake_remote_vector"
+        },
+        "module_id": "embedder",
+        "node_id": "001_embed",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_fake_remote_vector",
+        "schema_version": 1,
+        "workflow_id": "pipe_fake_remote_vector",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "chunks",
+      "input_ref": {
+        "artifact_id": "chunks_v1_06dfb97a848f8c2e7469d320",
+        "artifact_kind": "chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "06dfb97a848f8c2e7469d32013153225d5257aa888ac6816b558f542d202f3bd",
+        "size_bytes": 517
+      },
+      "module_id": "embedder",
+      "parameters": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "fake-semantic-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "fake_semantic",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "schema_version": 1
+    },
+    "module_id": "embedder",
+    "notes": {
+      "provider_id": "fake_semantic",
+      "provider_runtime_ready": true
+    },
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\001_embed_embedder\\embedding_manifest.json"
+      },
+      "module_id": "embedder",
+      "output_artifact_kind": "embedded_chunks",
+      "output_ref": {
+        "artifact_id": "embedded_chunks_v1_cbc2154c1ef448f48b3ec4a3",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 1,
+          "model": "fake-semantic-v1",
+          "provider": "fake_semantic"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\existing_chunk_records\\steps\\001_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "cbc2154c1ef448f48b3ec4a3a0802d7fecdcdae19a1353acc4aa5d0919f55462",
+        "size_bytes": 1239
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "schema_version": 1
+}

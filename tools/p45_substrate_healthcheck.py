@@ -16,9 +16,9 @@ from zephyr_ingest.testing.p45 import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Resolve P4.5 runtime assets from ZEPHYR_P45_HOME or the external default runtime "
-            "home, "
-            "then probe the local-real and service-live substrate tiers."
+            "Resolve Kernel-P authenticity runtime assets through the legacy ZEPHYR_P45_HOME "
+            "compatibility input or the external default runtime home, then probe the local-real "
+            "and service-live substrate tiers."
         )
     )
     parser.add_argument(
@@ -42,22 +42,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--show-env",
         action="store_true",
-        help="Print a redacted summary of the loaded P4.5 validation environment.",
+        help="Print a redacted summary of the loaded Kernel-P authenticity environment.",
     )
     parser.add_argument(
         "--print-runtime-home",
         action="store_true",
-        help="Print only the resolved P4.5 runtime home path and exit.",
+        help="Print only the resolved Kernel-P authenticity runtime home path and exit.",
     )
     parser.add_argument(
         "--print-env-dir",
         action="store_true",
-        help="Print only the resolved P4.5 runtime env directory and exit.",
+        help="Print only the resolved Kernel-P authenticity runtime env directory and exit.",
     )
     parser.add_argument(
         "--print-compose-path",
         action="store_true",
-        help="Print only the resolved P4.5 compose file path and exit.",
+        help="Print only the resolved Kernel-P authenticity compose file path and exit.",
     )
     return parser
 

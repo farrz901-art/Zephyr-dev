@@ -59,18 +59,13 @@ def test_p45_m5_airbyte_message_json_local_real_corpus_and_protocol_failures(
         pipeline_version="p45-m5-airbyte",
     )
 
-    assert result.engine.backend == "airbyte-message-json"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["data"] == {"id": "cust-1", "status": "active"}
-    assert result.elements[0].metadata["emitted_at"] == "2026-04-01T00:00:00Z"
-    assert result.elements[1].metadata["data"] == {"id": "cust-2", "status": "paused"}
+    assert result.backend == "airbyte-message-json"
+    assert len(result.records) == 2
+    assert len(result.states) == 2
+    assert len(result.logs) == 2
+    assert result.records[0].data == {"id": "cust-1", "status": "active"}
+    assert result.records[0].emitted_at == "2026-04-01T00:00:00Z"
+    assert result.records[1].data == {"id": "cust-2", "status": "paused"}
     assert first_checkpoint["progress_kind"] == "cursor_v1"
     assert checkpoint_row["provenance"] == {
         "delivery_origin": "primary",

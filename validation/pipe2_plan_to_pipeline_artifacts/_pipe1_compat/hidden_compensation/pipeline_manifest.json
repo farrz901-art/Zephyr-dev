@@ -1,0 +1,19 @@
+{
+  "failed_steps": 0,
+  "final_artifact_kind": null,
+  "input_artifact_kind": "embedded_chunks",
+  "metadata": {
+    "preflight_failed": true
+  },
+  "mode": "local_deterministic",
+  "output_dir": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\_pipe1_compat\\hidden_compensation",
+  "pipeline_id": "pipe1_f",
+  "pipeline_result_sha256": "d665b00c9082d911f1124a7024c3e2537d27524f45e580c87ee690ec6e641f4f",
+  "run_id": "run_pipe1_f",
+  "schema_version": 1,
+  "skipped_steps": 0,
+  "status": "failed",
+  "step_count": 0,
+  "step_result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "succeeded_steps": 0
+}

@@ -1,0 +1,91 @@
+{
+  "archives": [
+    {
+      "archive_kind": "page_images",
+      "archive_limits": {
+        "max_compression_ratio": 20.0,
+        "max_member_bytes": 2097152,
+        "max_member_count": 50,
+        "max_total_uncompressed_bytes": 41943040
+      },
+      "expected_md5": "d2d9168cefcec0ca16c4582e06d8ef61",
+      "expected_member_count": 50,
+      "expected_sha256": "6742e74813aef9d9284cce48dcae1860e4c67b1deeeec3a3e4d7e24172f6a4ec",
+      "expected_size_bytes": 31033789,
+      "file_name": "img_full.zip",
+      "required_extension": ".tif",
+      "url": "https://zenodo.org/api/records/2583866/files/img_full.zip/content"
+    },
+    {
+      "archive_kind": "page_xml",
+      "archive_limits": {
+        "max_compression_ratio": 20.0,
+        "max_member_bytes": 524288,
+        "max_member_count": 50,
+        "max_total_uncompressed_bytes": 8388608
+      },
+      "expected_md5": "02598a36eb09d50ccb6276f87d81be6c",
+      "expected_member_count": 50,
+      "expected_sha256": "bdcc267a2839cd91419b68f69c6f460416999c604312c092a2ca109af476fed2",
+      "expected_size_bytes": 813883,
+      "file_name": "gt_page.zip",
+      "required_extension": ".xml",
+      "url": "https://zenodo.org/api/records/2583866/files/gt_page.zip/content"
+    }
+  ],
+  "candidate_slices_only": [
+    "scan",
+    "degraded"
+  ],
+  "dataset": {
+    "access_right": "open",
+    "creator": "Clemens Neudecker",
+    "dataset_id": "historical-newspapers-ground-truth-v1",
+    "doi": "10.5281/zenodo.2583866",
+    "license_id": "cc-zero",
+    "license_spdx": "CC0-1.0",
+    "official_api_url": "https://zenodo.org/api/records/2583866",
+    "official_record_url": "https://zenodo.org/records/2583866",
+    "record_created": "2019-03-05T14:04:28.828621+00:00",
+    "record_id": 2583866,
+    "record_updated": "2020-01-24T19:24:25.435765+00:00",
+    "title": "Historical Newspapers Ground Truth",
+    "version": "v1"
+  },
+  "excluded_upstream_files": [
+    {
+      "file_name": "img_bin.zip",
+      "reason": "binarized_derivative_not_required_for_real_scan_authority"
+    },
+    {
+      "file_name": "ocr_bin.zip",
+      "reason": "provider_ocr_output_forbidden_as_ground_truth_or_selection_evidence"
+    },
+    {
+      "file_name": "ocr_full.zip",
+      "reason": "provider_ocr_output_forbidden_as_ground_truth_or_selection_evidence"
+    }
+  ],
+  "expected_page_count": 50,
+  "gate_id": "Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ACQUISITION01",
+  "nonclaims": [
+    "slice_authority_not_granted",
+    "benchmark_roles_not_assigned",
+    "degraded_classifier_not_frozen",
+    "english_authority_not_claimed",
+    "chinese_authority_not_claimed",
+    "mixed_language_authority_not_claimed",
+    "provider_quality_not_claimed",
+    "provider_promotion_not_claimed",
+    "sealed_holdout_not_evaluated",
+    "production_readiness_not_claimed",
+    "Kernel-P-Phase6_complete_not_claimed"
+  ],
+  "runtime": {
+    "promoted_path": "E:\\Zephyr_Runtime\\benchmarks\\historical-newspapers-gt\\1.0",
+    "quarantine_path": "D:\\Zephyr_Runtime-P\\benchmarks\\quarantine\\historical-newspapers-gt\\1.0"
+  },
+  "schema_version": "kernel_p_phase6_historical_newspapers_gt_source_binding_v1",
+  "source_observed_at": "2026-07-31T00:00:00+08:00",
+  "supersedes_blocked_route": "Kernel-P-Phase6-P6-Q01-IMPACT-CC0-ACQUISITION01"
+}

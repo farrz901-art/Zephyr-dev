@@ -1,0 +1,157 @@
+{
+  "artifact_descriptors": [
+    {
+      "artifact_id": "embedded_chunks_v1_805725dfde946f493dc854b8",
+      "artifact_kind": "embedded_chunks",
+      "media_type": "application/jsonl",
+      "metadata": {
+        "dimensions": 16,
+        "embedded_chunk_count": 1,
+        "model": "deterministic-hash-v1",
+        "provider": "deterministic_local"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+      "schema_version": 1,
+      "sha256": "805725dfde946f493dc854b805ce528e62eb11e79634e36485b0ce7b1c156109",
+      "size_bytes": 2850
+    },
+    {
+      "artifact_id": "embedding_manifest_v1_805725dfde946f493dc854b8",
+      "artifact_kind": "embedding_manifest",
+      "media_type": "application/json",
+      "metadata": {
+        "embedded_chunks_sha256": "805725dfde946f493dc854b805ce528e62eb11e79634e36485b0ce7b1c156109"
+      },
+      "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\embedding_manifest.json",
+      "schema_version": 1,
+      "sha256": "28705f6ae2cf6cd73d12d08233a8f4614467c49ce149acf39b145cda196865f4",
+      "size_bytes": 1202
+    }
+  ],
+  "duration_ms": 24,
+  "error_code": null,
+  "error_message": null,
+  "finished_at_utc": "2026-05-26T08:07:50Z",
+  "input_artifact_id": "chunks_v1_e677ad5c7ccc4627d327492a",
+  "input_artifact_kind": "chunks",
+  "output_artifact_id": "embedded_chunks_v1_805725dfde946f493dc854b8",
+  "output_artifact_kind": "embedded_chunks",
+  "output_payload_ref": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\step_output.json",
+  "receipt": {
+    "artifact_descriptors": [
+      {
+        "artifact_id": "embedded_chunks_v1_805725dfde946f493dc854b8",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 1,
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "805725dfde946f493dc854b805ce528e62eb11e79634e36485b0ce7b1c156109",
+        "size_bytes": 2850
+      },
+      {
+        "artifact_id": "embedding_manifest_v1_805725dfde946f493dc854b8",
+        "artifact_kind": "embedding_manifest",
+        "media_type": "application/json",
+        "metadata": {
+          "embedded_chunks_sha256": "805725dfde946f493dc854b805ce528e62eb11e79634e36485b0ce7b1c156109"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\embedding_manifest.json",
+        "schema_version": 1,
+        "sha256": "28705f6ae2cf6cd73d12d08233a8f4614467c49ce149acf39b145cda196865f4",
+        "size_bytes": 1202
+      }
+    ],
+    "duration_ms": null,
+    "error_code": null,
+    "error_message": null,
+    "finished_at_utc": null,
+    "input": {
+      "context": {
+        "compile_id": null,
+        "lane_id": "lane_pipeline",
+        "metadata": {
+          "pipeline_id": "pipe_local_vector"
+        },
+        "module_id": "embedder",
+        "node_id": "002_embed",
+        "pipeline_version": "local_deterministic",
+        "run_id": "run_local_vector",
+        "schema_version": 1,
+        "workflow_id": "pipe_local_vector",
+        "workflow_plan_id": null
+      },
+      "input_artifact_kind": "chunks",
+      "input_ref": {
+        "artifact_id": "chunks_v1_e677ad5c7ccc4627d327492a",
+        "artifact_kind": "chunks",
+        "media_type": "application/json",
+        "path": null,
+        "schema_version": 1,
+        "sha256": "e880a49f5d0cfece276244e9721648560d91affc05e52b3e33cd0cbba2d60011",
+        "size_bytes": 5484
+      },
+      "module_id": "embedder",
+      "parameters": {
+        "api_key_env_var": null,
+        "api_key_ref": null,
+        "base_url": null,
+        "batch_size": 64,
+        "dimensions": 16,
+        "live_enabled": false,
+        "model": "deterministic-hash-v1",
+        "normalize": true,
+        "preserve_metadata": true,
+        "provider_id": "deterministic_local",
+        "schema_version": 1,
+        "timeout_seconds": null
+      },
+      "schema_version": 1
+    },
+    "module_id": "embedder",
+    "notes": {
+      "provider_id": "deterministic_local",
+      "provider_runtime_ready": true
+    },
+    "output": {
+      "metadata": {
+        "manifest_path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\embedding_manifest.json"
+      },
+      "module_id": "embedder",
+      "output_artifact_kind": "embedded_chunks",
+      "output_ref": {
+        "artifact_id": "embedded_chunks_v1_805725dfde946f493dc854b8",
+        "artifact_kind": "embedded_chunks",
+        "media_type": "application/jsonl",
+        "metadata": {
+          "dimensions": 16,
+          "embedded_chunk_count": 1,
+          "model": "deterministic-hash-v1",
+          "provider": "deterministic_local"
+        },
+        "path": "E:\\Github_Projects\\Zephyr\\validation\\src2_local_file_partition_artifacts\\_determinism\\left\\steps\\002_embed_embedder\\embedded_chunks.jsonl",
+        "schema_version": 1,
+        "sha256": "805725dfde946f493dc854b805ce528e62eb11e79634e36485b0ce7b1c156109",
+        "size_bytes": 2850
+      },
+      "schema_version": 1
+    },
+    "retryable": null,
+    "runtime_ready": true,
+    "schema_version": 1,
+    "side_effect_free": true,
+    "started_at_utc": null,
+    "status": "success"
+  },
+  "runtime_id": "embedder",
+  "schema_version": 1,
+  "started_at_utc": "2026-05-26T08:07:50Z",
+  "status": "success",
+  "step_id": "embed",
+  "step_kind": "module"
+}

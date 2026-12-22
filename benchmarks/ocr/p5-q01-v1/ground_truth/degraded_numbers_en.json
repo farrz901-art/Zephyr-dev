@@ -1,0 +1,14 @@
+{
+  "annotation_status": "project_generated_exact_text_v1",
+  "case_id": "degraded_numbers_en",
+  "degradation_profile": "mild_blur_low_contrast",
+  "document_family": "numeric_batch_note",
+  "language": "en",
+  "numeric_tokens": [
+    "90817",
+    "42",
+    "771204"
+  ],
+  "schema_version": 1,
+  "text": "Batch 90817 contains 42 records.\nChecksum 771204."
+}

@@ -1,0 +1,23 @@
+{
+  "collection_name": "local_vector",
+  "compile_id": null,
+  "config_sha256": "5822d9632ba863bd9f5c7a72b33ef772f82f660b2ff98c8289bece1759f65781",
+  "destination_kind": "local_vector",
+  "index_format": "local_vector_index_jsonl_v1",
+  "local_index_path": "E:\\Github_Projects\\Zephyr\\validation\\src1_source_artifact_artifacts\\inline_chunks\\steps\\003_write_local_vector\\local_vector_index.jsonl",
+  "local_index_sha256": "f4bd93e0646d619f093ea4862e58e42ce0ec316aa1946d3e796e61ee0c418488",
+  "metadata": {
+    "idempotency_mode": "upsert",
+    "input_payload_sha256": "65b5bb30514f58a3b411012c7856288840ba3eaa6d74fa4ab74cb0329e578881",
+    "local_vector_destination": "deterministic_only"
+  },
+  "run_id": "run_local_vector",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_v1_bfc2959280a3c973bbc4a1d8",
+  "source_artifact_kind": "vector_payload",
+  "upsert_count": 1,
+  "vector_dimensions": 16,
+  "workflow_plan_id": null,
+  "write_count": 1
+}

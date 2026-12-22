@@ -1,0 +1,68 @@
+{
+  "adapter": {
+    "ground_truth_content_persisted": false,
+    "ground_truth_model": "page_xml_region_truth_reading_order_structure_v1",
+    "input_bytes_persisted": false,
+    "public_artifact_allowed": false,
+    "source_case_ref_policy": "pair_id_only_v1",
+    "unreferenced_region_policy": "included_in_structured_truth_not_linearized"
+  },
+  "adapter_id": "p6-q01-historical-newspapers-pagexml-v2",
+  "classifier": {
+    "degraded": {
+      "classification_status": "blocked_missing_independent_condition_evidence",
+      "positive_evidence_required": [
+        "independent_quality_annotation",
+        "frozen_image_measurement_profile"
+      ]
+    },
+    "forbidden_inputs": [
+      "provider_output",
+      "provider_error",
+      "provider_language_detection",
+      "ocr_full.zip",
+      "ocr_bin.zip"
+    ],
+    "scan": {
+      "classification_status": "positive_for_all_verified_pairs",
+      "evidence_kind": "source_acquisition_metadata",
+      "required_archive_kind": "page_images",
+      "required_file_extension": ".tif"
+    }
+  },
+  "classifier_policy_id": "historical-newspapers-scan-provenance-v1",
+  "dataset_id": "historical-newspapers-ground-truth-v1",
+  "expected_page_count": 50,
+  "gate_id": "Kernel-P-Phase6-P6-Q01-HISTORICAL-NEWSPAPERS-GT-ADAPTER-CLASSIFIER01-HF02",
+  "nonclaims": [
+    "degraded_slice_authority_not_claimed",
+    "clean_slice_authority_not_claimed",
+    "language_slice_authority_not_claimed",
+    "role_membership_authority_not_claimed",
+    "mandatory_slice_coverage_complete_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "ocr_provider_promotion_not_claimed",
+    "sealed_holdout_not_evaluated",
+    "production_readiness_not_claimed",
+    "Kernel-P-Phase6_complete_not_claimed"
+  ],
+  "revision_or_release": "v1",
+  "role_isolation": {
+    "assignment_status": "blocked_missing_document_group_identity",
+    "page_level_random_split_allowed": false,
+    "required_roles": [
+      "calibration",
+      "candidate",
+      "holdout"
+    ],
+    "trusted_document_group_field": null
+  },
+  "schema_version": "kernel_p_phase6_historical_newspapers_gt_adapter_classifier_policy_v2",
+  "source_controls": {
+    "acquisition_manifest_sha256": "76497f7f5222c0e2c7661a5eaff0b1cb18348e2fe11cb4fcae4612a4eccaef68",
+    "file_manifest_sha256": "f5326fee1842d96fecece207e10f4de7e2d25e971c1465945b2b2ffaeaeeffb0",
+    "pairing_manifest_sha256": "286de77f3b07b17b77934ec9cb0fae350d92fdac9708d18093693b9b33a7a0a9",
+    "source_binding_sha256": "22a29000457f9f94166f9abec4ecc5c6807696a5145674eb6cb13b1bc15803b5",
+    "source_receipt_sha256": "05ab1dddb3b55e766eaff099c80f81b16d443dc2208ac92ce185950f3bab3173"
+  }
+}

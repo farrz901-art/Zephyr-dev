@@ -1,0 +1,27 @@
+{
+  "accepted_count": 3,
+  "attempted_count": 3,
+  "collection_name": "ZephyrTest",
+  "compile_id": "wfcompile_v1_vec2",
+  "config_sha256": "d873836e0007acb2a3ea36dd950c268911a93cc28374461d9bdba8466f0d67fe",
+  "destination_id": "weaviate_compatible",
+  "dry_run": false,
+  "failed_count": 0,
+  "live_enabled": true,
+  "metadata": {
+    "batch_count": 1,
+    "credentials_ready": true,
+    "destination_runtime_ready": true,
+    "endpoint_ready": true,
+    "requires_credentials": true,
+    "requires_network": true
+  },
+  "request_sha256": "85b6390a2a5376b7892d1aaa3ae9d127e1c8847a19e41b7eef921e9279c68c8a",
+  "response_sha256": "30dd90b37779c5d29e08228e924f92368132ff50abe2aef90014de9d79771023",
+  "run_id": "run_weaviate_compatible",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_demo",
+  "source_artifact_kind": "vector_payload",
+  "workflow_plan_id": "wfplan_v1_vec2"
+}

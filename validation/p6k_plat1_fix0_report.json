@@ -1,0 +1,61 @@
+{
+  "phase": "P6K-PLAT1-FIX0",
+  "baseline_sha": "d03526cd9830ecfd03130d871b5fd9672ef71530",
+  "task_type": "zephyr_core_platform_api_contract_hardening_only",
+  "latest_completed_candidate_phase": "P6K-PLAT1",
+  "recursive_machine_evidence_metadata_guard_added": true,
+  "envelope_metadata_machine_evidence_forbidden": true,
+  "result_metadata_machine_evidence_forbidden": true,
+  "error_metadata_machine_evidence_forbidden": true,
+  "top_level_envelope_machine_evidence_guard_preserved": true,
+  "focused_tests_added": true,
+  "local_test_core_temp_artifact_condition_documented": true,
+  "runtime_behavior_changed": false,
+  "dependency_changed": false,
+  "uv_lock_changed": false,
+  "uns_stream_changed": false,
+  "it_stream_changed": false,
+  "zephyr_ingest_changed": false,
+  "tools_changed": false,
+  "handoff_audit_changed": false,
+  "commercial_denylist_changed": false,
+  "web_routes_added": false,
+  "api_server_runtime_added": false,
+  "auth_rbac_session_added": false,
+  "billing_quota_license_logic_added": false,
+  "tenant_provisioning_added": false,
+  "credential_or_secret_resolution_added": false,
+  "commercial_logic_added": false,
+  "source_destination_runtime_added": false,
+  "it_runtime_added": false,
+  "uns_runtime_added": false,
+  "ocr_vlm_model_gpu_runtime_added": false,
+  "network_or_live_provider_call_added": false,
+  "remote_provider_default_added": false,
+  "cloud_k8s_helm_added": false,
+  "known_global_diff_check_dirty_files": [
+    "docs/PHASE.md",
+    "docs/archive/legacy-p0-p4/PHASE.md",
+    "docs/archive/transcripts/3.md"
+  ],
+  "known_make_test_core_local_temp_artifact_failure": {
+    "accepted_if_only_failure": true,
+    "test_file": "packages/zephyr-ingest/src/zephyr_ingest/tests/test_p6_m1_boundary_handoff.py",
+    "known_failed_tests": [
+      "test_p6_m1_handoff_build_report_and_markdown",
+      "test_p6_m1_handoff_cli_outputs_and_check_artifacts"
+    ],
+    "known_cause": "unrelated untracked root .codex_tmp* / .pytest_tmp_artifacts local temp artifacts scanned by P6 handoff report"
+  },
+  "observed_make_test_core_failure": {
+    "classification": "FAIL_LOCAL_TEMP_ARTIFACT",
+    "cause": ".pytest_tmp_artifacts/core WinError 5 access denied during pytest basetemp cleanup",
+    "fix0_logic_reached": false
+  },
+  "followups": [
+    "P6K-PLAT2",
+    "P6K-PLAT3",
+    "P6K-PLAT-QA1",
+    "P6K-IT-QA1"
+  ]
+}

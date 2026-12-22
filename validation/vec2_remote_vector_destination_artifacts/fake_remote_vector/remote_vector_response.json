@@ -1,0 +1,43 @@
+{
+  "collection_name": "FakeRemote",
+  "destination_id": "fake_remote_vector",
+  "response_records": [
+    {
+      "error_code": null,
+      "error_message": null,
+      "metadata": {
+        "dry_run": true
+      },
+      "point_id": "point_v1_6f67e0a3c51d44c1e9476c5066c48f94",
+      "remote_id": "fake_remote::point_v1_6f67e0a3c51d44c1e9476c5066c48f94",
+      "schema_version": 1,
+      "status": "accepted",
+      "vector_payload_id": "vecpayload_v1_6738c9bd31215aee9092ed4e22df4efc0cb6cee4a12637e74d7d5ea8f9687184"
+    },
+    {
+      "error_code": null,
+      "error_message": null,
+      "metadata": {
+        "dry_run": true
+      },
+      "point_id": "point_v1_43fcb54d59bb9e97c1ad64e14c388a93",
+      "remote_id": "fake_remote::point_v1_43fcb54d59bb9e97c1ad64e14c388a93",
+      "schema_version": 1,
+      "status": "accepted",
+      "vector_payload_id": "vecpayload_v1_8c49c721756d23282e8e8d703f3575e058d870f39a7f2906704a286c0fdb882b"
+    },
+    {
+      "error_code": null,
+      "error_message": null,
+      "metadata": {
+        "dry_run": true
+      },
+      "point_id": "point_v1_abd8e3932920bd5e20bdae597b76b99b",
+      "remote_id": "fake_remote::point_v1_abd8e3932920bd5e20bdae597b76b99b",
+      "schema_version": 1,
+      "status": "accepted",
+      "vector_payload_id": "vecpayload_v1_ec70982f904ef8ea9fa2c2835a1009c80d1277c413883e72f62c3cd733c84783"
+    }
+  ],
+  "schema_version": 1
+}

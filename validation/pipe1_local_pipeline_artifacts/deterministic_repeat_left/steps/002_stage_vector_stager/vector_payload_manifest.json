@@ -1,0 +1,19 @@
+{
+  "compile_id": null,
+  "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+  "dimensions": 16,
+  "metadata": {
+    "intended_use": "destination_neutral_vector_payload_only",
+    "vector_db_upload": "not_implemented"
+  },
+  "module_id": "vector_stager",
+  "payload_format": "generic_vector_payload_v1",
+  "run_id": "run_pipe1_a",
+  "schema_version": 1,
+  "source_artifact_id": "embedded_chunks_v1_dc6c49678e656aeb4dc9287a",
+  "source_artifact_kind": "embedded_chunks",
+  "vector_count": 3,
+  "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe1_local_pipeline_artifacts\\deterministic_repeat_left\\steps\\002_stage_vector_stager\\vector_payload.jsonl",
+  "vector_payload_sha256": "2f8d507b87c2847f07bff4d9c04dab28ea80c69a3559828a96845c5261c6675d",
+  "workflow_plan_id": null
+}

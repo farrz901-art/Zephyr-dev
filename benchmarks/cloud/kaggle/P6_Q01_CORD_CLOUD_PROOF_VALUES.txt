@@ -1,0 +1,104 @@
+Kernel-P-Phase6 P6-Q01 Kaggle CORD cloud proof values
+=====================================================
+
+Repository
+----------
+repository_url=https://github.com/farrz901-art/Zephyr-dev.git
+repository_branch=master
+repository_revision=c5b0d02da0487e2395289c2d73815ffa1fb77081
+uv_version=0.10.8
+
+Closed Linux runtime
+--------------------
+platform_id=kaggle_notebook_linux_amd64
+architecture=linux_amd64
+python_version=3.12.6
+pyarrow_version=25.0.0
+paddleocr_version=3.5.0
+paddlepaddle_version=3.3.1
+provider_profile=ppocrv5-server-cpu-offline
+benchmark_network=disabled
+repetitions=3
+per_case_timeout_ms=120000
+
+CORD v2
+-------
+dataset_id=cord-v2
+repository_id=naver-clova-ix/cord-v2
+revision=7f0115a4b758a71d6473b8d085751692da2fef98
+license_id=CC-BY-4.0
+expected_file_count=6
+expected_size_bytes=2307284272
+file_manifest_sha256=fbe3786f627248993ee4e8de3a283bfcbd8620a917406bb7e3b279957dbc0f78
+external_relative_path=cord/v2/7f0115a4b758a71d6473b8d085751692da2fef98
+evaluation_roles=calibration,candidate
+test_holdout_accessed=false
+
+Approved PP-OCRv5 assets
+------------------------
+model_license_id=Apache-2.0
+detection_model_name=PP-OCRv5_server_det
+recognition_model_name=PP-OCRv5_server_rec
+detection_archive_sha256=22a33e0ba6a21425ea4192da03bf4395c9a0c67902bd924b7328fc859073045d
+recognition_archive_sha256=d99be2ffd348943ab52876179168be4fb5b14f5f0812f2ae4c76d89ec2ea750a
+detection_tree_sha256=e453e7d4ad030f3c2aead276c8d5945e37d095f8181baf756a5e3478099f2d04
+recognition_tree_sha256=90b783a27472aab69d9b13b057feb39455fb5c090a006c68deb91de74e8868c3
+required_model_layout=ppocrv5/model-manifest.json,ppocrv5/server-det,ppocrv5/server-rec
+
+Kaggle paths
+------------
+repository_root=/kaggle/working/Zephyr
+corpus_root=/kaggle/working/zephyr-runtime/corpora
+adapter_runtime_root=/kaggle/working/zephyr-runtime/adapter
+adapter_venv=/kaggle/working/zephyr-runtime/adapter/venv
+work_root=/kaggle/working/zephyr-runtime/work
+temp_root=/kaggle/working/zephyr-runtime/temp
+output_root=/kaggle/working/zephyr-runtime/output
+export_zip=/kaggle/working/p6_q01_cord_cloud_proof_c5b0d02d.zip
+model_root=auto-discovered under /kaggle/input by approved manifest and tree hashes
+
+Required Kaggle input
+---------------------
+Attach one private Kaggle Dataset containing the already approved PP-OCRv5 model tree.
+The Dataset slug is intentionally not fixed because Kaggle assigns it per account.
+The notebook accepts exactly one model root that passes Zephyr's model-manifest and tree-hash
+validator. It does not accept a name-only match and does not download models during benchmark
+execution.
+
+Required Kaggle User Secret
+---------------------------
+secret_name=ZEPHYR_GITHUB_TOKEN
+secret_kind=GitHub fine-grained personal access token
+repository_access=farrz901-art/Zephyr-dev only
+repository_permission=Contents: Read-only
+usage=preparation-only private HTTPS clone through an ephemeral mode-0600 Git config
+persisted_in_git_remote=false
+forwarded_to_benchmark_subprocess=false
+included_in_runtime_evidence=false
+included_in_export_zip=false
+
+Runtime image identity
+----------------------
+The exact Kaggle runtime image value cannot be known before Kaggle creates the session. The
+notebook records available Kaggle image identifiers, BUILD_DATE, /etc/os-release hash, kernel,
+machine, and base Python executable hash, then computes the lowercase SHA-256 of canonical JSON.
+That observed value is supplied to ZEPHYR_CLOUD_RUNTIME_IMAGE_SHA256 and preserved in
+/kaggle/working/zephyr-runtime/work/kaggle_runtime_image_evidence.json. It is an observed platform
+evidence fingerprint, not an OCI registry digest, and this proof does not claim OCI image identity.
+
+Expected returned files
+-----------------------
+cloud_asset_identity.json
+cloud_execution_receipt.json
+cloud_runtime_readiness.json
+linux_runtime_identity.json
+provider_observed_baseline.json
+
+Kaggle settings
+---------------
+accelerator=CPU
+internet=ON for repository/dependency/CORD preparation
+benchmark_runtime_network=blocked by Zephyr worker/runtime policy
+secrets_required_for_private_repository_clone=ZEPHYR_GITHUB_TOKEN
+secrets_required_for_public_CORD=none
+secrets_must_not_be_written_to_notebook_or_output=true

@@ -117,16 +117,15 @@ def test_p45_m5_kafka_partition_offset_recovery_drill_preserves_checkpoint_linea
     )
     assert selection.continuation is not None
     assert selection.continuation.exclusive_after_cursor == "00000000000000000001"
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "order_id": "ord-3",
         "status": "shipped",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "00000000000000000002"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "00000000000000000002"
+    assert resumed.records[0].emitted_at == "00000000000000000002"
+    assert resumed.states[0].data["cursor"] == "00000000000000000002"
     assert loaded_resumed.provenance == ItCheckpointProvenanceV1(
         task_identity_key=initial_artifacts.checkpoint.task_identity_key,
         run_origin="resume",
@@ -229,17 +228,16 @@ def test_p45_m5_mongodb_incremental_recovery_drill_preserves_checkpoint_lineage_
     )
     assert selection.continuation is not None
     assert selection.continuation.exclusive_after_cursor == "cust-0002"
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "doc_id": "cust-3",
         "doc_cursor": "cust-0003",
         "segment": "bronze",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "cust-0003"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "cust-0003"
+    assert resumed.records[0].emitted_at == "cust-0003"
+    assert resumed.states[0].data["cursor"] == "cust-0003"
     assert loaded_resumed.provenance == ItCheckpointProvenanceV1(
         task_identity_key=initial_artifacts.checkpoint.task_identity_key,
         run_origin="resume",
@@ -314,14 +312,13 @@ def test_p45_m5_airbyte_message_json_recovery_drill_preserves_cursor_resume_prov
     assert selection.selected_checkpoint.progress_kind == "cursor_v1"
     assert selection.continuation is not None
     assert selection.continuation.exclusive_after_cursor == "2026-04-01T00:00:00Z"
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {"id": "cust-2", "status": "paused"}
-    assert resumed.elements[0].metadata["emitted_at"] == "2026-04-02T00:00:00Z"
-    assert resumed.elements[1].metadata["data"] == {"cursor": "2026-04-02T00:00:00Z"}
-    assert "after-first-page" not in resumed.normalized_text
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {"id": "cust-2", "status": "paused"}
+    assert resumed.records[0].emitted_at == "2026-04-02T00:00:00Z"
+    assert resumed.states[0].data == {"cursor": "2026-04-02T00:00:00Z"}
+    assert all(record.data.get("id") != "after-first-page" for record in resumed.records)
     assert loaded_resumed.provenance == ItCheckpointProvenanceV1(
         task_identity_key=initial_artifacts.checkpoint.task_identity_key,
         run_origin="resume",

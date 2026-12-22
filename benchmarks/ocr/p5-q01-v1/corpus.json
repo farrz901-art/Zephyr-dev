@@ -1,0 +1,37 @@
+{
+  "asset_encoding": "png_base64_v1",
+  "benchmark_id": "p5-q01-ocr-min-v1",
+  "cases": [
+    {
+      "asset_path": "corpus/clean_invoice_en.png.base64",
+      "case_id": "clean_invoice_en",
+      "ground_truth_path": "ground_truth/clean_invoice_en.json",
+      "ground_truth_sha256": "3f4a88c53d750d3da0a680b9befb102f3e9f68bbaa78c018446cd65ee04724ae",
+      "input_sha256": "84b12584eb027e497a4fa2c98b60e62c23f1e38a00bc4ce6099df2ae08447e10"
+    },
+    {
+      "asset_path": "corpus/clean_prose_en.png.base64",
+      "case_id": "clean_prose_en",
+      "ground_truth_path": "ground_truth/clean_prose_en.json",
+      "ground_truth_sha256": "2d064d7611535454ea2cbe00e9ad3b8a493595bdd7e65f5c57c4d837893b2436",
+      "input_sha256": "cbae66093b38ad410d95c31a52a5b3b3ac6e9f0c0247d6c9adc805cbe3529500"
+    },
+    {
+      "asset_path": "corpus/degraded_numbers_en.png.base64",
+      "case_id": "degraded_numbers_en",
+      "ground_truth_path": "ground_truth/degraded_numbers_en.json",
+      "ground_truth_sha256": "12b9099fcf88557e57ea613e1a36ca14570fe63df162ca938e8d488bded09145",
+      "input_sha256": "878f405e375494a10173e23f4f04c941b1e3515816a8bcb88c3eca019d4c54eb"
+    }
+  ],
+  "corpus_version": "1.0.0",
+  "nonclaims": [
+    "not_ocr_quality_authority",
+    "not_provider_quality_evidence",
+    "not_production_ocr_readiness",
+    "not_all_document_types_quality"
+  ],
+  "normalization_policy": "unicode_nfkc_whitespace_collapse_case_sensitive_v1",
+  "schema_version": 1,
+  "scope": "minimal_project_generated_english_ocr_metric_start"
+}

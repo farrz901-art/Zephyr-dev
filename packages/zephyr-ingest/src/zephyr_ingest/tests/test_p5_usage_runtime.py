@@ -318,7 +318,7 @@ def test_runner_emits_usage_record_json_beside_run_meta_and_delivery_receipt(
     assert batch_usage["result"] == {"status": "succeeded", "failure_stage": "none"}
     assert batch_usage["aggregate_counts"]["docs_total"] == 1
 
-    out_dirs = [path for path in out_root.iterdir() if path.is_dir()]
+    out_dirs = [path for path in out_root.iterdir() if path.is_dir() and path.name != "_runs"]
     assert len(out_dirs) == 1
     out_dir = out_dirs[0]
     assert (out_dir / "run_meta.json").exists()

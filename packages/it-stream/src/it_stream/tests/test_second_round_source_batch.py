@@ -11,6 +11,7 @@ from it_stream import (
     ItCheckpointProvenanceV1,
     ItCheckpointResumeCursorContinuationV1,
     ItCheckpointResumeProvenanceV1,
+    ItProcessResultV1,
     dump_it_artifacts,
     load_it_resume_selection,
     normalize_it_input_identity_sha,
@@ -48,6 +49,14 @@ class _SourceGovernanceBundle:
     loaded_resumed_provenance: ItCheckpointProvenanceV1
     loaded_resumed_checkpoint_identity_key: str
     loaded_resumed_parent_checkpoint_identity_key: str | None
+
+
+def _artifact_kinds_for_result(result: ItProcessResultV1) -> list[str]:
+    return (
+        ["record"] * len(result.records)
+        + ["state"] * len(result.states)
+        + ["log"] * len(result.logs)
+    )
 
 
 class _FakePostgresqlCursor:
@@ -416,13 +425,9 @@ def _run_postgresql_bundle(
 
     return _SourceGovernanceBundle(
         source_name="postgresql",
-        backend=initial.engine.backend,
-        initial_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in initial.elements
-        ],
-        resumed_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in resumed.elements
-        ],
+        backend=initial.backend,
+        initial_artifact_kinds=_artifact_kinds_for_result(initial),
+        resumed_artifact_kinds=_artifact_kinds_for_result(resumed),
         task_identity_key=artifacts.checkpoint.task_identity_key,
         first_checkpoint_identity_key=first_checkpoint.checkpoint_identity_key,
         second_checkpoint_parent_checkpoint_identity_key=second_checkpoint.parent_checkpoint_identity_key,
@@ -512,13 +517,9 @@ def _run_clickhouse_bundle(
 
     return _SourceGovernanceBundle(
         source_name="clickhouse",
-        backend=initial.engine.backend,
-        initial_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in initial.elements
-        ],
-        resumed_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in resumed.elements
-        ],
+        backend=initial.backend,
+        initial_artifact_kinds=_artifact_kinds_for_result(initial),
+        resumed_artifact_kinds=_artifact_kinds_for_result(resumed),
         task_identity_key=artifacts.checkpoint.task_identity_key,
         first_checkpoint_identity_key=first_checkpoint.checkpoint_identity_key,
         second_checkpoint_parent_checkpoint_identity_key=second_checkpoint.parent_checkpoint_identity_key,
@@ -610,13 +611,9 @@ def _run_kafka_bundle(
 
     return _SourceGovernanceBundle(
         source_name="kafka",
-        backend=initial.engine.backend,
-        initial_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in initial.elements
-        ],
-        resumed_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in resumed.elements
-        ],
+        backend=initial.backend,
+        initial_artifact_kinds=_artifact_kinds_for_result(initial),
+        resumed_artifact_kinds=_artifact_kinds_for_result(resumed),
         task_identity_key=artifacts.checkpoint.task_identity_key,
         first_checkpoint_identity_key=first_checkpoint.checkpoint_identity_key,
         second_checkpoint_parent_checkpoint_identity_key=second_checkpoint.parent_checkpoint_identity_key,
@@ -708,13 +705,9 @@ def _run_mongodb_bundle(
 
     return _SourceGovernanceBundle(
         source_name="mongodb",
-        backend=initial.engine.backend,
-        initial_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in initial.elements
-        ],
-        resumed_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in resumed.elements
-        ],
+        backend=initial.backend,
+        initial_artifact_kinds=_artifact_kinds_for_result(initial),
+        resumed_artifact_kinds=_artifact_kinds_for_result(resumed),
         task_identity_key=artifacts.checkpoint.task_identity_key,
         first_checkpoint_identity_key=first_checkpoint.checkpoint_identity_key,
         second_checkpoint_parent_checkpoint_identity_key=second_checkpoint.parent_checkpoint_identity_key,
@@ -796,13 +789,9 @@ def _run_http_bundle(
 
     return _SourceGovernanceBundle(
         source_name="http",
-        backend=initial.engine.backend,
-        initial_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in initial.elements
-        ],
-        resumed_artifact_kinds=[
-            cast("str", element.metadata["artifact_kind"]) for element in resumed.elements
-        ],
+        backend=initial.backend,
+        initial_artifact_kinds=_artifact_kinds_for_result(initial),
+        resumed_artifact_kinds=_artifact_kinds_for_result(resumed),
         task_identity_key=artifacts.checkpoint.task_identity_key,
         first_checkpoint_identity_key=first_checkpoint.checkpoint_identity_key,
         second_checkpoint_parent_checkpoint_identity_key=second_checkpoint.parent_checkpoint_identity_key,

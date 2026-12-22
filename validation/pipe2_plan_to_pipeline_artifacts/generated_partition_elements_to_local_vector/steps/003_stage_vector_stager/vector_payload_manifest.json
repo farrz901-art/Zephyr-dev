@@ -1,0 +1,19 @@
+{
+  "compile_id": null,
+  "config_sha256": "4fa4a593ffdeb78be2d49bfb7c256cac59fd865a4c9e0c0533dc5e3943591a5f",
+  "dimensions": 16,
+  "metadata": {
+    "intended_use": "destination_neutral_vector_payload_only",
+    "vector_db_upload": "not_implemented"
+  },
+  "module_id": "vector_stager",
+  "payload_format": "generic_vector_payload_v1",
+  "run_id": "run_pipe2_c",
+  "schema_version": 1,
+  "source_artifact_id": "embedded_chunks_v1_e43f699c0bc4ed85631c181d",
+  "source_artifact_kind": "embedded_chunks",
+  "vector_count": 2,
+  "vector_payload_path": "E:\\Github_Projects\\Zephyr\\validation\\pipe2_plan_to_pipeline_artifacts\\generated_partition_elements_to_local_vector\\steps\\003_stage_vector_stager\\vector_payload.jsonl",
+  "vector_payload_sha256": "f4ae6db0d26f984942256707a82f31246f5cc0f17920e467769df30d523d6603",
+  "workflow_plan_id": null
+}

@@ -1,0 +1,94 @@
+{
+  "phase": "ZEPHYR-KERNEL-INGEST-LOCAL-DELIVERY-CAPABILITY-SLICE1",
+  "baseline_sha": "ec80e22b722e6f2143022db2fffb763907571473",
+  "task_type": "controlled_minimal_capability_implementation_tightening",
+  "source_context": [
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-UNS-LOCAL-PARTITION1",
+    "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-IT-LOCAL-CURSOR1"
+  ],
+  "selected_slice_id": "ingest_local_delivery_capability",
+
+  "code_modified": false,
+  "tests_modified": true,
+  "source_runtime_modified": false,
+  "runner_behavior_changed": false,
+  "flow_processor_behavior_changed": false,
+  "filesystem_destination_behavior_changed": false,
+  "delivery_receipt_behavior_changed": false,
+  "usage_record_behavior_changed": false,
+  "queue_worker_scheduler_semantics_changed": false,
+  "fanout_delivery_behavior_changed": false,
+  "delivery_idempotency_behavior_changed": false,
+
+  "local_json_fixture_processed": true,
+  "process_task_used": true,
+  "it_flow_processor_used": true,
+  "filesystem_destination_used": true,
+  "delivery_receipt_written": true,
+  "run_meta_written": true,
+  "usage_record_written": true,
+  "it_artifacts_written": true,
+  "delivery_receipt_validated": true,
+  "local_delivery_success_path_tested": true,
+  "deterministic_repeated_delivery_tested": true,
+
+  "public_api_or_product_behavior_changed": false,
+  "public_job_view_added": false,
+  "public_delivery_receipt_schema_added": false,
+  "output_schema_changed": false,
+  "transaction_compensation_added": false,
+  "exactly_once_or_global_idempotency_added": false,
+  "vector_runtime_platform_added": false,
+  "provider_model_added": false,
+  "gpu_runtime_enabled": false,
+  "api_web_added": false,
+  "ocr_runtime_added": false,
+  "vlm_runtime_added": false,
+  "dependencies_changed": false,
+  "root_pyproject_changed": false,
+  "uv_lock_changed": false,
+  "package_manifests_changed": false,
+  "packages_zephyr_vlm_changed": false,
+  "packages_zephyr_ocr_created": false,
+  "makefile_changed": false,
+  "ci_changed": false,
+  "workspace_residue_cleaned": false,
+
+  "touched_files": [
+    "packages/zephyr-ingest/src/zephyr_ingest/tests/test_ingest_local_delivery_capability_slice.py",
+    "validation/zephyr_kernel_ingest_local_delivery_capability_slice1_report.json"
+  ],
+  "forbidden_files_touched": [],
+  "validation_policy": [
+    "git status --short",
+    "git diff --stat",
+    "git diff --check",
+    "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+    "make check",
+    "make test-core"
+  ],
+
+  "local_delivery_capability_summary": {
+    "input": "local JSON fixture",
+    "flow_kind": "it",
+    "processor": "existing it flow processor",
+    "destination": "FilesystemDestination",
+    "receipt": "DeliveryReceipt",
+    "artifacts": "local operator artifacts",
+    "schema_changed": false
+  },
+  "behavior_preservation_notes": [
+    "The task added tests only; no zephyr-ingest runtime modules were modified.",
+    "The test uses existing process_task, build_processor_for_flow_kind(flow_kind=\"it\"), and FilesystemDestination.",
+    "The local fixture uses the legacy local IT JSON input shape and does not execute remote source connector fetch paths.",
+    "DeliveryReceipt.details remains local/operator evidence and is not promoted to a public schema.",
+    "IT records.jsonl, logs.jsonl, checkpoint.json, run_meta.json, delivery_receipt.json, and usage_record.json are asserted as existing local artifacts."
+  ],
+  "recommended_next_wave": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-DUAL-FLOW-LOCAL1",
+  "alternative_next_waves": [
+    "ZEPHYR-KERNEL-INGEST-LOCAL-DELIVERY-FAILURE-OBSERVABILITY-SLICE1",
+    "ZEPHYR-KERNEL-P5-MEASUREMENT-ENTRY-SLICE1"
+  ],
+  "next_wave_rationale": "UNS local partition, IT local cursor, and ingest local delivery are now covered as narrow local capability slices. A dual-flow local slice is the next lowest-risk way to prove the intended Zephyr kernel path across both real flow families without introducing provider, API, scheduler, fanout, dependency, or output-schema expansion.",
+  "conditions_or_blockers": []
+}

@@ -1,0 +1,32 @@
+{
+  "baseline_sha": "303109d4b3e85ae002f5c53dea57e957d03a3704",
+  "commercial_logic_added": false,
+  "current_pause_point": "before P6K-CH2",
+  "current_artifact_classification_defined": true,
+  "dependency_changed": false,
+  "followups": [
+    "P6K-OSS1",
+    "P6K-EL1",
+    "P6K-CH2"
+  ],
+  "latest_completed_phase": "P6K-CH1-FIX0",
+  "machine_evidence_view_defined": true,
+  "near_term_route": [
+    "P6K-ART1",
+    "P6K-OSS1",
+    "P6K-EL1",
+    "P6K-CH2"
+  ],
+  "original_epic_names_preserved": true,
+  "original_epic_official_names_recorded": true,
+  "phase": "P6K-ART1",
+  "public_chunk_view_guidance_defined": true,
+  "public_view_defined": true,
+  "refreshed_capability_planes_used_as_crosswalk_only": true,
+  "runtime_behavior_changed": false,
+  "source_code_changed": false,
+  "task_type": "planning_docs_only",
+  "tests_changed": false,
+  "tools_changed": false,
+  "uv_lock_changed": false
+}

@@ -1,0 +1,73 @@
+{
+  "phase": "ZEPHYR-KERNEL-INGEST-UNS-PUBLIC-ADAPTER-CUT1",
+  "baseline_sha": "24efee0edf8ffc0b8750fb2104c0d42b0ebfe59e",
+  "task_type": "independent_real_code_repair_task",
+  "source_plan_phase": "ZEPHYR-KERNEL-DEBT-CUT-PLAN1",
+  "source_batch": "DEBT-CUT-BATCH-002",
+  "requires_high_risk_separate_phase": false,
+  "executed_as_independent_code_repair_task": true,
+  "code_modified": true,
+  "tests_modified": true,
+  "contracts_modified": false,
+  "dependencies_changed": false,
+  "root_pyproject_changed": false,
+  "uv_lock_changed": false,
+  "package_manifests_changed": false,
+  "packages_zephyr_vlm_changed": false,
+  "packages_zephyr_ocr_created": false,
+  "runtime_added": false,
+  "provider_model_added": false,
+  "api_web_added": false,
+  "output_behavior_changed": false,
+  "ingest_internal_uns_imports_removed_or_fenced": true,
+  "uns_public_adapter_added_or_exposed": true,
+  "flow_processor_uses_public_uns_adapter": true,
+  "cli_uses_public_uns_adapter_if_applicable": true,
+  "legacy_partition_fn_kept_as_compatibility": true,
+  "no_queue_worker_sqlite_delivery_semantics_changed": true,
+  "no_public_output_semantics_changed": true,
+  "no_ocr_vlm_provider_runtime_added": true,
+  "no_dependency_or_manifest_change": true,
+  "touched_files": [
+    "packages/uns-stream/src/uns_stream/ingest_adapter.py",
+    "packages/uns-stream/src/uns_stream/__init__.py",
+    "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/flow_processor.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/cli.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/tests/test_orchestration_boundaries.py",
+    "validation/zephyr_kernel_ingest_uns_public_adapter_cut1_report.json"
+  ],
+  "forbidden_files_touched": [],
+  "adapter_public_api": [
+    "accepted_partition_profiles_for_ingest",
+    "build_http_uns_api_backend_for_ingest",
+    "normalize_uns_input_identity_sha_for_ingest",
+    "process_uns_file_for_ingest"
+  ],
+  "behavior_preservation_notes": [
+    "The adapter delegates to the existing uns_stream.sources.process_file dispatcher.",
+    "The CLI still builds the same UNS API backend attributes through the adapter.",
+    "FlowProcessor still passes the same document URI, strategy, backend, run context, sha256, size, and partition options.",
+    "CallableFlowProcessor remains as a compatibility-only legacy partition_fn adapter.",
+    "No queue, worker, SQLite, delivery, fanout, scheduler, public output, OCR/VLM/provider, dependency, or manifest behavior was changed."
+  ],
+  "tests_added_or_updated": [
+    "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py",
+    "packages/zephyr-ingest/src/zephyr_ingest/tests/test_orchestration_boundaries.py"
+  ],
+  "validation_policy": [
+    "git status --short",
+    "git diff --stat",
+    "git diff --check",
+    "git ls-files \"packages/zephyr-vlm/**/*.egg-info/*\"",
+    "make check",
+    "make test-core"
+  ],
+  "recommended_next_phase": "ZEPHYR-KERNEL-CONTRACT-EXPORT-POLICY-FENCE1",
+  "alternative_next_phases": [
+    "ZEPHYR-KERNEL-TEST-SIGNAL-TAXONOMY1",
+    "ZEPHYR-KERNEL-INGEST-LOCAL-RUNTIME-SUPPORT-BOUNDARY1"
+  ],
+  "next_phase_rationale": "The package-boundary leak is now cut for the flow/CLI path; the next highest-leverage low-behavior-risk work is fencing zephyr-core contract/export policy before further kernel expansion.",
+  "conditions_or_blockers": []
+}

@@ -1,0 +1,27 @@
+{
+  "accepted_count": 3,
+  "attempted_count": 3,
+  "collection_name": "default",
+  "compile_id": null,
+  "config_sha256": "db860f2d5ab93de85e4d259f17e5c58e3084d7f00ce945b91bfc1ee89ca9301f",
+  "destination_id": "fake_remote_vector",
+  "dry_run": true,
+  "failed_count": 0,
+  "live_enabled": false,
+  "metadata": {
+    "batch_count": 1,
+    "credentials_ready": true,
+    "destination_runtime_ready": true,
+    "endpoint_ready": true,
+    "requires_credentials": false,
+    "requires_network": false
+  },
+  "request_sha256": "cf533874f8a1487418cbaa549d299fa801c26c9e7680248b04edb07588cc32b8",
+  "response_sha256": "7c53b80bd80f6eb8c00ea237eac1a1ef2143e7ea2ea40a9e4f8d4ec615a59f64",
+  "run_id": "run_pipe1_b",
+  "schema_version": 1,
+  "skipped_count": 0,
+  "source_artifact_id": "vector_payload_v1_018d69dea1424b25c972efed",
+  "source_artifact_kind": "vector_payload",
+  "workflow_plan_id": null
+}

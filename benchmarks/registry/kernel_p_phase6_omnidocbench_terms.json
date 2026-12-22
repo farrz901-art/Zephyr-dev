@@ -1,0 +1,32 @@
+{
+  "commercial_use_allowed": false,
+  "dataset_id": "omnidocbench",
+  "decision": "restricted_internal_research",
+  "effective_license_id": "LicenseRef-OmniDocBench-Research-Only-2026",
+  "gate_id": "Kernel-P-Phase6-DATA01-OMNIDOCBENCH-TERMS01",
+  "internal_research_use_allowed": true,
+  "machine_readable_license_id": null,
+  "metadata_api_card_data_status": "absent_at_pinned_revision",
+  "metadata_api_url": "https://huggingface.co/api/datasets/opendatalab/OmniDocBench/revision/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+  "nonclaims": [
+    "operator_terms_acknowledgement_not_recorded",
+    "dataset_acquisition_not_claimed",
+    "public_redistribution_not_claimed",
+    "commercial_use_not_claimed",
+    "benchmark_quality_authority_not_claimed",
+    "Phase6_complete_not_claimed",
+    "production_readiness_not_claimed"
+  ],
+  "operator_acknowledgement_required": true,
+  "public_source_artifacts_allowed": false,
+  "redistribution_allowed": false,
+  "repository_id": "opendatalab/OmniDocBench",
+  "required_notice_fragments": [
+    "research purposes only",
+    "not for commercial use"
+  ],
+  "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+  "schema_version": "kernel_p_phase6_omnidocbench_terms_decision_v1",
+  "terms_source_sha256": "9ac999a6615ae74009c997c4ddc8a72c52423c2b0384235b4126bdc213576e81",
+  "terms_source_url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/README.md"
+}

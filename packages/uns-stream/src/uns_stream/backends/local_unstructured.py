@@ -1,8 +1,23 @@
 from __future__ import annotations
 
+import inspect
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from uns_stream._internal.errors import missing_extra
+from uns_stream._internal.ocr_agents import (
+    OCR_AGENT_PADDLE_QNAME,
+    OCR_AGENT_TESSERACT_QNAME,
+)
+from uns_stream._internal.paddleocr_runtime import (
+    apply_paddle_language_normalization,
+    build_tesseract_fallback_kwargs,
+    ensure_paddleocr_base_dir,
+    format_traceback_tail,
+    is_known_paddle_runtime_failure,
+    partition_call_uses_paddle_ocr,
+    preload_torch_for_paddleocr,
+)
 from uns_stream._internal.serde import to_zephyr_elements
 from zephyr_core import ErrorCode, PartitionStrategy, ZephyrElement, ZephyrError
 
@@ -76,6 +91,15 @@ class LocalUnstructuredBackend:
 
             # 如果 v 是模块，尝试取其属性，否则转字符串
             self.version = getattr(v, "__version__", str(v))
+        self._runtime_notes: list[dict[str, object]] = []
+
+    def consume_runtime_notes(self) -> list[dict[str, object]]:
+        notes = list(self._runtime_notes)
+        self._runtime_notes.clear()
+        return notes
+
+    def _record_runtime_note(self, note: Mapping[str, object]) -> None:
+        self._runtime_notes.append(dict(note))
 
     def partition_elements(
         self,
@@ -94,13 +118,19 @@ class LocalUnstructuredBackend:
         - image：支持 auto / hi_res / ocr_only（FAST 自动降级为 auto）
         - 其他格式：不传递 strategy 参数，避免 TypeError
         """
+        self._runtime_notes.clear()
         fn = _load_partition_fn(kind)
+        fn_signature = inspect.signature(fn)
+        accepted_params = set(fn_signature.parameters.keys())
+        accepts_var_kwargs = any(
+            param.kind is inspect.Parameter.VAR_KEYWORD
+            for param in fn_signature.parameters.values()
+        )
 
         # 构造调用参数
         call_kwargs: dict[str, Any] = {
             "filename": filename,
             "unique_element_ids": unique_element_ids,
-            **kwargs,
         }
 
         # 只对 pdf 和 image 传递 strategy 参数
@@ -110,9 +140,91 @@ class LocalUnstructuredBackend:
                 call_kwargs["strategy"] = "auto"
             else:
                 call_kwargs["strategy"] = strategy.value
+            if accepts_var_kwargs or "ocr_agent" in accepted_params:
+                call_kwargs.setdefault("ocr_agent", OCR_AGENT_PADDLE_QNAME)
+            if accepts_var_kwargs or "table_ocr_agent" in accepted_params:
+                call_kwargs.setdefault("table_ocr_agent", OCR_AGENT_PADDLE_QNAME)
 
-        # 执行调用
-        elements = fn(**call_kwargs)
+        unsupported_keys = [
+            key for key in kwargs if not accepts_var_kwargs and key not in accepted_params
+        ]
+        if unsupported_keys:
+            raise ZephyrError(
+                code=ErrorCode.UNS_PARTITION_FAILED,
+                message=(
+                    f"Partition parameters {unsupported_keys!r} are not supported "
+                    f"for kind '{kind}' by installed unstructured {self.version}"
+                ),
+                details={
+                    "retryable": False,
+                    "kind": kind,
+                    "unsupported_partition_kwargs": unsupported_keys,
+                    "engine_version": self.version,
+                },
+            )
+
+        call_kwargs.update(kwargs)
+        original_call_kwargs = dict(call_kwargs)
+        paddle_path = kind in {"pdf", "image"} and partition_call_uses_paddle_ocr(call_kwargs)
+        if paddle_path:
+            self._record_runtime_note(preload_torch_for_paddleocr())
+            self._record_runtime_note(
+                {
+                    "event": "paddleocr_base_dir",
+                    "paddle_ocr_base_dir": ensure_paddleocr_base_dir(),
+                }
+            )
+            call_kwargs, normalization_note = apply_paddle_language_normalization(
+                kind=kind,
+                call_kwargs=call_kwargs,
+            )
+            if normalization_note is not None:
+                self._record_runtime_note(normalization_note)
+
+        try:
+            elements = fn(**call_kwargs)
+        except Exception as exc:
+            if paddle_path and is_known_paddle_runtime_failure(exc):
+                fallback_kwargs = build_tesseract_fallback_kwargs(original_call_kwargs)
+                fallback_note: dict[str, object] = {
+                    "event": "paddle_fallback",
+                    "paddle_fallback_applied": True,
+                    "paddle_fallback_reason": "known_paddle_runtime_failure",
+                    "paddle_status": "error",
+                    "paddle_original_error_type": type(exc).__name__,
+                    "paddle_original_error_message": str(exc),
+                    "paddle_traceback_tail": format_traceback_tail(exc),
+                    "fallback_ocr_agent": OCR_AGENT_TESSERACT_QNAME,
+                    "fallback_table_ocr_agent": OCR_AGENT_TESSERACT_QNAME,
+                }
+                try:
+                    elements = fn(**fallback_kwargs)
+                except Exception as fallback_exc:
+                    fallback_note["fallback_status"] = "error"
+                    fallback_note["fallback_exception_type"] = type(fallback_exc).__name__
+                    fallback_note["fallback_exception_message"] = str(fallback_exc)
+                    fallback_note["fallback_traceback_tail"] = format_traceback_tail(fallback_exc)
+                    self._record_runtime_note(fallback_note)
+                    raise ZephyrError(
+                        code=ErrorCode.UNS_PARTITION_FAILED,
+                        message="PaddleOCR partition failed and Tesseract fallback also failed",
+                        details={
+                            "retryable": False,
+                            "kind": kind,
+                            "engine_version": self.version,
+                            "paddle_original_error_type": type(exc).__name__,
+                            "paddle_original_error_message": str(exc),
+                            "paddle_traceback_tail": format_traceback_tail(exc),
+                            "fallback_error_type": type(fallback_exc).__name__,
+                            "fallback_error_message": str(fallback_exc),
+                            "fallback_traceback_tail": format_traceback_tail(fallback_exc),
+                        },
+                    ) from fallback_exc
+
+                fallback_note["fallback_status"] = "ok"
+                self._record_runtime_note(fallback_note)
+            else:
+                raise
 
         return to_zephyr_elements(elements)
 

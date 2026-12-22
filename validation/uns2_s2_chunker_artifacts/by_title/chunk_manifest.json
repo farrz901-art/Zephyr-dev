@@ -1,0 +1,14 @@
+{
+  "chunk_count": 3,
+  "chunks_path": "E:\\Github_Projects\\Zephyr\\validation\\uns2_s2_chunker_artifacts\\by_title\\chunks.jsonl",
+  "chunks_sha256": "fcaf90005610344ca12ce9ae2d9c9cea9dcdd86a374415b627ba929f8ff116ba",
+  "compile_id": "wfcompile_v1_abcdef1234567890abcdef12",
+  "config_sha256": "cc5e10ae64bb333628153339be4515d8d28d6e472e3f29ac5313ee7d3c629b9d",
+  "module_id": "chunker",
+  "run_id": "run_uns2_s2_audit",
+  "schema_version": 1,
+  "source_artifact_id": "artifact_partition",
+  "source_artifact_kind": "partition_elements",
+  "strategy": "by_title",
+  "workflow_plan_id": "wfplan_v1_1234567890abcdef123456"
+}

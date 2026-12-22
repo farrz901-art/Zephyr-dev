@@ -105,6 +105,30 @@ def test_negative_boundary_phrases_do_not_become_runtime_blockers(tmp_path: Path
 
 
 @pytest.mark.auth_contract
+def test_ner_invoice_number_is_not_commercial_invoice_authority(tmp_path: Path) -> None:
+    root, denylist_path = _fixture_root(tmp_path, "ner_invoice_number")
+    _write(
+        root / "packages/app/src/gliner2_ner_candidate.py",
+        'GLINER2_ENTITY_TYPES = (\n    "invoice_number",\n)\n',
+    )
+    _write(
+        root / "packages/app/src/billing_runtime.py",
+        'invoice = {"number": "commercial-authority"}\n',
+    )
+    report = _load_report(root, denylist_path)
+
+    invoice_hits = _findings_for(report, "invoice")
+    assert not any(
+        _path_of(hit) == "packages/app/src/gliner2_ner_candidate.py" for hit in invoice_hits
+    )
+    assert any(
+        _path_of(hit) == "packages/app/src/billing_runtime.py"
+        and hit["classification"] == "blocked"
+        for hit in invoice_hits
+    )
+
+
+@pytest.mark.auth_contract
 def test_skip_directories_are_not_scanned(tmp_path: Path) -> None:
     root, denylist_path = _fixture_root(tmp_path, "skip_directories")
     _write(root / ".tmp/blocked.py", "paid_user = True\n")

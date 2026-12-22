@@ -1,0 +1,84 @@
+{
+  "asset_policy": {
+    "asset_identity_status": "not_verified_pending_linux_runtime_gate",
+    "automatic_download": false,
+    "corpus_dataset_id": "cord-v2",
+    "corpus_repository_id": "naver-clova-ix/cord-v2",
+    "corpus_revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+    "mount_policy": "directory_preflight_only_assets_unverified_v1",
+    "provider_model_policy": "prevalidated_ppocrv5_model_tree_v1"
+  },
+  "compute_policy": {
+    "accelerator_policy": "cpu_or_gpu_explicit_runtime_image",
+    "allowed_platform_ids": [
+      "huggingface_space_linux_amd64",
+      "kaggle_notebook_linux_amd64"
+    ],
+    "network_during_benchmark": "disabled",
+    "python_version_family": "3.12"
+  },
+  "execution_policy": {
+    "current_adapter_platform": "windows_amd64",
+    "entrypoint": "tools/kernel_p_phase6_q01_provider_baseline.py",
+    "operation": "provider_metrics_only",
+    "status": "blocked_pending_linux_adapter_runtime_identity",
+    "target_platform": "linux_amd64"
+  },
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CLOUD-RUNTIME-PROFILE01",
+  "nonclaims": [
+    "cloud_provider_execution_complete_not_claimed",
+    "cross_platform_reproduction_not_claimed",
+    "external_asset_identity_verified_not_claimed",
+    "ocr_provider_quality_not_claimed",
+    "provider_thresholds_frozen_not_claimed",
+    "release_holdout_evaluated_not_claimed",
+    "phase6_complete_not_claimed",
+    "production_readiness_not_claimed"
+  ],
+  "output_policy": {
+    "persist_absolute_paths": false,
+    "provider_report": "provider_observed_baseline.json",
+    "readiness_report": "cloud_runtime_readiness.json",
+    "unexpected_outputs_allowed": false
+  },
+  "path_policy": {
+    "required_environment_variables": [
+      "ZEPHYR_CLOUD_REPOSITORY_ROOT",
+      "ZEPHYR_CLOUD_CORPUS_ROOT",
+      "ZEPHYR_CLOUD_ADAPTER_RUNTIME_ROOT",
+      "ZEPHYR_CLOUD_WORK_ROOT",
+      "ZEPHYR_CLOUD_MODEL_ROOT",
+      "ZEPHYR_CLOUD_TEMP_ROOT",
+      "ZEPHYR_CLOUD_OUTPUT_ROOT"
+    ],
+    "roots_must_be_distinct": true,
+    "symlink_components_allowed": false
+  },
+  "profile_id": "p6-q01-cloud-runtime-linux-amd64-v1",
+  "repository_policy": {
+    "branch": "master",
+    "clean_checkout_required": true,
+    "external_roots_outside_checkout_required": true,
+    "revision_policy": "full_git_commit_sha_v1"
+  },
+  "revision": "1",
+  "schema_version": "kernel_p_phase6_q01_cloud_runtime_profile_v1",
+  "source_bindings": [
+    {
+      "path": "benchmarks/registry/kernel_p_phase6_cord_v2_adapter_runtime_profile.json",
+      "sha256": "44ed9499337b8e8f23e7f71c34abe16c1b14cc56e3ca1c10430f2acf433cabcc"
+    },
+    {
+      "path": "benchmarks/registry/kernel_p_phase6_data01.json",
+      "sha256": "fb7a0f6fca0514d758e126e76bc8b141e336bb0609b9012a000a82bef07cf56c"
+    },
+    {
+      "path": "packages/zephyr-ingest/src/zephyr_ingest/testing/kernel_p_phase6_ocr_provider_baseline.py",
+      "sha256": "c3bf02dcfbaf9263e9429ece6ff470e85e6e458b3b59d50b599e372ec10da8d9"
+    },
+    {
+      "path": "tools/kernel_p_phase6_q01_provider_baseline.py",
+      "sha256": "a4287bc1d5b2523255566a9f8b2893a0331f8ef1bd6727caf32d46f3404c5625"
+    }
+  ]
+}

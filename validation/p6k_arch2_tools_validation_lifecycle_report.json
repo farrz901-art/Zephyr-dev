@@ -1,0 +1,111 @@
+{
+  "arch1_package_map_present": true,
+  "arch3_draft_targets": {
+    "docs/archive/": [
+      "transcript_or_scratch_candidate",
+      "selected archive_candidate docs"
+    ],
+    "tools/archive/": [
+      "archive_candidate",
+      "older historical_phase_tool subsets after mapping"
+    ],
+    "tools/local_only/": [
+      "local_only_candidate",
+      "selected active_maintenance utilities"
+    ],
+    "validation/archive/": [
+      "archive_candidate",
+      "superseded release_evidence_candidate"
+    ],
+    "validation/local_only/": [
+      "local_only_candidate",
+      "bulky_artifact_candidate"
+    ],
+    "validation/releases/": [
+      "retained release_evidence_candidate",
+      "selected compatibility_report"
+    ]
+  },
+  "arch6_output_policy_present": true,
+  "audit_tool_added": true,
+  "base_changed": false,
+  "commercial_logic_added": false,
+  "compact_report_added": true,
+  "dependency_changed": false,
+  "docs_classification_counts": {
+    "architecture_doc": 3,
+    "archive_candidate": 3,
+    "developer_doc": 13,
+    "operator_doc": 0,
+    "phase_doc": 70,
+    "transcript_or_scratch_candidate": 16,
+    "unknown_needs_review": 0
+  },
+  "docs_lifecycle_policy_defined": true,
+  "docs_samples": {},
+  "lifecycle_policy_doc_added": true,
+  "no_bulky_arch2_artifacts": true,
+  "no_files_deleted": true,
+  "no_files_moved": true,
+  "p0_findings": 0,
+  "p1_findings": 0,
+  "p2_findings": 2,
+  "p3_findings": 1,
+  "phase": "P6K-ARCH2",
+  "phase_doc_added": true,
+  "previous_head_sha": "56e6d548e7a6612290eb20327e2fa97b77788998",
+  "recommended_arch3_plan_defined": true,
+  "recommended_next_phase": "P6K-ARCH3 active-vs-historical phase artifact quarantine plan",
+  "repository": "Zephyr-dev",
+  "runtime_behavior_changed": false,
+  "tools_classification_counts": {
+    "active_audit": 26,
+    "active_gate": 5,
+    "active_maintenance": 2,
+    "archive_candidate": 0,
+    "historical_phase_tool": 54,
+    "local_only_candidate": 7,
+    "unknown_needs_review": 0
+  },
+  "tools_lifecycle_policy_defined": true,
+  "tools_samples": {},
+  "top_findings": [
+    {
+      "category": "tools_lifecycle",
+      "id": "tools-flat-lifecycle-sprawl",
+      "path": "tools/",
+      "recommendation": "Use ARCH3 to define explicit quarantine targets before any move or archive action.",
+      "severity": "P2",
+      "summary": "Active gates, current audits, historical phase tools, and local-only candidates share one flat directory."
+    },
+    {
+      "category": "validation_lifecycle",
+      "id": "validation-bulky-tree-sprawl",
+      "path": "validation/",
+      "recommendation": "Use ARCH3 to map bulky trees toward local-only or archive targets without changing semantics first.",
+      "severity": "P2",
+      "summary": "Bulky artifact trees still live beside compact reports at the top level."
+    },
+    {
+      "category": "docs_lifecycle",
+      "id": "docs-scratch-backlog",
+      "path": "docs/review-needed/ and docs/archive/transcripts/",
+      "recommendation": "Use a later lifecycle phase to archive or relabel them without breaking provenance.",
+      "severity": "P3",
+      "summary": "Scratch or transcript-style docs remain mixed into the repository history surface."
+    }
+  ],
+  "total_findings": 3,
+  "uv_lock_changed": false,
+  "validation_classification_counts": {
+    "active_compact_report": 35,
+    "archive_candidate": 10,
+    "bulky_artifact_candidate": 12,
+    "compatibility_report": 0,
+    "local_only_candidate": 1,
+    "release_evidence_candidate": 100,
+    "unknown_needs_review": 0
+  },
+  "validation_lifecycle_policy_defined": true,
+  "validation_samples": {}
+}

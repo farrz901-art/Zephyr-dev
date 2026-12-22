@@ -1,0 +1,17 @@
+{
+  "annotation_status": "project_generated_exact_text_v1",
+  "case_id": "clean_invoice_en",
+  "degradation_profile": "clean",
+  "document_family": "invoice_like",
+  "language": "en",
+  "numeric_tokens": [
+    "2026",
+    "0042",
+    "2026-07-21",
+    "1,200.00",
+    "34.50",
+    "1,234.50"
+  ],
+  "schema_version": 1,
+  "text": "Invoice ZP-2026-0042\nDate 2026-07-21\nSubtotal USD 1,200.00\nTax USD 34.50\nTotal USD 1,234.50"
+}

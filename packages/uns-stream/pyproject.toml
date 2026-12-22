@@ -13,13 +13,19 @@ dependencies = [
     "pydantic>=2.12.5",
     "pydantic-settings>=2.13.1",
     "tenacity>=9.1.4",
-    "unstructured>=0.21.5",
+    "unstructured==0.22.28",
     "zephyr-core",
 ]
 
 [project.optional-dependencies]
 all-docs = ["unstructured[all-docs]"]
 pdf = ["unstructured[pdf]"]
+paddleocr = ["unstructured[paddleocr]"]
+ppocrv5 = [
+    "chardet>=5.2,<6",
+    "paddleocr==3.5.0",
+    "paddlepaddle==3.3.1",
+]
 doc = ["unstructured[doc]"]
 docx = ["unstructured[docx]"]
 ppt = ["unstructured[ppt]"]

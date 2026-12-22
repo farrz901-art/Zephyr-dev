@@ -8,11 +8,14 @@ from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, cast
+from typing import Any, Iterable, Mapping, cast
 
+from it_stream import ItProcessResultV1
 from zephyr_core import (
+    DocumentMetadata,
     DocumentRef,
     ErrorCode,
+    PartitionResult,
     PartitionStrategy,
     RunContext,
     RunMetaV1,
@@ -26,8 +29,23 @@ from zephyr_core.contracts.v1.run_meta import (
     MetricsV1,
     RunProvenanceV1,
 )
+from zephyr_ingest._internal.artifacts import dump_partition_artifacts
 from zephyr_ingest._internal.delivery_dlq import write_delivery_dlq
+from zephyr_ingest._internal.p4a_runner_manifest import (
+    ensure_p4a_run_meta_artifact_v1,
+    write_p4a_runner_manifest_for_task_v1,
+)
+from zephyr_ingest._internal.package_manifest import write_package_manifest_for_run
+from zephyr_ingest._internal.phase1_runtime_spine import (
+    write_phase1_failure_runtime_spine_for_task_v1,
+    write_phase1_success_runtime_spine_for_task_v1,
+)
 from zephyr_ingest._internal.retry_policy import is_retryable_exception
+from zephyr_ingest._internal.run_index import refresh_run_index_for_run
+from zephyr_ingest._internal.runtime_status_seam import (
+    build_runtime_status_supplied_facts_v1,
+    write_runtime_status_artifact_v1,
+)
 from zephyr_ingest._internal.utils import sha256_file
 from zephyr_ingest.config.snapshot_v1 import ConfigSnapshotV1
 from zephyr_ingest.destinations.base import DeliveryReceipt, Destination
@@ -37,6 +55,7 @@ from zephyr_ingest.flow_processor import (
     CallableFlowProcessor,
     FlowKind,
     FlowProcessor,
+    FlowResult,
     PartitionFn,
     build_processor_for_flow_kind,
     normalize_flow_input_identity_sha,
@@ -53,7 +72,11 @@ from zephyr_ingest.obs.batch_report_v1 import (
     MetricsV1 as BatchMetricsV1,
 )
 from zephyr_ingest.obs.events import log_event
-from zephyr_ingest.source_contracts import normalize_source_contract_id
+from zephyr_ingest.source_contracts import (
+    LOCAL_JSON_FILE_SOURCE_CONTRACT_ID,
+    LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID,
+    normalize_source_contract_id,
+)
 from zephyr_ingest.task_idempotency import normalize_task_idempotency_key
 from zephyr_ingest.task_v1 import (
     TaskDocumentInputV1,
@@ -91,12 +114,17 @@ def _default_retry() -> RetryConfig:
     return RetryConfig()
 
 
+def _empty_partition_options() -> dict[str, object]:
+    return {}
+
+
 @dataclass(frozen=True, slots=True)
 class RunnerConfig:
     out_root: Path
-    strategy: PartitionStrategy = PartitionStrategy.AUTO
+    strategy: PartitionStrategy | None = None
     unique_element_ids: bool = True
     backend: object | None = None
+    partition_options: Mapping[str, object] = field(default_factory=_empty_partition_options)
     skip_unsupported: bool = True
     skip_existing: bool = True
     force: bool = False
@@ -141,6 +169,8 @@ def _resolve_flow_processor(
     processor: FlowProcessor | None,
     partition_fn: PartitionFn | None,
     backend: object | None,
+    partition_options: Mapping[str, object] | None,
+    strategy_was_explicit: bool,
 ) -> FlowProcessor:
     # `processor` is the primary orchestration boundary.
     if processor is not None:
@@ -148,9 +178,19 @@ def _resolve_flow_processor(
 
     # `partition_fn` remains supported only as a legacy compatibility adapter path.
     if partition_fn is not None:
-        return CallableFlowProcessor(partition_fn=partition_fn, backend=backend)
+        return CallableFlowProcessor(
+            partition_fn=partition_fn,
+            backend=backend,
+            partition_options={} if partition_options is None else dict(partition_options),
+            strategy_was_explicit=strategy_was_explicit,
+        )
 
-    return build_processor_for_flow_kind(flow_kind=flow_kind, backend=backend)
+    return build_processor_for_flow_kind(
+        flow_kind=flow_kind,
+        backend=backend,
+        partition_options=partition_options,
+        strategy_was_explicit=strategy_was_explicit,
+    )
 
 
 def _write_delivery_receipt(out_dir: Path, receipt: DeliveryReceipt) -> None:
@@ -159,6 +199,91 @@ def _write_delivery_receipt(out_dir: Path, receipt: DeliveryReceipt) -> None:
         json.dumps(receipt.to_dict(), ensure_ascii=False, indent=2, default=str),
         encoding="utf-8",
     )
+
+
+def _refresh_package_manifest(
+    *,
+    out_dir: Path,
+    sha256: str,
+    run_meta: RunMetaV1,
+    cfg: RunnerConfig,
+    task: TaskV1,
+) -> None:
+    profile_obj = cfg.partition_options.get("profile")
+    profile = profile_obj if isinstance(profile_obj, str) else None
+    source_id = task.inputs.document.source_contract_id or task.inputs.document.source
+    write_package_manifest_for_run(
+        out_dir=out_dir,
+        source_sha256=sha256,
+        run_meta=run_meta.to_dict(),
+        profile=profile,
+        source_id=source_id,
+        source_kind=task.inputs.document.source,
+    )
+
+
+def _write_runtime_status_for_task(
+    *,
+    out_dir: Path,
+    ctx: RunContext,
+    task: TaskV1,
+    flow_kind: FlowKind,
+    sha256: str,
+    runtime_branch: str,
+    runtime_outcome: str,
+    delivery_receipt_ok: bool,
+    usage_record_emitted: bool,
+    execution_mode: ExecutionModeV1,
+    artifact_manifest_emitted: bool,
+    artifact_manifest_validated: bool,
+    dlq_written: bool,
+    run_index_refreshed: bool,
+    error_kind: str | None = None,
+    error_code: str | None = None,
+) -> None:
+    supplied_facts = build_runtime_status_supplied_facts_v1(
+        run_id=ctx.run_id,
+        task_id=task.task_id,
+        task_kind=task.kind,
+        flow_kind=flow_kind,
+        sha256=sha256,
+        pipeline_version=ctx.pipeline_version,
+        created_at_utc=ctx.timestamp_utc,
+        source_contract_id=task.inputs.document.source_contract_id,
+        execution_mode=execution_mode,
+        runtime_branch=runtime_branch,
+        runtime_outcome=runtime_outcome,
+        error_kind=error_kind,
+        error_code=error_code,
+        source_identity_supported=True,
+        source_contract_present=task.inputs.document.source_contract_id is not None,
+        artifact_manifest_emitted=artifact_manifest_emitted,
+        artifact_manifest_validated=artifact_manifest_validated,
+        workflow_emitted=False,
+        workflow_validated=False,
+        delivery_receipt_ok=delivery_receipt_ok,
+        usage_record_emitted=usage_record_emitted,
+        dlq_written=dlq_written,
+        batch_usage_present=False,
+        run_index_refreshed=run_index_refreshed,
+    )
+    write_runtime_status_artifact_v1(out_dir=out_dir, supplied_facts=supplied_facts)
+
+
+def _supports_p4a_local_runner_manifest(*, task: TaskV1, flow_kind: FlowKind) -> bool:
+    document = task.inputs.document
+    source_value = (
+        document.source_contract_id if document.source_contract_id is not None else document.source
+    )
+    resolved = normalize_source_contract_id(
+        task_kind=flow_kind,
+        task_document_source=source_value,
+    )
+    if flow_kind == "uns":
+        return resolved == LOCAL_TEXT_FILE_SOURCE_CONTRACT_ID
+    if flow_kind == "it":
+        return resolved == LOCAL_JSON_FILE_SOURCE_CONTRACT_ID
+    return False
 
 
 def _bump_delivery_counter(
@@ -262,12 +387,84 @@ def _build_task_for_document(
             )
         ),
         execution=TaskExecutionV1(
-            strategy=cfg.strategy,
+            strategy=cfg.strategy or PartitionStrategy.AUTO,
             unique_element_ids=cfg.unique_element_ids,
         ),
         identity=TaskIdentityV1(
             pipeline_version=ctx.pipeline_version,
             sha256=sha256,
+        ),
+    )
+
+
+def _build_success_run_meta(
+    *,
+    ctx: RunContext,
+    task: TaskV1,
+    result: FlowResult,
+    duration_ms: int,
+    attempts: int,
+    execution_mode: ExecutionModeV1,
+) -> RunMetaV1:
+    if isinstance(result, PartitionResult):
+        return RunMetaV1(
+            run_id=ctx.run_id,
+            pipeline_version=ctx.pipeline_version,
+            timestamp_utc=ctx.timestamp_utc,
+            schema_version=ctx.run_meta_schema_version,
+            outcome=RunOutcome.SUCCESS,
+            document=result.document,
+            engine=EngineMetaV1(
+                name=result.engine.name,
+                backend=result.engine.backend,
+                version=result.engine.version,
+                strategy=str(result.engine.strategy),
+            ),
+            metrics=MetricsV1(
+                duration_ms=duration_ms,
+                elements_count=len(result.elements),
+                normalized_text_len=len(result.normalized_text),
+                attempts=attempts,
+            ),
+            warnings=list(result.warnings),
+            error=None,
+            provenance=_build_task_run_provenance(
+                task=task,
+                execution_mode=execution_mode,
+            ),
+        )
+
+    structured_count = len(result.records) + len(result.states) + len(result.logs)
+    return RunMetaV1(
+        run_id=ctx.run_id,
+        pipeline_version=ctx.pipeline_version,
+        timestamp_utc=ctx.timestamp_utc,
+        schema_version=ctx.run_meta_schema_version,
+        outcome=RunOutcome.SUCCESS,
+        document=DocumentMetadata(
+            filename=result.filename,
+            mime_type="application/json",
+            sha256=result.sha256,
+            size_bytes=result.size_bytes,
+            created_at_utc=ctx.timestamp_utc,
+        ),
+        engine=EngineMetaV1(
+            name="it-stream",
+            backend=result.backend,
+            version="0",
+            strategy="structured",
+        ),
+        metrics=MetricsV1(
+            duration_ms=duration_ms,
+            elements_count=structured_count,
+            normalized_text_len=0,
+            attempts=attempts,
+        ),
+        warnings=list(result.warnings),
+        error=None,
+        provenance=_build_task_run_provenance(
+            task=task,
+            execution_mode=execution_mode,
         ),
     )
 
@@ -282,6 +479,7 @@ def process_task(
     out_root: Path | None = None,
     hash_ms: int | None = None,
     execution_mode: ExecutionModeV1 = "batch",
+    flow_kind: FlowKind | None = None,
 ) -> DocProcessResult:
     doc = task.inputs.document.to_document_ref()
     p = Path(doc.uri)
@@ -290,6 +488,7 @@ def process_task(
     resolved_out_root = (out_root or cfg.out_root).expanduser().resolve()
     resolved_out_root.mkdir(parents=True, exist_ok=True)
     out_dir = resolved_out_root / sha
+    observed_flow_kind = flow_kind or task.kind
 
     t0 = time.perf_counter()
     attempts = 0
@@ -311,32 +510,21 @@ def process_task(
             )
             partition_ms_total += int((time.perf_counter() - t_part0) * 1000)
             duration_ms = int((time.perf_counter() - t0) * 1000)
-            meta = RunMetaV1(
-                run_id=ctx.run_id,
-                pipeline_version=ctx.pipeline_version,
-                timestamp_utc=ctx.timestamp_utc,
-                schema_version=ctx.run_meta_schema_version,
-                outcome=RunOutcome.SUCCESS,
-                document=res.document,
-                engine=EngineMetaV1(
-                    name=res.engine.name,
-                    backend=res.engine.backend,
-                    version=res.engine.version,
-                    strategy=str(res.engine.strategy),
-                ),
-                metrics=MetricsV1(
-                    duration_ms=duration_ms,
-                    elements_count=len(res.elements),
-                    normalized_text_len=len(res.normalized_text),
-                    attempts=attempts,
-                ),
-                warnings=list(res.warnings),
-                error=None,
-                provenance=_build_task_run_provenance(
-                    task=task,
-                    execution_mode=execution_mode,
-                ),
+            meta = _build_success_run_meta(
+                ctx=ctx,
+                task=task,
+                result=res,
+                duration_ms=duration_ms,
+                attempts=attempts,
+                execution_mode=execution_mode,
             )
+            dump_partition_artifacts(
+                out_root=resolved_out_root,
+                sha256=sha,
+                meta=meta,
+                result=res,
+            )
+            refresh_run_index_for_run(out_root=resolved_out_root, run_id=ctx.run_id)
 
             log_event(
                 logger,
@@ -351,7 +539,28 @@ def process_task(
 
             t_del0 = time.perf_counter()
             try:
-                receipt = destination(out_root=resolved_out_root, sha256=sha, meta=meta, result=res)
+                if isinstance(res, ItProcessResultV1):
+                    if isinstance(destination, FilesystemDestination):
+                        receipt = destination(
+                            out_root=resolved_out_root,
+                            sha256=sha,
+                            meta=meta,
+                            result=res,
+                        )
+                    else:
+                        receipt = destination(
+                            out_root=resolved_out_root,
+                            sha256=sha,
+                            meta=meta,
+                            result=None,
+                        )
+                else:
+                    receipt = destination(
+                        out_root=resolved_out_root,
+                        sha256=sha,
+                        meta=meta,
+                        result=res,
+                    )
             except Exception as de:
                 receipt = DeliveryReceipt(
                     destination=destination.name,
@@ -373,6 +582,15 @@ def process_task(
 
             _write_delivery_receipt(out_dir, receipt)
             write_usage_record_v1(out_dir=out_dir, task=task, meta=meta, receipt=receipt)
+            if isinstance(res, PartitionResult):
+                _refresh_package_manifest(
+                    out_dir=out_dir,
+                    sha256=sha,
+                    run_meta=meta,
+                    cfg=cfg,
+                    task=task,
+                )
+            refresh_run_index_for_run(out_root=resolved_out_root, run_id=ctx.run_id)
 
             dlq_written = False
             delivery_retryable: bool | None = None
@@ -414,6 +632,56 @@ def process_task(
 
                 except Exception as dlqe:
                     logger.warning("delivery_dlq_write_failed sha=%s exc=%s", sha, str(dlqe))
+
+            spine_result = None
+            if receipt.ok:
+                spine_result = write_phase1_success_runtime_spine_for_task_v1(
+                    out_dir=out_dir,
+                    ctx=ctx,
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                    result=res,
+                )
+            artifact_manifest_emitted = (
+                spine_result.emitted
+                if spine_result is not None
+                else _supports_p4a_local_runner_manifest(
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                )
+            )
+            _write_runtime_status_for_task(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                flow_kind=observed_flow_kind,
+                sha256=sha,
+                runtime_branch="success",
+                runtime_outcome=str(RunOutcome.SUCCESS),
+                delivery_receipt_ok=receipt.ok,
+                usage_record_emitted=True,
+                execution_mode=execution_mode,
+                artifact_manifest_emitted=artifact_manifest_emitted,
+                artifact_manifest_validated=artifact_manifest_emitted,
+                dlq_written=dlq_written,
+                run_index_refreshed=True,
+            )
+            if artifact_manifest_emitted:
+                write_p4a_runner_manifest_for_task_v1(
+                    out_dir=out_dir,
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                    sha256=sha,
+                    run_meta=meta,
+                    result=res,
+                    receipt=receipt,
+                    runtime_branch="success",
+                    runtime_outcome=str(RunOutcome.SUCCESS),
+                    dlq_written=dlq_written,
+                    artifact_manifest_path=None
+                    if spine_result is None
+                    else spine_result.artifact_manifest_path,
+                )
 
             log_event(
                 logger,
@@ -490,6 +758,7 @@ def process_task(
                     execution_mode=execution_mode,
                 ),
             )
+            ensure_p4a_run_meta_artifact_v1(out_dir=out_dir, run_meta=meta)
 
             t_del_fail0 = time.perf_counter()
             try:
@@ -536,6 +805,46 @@ def process_task(
                     dlq_written = True
                 except Exception as dlqe:
                     logger.warning("delivery_dlq_write_failed sha=%s exc=%s", sha, str(dlqe))
+
+            spine_result = write_phase1_failure_runtime_spine_for_task_v1(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                flow_kind=observed_flow_kind,
+                error_code=e_code,
+            )
+            _write_runtime_status_for_task(
+                out_dir=out_dir,
+                ctx=ctx,
+                task=task,
+                flow_kind=observed_flow_kind,
+                sha256=sha,
+                runtime_branch="ZephyrError",
+                runtime_outcome=str(outcome),
+                error_kind="ZephyrError",
+                error_code=e_code,
+                delivery_receipt_ok=receipt.ok,
+                usage_record_emitted=True,
+                execution_mode=execution_mode,
+                artifact_manifest_emitted=spine_result.emitted,
+                artifact_manifest_validated=spine_result.emitted,
+                dlq_written=dlq_written,
+                run_index_refreshed=False,
+            )
+            if spine_result.emitted:
+                write_p4a_runner_manifest_for_task_v1(
+                    out_dir=out_dir,
+                    task=task,
+                    flow_kind=observed_flow_kind,
+                    sha256=sha,
+                    run_meta=meta,
+                    result=None,
+                    receipt=receipt,
+                    runtime_branch="ZephyrError",
+                    runtime_outcome=str(outcome),
+                    dlq_written=dlq_written,
+                    artifact_manifest_path=spine_result.artifact_manifest_path,
+                )
 
             log_event(
                 logger,
@@ -588,6 +897,8 @@ class TaskExecutionHandler:
                     processor=None,
                     partition_fn=self.partition_fn,
                     backend=self.cfg.backend,
+                    partition_options=self.cfg.partition_options,
+                    strategy_was_explicit=self.cfg.strategy is not None,
                 )
                 self._processor_cache[selected_flow_kind] = active_processor
 
@@ -602,6 +913,7 @@ class TaskExecutionHandler:
             destination=resolved_destination,
             out_root=resolved_out_root,
             execution_mode="worker",
+            flow_kind=selected_flow_kind,
         )
 
 
@@ -795,6 +1107,8 @@ def run_documents(
         processor=processor,
         partition_fn=partition_fn,
         backend=cfg.backend,
+        partition_options=cfg.partition_options,
+        strategy_was_explicit=cfg.strategy is not None,
     )
 
     out_root = cfg.out_root.expanduser().resolve()
@@ -1008,7 +1322,7 @@ def run_documents(
         "run_id": ctx.run_id,
         "pipeline_version": ctx.pipeline_version,
         "timestamp_utc": ctx.timestamp_utc,
-        "strategy": str(cfg.strategy),
+        "strategy": str(cfg.strategy or PartitionStrategy.AUTO),
         "counts": {
             "total": stats.total,
             "success": stats.success,

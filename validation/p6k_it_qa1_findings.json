@@ -1,0 +1,8 @@
+{
+  "phase": "P6K-IT-QA1",
+  "partition_boundary_findings": [],
+  "hidden_embed_findings": [],
+  "ocr_vlm_model_findings": [],
+  "destination_runtime_findings": [],
+  "contract_purity_findings": []
+}

@@ -144,20 +144,12 @@ def test_mongodb_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert result.engine.name == "it-stream"
-    assert result.engine.backend == "mongodb-incremental"
-    assert [element.metadata["artifact_kind"] for element in result.elements] == [
-        "record",
-        "record",
-        "record",
-        "state",
-        "state",
-        "log",
-        "log",
-        "log",
-    ]
-    assert result.elements[0].metadata["emitted_at"] == "cust-0001"
-    assert result.elements[3].metadata["data"] == {
+    assert result.backend == "mongodb-incremental"
+    assert len(result.records) == 3
+    assert len(result.states) == 2
+    assert len(result.logs) == 3
+    assert result.records[0].emitted_at == "cust-0001"
+    assert result.states[0].data == {
         "cursor": "cust-0002",
         "connection_name": "mongo-primary",
         "database": "analytics",
@@ -200,17 +192,16 @@ def test_mongodb_source_builds_cursor_checkpoints_and_resume_provenance(
         size_bytes=path.stat().st_size,
     )
 
-    assert [element.metadata["artifact_kind"] for element in resumed.elements] == [
-        "record",
-        "state",
-    ]
-    assert resumed.elements[0].metadata["data"] == {
+    assert len(resumed.records) == 1
+    assert len(resumed.states) == 1
+    assert resumed.logs == []
+    assert resumed.records[0].data == {
         "doc_id": "cust-3",
         "doc_cursor": "cust-0003",
         "segment": "bronze",
     }
-    assert resumed.elements[0].metadata["emitted_at"] == "cust-0003"
-    assert resumed.elements[1].metadata["data"]["cursor"] == "cust-0003"
+    assert resumed.records[0].emitted_at == "cust-0003"
+    assert resumed.states[0].data["cursor"] == "cust-0003"
 
     resumed_artifacts = dump_it_artifacts(
         out_dir=tmp_path / "resumed-artifacts",

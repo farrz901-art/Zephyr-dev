@@ -1,0 +1,168 @@
+{
+  "subtask": "ZEPHYR-KERNEL-MINIMAL-CAPABILITY-SLICE-PLAN1",
+  "baseline_sha": "edfbede7bbcc121cb94a52d4d80698578498482a",
+  "selected_slice_id": "local_uns_text_partition_capability",
+  "selected_slice_name": "Local UNS Text Partition To Public Elements",
+  "selected_slice_summary": "Run a local UTF-8 text or Markdown-like document through the existing UNS local partition path and produce canonical PublicElementV1 rows in elements.jsonl plus local operator artifacts, without changing runtime behavior or output schema.",
+  "involved_packages": [
+    "uns-stream",
+    "zephyr-core"
+  ],
+  "entrypoint_options": [
+    {
+      "entrypoint": "uns_stream.partitioning.local_file_partition.run_safe_local_file_partition_v1",
+      "role": "existing direct local partition entrypoint for the future implementation wave",
+      "notes": "Use only the current local file partition path; do not switch OCR, VLM, provider, model, API, or backend dependencies."
+    },
+    {
+      "entrypoint": "uns_stream.ingest_adapter.run_safe_local_file_partition_for_ingest",
+      "role": "existing public ingest adapter seam if the future wave needs to prove package-boundary hygiene",
+      "notes": "Adapter use must remain narrow and must not become a generalized document runtime API."
+    },
+    {
+      "entrypoint": "uns_stream.service.process_file",
+      "role": "existing service-level path if the future wave chooses service smoke coverage",
+      "notes": "Use local text behavior only; do not add new route, API, OCR, VLM, or provider behavior."
+    }
+  ],
+  "input_shape": {
+    "input_kind": "local_document_file",
+    "allowed_suffixes_for_first_slice": [
+      ".txt",
+      ".md"
+    ],
+    "encoding": "utf-8 text",
+    "selection": "one explicit local file path or checked-in fixture path",
+    "configuration": "existing default local file partition config",
+    "excluded_inputs": [
+      "OCR-required images",
+      "VLM documents",
+      "provider/model requests",
+      "remote source connectors",
+      "API/Web uploads",
+      "benchmark datasets"
+    ]
+  },
+  "intermediate_artifacts": [
+    {
+      "artifact": "local partition request/config facts",
+      "kind": "local_operator",
+      "expected_owner": "uns-stream"
+    },
+    {
+      "artifact": "partition element records before public serialization",
+      "kind": "intermediate",
+      "expected_owner": "uns-stream"
+    },
+    {
+      "artifact": "local artifact manifest or metadata when using the existing artifact writer",
+      "kind": "local_operator",
+      "expected_owner": "uns-stream"
+    },
+    {
+      "artifact": "run/error facts from existing safe partition wrapper",
+      "kind": "diagnostics",
+      "expected_owner": "uns-stream"
+    }
+  ],
+  "output_shape": {
+    "canonical_public_output": {
+      "name": "elements.jsonl",
+      "row_contract": "PublicElementV1",
+      "owner": "zephyr-core contract shape with uns-stream production of rows",
+      "notes": "This is the only canonical public output for the selected slice."
+    },
+    "local_operator_outputs": [
+      "local partition manifest",
+      "local artifact metadata",
+      "safe partition result summary",
+      "diagnostic error facts on failure"
+    ],
+    "non_outputs": [
+      "Markdown canonical export",
+      "parsed_document_output",
+      "OCR output",
+      "VLM output",
+      "provider/model output",
+      "DeliveryReceipt public schema",
+      "API response object",
+      "benchmark score"
+    ]
+  },
+  "existing_behavior_signal": [
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_local_file_partition.py",
+      "signal": "behavior",
+      "why_relevant": "Exercises current local file partition behavior and safe wrapper semantics."
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_artifacts_writer.py",
+      "signal": "behavior",
+      "why_relevant": "Covers current local artifact writing around partition success/error outputs."
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_ingest_adapter.py",
+      "signal": "behavior/import boundary",
+      "why_relevant": "Protects the public adapter seam that can be used without importing UNS internals from ingest."
+    },
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_public_element_contracts.py",
+      "signal": "contract_validator",
+      "why_relevant": "Validates PublicElementV1 contract semantics used by the canonical output."
+    },
+    {
+      "path": "packages/zephyr-core/src/zephyr_core/tests/test_public_element_fixtures.py",
+      "signal": "fixture",
+      "why_relevant": "Protects public element fixture shape used for stable examples."
+    },
+    {
+      "path": "packages/uns-stream/src/uns_stream/tests/test_document_runtime_substrate_boundary.py",
+      "signal": "boundary_guard",
+      "why_relevant": "Confirms the selected slice remains local/operator substrate and does not imply VLM, provider, API, dependency, or Markdown-canonical behavior."
+    }
+  ],
+  "rejected_candidate_slices": [
+    {
+      "slice_id": "structured_sync_local_cursor_projection",
+      "slice_name": "Local IT Structured Sync With Cursor Projection",
+      "decision": "reject_for_wave1_defer_to_later",
+      "reason": "Real IT behavior exists, but this candidate couples source readers, cursor/checkpoint/resume, projection/staging, and vector handoff. It is a better second capability slice after the document path is made visibly runnable."
+    },
+    {
+      "slice_id": "ingest_local_delivery_runner_capability",
+      "slice_name": "Ingest Local Runner To Delivery Receipt",
+      "decision": "reject_for_wave1_defer_to_later",
+      "reason": "Real ingest behavior exists, but runner, queue, worker, delivery, fanout, receipt details, and public job view have separate support boundaries that make overclaim risk higher for the first minimal slice."
+    },
+    {
+      "slice_id": "dual_flow_uns_it_convergence",
+      "slice_name": "Dual UNS And IT Flow Convergence Through Ingest",
+      "decision": "reject_for_wave1_defer_to_later",
+      "reason": "This would prove an important kernel story but is not minimal. It would combine two flow families and shared orchestration before the single-flow runnable slice is tightened."
+    },
+    {
+      "slice_id": "ocr_or_vlm_document_runtime",
+      "slice_name": "OCR/VLM Document Runtime",
+      "decision": "reject_out_of_scope",
+      "reason": "OCR backend switching, VLM runtime, DeepSeek-OCR, provider/model/GPU, dependency, and package changes are explicitly forbidden for this wave."
+    }
+  ],
+  "why_this_slice_first": "It uses the smallest real document-processing path already present in the repository: one local document, existing UNS partition behavior, and canonical PublicElementV1/elements.jsonl output. It demonstrates Zephyr's preprocessing kernel without requiring API, scheduler, delivery fanout, provider/model, OCR/VLM, dependency, or output-schema expansion.",
+  "why_other_slices_later": "The IT slice should follow once the first document capability is visibly runnable; ingest delivery should follow once local output and delivery claims are kept separate; dual-flow convergence should wait until both single-flow slices have deterministic acceptance coverage.",
+  "explicit_non_goals": [
+    "No source code modification in this wave.",
+    "No test modification in this wave.",
+    "No contract modification in this wave.",
+    "No runtime behavior implementation in this wave.",
+    "No OCR backend switch or OCR runtime expansion.",
+    "No VLM runtime, DeepSeek-OCR implementation, provider/model/GPU behavior, or model download.",
+    "No API/Web/product surface.",
+    "No Markdown canonical public output.",
+    "No public output schema change.",
+    "No queue, worker, scheduler, fanout, transaction, compensation, or exactly-once behavior.",
+    "No dependency, package manifest, pyproject, or uv.lock change.",
+    "No production benchmark/scoring authority.",
+    "No workspace residue cleanup."
+  ],
+  "moves_kernel_toward_runnable_capability": true
+}

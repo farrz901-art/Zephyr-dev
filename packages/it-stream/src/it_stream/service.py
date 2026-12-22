@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
@@ -36,13 +35,14 @@ from it_stream.sources.postgresql_source import (
     load_postgresql_incremental_source_config,
     normalize_postgresql_incremental_source_identity_sha,
 )
+from it_stream.sources.sqlite_source import (
+    fetch_sqlite_local_source,
+    is_sqlite_local_source_spec,
+    load_sqlite_local_source_config,
+    normalize_sqlite_local_source_identity_sha,
+)
 from zephyr_core import (
-    DocumentMetadata,
-    EngineInfo,
     ErrorCode,
-    PartitionResult,
-    PartitionStrategy,
-    ZephyrElement,
     ZephyrError,
 )
 
@@ -78,8 +78,17 @@ class ItNormalizedInputDocumentV1:
     logs: list[ItLogV1]
 
 
-def _record_text(*, record: ItRecordV1) -> str:
-    return json.dumps(record.data, ensure_ascii=False, sort_keys=True)
+@dataclass(frozen=True, slots=True)
+class ItProcessResultV1:
+    filename: str
+    sha256: str
+    size_bytes: int
+    backend: str
+    stream: str | None
+    records: list[ItRecordV1]
+    states: list[ItStateV1]
+    logs: list[ItLogV1]
+    warnings: list[str]
 
 
 def _read_object_dict(value: object, *, error_message: str) -> dict[str, object]:
@@ -295,6 +304,27 @@ def _load_postgresql_source_input_document(raw: dict[str, object]) -> ItNormaliz
     )
 
 
+def _load_sqlite_source_input_document(raw: dict[str, object]) -> ItNormalizedInputDocumentV1:
+    try:
+        config = load_sqlite_local_source_config(raw)
+    except ValueError as err:
+        raise ZephyrError(
+            code=ErrorCode.IO_READ_FAILED,
+            message=str(err),
+            details={"retryable": False, "source_kind": "sqlite_local_source_v1"},
+        ) from err
+
+    payload = fetch_sqlite_local_source(config=config)
+    return ItNormalizedInputDocumentV1(
+        stream=payload.stream,
+        records=[
+            ItRecordV1(data=record.data, emitted_at=record.cursor) for record in payload.records
+        ],
+        states=[ItStateV1(data=state) for state in payload.states],
+        logs=[ItLogV1(level=level, message=message) for level, message in payload.logs],
+    )
+
+
 def _load_input_document_and_backend(path: Path) -> tuple[ItNormalizedInputDocumentV1, str]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
@@ -311,6 +341,8 @@ def _load_input_document_and_backend(path: Path) -> tuple[ItNormalizedInputDocum
         return _load_clickhouse_source_input_document(typed_raw), "clickhouse-incremental"
     if is_postgresql_incremental_source_spec(typed_raw):
         return _load_postgresql_source_input_document(typed_raw), "postgresql-incremental"
+    if is_sqlite_local_source_spec(typed_raw):
+        return _load_sqlite_source_input_document(typed_raw), "sqlite-local"
     if "messages" in typed_raw:
         return _load_message_input_document(typed_raw), "airbyte-message-json"
     return _load_legacy_input_document(typed_raw), "airbyte-message-json"
@@ -361,88 +393,32 @@ def normalize_it_input_identity_sha(*, filename: str, default_sha: str) -> str:
         except ValueError:
             return default_sha
         return normalize_postgresql_incremental_source_identity_sha(config=postgresql_config)
+    if is_sqlite_local_source_spec(typed_raw):
+        try:
+            sqlite_config = load_sqlite_local_source_config(typed_raw)
+        except ValueError:
+            return default_sha
+        return normalize_sqlite_local_source_identity_sha(config=sqlite_config)
     return default_sha
 
 
-def partition_input_document(
+def build_it_process_result(
     *,
     doc: ItNormalizedInputDocumentV1,
     filename: str,
-    strategy: PartitionStrategy,
     sha256: str,
     size_bytes: int,
     backend: str = "airbyte-message-json",
-) -> PartitionResult:
-    elements: list[ZephyrElement] = []
-    texts: list[str] = []
-    for index, record in enumerate(doc.records):
-        record_text = _record_text(record=record)
-        texts.append(record_text)
-        elements.append(
-            ZephyrElement(
-                element_id=f"{doc.stream or 'it'}:record:{index}",
-                type="StructuredRecord",
-                text=record_text,
-                metadata={
-                    "flow_kind": "it",
-                    "artifact_kind": "record",
-                    "stream": doc.stream,
-                    "record_index": index,
-                    "emitted_at": record.emitted_at,
-                    "data": record.data,
-                },
-            )
-        )
-
-    for index, state in enumerate(doc.states):
-        state_text = json.dumps(state.data, ensure_ascii=False, sort_keys=True)
-        texts.append(state_text)
-        elements.append(
-            ZephyrElement(
-                element_id=f"{doc.stream or 'it'}:state:{index}",
-                type="StructuredState",
-                text=state_text,
-                metadata={
-                    "flow_kind": "it",
-                    "artifact_kind": "state",
-                    "state_index": index,
-                    "data": state.data,
-                },
-            )
-        )
-
-    for index, log in enumerate(doc.logs):
-        texts.append(log.message)
-        elements.append(
-            ZephyrElement(
-                element_id=f"{doc.stream or 'it'}:log:{index}",
-                type="StructuredLog",
-                text=log.message,
-                metadata={
-                    "flow_kind": "it",
-                    "artifact_kind": "log",
-                    "log_index": index,
-                    "level": log.level,
-                },
-            )
-        )
-
-    return PartitionResult(
-        document=DocumentMetadata(
-            filename=filename,
-            mime_type="application/json",
-            sha256=sha256,
-            size_bytes=size_bytes,
-            created_at_utc=datetime.now(timezone.utc).isoformat(),
-        ),
-        engine=EngineInfo(
-            name="it-stream",
-            backend=backend,
-            version="0.1.0",
-            strategy=strategy,
-        ),
-        elements=elements,
-        normalized_text="\n".join(texts),
+) -> ItProcessResultV1:
+    return ItProcessResultV1(
+        filename=filename,
+        sha256=sha256,
+        size_bytes=size_bytes,
+        backend=backend,
+        stream=doc.stream,
+        records=list(doc.records),
+        states=list(doc.states),
+        logs=list(doc.logs),
         warnings=[],
     )
 
@@ -450,17 +426,17 @@ def partition_input_document(
 def process_file(
     *,
     filename: str,
-    strategy: PartitionStrategy = PartitionStrategy.AUTO,
+    strategy: object | None = None,
     sha256: str,
     size_bytes: int | None = None,
-) -> PartitionResult:
+) -> ItProcessResultV1:
+    _ = strategy
     path = Path(filename)
     doc, backend = _load_input_document_and_backend(path)
     size = size_bytes if size_bytes is not None else path.stat().st_size
-    return partition_input_document(
+    return build_it_process_result(
         doc=doc,
         filename=path.name,
-        strategy=strategy,
         sha256=sha256,
         size_bytes=size,
         backend=backend,

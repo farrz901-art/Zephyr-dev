@@ -1,0 +1,20 @@
+{
+  "authorization_scope": "full_pinned_revision_internal_quality_evaluation_only",
+  "benchmark_authority_authorized": false,
+  "dataset_asset_rights_status": "unresolved",
+  "evidence_sha256": "9e486f5cb0a6bb423cc3efe91f11760a63f52cf22165f6fdd6b9e7acf3834b69",
+  "gate_id": "Kernel-P-Phase6-P6-Q01-CCOCRV2-QUARANTINE-ACQUISITION01-HF01",
+  "hf_cache_root": "D:/Zephyr_Runtime-P/cache/huggingface/ccocrv2/f80226d958d748daa0bf805ed6f69c2d41823e80",
+  "internal_quarantine_acquisition_authorized": true,
+  "provider_quality_promotion_authorized": false,
+  "public_or_redistributable_acquisition_authorized": false,
+  "quarantine_root": "D:/Zephyr_Runtime-P/benchmarks/quarantine/ccocrv2/f80226d958d748daa0bf805ed6f69c2d41823e80",
+  "redistribution_authorized": false,
+  "release_authority_authorized": false,
+  "repository_id": "Eioss/CC-OCR-V2",
+  "revision_sha": "f80226d958d748daa0bf805ed6f69c2d41823e80",
+  "schema_version": "kernel_p_phase6_ccocrv2_quarantine_authorization_v1",
+  "selector_evidence_sha256": "c143ed14cd3b908cad6806b8248c11ad0ffd84c2ca4f76709d44fd6ff195707d",
+  "selector_gate_id": "Kernel-P-Phase6-P6-Q01-CCOCRV2-TERMS-SELECTOR01",
+  "source_grouping_status": "unresolved"
+}

@@ -72,7 +72,7 @@ def _optional_positive_int(raw: str | None) -> int | None:
 def _skip_if_missing(service: str, env: LoadedP45Env) -> None:
     missing = missing_saas_env(service, env)
     if missing:
-        pytest.skip(f"missing P4.5 SaaS env for {service}: {', '.join(missing)}")
+        pytest.skip(f"missing Kernel-P authenticity SaaS env for {service}: {', '.join(missing)}")
 
 
 def _process_with_retryable_jitter_tolerance(

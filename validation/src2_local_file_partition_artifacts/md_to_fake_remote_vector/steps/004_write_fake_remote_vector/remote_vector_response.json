@@ -1,0 +1,19 @@
+{
+  "collection_name": "fake_remote_vector",
+  "destination_id": "fake_remote_vector",
+  "response_records": [
+    {
+      "error_code": null,
+      "error_message": null,
+      "metadata": {
+        "dry_run": true
+      },
+      "point_id": "point_v1_cee89425229e3d8b9b63f71bed20160e",
+      "remote_id": "fake_remote::point_v1_cee89425229e3d8b9b63f71bed20160e",
+      "schema_version": 1,
+      "status": "accepted",
+      "vector_payload_id": "vecpayload_v1_548a42147437e3c02b902f7cb20d2c4a64fb20b2b0890e3863553ab9448f1629"
+    }
+  ],
+  "schema_version": 1
+}
